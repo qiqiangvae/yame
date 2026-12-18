@@ -319,7 +319,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Ambient />
+      {config.theme.background === 'ambient' ? <Ambient /> : null}
       <div className="app-grid" style={gridStyle}>
         <WorkspaceRail />
         <Sidebar />

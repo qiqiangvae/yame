@@ -35,11 +35,16 @@ export function applyTheme(theme: ThemeConfig): void {
   const mode = resolvedMode(theme.mode);
   const accent = ACCENTS[theme.accent] ?? ACCENTS.aurora;
   const strength = Math.min(100, Math.max(0, theme.glass)) / 100;
+  // Desktop mode has no painted backdrop, so panels need to be thinner for
+  // the window vibrancy to read through. Ambient mode keeps the original,
+  // more opaque cards so the aurora doesn't overpower the interface.
+  const transparent = theme.background === 'transparent';
 
   root.dataset.theme = mode;
   root.dataset.accent = theme.accent;
   root.dataset.motion = theme.motion ? 'full' : 'reduced';
   root.dataset.aurora = theme.aurora ? 'on' : 'off';
+  root.dataset.background = theme.background ?? 'ambient';
   root.style.colorScheme = mode;
 
   root.style.setProperty('--accent-1', accent.one);
@@ -58,16 +63,28 @@ export function applyTheme(theme: ThemeConfig): void {
     root.style.setProperty('--glass-bg', `rgba(20, 20, 35, ${(0.4 + strength * 0.24).toFixed(3)})`);
     root.style.setProperty('--glass-bg-strong', `rgba(26, 26, 46, ${(0.55 + strength * 0.24).toFixed(3)})`);
     root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.12)');
-    root.style.setProperty('--card-bg-top', `rgba(25, 25, 43, ${(0.86 - strength * 0.2).toFixed(3)})`);
-    root.style.setProperty('--card-bg-bottom', `rgba(11, 11, 21, ${(0.9 - strength * 0.18).toFixed(3)})`);
+    root.style.setProperty(
+      '--card-bg-top',
+      `rgba(25, 25, 43, ${(transparent ? 0.58 - strength * 0.18 : 0.86 - strength * 0.2).toFixed(3)})`,
+    );
+    root.style.setProperty(
+      '--card-bg-bottom',
+      `rgba(11, 11, 21, ${(transparent ? 0.66 - strength * 0.16 : 0.9 - strength * 0.18).toFixed(3)})`,
+    );
     root.style.setProperty('--field-bg', 'rgba(3, 3, 10, 0.3)');
     root.style.setProperty('--field-bg-strong', 'rgba(3, 3, 10, 0.45)');
   } else {
     root.style.setProperty('--glass-bg', `rgba(255, 255, 255, ${(0.52 + strength * 0.3).toFixed(3)})`);
     root.style.setProperty('--glass-bg-strong', `rgba(255, 255, 255, ${(0.68 + strength * 0.26).toFixed(3)})`);
     root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.9)');
-    root.style.setProperty('--card-bg-top', `rgba(255, 255, 255, ${(0.96 - strength * 0.12).toFixed(3)})`);
-    root.style.setProperty('--card-bg-bottom', `rgba(255, 255, 255, ${(0.9 - strength * 0.14).toFixed(3)})`);
+    root.style.setProperty(
+      '--card-bg-top',
+      `rgba(255, 255, 255, ${(transparent ? 0.76 - strength * 0.16 : 0.96 - strength * 0.12).toFixed(3)})`,
+    );
+    root.style.setProperty(
+      '--card-bg-bottom',
+      `rgba(255, 255, 255, ${(transparent ? 0.72 - strength * 0.14 : 0.9 - strength * 0.14).toFixed(3)})`,
+    );
     root.style.setProperty('--field-bg', 'rgba(255, 255, 255, 0.62)');
     root.style.setProperty('--field-bg-strong', 'rgba(255, 255, 255, 0.78)');
   }
