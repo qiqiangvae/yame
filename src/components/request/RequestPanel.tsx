@@ -227,6 +227,14 @@ export function RequestPanel() {
             )}
             <span>{saveLabel}</span>
           </span>
+          <IconButton
+            label={t('request.saveAria')}
+            title={t('request.saveTitle')}
+            active={dirty}
+            disabled={saving}
+            icon={saving ? <Spinner size={13} /> : <Save size={14} />}
+            onClick={() => void saveRequestNow(request.id)}
+          />
           <Dropdown
             align="right"
             width={186}
@@ -261,16 +269,6 @@ export function RequestPanel() {
           onEnter={() => void sendRequest(request.id)}
         />
         <div className="url-actions">
-          <button
-            type="button"
-            className={`url-save ${dirty ? 'dirty' : ''}`}
-            aria-label={t('request.saveAria')}
-            title={t('request.saveTitle')}
-            disabled={saving}
-            onClick={() => void saveRequestNow(request.id)}
-          >
-            {saving ? <Spinner size={13} /> : <Save size={14} />}
-          </button>
           <button
             type="button"
             className={`send-btn ${sending ? 'cancel' : ''}`}
