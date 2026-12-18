@@ -8,8 +8,17 @@ import {
   findRequest,
   firstRequest,
   updateNodeInTree,
+  walkRequests,
 } from './lib/tree';
 import { buildWireRequest } from './lib/wire';
+import {
+  environmentForWire,
+  environmentVariables,
+  executeHook,
+  orderedHooks,
+  secretVariableKeys,
+  type HookRuntime,
+} from './lib/hooks';
 import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -17,9 +26,12 @@ import type {
   ConfirmOptions,
   Environment,
   EnvironmentInput,
+  EnvironmentVariableUpdate,
   GitCommit,
   GitStatus,
   HistoryEntry,
+  Hook,
+  HookRun,
   HttpResponse,
   RequestNode,
   RequestPatch,
@@ -69,6 +81,8 @@ function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined): T {
 }
 
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Requests the user cancelled while hooks or HTTP are still in flight. */
+const cancelledSends = new Set<string>();
 const editVersions = new Map<string, number>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
 let gitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,6 +116,7 @@ export interface AppStoreState {
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
+  hookRuns: Record<string, HookRun[]>;
   gitStatus: GitStatus | null;
   gitLog: GitCommit[];
   sidebarMode: SidebarTab;
@@ -154,6 +169,7 @@ export interface AppStoreActions {
   deleteEnvironment: (envId: string) => Promise<void>;
   setActiveEnvironment: (envId: string | null) => Promise<void>;
   toggleSecretVisibility: (envId: string, key: string) => void;
+  saveWorkspaceHooks: (hooks: Hook[]) => Promise<boolean>;
 
   clearHistory: () => Promise<void>;
   replayHistory: (entry: HistoryEntry) => Promise<void>;
@@ -238,6 +254,7 @@ export const useApp = create<AppStore>((set, get) => ({
   saving: {},
   sending: {},
   responses: {},
+  hookRuns: {},
   gitStatus: null,
   gitLog: [],
   sidebarMode: 'collections',
@@ -564,6 +581,8 @@ export const useApp = create<AppStore>((set, get) => ({
         body: request.body,
         auth: request.auth,
         docs: request.docs,
+        hooks: request.hooks ?? [],
+        disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
       });
       const latestVersion = editVersions.get(id) ?? 0;
       const unchanged = latestVersion === version;
@@ -655,14 +674,158 @@ export const useApp = create<AppStore>((set, get) => ({
     const request = findRequest(data.tree, id);
     if (!request || state.sending[id]) return;
     const environment = activeEnvironmentOf(state);
-    let built;
-    try {
-      built = buildWireRequest(request, environment, state.config.request);
-    } catch (error) {
-      get().toast('error', error instanceof Error ? error.message : String(error));
+    const workspaceId = data.workspace.id;
+    const lifecycleStart = performance.now();
+    cancelledSends.delete(id);
+
+    // Pre-request scripts and request hooks work on a draft; the stored
+    // request stays untouched until the user edits it explicitly.
+    const draft: RequestNode = {
+      ...request,
+      params: request.params.map((item) => ({ ...item })),
+      headers: request.headers.map((item) => ({ ...item })),
+      body: {
+        ...request.body,
+        form: (request.body.form ?? []).map((item) => ({ ...item })),
+      },
+      auth: { ...request.auth },
+      hooks: (request.hooks ?? []).map((hook) => ({
+        ...hook,
+        extractions: (hook.extractions ?? []).map((item) => ({ ...item })),
+      })),
+      disabledGlobalHookIds: [...(request.disabledGlobalHookIds ?? [])],
+    };
+
+    const runs: HookRun[] = [];
+    const flushRuns = () =>
+      set((current) => ({
+        hookRuns: { ...current.hookRuns, [id]: [...runs] },
+      }));
+
+    set((current) => ({
+      sending: { ...current.sending, [id]: true },
+      responses: {
+        ...current.responses,
+        [id]: { status: 'loading', startedAt: Date.now() },
+      },
+      hookRuns: { ...current.hookRuns, [id]: [] },
+    }));
+
+    const failureResponse = (message: string, finalUrl: string): HttpResponse => ({
+      requestId: id,
+      ok: false,
+      status: 0,
+      statusText: '',
+      httpVersion: '',
+      headers: [],
+      bodyText: null,
+      bodyBase64: null,
+      contentType: null,
+      size: 0,
+      timeMs: 0,
+      headerTimeMs: 0,
+      finalUrl,
+      truncated: false,
+      cookies: [],
+      error: { kind: 'invalid', message },
+    });
+
+    const cancelResponse = (): HttpResponse => ({
+      ...failureResponse('', draft.url),
+      error: { kind: 'cancelled', message: t('response.cancelledBody') },
+    });
+
+    const finishWith = (
+      status: ResponseState['status'],
+      response?: HttpResponse,
+    ) => {
+      set((current) => ({
+        sending: { ...current.sending, [id]: false },
+        responses: { ...current.responses, [id]: { status, response } },
+        hookRuns: { ...current.hookRuns, [id]: [...runs] },
+      }));
+    };
+
+    const persistWrites = async (updates: EnvironmentVariableUpdate[]) => {
+      if (!updates.length) return;
+      const envId = environment?.id ?? data.workspace.activeEnvironmentId;
+      if (!envId) throw new Error(t('hooks.noActiveEnvironment'));
+      const saved = await api.setEnvironmentVariables({
+        workspaceId,
+        envId,
+        updates,
+      });
+      set((current) =>
+        current.data
+          ? {
+              data: {
+                ...current.data,
+                environments: current.data.environments.map((item) =>
+                  item.id === saved.id ? saved : item,
+                ),
+              },
+            }
+          : current,
+      );
+      queueGitRefresh(get);
+    };
+
+    const runtime: HookRuntime = {
+      workspaceId,
+      environment,
+      defaults: state.config.request,
+      allRequests: walkRequests(data.tree).map((item) => item.request),
+      variables: environmentVariables(environment),
+      secretKeys: secretVariableKeys(environment),
+      persist: persistWrites,
+    };
+
+    const preHooks = orderedHooks(
+      data.hooks ?? [],
+      request.hooks ?? [],
+      'pre',
+      request.disabledGlobalHookIds ?? [],
+    );
+    for (const { hook, global } of preHooks) {
+      const run = await executeHook({
+        hook,
+        global,
+        timing: 'pre',
+        runtime,
+        draft,
+        lifecycleStart,
+      });
+      runs.push(run);
+      flushRuns();
+      if (cancelledSends.has(id)) {
+        cancelledSends.delete(id);
+        finishWith('cancelled', cancelResponse());
+        return;
+      }
+      if (run.status === 'error' && !hook.continueOnError) {
+        const message = run.error ?? t('hooks.abortedShort', { name: hook.name });
+        get().toast('error', t('hooks.aborted', { name: hook.name, error: message }));
+        finishWith('error', failureResponse(message, draft.url));
+        return;
+      }
+    }
+
+    if (cancelledSends.has(id)) {
+      cancelledSends.delete(id);
+      finishWith('cancelled', cancelResponse());
       return;
     }
-    const workspaceId = data.workspace.id;
+
+    let built;
+    try {
+      built = buildWireRequest(draft, environmentForWire(runtime), state.config.request);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      get().toast('error', message);
+      finishWith('error', failureResponse(message, draft.url));
+      return;
+    }
+
     const input = { ...built.input, requestId: id };
     if (built.missing.length) {
       get().toast(
@@ -673,13 +836,6 @@ export const useApp = create<AppStore>((set, get) => ({
         }),
       );
     }
-    set((current) => ({
-      sending: { ...current.sending, [id]: true },
-      responses: {
-        ...current.responses,
-        [id]: { status: 'loading', startedAt: Date.now() },
-      },
-    }));
 
     let response: HttpResponse;
     try {
@@ -706,20 +862,47 @@ export const useApp = create<AppStore>((set, get) => ({
     }
 
     const cancelled = response.error?.kind === 'cancelled';
-    const status = cancelled
+
+    if (!cancelled) {
+      const postHooks = orderedHooks(
+        data.hooks ?? [],
+        request.hooks ?? [],
+        'post',
+        request.disabledGlobalHookIds ?? [],
+      );
+      for (const { hook, global } of postHooks) {
+        if (cancelledSends.has(id)) break;
+        const run = await executeHook({
+          hook,
+          global,
+          timing: 'post',
+          runtime,
+          draft,
+          mainResponse: response,
+          lifecycleStart,
+        });
+        runs.push(run);
+        flushRuns();
+        if (run.status === 'error' && !hook.continueOnError) {
+          get().toast(
+            'error',
+            t('hooks.postFailed', { name: hook.name, error: run.error ?? '' }),
+          );
+          break;
+        }
+      }
+    }
+
+    const userCancelled = cancelledSends.has(id);
+    cancelledSends.delete(id);
+    const status = cancelled || userCancelled
       ? 'cancelled'
       : response.error
         ? 'error'
         : 'success';
-    set((current) => ({
-      sending: { ...current.sending, [id]: false },
-      responses: {
-        ...current.responses,
-        [id]: { status, response },
-      },
-    }));
+    finishWith(status, response);
 
-    if (!cancelled) {
+    if (!cancelled && !userCancelled) {
       try {
         const entry = await api.addHistory(workspaceId, {
           method: input.method,
@@ -752,6 +935,7 @@ export const useApp = create<AppStore>((set, get) => ({
 
   cancelRequest(id) {
     if (!get().sending[id]) return;
+    cancelledSends.add(id);
     api.cancelRequest(id).catch((error) => {
       get().toast('error', t('toast.cancelRequest', { error: String(error) }));
     });
@@ -761,7 +945,9 @@ export const useApp = create<AppStore>((set, get) => ({
     set((current) => {
       const responses = { ...current.responses };
       delete responses[id];
-      return { responses };
+      const hookRuns = { ...current.hookRuns };
+      delete hookRuns[id];
+      return { responses, hookRuns };
     });
   },
 
@@ -810,6 +996,24 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
     } catch (error) {
       get().toast('error', t('toast.activateEnvironment', { error: String(error) }));
+    }
+  },
+
+  async saveWorkspaceHooks(hooks) {
+    const data = get().data;
+    if (!data) return false;
+    try {
+      const saved = await api.saveWorkspaceHooks(data.workspace.id, hooks);
+      set((state) =>
+        state.data
+          ? { data: { ...state.data, hooks: saved } }
+          : state,
+      );
+      queueGitRefresh(get);
+      return true;
+    } catch (error) {
+      get().toast('error', t('toast.saveHooks', { error: String(error) }));
+      return false;
     }
   },
 

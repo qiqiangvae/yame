@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   Trash,
   X,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { collectCollections, findRequest, walkRequests } from '../../lib/tree';
@@ -38,6 +39,7 @@ import {
   type SaveState,
 } from './shared';
 import { useT, type MessageKey } from '../../i18n';
+import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
 
 const NAV_ITEMS: {
   id: WorkspaceSettingsSection;
@@ -46,6 +48,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'general', labelKey: 'wsettings.nav.general', icon: SlidersHorizontal },
   { id: 'environments', labelKey: 'wsettings.nav.environments', icon: Droplet },
+  { id: 'hooks', labelKey: 'wsettings.nav.hooks', icon: Zap },
   { id: 'git', labelKey: 'wsettings.nav.git', icon: GitBranch },
   { id: 'danger', labelKey: 'wsettings.nav.danger', icon: Trash },
 ];
@@ -132,6 +135,8 @@ export function WorkspaceSettings() {
                   <span>{t(item.labelKey)}</span>
                   {item.id === 'environments' ? (
                     <span className="project-nav-count">{environmentCount}</span>
+                  ) : item.id === 'hooks' ? (
+                    <span className="project-nav-count">{data.hooks?.length ?? 0}</span>
                   ) : null}
                 </button>
               );
@@ -151,6 +156,9 @@ export function WorkspaceSettings() {
               ) : null}
               {section === 'environments' ? (
                 <EnvironmentsSection data={data} reportSave={reportSave} />
+              ) : null}
+              {section === 'hooks' ? (
+                <WorkspaceHooksSection data={data} reportSave={reportSave} />
               ) : null}
               {section === 'git' ? <VersionControlSection /> : null}
               {section === 'danger' ? (

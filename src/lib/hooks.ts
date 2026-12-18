@@ -1,0 +1,391 @@
+import { api } from '../api';
+import { t } from '../i18n';
+import type {
+  Environment,
+  EnvironmentVariableUpdate,
+  Hook,
+  HookExtraction,
+  HookRun,
+  HookTiming,
+  HttpResponse,
+  RequestDefaults,
+  RequestNode,
+} from '../types';
+import { buildWireRequest } from './wire';
+import { queryJsonPath, stringifyJsonValue } from './jsonpath';
+import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
+
+const SCRIPT_TIMEOUT_MS = 5_000;
+
+export interface HookRuntime {
+  workspaceId: string;
+  environment: Environment | null;
+  defaults: RequestDefaults;
+  allRequests: RequestNode[];
+  variables: Map<string, string>;
+  secretKeys: Set<string>;
+  persist: (updates: EnvironmentVariableUpdate[]) => Promise<void>;
+}
+
+export interface OrderedHook {
+  hook: Hook;
+  global: boolean;
+}
+
+/** Enabled variables from an environment, in declaration order. */
+export function environmentVariables(
+  environment: Environment | null | undefined,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!environment) return map;
+  for (const variable of environment.variables) {
+    if (!variable.enabled || !variable.key) continue;
+    map.set(variable.key, variable.value);
+  }
+  return map;
+}
+
+export function secretVariableKeys(
+  environment: Environment | null | undefined,
+): Set<string> {
+  const keys = new Set<string>();
+  if (!environment) return keys;
+  for (const variable of environment.variables) {
+    if (variable.secret) keys.add(variable.key);
+  }
+  return keys;
+}
+
+export function environmentForWire(runtime: HookRuntime): Environment | null {
+  if (!runtime.environment) return null;
+  return {
+    ...runtime.environment,
+    variables: [...runtime.variables].map(([key, value]) => ({
+      key,
+      value,
+      enabled: true,
+      secret: runtime.secretKeys.has(key),
+    })),
+  };
+}
+
+/**
+ * Workspace hooks wrap request hooks: pre runs global first, post runs the
+ * request's own hooks first. A request can opt out of individual global hooks.
+ */
+export function orderedHooks(
+  globalHooks: Hook[],
+  requestHooks: Hook[],
+  timing: HookTiming,
+  disabledGlobalHookIds: string[],
+): OrderedHook[] {
+  const disabled = new Set(disabledGlobalHookIds);
+  const globals = globalHooks
+    .filter((hook) => hook.timing === timing && !disabled.has(hook.id))
+    .map((hook) => ({ hook, global: true }));
+  const locals = requestHooks
+    .filter((hook) => hook.timing === timing)
+    .map((hook) => ({ hook, global: false }));
+  return timing === 'pre' ? [...globals, ...locals] : [...locals, ...globals];
+}
+
+function requestForScript(node: RequestNode): ScriptRequest {
+  return {
+    method: node.method,
+    url: node.url,
+    body: node.body.raw ?? '',
+    headers: node.headers.map((header) => ({
+      key: header.key,
+      value: header.value,
+      enabled: header.enabled,
+      description: header.description,
+    })),
+  };
+}
+
+function applyScriptRequest(node: RequestNode, script: ScriptRequest): void {
+  node.method = (script.method || 'GET').toUpperCase();
+  node.url = script.url;
+  node.headers = script.headers
+    .map((header) => ({
+      key: header.key,
+      value: header.value,
+      enabled: header.enabled,
+      description: header.description,
+    }))
+    .filter((header) => header.key.trim());
+  const body = script.body ?? '';
+  if (body !== (node.body.raw ?? '')) {
+    node.body = {
+      ...node.body,
+      type: node.body.type === 'none' && body ? 'text' : node.body.type,
+      raw: body,
+    };
+  }
+}
+
+function responseForScript(response: HttpResponse): ScriptResponse {
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    bodyText: response.bodyText ?? '',
+    timeMs: response.timeMs,
+  };
+}
+
+function runScript(input: ScriptInput): Promise<ScriptOutput> {
+  return new Promise((resolve, reject) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./hookWorker.ts', import.meta.url), { type: 'module' });
+    } catch (error) {
+      reject(new Error(String(error)));
+      return;
+    }
+    let settled = false;
+    const finish = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      worker.terminate();
+      action();
+    };
+    const timer = window.setTimeout(
+      () => finish(() => reject(new Error(t('hooks.scriptTimeout')))),
+      SCRIPT_TIMEOUT_MS,
+    );
+    worker.onmessage = (event: MessageEvent<ScriptOutput>) => {
+      finish(() => resolve(event.data));
+    };
+    worker.onerror = (event) => {
+      finish(() => reject(new Error(event.message || t('hooks.scriptFailed'))));
+    };
+    worker.postMessage(input);
+  });
+}
+
+function writesSummary(writes: { key: string; value: string; secret: boolean }[]): string {
+  return writes
+    .slice(0, 4)
+    .map((write) => `${write.key}${write.secret ? '' : ` = ${write.value}`}`)
+    .join(', ');
+}
+
+function extractValues(
+  extractions: HookExtraction[],
+  response: HttpResponse,
+): {
+  writes: { key: string; value: string; secret: boolean }[];
+  missing: string[];
+} {
+  const writes: { key: string; value: string; secret: boolean }[] = [];
+  const missing: string[] = [];
+  if (!extractions.length) return { writes, missing };
+
+  const body = response.bodyText;
+  if (body === null) throw new Error(t('hooks.noJsonBody'));
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    throw new Error(t('hooks.invalidJson'));
+  }
+
+  for (const extraction of extractions) {
+    const path = extraction.jsonPath.trim();
+    if (!extraction.variable.trim()) continue;
+    const result = queryJsonPath(json, path);
+    if (!result.found) {
+      missing.push(path || extraction.variable);
+      continue;
+    }
+    const value =
+      result.values.length === 1
+        ? stringifyJsonValue(result.values[0])
+        : stringifyJsonValue(result.values);
+    writes.push({
+      key: extraction.variable.trim(),
+      value,
+      secret: extraction.secret,
+    });
+  }
+
+  return { writes, missing };
+}
+
+async function applyWrites(
+  runtime: HookRuntime,
+  writes: { key: string; value: string; secret: boolean }[],
+  unsets: string[] = [],
+): Promise<void> {
+  const updates: EnvironmentVariableUpdate[] = [];
+  for (const write of writes) {
+    runtime.variables.set(write.key, write.value);
+    if (write.secret) runtime.secretKeys.add(write.key);
+    else runtime.secretKeys.delete(write.key);
+    updates.push({
+      key: write.key,
+      value: write.value,
+      enabled: true,
+      secret: write.secret,
+    });
+  }
+  for (const key of unsets) {
+    runtime.variables.delete(key);
+    runtime.secretKeys.delete(key);
+    updates.push({ key, value: '', enabled: true, secret: false, remove: true });
+  }
+  if (updates.length) await runtime.persist(updates);
+}
+
+export interface ExecuteHookInput {
+  hook: Hook;
+  global: boolean;
+  timing: HookTiming;
+  runtime: HookRuntime;
+  draft: RequestNode;
+  mainResponse?: HttpResponse;
+  lifecycleStart: number;
+}
+
+export async function executeHook({
+  hook,
+  global,
+  timing,
+  runtime,
+  draft,
+  mainResponse,
+  lifecycleStart,
+}: ExecuteHookInput): Promise<HookRun> {
+  const started = performance.now();
+  const base: HookRun = {
+    key: `${hook.id}-${started}`,
+    hookId: hook.id,
+    name: hook.name,
+    timing,
+    type: hook.type,
+    global,
+    status: 'ok',
+    offsetMs: Math.max(0, Math.round(started - lifecycleStart)),
+    durationMs: 0,
+  };
+
+  if (!hook.enabled) {
+    return { ...base, status: 'skipped', message: t('hooks.disabled') };
+  }
+
+  const finish = (run: Omit<HookRun, 'durationMs'>): HookRun => ({
+    ...run,
+    durationMs: Math.max(0, Math.round(performance.now() - started)),
+  });
+
+  try {
+    if (hook.type === 'script') {
+      const before = requestForScript(draft);
+      const output = await runScript({
+        code: hook.script,
+        variables: Object.fromEntries(runtime.variables),
+        secretKeys: [...runtime.secretKeys],
+        request: before,
+        response: mainResponse ? responseForScript(mainResponse) : null,
+      });
+      if (!output.ok) throw new Error(output.error || t('hooks.scriptFailed'));
+      const mutated =
+        output.request !== undefined && JSON.stringify(output.request) !== JSON.stringify(before);
+      if (mutated && output.request) applyScriptRequest(draft, output.request);
+      await applyWrites(runtime, output.envSets, output.envUnsets);
+      const firstLog = output.logs[0];
+      const message = firstLog
+        ?? (output.envSets.length || output.envUnsets.length
+          ? writesSummary(output.envSets)
+          : mutated
+            ? t('hooks.requestMutated')
+            : undefined);
+      return finish({
+        ...base,
+        status: 'ok',
+        logs: output.logs,
+        writes: output.envSets.map((write) => ({
+          ...write,
+          value: write.secret ? '••••' : write.value,
+        })),
+        mutated,
+        message,
+      });
+    }
+
+    if (hook.type === 'extract') {
+      if (timing !== 'post') throw new Error(t('hooks.extractPostOnly'));
+      if (!mainResponse) throw new Error(t('hooks.noResponse'));
+      const { writes, missing } = extractValues(hook.extractions, mainResponse);
+      await applyWrites(runtime, writes);
+      const masked = writes.map((write) => ({
+        ...write,
+        value: write.secret ? '••••' : write.value,
+      }));
+      return finish({
+        ...base,
+        status: missing.length ? 'warn' : 'ok',
+        writes: masked,
+        message: missing.length
+          ? t('hooks.pathMissing', { paths: missing.join(', ') })
+          : writesSummary(masked),
+      });
+    }
+
+    if (hook.type === 'request') {
+      const targetId = hook.requestId;
+      if (!targetId) throw new Error(t('hooks.noRequestSelected'));
+      const target = runtime.allRequests.find((item) => item.id === targetId);
+      if (!target) throw new Error(t('hooks.requestMissing'));
+      const environment = environmentForWire(runtime);
+      const built = buildWireRequest(target, environment, runtime.defaults);
+      const response = await api.sendRequest({
+        ...built.input,
+        requestId: `hook_${hook.id}_${Date.now()}`,
+      });
+      if (response.error) throw new Error(response.error.message);
+      const { writes, missing } = extractValues(hook.extractions, response);
+      await applyWrites(runtime, writes);
+      const masked = writes.map((write) => ({
+        ...write,
+        value: write.secret ? '••••' : write.value,
+      }));
+      const statusText = response.statusText
+        ? `${response.status} ${response.statusText}`
+        : String(response.status);
+      return finish({
+        ...base,
+        status: missing.length ? 'warn' : 'ok',
+        writes: masked,
+        message: missing.length
+          ? `${statusText} · ${t('hooks.pathMissing', { paths: missing.join(', ') })}`
+          : `${statusText}${masked.length ? ` · ${writesSummary(masked)}` : ''}`,
+      });
+    }
+
+    throw new Error(t('hooks.unknownType'));
+  } catch (error) {
+    return finish({
+      ...base,
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export function hookTimingSummary(runs: HookRun[]): {
+  preMs: number;
+  postMs: number;
+  hookMs: number;
+} {
+  const preMs = runs
+    .filter((run) => run.timing === 'pre' && run.status !== 'skipped')
+    .reduce((total, run) => total + run.durationMs, 0);
+  const postMs = runs
+    .filter((run) => run.timing === 'post' && run.status !== 'skipped')
+    .reduce((total, run) => total + run.durationMs, 0);
+  return { preMs, postMs, hookMs: preMs + postMs };
+}
+

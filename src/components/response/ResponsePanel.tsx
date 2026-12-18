@@ -17,6 +17,8 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api } from '../../api';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
+import { hookTimingSummary } from '../../lib/hooks';
+import { HookRunLog } from '../hooks/HookRunLog';
 import {
   contentTypeKind,
   formatBytes,
@@ -40,7 +42,7 @@ import {
 } from './responseUtils';
 import { useT } from '../../i18n';
 
-type ResponseTab = 'body' | 'cookies' | 'timing';
+type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
@@ -62,9 +64,12 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const sendRequest = useApp((state) => state.sendRequest);
   const cancelRequest = useApp((state) => state.cancelRequest);
   const clearResponse = useApp((state) => state.clearResponse);
+  const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
   const toast = useApp((state) => state.toast);
 
   const request = data ? findRequest(data.tree, tabId) : null;
+  const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
+  const hookTiming = useMemo(() => hookTimingSummary(hookRuns), [hookRuns]);
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const loading = status === 'loading';
@@ -144,6 +149,19 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     copyLabel = t('response.copyTiming');
     copyMessage = t('response.timingCopied');
     copyPayload = timingSummary(response);
+  } else if (tab === 'hooks') {
+    copyLabel = t('response.tabs.hooks');
+    copyMessage = t('response.hooksCopied');
+    copyPayload = hookRuns.length
+      ? hookRuns
+          .map(
+            (run) =>
+              `${run.timing} · ${run.name} · ${run.status} · ${Math.round(run.durationMs)} ms${
+                run.error ? ` · ${run.error}` : run.message ? ` · ${run.message}` : ''
+              }`,
+          )
+          .join('\n')
+      : null;
   }
 
   const canSave =
@@ -290,9 +308,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         ) : response ? (
           <>
             {status === 'success' || response.timeMs > 0 ? (
-              <span className="response-meta" title={`${response.timeMs} ms`}>
+              <span
+                className="response-meta"
+                title={`${response.timeMs} ms request + ${Math.round(hookTiming.hookMs)} ms hooks`}
+              >
                 <Clock size={11} aria-hidden="true" />
-                <b>{formatDuration(response.timeMs)}</b>
+                <b>{formatDuration(response.timeMs + hookTiming.hookMs)}</b>
+                {hookTiming.hookMs > 0 ? (
+                  <em className="response-hook-time">
+                    {t('response.hooksIncluded', { ms: Math.round(hookTiming.hookMs) })}
+                  </em>
+                ) : null}
               </span>
             ) : null}
             {status === 'success' ? (
@@ -465,6 +491,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               >
                 {t('response.tabs.timing')}
               </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-hooks"
+                aria-selected={tab === 'hooks'}
+                aria-controls="response-panel-hooks"
+                className={`response-tab ${tab === 'hooks' ? 'on' : ''}`}
+                onClick={() => setTab('hooks')}
+              >
+                {t('response.tabs.hooks')}
+                <span className="response-tab-count">{hookRuns.length}</span>
+              </button>
             </div>
             <div className="response-tabs-right">
               {tab === 'body' && hasTextBody ? (
@@ -527,6 +565,14 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
             {tab === 'timing' ? (
               <ResponseTiming response={response} startedAt={startedAt} />
+            ) : null}
+
+            {tab === 'hooks' ? (
+              <HookRunLog
+                runs={hookRuns}
+                requestTimeMs={response.timeMs}
+                hooks={allHooks}
+              />
             ) : null}
           </div>
         </>

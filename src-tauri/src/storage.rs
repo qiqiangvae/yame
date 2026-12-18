@@ -243,6 +243,7 @@ fn create_workspace_inner(
         created_at: now_iso(),
         order,
         active_environment_id: Some(env_id),
+        hooks: Vec::new(),
     };
     write_workspace_file(&dir, &file)?;
     if with_examples {
@@ -329,6 +330,24 @@ pub fn set_active_workspace(
     Ok(meta)
 }
 
+pub fn save_workspace_hooks(
+    state: &AppState,
+    input: SaveWorkspaceHooksInput,
+) -> Result<Vec<Hook>, String> {
+    let hooks = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, &input.workspace_id)?;
+        let path = ws_dir.join("workspace.yaml");
+        let mut file: WorkspaceFile =
+            read_yaml_opt(&path)?.ok_or_else(|| format!("Missing {}", path.display()))?;
+        file.hooks = normalize_hooks(input.hooks);
+        write_yaml(&path, &file)?;
+        file.hooks
+    };
+    schedule(state, "Save workspace hooks");
+    Ok(hooks)
+}
+
 pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceData, String> {
     let record = find_workspace(state, workspace_id)?
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
@@ -340,6 +359,7 @@ pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceD
         tree,
         environments,
         history,
+        hooks: record.file.hooks.clone(),
         data_dir: record.dir.display().to_string(),
     })
 }
@@ -604,6 +624,8 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         body: file.body,
         auth: file.auth,
         docs: file.docs,
+        hooks: file.hooks,
+        disabled_global_hook_ids: file.disabled_global_hook_ids,
         order: file.order,
         created_at: file.created_at,
         updated_at: file.updated_at,
@@ -773,6 +795,8 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     body: default_body(),
                     auth: default_auth(),
                     docs: String::new(),
+                    hooks: Vec::new(),
+                    disabled_global_hook_ids: Vec::new(),
                     order: parent_order + 1,
                     created_at: now.clone(),
                     updated_at: now,
@@ -847,6 +871,12 @@ fn update_request_inner(
     }
     if let Some(docs) = patch.docs {
         file.docs = docs;
+    }
+    if let Some(hooks) = patch.hooks {
+        file.hooks = normalize_hooks(hooks);
+    }
+    if let Some(ids) = patch.disabled_global_hook_ids {
+        file.disabled_global_hook_ids = ids;
     }
 
     file = normalize_request(file);
@@ -1206,6 +1236,120 @@ fn save_environment_inner(
     })
 }
 
+pub fn set_environment_variables(
+    state: &AppState,
+    input: SetEnvironmentVariablesInput,
+) -> Result<Environment, String> {
+    let environment = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, &input.workspace_id)?;
+        set_environment_variables_inner(&ws_dir, &input.env_id, input.updates)?
+    };
+    schedule(state, format!("Update environment {}", environment.name));
+    Ok(environment)
+}
+
+fn set_environment_variables_inner(
+    ws_dir: &Path,
+    env_id: &str,
+    updates: Vec<EnvironmentVariableUpdate>,
+) -> Result<Environment, String> {
+    let scanned = scan_environment_files(ws_dir)?;
+    let (path, mut file) = scanned
+        .iter()
+        .find(|(_, file)| file.id == env_id)
+        .cloned()
+        .ok_or_else(|| format!("Environment not found: {env_id}"))?;
+
+    let mut secrets = read_secrets(ws_dir)?;
+    let existing_secrets = secrets.get(env_id).cloned().unwrap_or_default();
+
+    let mut order: Vec<String> = Vec::new();
+    let mut values: BTreeMap<String, EnvironmentVariable> = BTreeMap::new();
+    for variable in &file.variables {
+        let value = if variable.secret {
+            existing_secrets
+                .get(&variable.key)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            variable.value.clone()
+        };
+        order.push(variable.key.clone());
+        values.insert(
+            variable.key.clone(),
+            EnvironmentVariable {
+                key: variable.key.clone(),
+                value,
+                enabled: variable.enabled,
+                secret: variable.secret,
+            },
+        );
+    }
+
+    for update in updates {
+        let key = update.key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if update.remove {
+            values.remove(key);
+            order.retain(|item| item != key);
+            continue;
+        }
+        if !values.contains_key(key) {
+            order.push(key.to_string());
+        }
+        values.insert(
+            key.to_string(),
+            EnvironmentVariable {
+                key: key.to_string(),
+                value: update.value,
+                enabled: update.enabled,
+                secret: update.secret,
+            },
+        );
+    }
+
+    let variables: Vec<EnvironmentVariable> = order
+        .into_iter()
+        .filter_map(|key| values.remove(&key))
+        .collect();
+    let (stored_variables, secret_values) = split_variables(variables);
+    file.variables = stored_variables;
+
+    if secret_values.is_empty() {
+        secrets.remove(env_id);
+    } else {
+        secrets.insert(env_id.to_string(), secret_values.clone());
+    }
+    write_secrets(ws_dir, &secrets)?;
+    write_yaml(&path, &file)?;
+
+    let variables = file
+        .variables
+        .iter()
+        .map(|variable| {
+            let mut variable = environment_variable_from_file(variable);
+            if variable.secret {
+                variable.value = secret_values
+                    .get(&variable.key)
+                    .cloned()
+                    .unwrap_or_default();
+            }
+            variable
+        })
+        .collect();
+
+    Ok(Environment {
+        id: file.id,
+        name: file.name,
+        order: file.order,
+        variables,
+        rel_path: relative_path(ws_dir, &path),
+    })
+}
+
 pub fn delete_environment(
     state: &AppState,
     workspace_id: &str,
@@ -1447,6 +1591,8 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         body: default_body(),
         auth: default_auth(),
         docs: "Fetches the first eight posts from JSONPlaceholder.".into(),
+        hooks: Vec::new(),
+        disabled_global_hook_ids: Vec::new(),
         order: 1,
         created_at: now.clone(),
         updated_at: now.clone(),
@@ -1481,6 +1627,8 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         },
         auth: default_auth(),
         docs: "Creates a post on JSONPlaceholder.".into(),
+        hooks: Vec::new(),
+        disabled_global_hook_ids: Vec::new(),
         order: 2,
         created_at: now.clone(),
         updated_at: now,
@@ -1569,6 +1717,7 @@ struct WorkspaceFile {
     created_at: String,
     order: i64,
     active_environment_id: Option<String>,
+    hooks: Vec<Hook>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1602,6 +1751,8 @@ struct RequestFile {
     body: RequestBody,
     auth: AuthConfig,
     docs: String,
+    hooks: Vec<Hook>,
+    disabled_global_hook_ids: Vec<String>,
     order: i64,
     created_at: String,
     updated_at: String,
@@ -1708,7 +1859,55 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
     if file.updated_at.trim().is_empty() {
         file.updated_at = file.created_at.clone();
     }
+    file.hooks = normalize_hooks(file.hooks);
+    file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
     file
+}
+
+fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
+    hooks
+        .into_iter()
+        .map(|mut hook| {
+            if hook.id.trim().is_empty() {
+                hook.id = new_id("hook_");
+            }
+            hook.name = hook.name.trim().to_string();
+            if hook.name.is_empty() {
+                hook.name = "Untitled hook".into();
+            }
+            hook.timing = if hook.timing.trim().eq_ignore_ascii_case("post") {
+                "post".into()
+            } else {
+                "pre".into()
+            };
+            hook.hook_type = match hook.hook_type.trim().to_lowercase().as_str() {
+                "request" => "request",
+                "extract" => "extract",
+                _ => "script",
+            }
+            .to_string();
+            // Extraction of the main response only exists after the response.
+            if hook.hook_type == "extract" {
+                hook.timing = "post".into();
+            }
+            hook.script = hook.script.trim_end().to_string();
+            hook.request_id = hook
+                .request_id
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty());
+            let mut extractions = Vec::with_capacity(hook.extractions.len());
+            for mut extraction in hook.extractions {
+                extraction.json_path = extraction.json_path.trim().to_string();
+                extraction.variable = extraction.variable.trim().to_string();
+                if extraction.variable.is_empty() {
+                    continue;
+                }
+                extractions.push(extraction);
+            }
+            hook.extractions = extractions;
+            hook
+        })
+        .collect()
 }
 
 fn normalize_body_type(body_type: &str) -> String {
@@ -2465,6 +2664,158 @@ mod tests {
         clear_history(&state, &ws_id).unwrap();
         let data = load_workspace(&state, &ws_id).unwrap();
         assert!(data.history.is_empty());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn hooks_roundtrip_through_workspace_and_request_yaml() {
+        let state = test_state("hooks");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let request = find_node(&data.tree, "List posts").expect("seeded request");
+        let request_id = request_id(request);
+
+        let global = Hook {
+            id: "hook_global".into(),
+            name: "Global trace".into(),
+            enabled: true,
+            timing: "pre".into(),
+            hook_type: "script".into(),
+            script: "ym.console.log('trace')".into(),
+            request_id: None,
+            extractions: Vec::new(),
+            continue_on_error: false,
+        };
+        let saved = save_workspace_hooks(
+            &state,
+            SaveWorkspaceHooksInput {
+                workspace_id: ws_id.clone(),
+                hooks: vec![global],
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.len(), 1);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(loaded.hooks.len(), 1);
+        assert_eq!(loaded.hooks[0].name, "Global trace");
+        assert!(state
+            .root
+            .join("workspaces/playground/workspace.yaml")
+            .is_file());
+
+        let hook = Hook {
+            id: "hook_extract".into(),
+            name: "Save id".into(),
+            enabled: true,
+            timing: "post".into(),
+            hook_type: "extract".into(),
+            script: String::new(),
+            request_id: None,
+            extractions: vec![HookExtraction {
+                json_path: "$.id".into(),
+                variable: "customerId".into(),
+                secret: true,
+            }],
+            continue_on_error: true,
+        };
+        update_request(
+            &state,
+            &ws_id,
+            &request_id,
+            RequestPatch {
+                hooks: Some(vec![hook]),
+                disabled_global_hook_ids: Some(vec!["hook_global".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let node = find_node(&loaded.tree, "List posts").expect("request still present");
+        match node {
+            TreeNode::Request(request) => {
+                assert_eq!(request.disabled_global_hook_ids, vec!["hook_global"]);
+                assert_eq!(request.hooks.len(), 1);
+                assert_eq!(request.hooks[0].hook_type, "extract");
+                assert_eq!(request.hooks[0].timing, "post");
+                assert_eq!(request.hooks[0].extractions[0].variable, "customerId");
+                let yaml = fs::read_to_string(
+                    state
+                        .root
+                        .join("workspaces/playground")
+                        .join(&request.rel_path),
+                )
+                .unwrap();
+                assert!(yaml.contains("hook_extract"));
+                assert!(yaml.contains("disabledGlobalHookIds"));
+            }
+            _ => panic!("expected a request node"),
+        }
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn environment_variable_updates_upsert_and_split_secrets() {
+        let state = test_state("env-updates");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let env_id = data.environments[0].id.clone();
+
+        let env = set_environment_variables(
+            &state,
+            SetEnvironmentVariablesInput {
+                workspace_id: ws_id.clone(),
+                env_id: env_id.clone(),
+                updates: vec![
+                    EnvironmentVariableUpdate {
+                        key: "newToken".into(),
+                        value: "s3cret-value".into(),
+                        enabled: true,
+                        secret: true,
+                        remove: false,
+                    },
+                    EnvironmentVariableUpdate {
+                        key: "plain".into(),
+                        value: "visible".into(),
+                        enabled: true,
+                        secret: false,
+                        remove: false,
+                    },
+                    EnvironmentVariableUpdate {
+                        key: "baseUrl".into(),
+                        value: String::new(),
+                        enabled: true,
+                        secret: false,
+                        remove: true,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let token = env.variables.iter().find(|v| v.key == "newToken").unwrap();
+        assert_eq!(token.value, "s3cret-value");
+        assert!(token.secret);
+        let plain = env.variables.iter().find(|v| v.key == "plain").unwrap();
+        assert_eq!(plain.value, "visible");
+        assert!(!plain.secret);
+        assert!(!env.variables.iter().any(|v| v.key == "baseUrl"));
+
+        let env_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&env.rel_path),
+        )
+        .unwrap();
+        let secrets_yaml =
+            fs::read_to_string(state.root.join("workspaces/playground/.secrets.yaml")).unwrap();
+        assert!(!env_yaml.contains("s3cret-value"));
+        assert!(secrets_yaml.contains("s3cret-value"));
+        assert!(env_yaml.contains("visible"));
 
         fs::remove_dir_all(&state.root).unwrap();
     }

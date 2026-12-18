@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Hooks Prototype</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.5);
+    --text-4:rgba(238,238,250,.34);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --accent-a:#8b7bff;
+    --accent-b:#5fd8ff;
+    --green:#7ee7a8;
+    --amber:#ffd47e;
+    --rose:#ff9daa;
+    --card:rgba(16,16,28,.62);
+    --card-2:rgba(22,22,38,.66);
+    --field:rgba(4,4,10,.3);
+    --field-line:rgba(255,255,255,.075);
+    --script:#b3a7ff;
+    --script-bg:rgba(139,123,255,.15);
+    --request:#7fe6ff;
+    --request-bg:rgba(56,217,255,.11);
+    --extract:#8ef0b0;
+    --extract-bg:rgba(80,230,150,.11);
+    --pre:#ffd47e;
+    --pre-bg:rgba(255,200,80,.11);
+    --post:#8ef0b0;
+    --post-bg:rgba(80,230,150,.10);
+    --get:#7fe6ff;--postm:#8ef0b0;
+    --syn-key:#a8b8ff;--syn-str:#a8f0c8;--syn-num:#ffd28f;--syn-bool:#ffa8d4;--syn-punc:#8686a3;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05050a}
+  body{font-family:var(--font-ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  ::selection{background:rgba(139,123,255,.35)}
+  .i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:
+    radial-gradient(1200px 800px at 18% 10%,#191932,transparent 60%),
+    radial-gradient(1000px 700px at 84% 90%,#1a1230,transparent 60%),
+    linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d)}
+  .desktop{width:1440px;height:900px;flex:none;position:relative;transform-origin:center center}
+
+  /* ================= app shell ================= */
+  .app{
+    position:relative;width:1440px;height:900px;border-radius:26px;overflow:hidden;
+    display:grid;grid-template-columns:68px 272px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    color:var(--text);background:#08080f;
+    box-shadow:0 60px 140px rgba(0,0,0,.72),0 24px 60px rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.16)}
+  .ambient{position:absolute;inset:0;z-index:0;overflow:hidden;background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.4),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,96,190,.18),transparent 62%),
+    linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%)}
+  .traffic-lights{position:absolute;top:17px;left:15px;display:flex;gap:8px;z-index:6}
+  .traffic-lights i{width:12px;height:12px;border-radius:50%}
+  .traffic-lights .r{background:#ff5f57}.traffic-lights .y{background:#febc2e}.traffic-lights .g{background:#28c840}
+
+  /* rail */
+  .rail{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;padding:52px 0 14px;gap:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
+    border-right:1px solid rgba(255,255,255,.1);box-shadow:inset -1px 0 0 rgba(0,0,0,.16)}
+  .ws{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.18);color:rgba(255,255,255,.86)}
+  .ws.violet{background:linear-gradient(145deg,rgba(139,123,255,.9),rgba(99,72,220,.75));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(110,80,255,.3),0 0 0 1.5px rgba(255,255,255,.22)}
+  .ws.mint{background:linear-gradient(145deg,rgba(62,230,176,.75),rgba(20,160,150,.6))}
+  .ws.amber{background:linear-gradient(145deg,rgba(255,196,110,.8),rgba(210,120,50,.6))}
+  .ws.add{color:var(--text-3);font-size:20px;font-weight:300}
+  .rail .sp{flex:1}
+  .rail .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:#171428;
+    background:linear-gradient(140deg,#d5ccff,#9fe8ff);box-shadow:inset 0 1px 0 #fff,0 6px 14px rgba(0,0,0,.3)}
+
+  /* sidebar */
+  .sidebar{position:relative;z-index:2;display:flex;flex-direction:column;min-height:0;padding:50px 12px 12px;
+    background:linear-gradient(180deg,rgba(22,22,38,.44),rgba(12,12,22,.26));
+    border-right:1px solid var(--line);box-shadow:inset -1px 0 0 rgba(0,0,0,.12)}
+  .ws-head{display:flex;align-items:center;gap:10px;height:42px;padding:0 6px}
+  .ws-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:12.5px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff);box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(110,80,255,.3)}
+  .ws-name b{display:block;font-size:13px;font-weight:600}
+  .ws-name span{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px}
+  .ws-head .chev{margin-left:auto;color:var(--text-3)}
+  .search{margin-top:10px;height:34px;border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    background:var(--field);border:1px solid var(--field-line);color:var(--text-3);font-size:12px}
+  .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:10px;padding:2px 5px;border-radius:5px;background:rgba(255,255,255,.055)}
+  .sec-label{margin:18px 8px 7px;font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-4)}
+  .tree{padding:0 2px;font-size:12.5px}
+  .tree-row{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:8px;color:var(--text-2);white-space:nowrap}
+  .tree-row.folder{color:var(--text-2);font-weight:550;font-size:12px}
+  .tree-row.req{padding-left:16px;color:var(--text-3)}
+  .tree-row.req.active{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.055),inset 0 1px 0 rgba(255,255,255,.06)}
+  .tree-row .m{font-family:var(--font-mono);font-size:8px;font-weight:700;letter-spacing:.02em;padding:2px 4px;border-radius:4px}
+  .m.get{color:var(--get);background:rgba(56,217,255,.1)}
+  .m.post{color:var(--postm);background:rgba(80,230,150,.1)}
+  .m.del{color:var(--rose);background:rgba(255,105,125,.1)}
+  .tree-row .cnt{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .side-foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding:10px 8px 0;border-top:1px solid var(--line);font-size:11px;color:var(--text-3)}
+
+  /* main */
+  .main{position:relative;z-index:2;display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 18px 16px}
+  .tabbar{height:52px;display:flex;align-items:center;gap:6px;padding-top:10px;flex:none}
+  .tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 11px;border-radius:11px;color:var(--text-2);
+    background:rgba(255,255,255,.028);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+  .tab.active{color:var(--text);background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.055));
+    box-shadow:0 8px 22px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.2)}
+  .tab .method{font-family:var(--font-mono);font-size:8px;font-weight:700;padding:2px 4px;border-radius:4px}
+  .tab .x{color:var(--text-3);opacity:.8}
+  .tab-add{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--text-3)}
+  .tabbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .quick{height:28px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+    background:var(--field);border:1px solid var(--field-line)}
+
+  .pane{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+  .view{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
+  .view.on{display:flex}
+
+  .glass{border-radius:16px;background:linear-gradient(180deg,rgba(20,20,34,.58),rgba(12,12,22,.42));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.085),inset 0 1px 0 rgba(255,255,255,.09),0 18px 40px rgba(0,0,0,.28);
+    backdrop-filter:blur(28px) saturate(1.4)}
+  .req-panel{height:540px;flex:none;display:flex;flex-direction:column;overflow:hidden}
+  .req-head{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 15px;border-bottom:1px solid rgba(255,255,255,.055)}
+  .req-title{display:flex;align-items:center;gap:9px;min-width:0}
+  .req-title b{font-size:14px;font-weight:600;white-space:nowrap}
+  .req-title .path{font-size:11px;color:var(--text-3);white-space:nowrap}
+  .req-head .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .saved{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3)}
+  .saved .dot{width:5px;height:5px;border-radius:50%;background:#6ee7a8;box-shadow:0 0 7px rgba(110,231,168,.7)}
+  .icon-btn{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+  .icon-btn:hover{background:rgba(255,255,255,.07);color:var(--text)}
+  .url-row{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .method-pill{height:30px;padding:0 10px;border-radius:9px;display:flex;align-items:center;gap:7px;
+    background:rgba(80,230,150,.1);color:var(--postm);font-family:var(--font-mono);font-size:11px;font-weight:700}
+  .url-field{flex:1;height:32px;border-radius:9px;display:flex;align-items:center;padding:0 11px;gap:2px;
+    background:var(--field);border:1px solid var(--field-line);font-family:var(--font-mono);font-size:12px;color:var(--text-2);overflow:hidden;white-space:nowrap}
+  .var{color:#c0b4ff;background:rgba(139,123,255,.17);border-radius:4px;padding:1px 3px}
+  .btn{height:30px;padding:0 12px;border-radius:9px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:550;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:var(--text-2)}
+  .btn.primary{color:#16122a;background:linear-gradient(135deg,#b6aaff,#8fdcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 8px 20px rgba(120,95,255,.3)}
+  .btn.ghost{background:transparent;box-shadow:none;color:var(--text-3);padding:0 8px}
+  .btn.sm{height:26px;padding:0 9px;font-size:11px;border-radius:8px}
+
+  .subtabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.055)}
+  .stab{position:relative;height:38px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3)}
+  .stab.on{color:var(--text)}
+  .stab.on::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,var(--accent-a),var(--accent-b));box-shadow:0 0 12px rgba(139,123,255,.6)}
+  .stab .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  .stab.on .cnt{color:#c9c2ff;background:rgba(139,123,255,.14)}
+  .stab .dot{width:4px;height:4px;border-radius:50%;background:var(--accent-b);box-shadow:0 0 6px rgba(95,216,255,.8)}
+
+  /* hooks pane */
+  .hooks-pane{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:0;overflow:hidden}
+  .hooks-main{padding:14px 16px 16px;overflow:auto;min-width:0}
+  .hook-group + .hook-group{margin-top:18px}
+  .group-head{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .phase{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px}
+  .phase.pre{color:var(--pre);background:var(--pre-bg)}
+  .phase.post{color:var(--post);background:var(--post-bg)}
+  .group-head .hint{font-size:10.5px;color:var(--text-4);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .group-head .btn{margin-left:auto}
+  .hook-list{display:flex;flex-direction:column;gap:7px}
+  .hook-card{display:flex;align-items:flex-start;gap:10px;padding:10px 11px;border-radius:12px;
+    background:rgba(255,255,255,.028);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055);transition:background .16s}
+  .hook-card:hover{background:rgba(255,255,255,.045)}
+  .hook-card.off{opacity:.5}
+  .hook-card.hidden{display:none}
+  .hook-card.global{background:linear-gradient(90deg,rgba(139,123,255,.065),rgba(255,255,255,.02));
+    box-shadow:inset 0 0 0 1px rgba(139,123,255,.14)}
+  .hook-card.global .drag{opacity:.3}
+  .tag.global{color:#c0b4ff;background:rgba(139,123,255,.13)}
+  .inherited-pill{display:flex;align-items:center;gap:4px;font-size:9px;color:var(--text-4);white-space:nowrap;padding-top:5px}
+  .inherited-pill .i{color:var(--script);width:11px;height:11px}
+  .drag{color:var(--text-4);font-size:13px;line-height:1;padding-top:3px;letter-spacing:-1px;cursor:grab}
+  .hico{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;font-weight:700;flex:none}
+  .hico.script{color:var(--script);background:var(--script-bg)}
+  .hico.request{color:var(--request);background:var(--request-bg)}
+  .hico.extract{color:var(--extract);background:var(--extract-bg)}
+  .hbody{min-width:0;flex:1}
+  .hline{display:flex;align-items:center;gap:7px;min-width:0}
+  .hname{font-size:12.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag{font-size:8.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;padding:2px 5px;border-radius:4px;color:var(--text-3);background:rgba(255,255,255,.055);flex:none}
+  .tag.script{color:var(--script);background:var(--script-bg)}
+  .tag.request{color:var(--request);background:var(--request-bg)}
+  .tag.extract{color:var(--extract);background:var(--extract-bg)}
+  .hsum{margin-top:4px;font-family:var(--font-mono);font-size:10.5px;line-height:1.45;color:var(--text-3);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hsum .v{color:#c0b4ff}
+  .hsum .arr{color:var(--text-4);padding:0 3px}
+  .hmeta{display:flex;align-items:center;gap:6px;padding-top:2px;flex:none}
+
+  .sw{position:relative;width:32px;height:19px;border-radius:10px;background:rgba(255,255,255,.12);flex:none;transition:.18s}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;opacity:.8;transition:.18s}
+  .sw.on{background:linear-gradient(135deg,var(--accent-a),var(--accent-b))}
+  .sw.on::after{left:15px;opacity:1}
+
+  .inherited{border-left:1px solid rgba(255,255,255,.055);padding:14px 14px 12px;display:flex;flex-direction:column;min-height:0;overflow:auto;
+    background:rgba(5,5,12,.18)}
+  .inherited-head{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600}
+  .inherited-head .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  .inherited .hint{margin:6px 0 10px;font-size:10.5px;line-height:1.5;color:var(--text-4)}
+  .inherit-row{display:flex;align-items:flex-start;gap:8px;padding:8px 8px;border-radius:9px;cursor:pointer}
+  .inherit-row:hover{background:rgba(255,255,255,.035)}
+  .check{width:15px;height:15px;border-radius:4.5px;flex:none;margin-top:1px;display:grid;place-items:center;
+    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.2);background:rgba(0,0,0,.15)}
+  .check.on{background:linear-gradient(135deg,var(--accent-a),var(--accent-b));box-shadow:none;color:#151229}
+  .check .i{width:10px;height:10px;stroke-width:2.6;opacity:0}
+  .check.on .i{opacity:1}
+  .inherit-body{min-width:0;flex:1}
+  .inherit-body b{display:block;font-size:11.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .inherit-body span{display:block;margin-top:2px;font-size:9.5px;color:var(--text-4)}
+  .inherit-row.off{opacity:.5}
+  .inherit-row.off b{text-decoration:line-through;text-decoration-color:rgba(255,255,255,.3)}
+  .inherit-foot{margin-top:auto;padding-top:10px;font-size:10px;color:var(--text-4);border-top:1px solid rgba(255,255,255,.05)}
+
+  /* response */
+  .resp-panel{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .resp-head{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .status{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--green);font-weight:600}
+  .status .dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(126,231,168,.7)}
+  .rmeta{display:flex;align-items:center;gap:12px;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .hook-chip{font-size:9px;color:#c0b4ff;background:rgba(139,123,255,.11);padding:2px 6px;border-radius:5px}
+  .resp-head .right{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .resp-tabs{height:35px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .resp-tabs .stab{height:35px;font-size:11.5px;padding:0 9px}
+  .resp-body{flex:1;min-height:0;overflow:auto;padding:12px 16px}
+
+  .mini-log{display:flex;flex-direction:column;gap:5px}
+  .ml-row{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:8px;font-size:11px}
+  .ml-row:hover{background:rgba(255,255,255,.03)}
+  .state{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:9px}
+  .state.ok{color:var(--green);background:rgba(126,231,168,.1)}
+  .state.warn{color:var(--amber);background:rgba(255,212,126,.1)}
+  .state.skip{color:var(--text-4);background:rgba(255,255,255,.05)}
+  .ml-name{font-weight:550;color:var(--text-2)}
+  .ml-type{font-size:8.5px;padding:2px 5px;border-radius:4px;text-transform:uppercase;letter-spacing:.05em;font-weight:650}
+  .ml-type.script{color:var(--script);background:var(--script-bg)}
+  .ml-type.request{color:var(--request);background:var(--request-bg)}
+  .ml-type.extract{color:var(--extract);background:var(--extract-bg)}
+  .ml-msg{font-family:var(--font-mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ml-msg .v{color:#c0b4ff}
+  .ml-time{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4);flex:none}
+  .ml-sep{display:flex;align-items:center;gap:8px;padding:3px 8px;font-size:9px;color:var(--text-4)}
+  .ml-sep::before,.ml-sep::after{content:"";height:1px;flex:1;background:rgba(255,255,255,.05)}
+
+  /* ================= global hooks sheet ================= */
+  .overlay{position:absolute;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
+    background:rgba(4,4,10,.42);backdrop-filter:blur(10px) saturate(1.1)}
+  .overlay.on{display:flex}
+  .sheet{width:884px;height:820px;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(24,24,40,.94),rgba(14,14,24,.96));
+    box-shadow:0 50px 120px rgba(0,0,0,.66),inset 0 1px 0 rgba(255,255,255,.16),0 0 0 1px rgba(255,255,255,.12)}
+  .sheet-head{height:60px;flex:none;display:flex;align-items:center;gap:11px;padding:0 18px 0 22px;border-bottom:1px solid rgba(255,255,255,.07)}
+  .ws-chip{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff);box-shadow:inset 0 1px 0 #fff}
+  .sheet-title b{display:block;font-size:13px;font-weight:600}
+  .sheet-title span{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px;font-family:var(--font-mono)}
+  .sheet-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .pill-live{font-size:9.5px;color:var(--green);background:rgba(126,231,168,.1);padding:3px 7px;border-radius:6px}
+  .sheet-body{flex:1;min-height:0;display:grid;grid-template-columns:198px minmax(0,1fr)}
+  .sheet-nav{border-right:1px solid rgba(255,255,255,.06);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+  .snav{height:32px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-3)}
+  .snav .ico{width:15px;height:15px;opacity:.85}
+  .snav .count{margin-left:auto;font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text-3)}
+  .snav.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .snav.on .count{color:#c9c2ff;background:rgba(139,123,255,.16)}
+  .snav.danger{color:rgba(255,157,170,.72);margin-top:auto}
+  .sheet-content{padding:18px 22px;overflow:auto}
+  .page-head{display:flex;align-items:flex-start;gap:14px}
+  .page-head h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .page-head p{margin:5px 0 0;font-size:11.5px;line-height:1.55;color:var(--text-3);max-width:560px}
+  .page-head .btn{margin-left:auto;flex:none}
+  .order-note{display:flex;align-items:center;gap:7px;margin:12px 0 2px;padding:7px 10px;border-radius:9px;
+    background:rgba(139,123,255,.07);box-shadow:inset 0 0 0 1px rgba(139,123,255,.13);font-size:10.5px;color:var(--text-3)}
+  .order-note .i{width:13px;height:13px;color:var(--script)}
+  .gh-group{margin-top:14px}
+  .gh-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .gh-head .hint{font-size:10.5px;color:var(--text-4)}
+  .gh-card{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:12px;margin-bottom:6px;
+    background:rgba(255,255,255,.028);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  .gh-card.editing{background:rgba(139,123,255,.07);box-shadow:inset 0 0 0 1px rgba(139,123,255,.24)}
+  .gh-body{min-width:0;flex:1}
+  .gh-body b{font-size:12px;font-weight:550}
+  .gh-body p{margin:3px 0 0;font-family:var(--font-mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gh-card .btn{margin-left:auto;flex:none}
+  .editing-card{margin-top:9px;padding:12px;border-radius:13px;
+    background:linear-gradient(180deg,rgba(22,22,38,.8),rgba(14,14,26,.75));
+    box-shadow:inset 0 0 0 1px rgba(139,123,255,.24),0 18px 40px rgba(0,0,0,.3)}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .field label{display:flex;align-items:center;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-4);margin-bottom:5px}
+  .step{display:inline-grid;place-items:center;width:13px;height:13px;border-radius:50%;background:rgba(139,123,255,.16);color:#c0b4ff;
+    font-size:8px;font-weight:700;margin-right:5px;flex:none}
+  .field-hint{display:block;margin-top:4px;font-size:9.5px;color:var(--text-4);line-height:1.4}
+  .input,.select{height:31px;border-radius:8px;display:flex;align-items:center;padding:0 10px;font-size:11.5px;color:var(--text-2);
+    background:var(--field);border:1px solid var(--field-line)}
+  .input{font-family:var(--font-mono);font-size:11px}
+  .select{justify-content:space-between}
+  .select .i{width:13px;height:13px;color:var(--text-4)}
+  .seg{display:flex;padding:3px;border-radius:9px;background:var(--field);border:1px solid var(--field-line);gap:2px}
+  .seg button{flex:1;height:25px;border-radius:6px;font-size:11px;color:var(--text-3)}
+  .seg button.on{color:var(--text);background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  .extract-table{margin-top:8px;border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  .extract-head,.extract-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 54px 24px;gap:8px;align-items:center;padding:7px 10px}
+  .extract-head{background:rgba(255,255,255,.035);font-size:9px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-4)}
+  .extract-row{border-top:1px solid rgba(255,255,255,.045);font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+  .extract-row .path{color:#c0b4ff}
+  .extract-row .colon{color:var(--text-4)}
+  .secret-cell{display:flex;align-items:center;gap:5px;font-family:var(--font-ui);font-size:9.5px;color:var(--text-3)}
+  .editor-foot{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.055)}
+  .editor-foot .hint{font-size:10px;color:var(--text-4);margin-right:auto}
+  .btn.danger{color:var(--rose);background:rgba(255,105,125,.08);box-shadow:inset 0 0 0 1px rgba(255,105,125,.18)}
+
+  /* ================= script editor ================= */
+  .script-modal{width:760px;height:540px;border-radius:20px;overflow:hidden;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(22,22,38,.96),rgba(12,12,22,.97));
+    box-shadow:0 50px 120px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.15),0 0 0 1px rgba(255,255,255,.12)}
+  .sm-head{height:54px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 0 20px;border-bottom:1px solid rgba(255,255,255,.07)}
+  .sm-head b{font-size:13px;font-weight:600}
+  .sm-head .sub{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono)}
+  .sm-head .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .sm-body{flex:1;min-height:0;display:grid;grid-template-columns:190px minmax(0,1fr)}
+  .api-ref{border-right:1px solid rgba(255,255,255,.06);padding:14px;overflow:auto}
+  .api-ref h4{margin:0 0 8px;font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-4);font-weight:600}
+  .api-ref .api{display:block;font-family:var(--font-mono);font-size:10px;line-height:1.9;color:var(--text-3)}
+  .api-ref .api b{color:#c0b4ff;font-weight:500}
+  .api-ref .api em{font-style:normal;color:var(--text-4)}
+  .api-ref .div{height:1px;background:rgba(255,255,255,.06);margin:10px 0}
+  .api-ref .note{font-size:10px;line-height:1.55;color:var(--text-4)}
+  .code-wrap{min-width:0;display:flex;flex-direction:column;background:rgba(3,3,8,.32)}
+  .code-head{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.05);
+    font-family:var(--font-mono);font-size:10px;color:var(--text-4)}
+  .code-head .dot{width:6px;height:6px;border-radius:50%;background:var(--script);box-shadow:0 0 7px rgba(179,167,255,.7)}
+  .code-head .right{margin-left:auto;display:flex;gap:10px}
+  .code{flex:1;margin:0;padding:14px 16px;overflow:auto;font-family:var(--font-mono);font-size:11.5px;line-height:21px;
+    color:#d6d6e6;tab-size:2;white-space:pre}
+  .code .c{color:#6d6d8c}
+  .code .k{color:#a8b8ff}
+  .code .s{color:#a8f0c8}
+  .code .n{color:#ffd28f}
+  .code .b{color:#ffa8d4}
+  .code .f{color:#8fdcff}
+  .code .p{color:#8686a3}
+  .sm-foot{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-top:1px solid rgba(255,255,255,.07);background:rgba(8,8,16,.35)}
+  .sm-foot .hint{font-size:10px;color:var(--text-4);margin-right:auto;display:flex;align-items:center;gap:6px}
+
+  /* ================= run log ================= */
+  .log-head{height:58px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px}
+  .log-head .badge{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:var(--script);background:var(--script-bg)}
+  .log-head b{font-size:14px;font-weight:600}
+  .log-head p{margin:2px 0 0;font-size:10.5px;color:var(--text-3);font-family:var(--font-mono)}
+  .log-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .log-summary{padding:0 16px 12px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .ts-top{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+  .ts-top span:first-child{font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-4)}
+  .ts-total{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-2)}
+  .ts-bar{display:flex;gap:2px;height:7px;border-radius:4px;overflow:hidden;margin-bottom:7px;background:rgba(255,255,255,.04)}
+  .ts-seg{display:block;height:100%;border-radius:2px}
+  .ts-seg.pre{background:linear-gradient(90deg,rgba(255,212,126,.55),rgba(255,212,126,.9))}
+  .ts-seg.req{background:linear-gradient(90deg,rgba(139,123,255,.6),rgba(95,216,255,.75))}
+  .ts-seg.post{background:linear-gradient(90deg,rgba(80,230,150,.6),rgba(126,231,168,.9))}
+  .ts-legend{display:flex;align-items:center;gap:16px;font-size:9.5px;color:var(--text-3)}
+  .ts-legend .dot{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px}
+  .ts-legend .dot.pre{background:var(--pre)}.ts-legend .dot.req{background:var(--accent-b)}.ts-legend .dot.post{background:var(--post)}
+  .ts-legend .val{font-family:var(--font-mono);color:var(--text-2)}
+  .log-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+  .timeline{padding:6px 16px 16px;overflow:auto;min-width:0}
+  .tl-group{display:flex;align-items:center;gap:8px;margin:14px 4px 7px;font-size:10px;color:var(--text-4)}
+  .tl-group::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.055)}
+  .tl-row{display:flex;align-items:flex-start;gap:10px;padding:9px 10px;border-radius:10px;margin-bottom:5px;
+    background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045);cursor:pointer}
+  .tl-row:hover{background:rgba(255,255,255,.04)}
+  .tl-row.sel{background:rgba(139,123,255,.08);box-shadow:inset 0 0 0 1px rgba(139,123,255,.24)}
+  .tl-row.fail{background:rgba(255,105,125,.045);box-shadow:inset 0 0 0 1px rgba(255,105,125,.14)}
+  .tl-idx{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;
+    color:var(--text-3);background:rgba(255,255,255,.06);flex:none;margin-top:1px}
+  .tl-main{min-width:0;flex:1}
+  .tl-name{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:550}
+  .tl-msg{margin-top:3px;font-family:var(--font-mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl-msg .v{color:#c0b4ff}
+  .tl-msg .bad{color:var(--rose)}
+  .tl-time{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4);flex:none;margin-top:2px}
+  .tl-times{flex:none;text-align:right;font-family:var(--font-mono);margin-top:1px;min-width:52px}
+  .tl-times b{display:block;font-size:9.5px;font-weight:500;color:var(--text-3)}
+  .tl-times span{display:block;font-size:8.5px;color:var(--text-4);margin-top:2px}
+  .tl-sep{display:flex;align-items:center;gap:9px;margin:10px 4px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .tl-sep::before,.tl-sep::after{content:"";height:1px;flex:1;background:rgba(255,255,255,.06)}
+  .tl-sep .i{width:12px;height:12px;color:var(--request)}
+  .log-detail{border-left:1px solid rgba(255,255,255,.06);background:rgba(5,5,12,.2);padding:16px;overflow:auto;min-height:0}
+  .ld-head{display:flex;align-items:center;gap:8px;margin-bottom:3px}
+  .ld-head b{font-size:12px;font-weight:600}
+  .ld-sub{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .ld-sec{margin-top:16px}
+  .ld-sec h5{margin:0 0 6px;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-4);font-weight:600}
+  .kv{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:7px;
+    background:rgba(255,255,255,.028);font-family:var(--font-mono);font-size:10px;margin-bottom:4px}
+  .kv .k{color:var(--text-3)}
+  .kv .val{color:#c0b4ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .console{border-radius:9px;background:rgba(2,2,7,.45);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);padding:9px 10px;
+    font-family:var(--font-mono);font-size:9.5px;line-height:1.7;color:var(--text-3);white-space:pre-wrap;word-break:break-word}
+  .console .pre{color:var(--text-4)}
+  .callout{display:flex;gap:8px;padding:9px 10px;border-radius:9px;font-size:10px;line-height:1.5;color:var(--text-2)}
+  .callout.warn{background:rgba(255,212,126,.07);box-shadow:inset 0 0 0 1px rgba(255,212,126,.16)}
+  .callout .i{width:14px;height:14px;color:var(--amber);margin-top:1px}
+
+  /* ================= switcher ================= */
+  .switcher{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:2px;
+    padding:4px;border-radius:12px;background:rgba(12,12,22,.82);backdrop-filter:blur(20px) saturate(1.4);
+    box-shadow:0 18px 44px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.1)}
+  .switcher button{height:28px;padding:0 12px;border-radius:8px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .switcher button:hover{color:var(--text-2);background:rgba(255,255,255,.05)}
+  .switcher button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  .switcher .sep{width:1px;height:16px;background:rgba(255,255,255,.1);margin:0 3px}
+  .switcher .theme{width:26px;padding:0;display:grid;place-items:center;font-size:13px}
+
+  /* light */
+  .app.light{--text:#191a29;--text-2:rgba(30,30,55,.74);--text-3:rgba(30,30,55,.52);--text-4:rgba(30,30,55,.36);
+    --line:rgba(20,18,40,.08);--card:rgba(255,255,255,.6);--field:rgba(20,20,50,.045);--field-line:rgba(20,18,40,.08);background:#eef0f8}
+  .app.light .ambient{background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(160,140,255,.35),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(90,210,255,.22),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,150,210,.18),transparent 62%),linear-gradient(158deg,#f4f4fb,#eef0f8)}
+  .app.light .rail,.app.light .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.3))}
+  .app.light .glass{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.5));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.9),0 12px 30px rgba(40,40,90,.1)}
+  .app.light .ws:not(.violet):not(.mint):not(.amber){background:rgba(20,20,50,.06);color:rgba(30,30,55,.8)}
+  .app.light .tab{background:rgba(255,255,255,.42)}
+  .app.light .tab.active{background:rgba(255,255,255,.85)}
+  .app.light .sheet,.app.light .script-modal{background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(244,245,252,.97));color:#191a29}
+  .app.light .overlay{background:rgba(30,30,60,.18)}
+  .app.light .input,.app.light .select,.app.light .seg,.app.light .url-field{background:rgba(20,20,50,.045);color:rgba(30,30,55,.8)}
+  .app.light .hook-card,.app.light .gh-card,.app.light .tl-row,.app.light .kv{background:rgba(20,20,50,.035);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .app.light .code-wrap{background:rgba(20,20,50,.03)}
+  .app.light .code{color:#2b2c42}
+  .app.light .switcher{background:rgba(255,255,255,.82);box-shadow:0 18px 44px rgba(40,40,90,.18),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .app.light .switcher button.on{background:rgba(20,20,50,.08);color:#191a29}
+  .app.light .switcher button{color:rgba(30,30,55,.5)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.6 18-4-8.4L2 8.6 21 3Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7L11 6"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7L13 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-plusbox" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop" id="desktop">
+    <div class="app" id="app">
+      <div class="ambient"></div>
+
+      <!-- rail -->
+      <div class="rail">
+        <div class="traffic-lights" style="position:fixed;top:17px;left:15px"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <div class="ws violet">A</div>
+        <div class="ws mint">P</div>
+        <div class="ws amber">S</div>
+        <div class="ws add">+</div>
+        <div class="sp"></div>
+        <div class="avatar">Q</div>
+      </div>
+
+      <!-- sidebar -->
+      <aside class="sidebar">
+        <div class="ws-head">
+          <div class="ws-mark">A</div>
+          <div class="ws-name"><b>Acme Pay</b><span>Local · ~/.yame/acme-pay</span></div>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </div>
+        <div class="search">
+          <svg class="i" style="width:14px;height:14px"><use href="#i-search"/></svg>
+          Search requests
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="sec-label">Collections</div>
+        <div class="tree">
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Auth</div>
+          <div class="tree-row req"><span class="m post">POST</span>Login</div>
+          <div class="tree-row req"><span class="m get">GET</span>Refresh token</div>
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Customers</div>
+          <div class="tree-row req active"><span class="m post">POST</span>Create customer</div>
+          <div class="tree-row req"><span class="m get">GET</span>Get customer</div>
+          <div class="tree-row req"><span class="m del">DEL</span>Delete customer</div>
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Payments</div>
+        </div>
+        <div class="side-foot">
+          <svg class="i" style="width:13px;height:13px"><use href="#i-bolt"/></svg>
+          3 global hooks active
+        </div>
+      </aside>
+
+      <!-- main -->
+      <main class="main">
+        <div class="tabbar">
+          <div class="tab active">
+            <span class="method post">POST</span> Create customer
+            <svg class="i x" style="width:11px;height:11px"><use href="#i-x"/></svg>
+          </div>
+          <div class="tab"><span class="method get">GET</span> Get customer
+            <svg class="i x" style="width:11px;height:11px"><use href="#i-x"/></svg>
+          </div>
+          <button class="tab-add"><svg class="i" style="width:14px;height:14px"><use href="#i-plus"/></svg></button>
+          <div class="right"><div class="quick">⌘K Quick open</div></div>
+        </div>
+
+        <!-- ================= REQUEST VIEW ================= -->
+        <div class="view on" id="requestView">
+          <section class="req-panel glass">
+            <div class="req-head">
+              <div class="req-title"><b>Create customer</b><span class="path">Customers / Create customer</span></div>
+              <div class="right">
+                <span class="saved"><span class="dot"></span>Saved</span>
+                <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+              </div>
+            </div>
+            <div class="url-row">
+              <div class="method-pill">POST <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg></div>
+              <div class="url-field"><span class="var">{{baseUrl}}</span>/v1/customers</div>
+              <button class="btn"><svg class="i" style="width:13px;height:13px"><use href="#i-down"/></svg>Save</button>
+              <button class="btn primary"><svg class="i" style="width:13px;height:13px"><use href="#i-send"/></svg>Send</button>
+            </div>
+            <div class="subtabs">
+              <div class="stab">Params <span class="cnt">0</span></div>
+              <div class="stab">Headers <span class="cnt">3</span></div>
+              <div class="stab">Body <span class="dot"></span></div>
+              <div class="stab">Auth</div>
+              <div class="stab">Docs</div>
+              <div class="stab on">Hooks <span class="cnt" id="hookCount">5</span></div>
+              <div class="right"><span style="font-size:10px;color:var(--text-4)">Before request: global → request</span></div>
+            </div>
+
+            <div class="hooks-pane">
+              <div class="hooks-main">
+                <section class="hook-group">
+                  <div class="group-head">
+                    <span class="phase pre">Before request</span>
+                    <span class="hint">Global hooks first, then this request</span>
+                    <button class="btn sm"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>Add hook</button>
+                  </div>
+                  <div class="hook-list">
+                    <article class="hook-card global" data-global-hook="attach-request-id">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico script">JS</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Attach request id</span><span class="tag script">Script</span><span class="tag global">Global</span></div>
+                        <div class="hsum">ym.request.headers.set(<span class="v">"X-Request-Id"</span>, crypto.randomUUID())</div>
+                      </div>
+                      <div class="hmeta"><span class="inherited-pill"><svg class="i"><use href="#i-link"/></svg>Inherited</span></div>
+                    </article>
+                    <article class="hook-card global hidden" data-global-hook="seed-trace">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico request">RUN</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Seed trace</span><span class="tag request">Run request</span><span class="tag global">Global</span></div>
+                        <div class="hsum">Auth / Refresh token <span class="arr">→</span> <span class="v">$.traceId</span> <span class="arr">→</span> traceId</div>
+                      </div>
+                      <div class="hmeta"><span class="inherited-pill"><svg class="i"><use href="#i-link"/></svg>Inherited</span></div>
+                    </article>
+                    <article class="hook-card">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico request">RUN</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Fetch auth token</span><span class="tag request">Run request</span></div>
+                        <div class="hsum">Auth / Login <span class="arr">→</span> <span class="v">$.data.token</span> <span class="arr">→</span> token <span style="color:var(--text-4)">(secret)</span></div>
+                      </div>
+                      <div class="hmeta"><span class="sw on"></span><button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-more"/></svg></button></div>
+                    </article>
+                    <article class="hook-card">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico script">JS</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Sign request</span><span class="tag script">Script</span></div>
+                        <div class="hsum">ym.request.headers.set(<span class="v">"X-Trace"</span>, ym.env.get(<span class="v">"traceId"</span>))</div>
+                      </div>
+                      <div class="hmeta"><span class="sw on"></span><button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-more"/></svg></button></div>
+                    </article>
+                  </div>
+                </section>
+
+                <section class="hook-group">
+                  <div class="group-head">
+                    <span class="phase post">After response</span>
+                    <span class="hint">This request first, then global hooks</span>
+                    <button class="btn sm"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>Add hook</button>
+                  </div>
+                  <div class="hook-list">
+                    <article class="hook-card">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico extract">PATH</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Save customer id</span><span class="tag extract">Extract</span></div>
+                        <div class="hsum"><span class="v">$.id</span> <span class="arr">→</span> customerId</div>
+                      </div>
+                      <div class="hmeta"><span class="sw on"></span><button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-more"/></svg></button></div>
+                    </article>
+                    <article class="hook-card global" data-global-hook="capture-rate-limit">
+                      <span class="drag">⋮⋮</span>
+                      <span class="hico extract">PATH</span>
+                      <div class="hbody">
+                        <div class="hline"><span class="hname">Capture rate limit</span><span class="tag extract">Extract</span><span class="tag global">Global</span></div>
+                        <div class="hsum"><span class="v">$.meta.rateLimit</span> <span class="arr">→</span> rateLimit <span style="color:var(--text-4)">· continue on missing</span></div>
+                      </div>
+                      <div class="hmeta"><span class="inherited-pill"><svg class="i"><use href="#i-link"/></svg>Inherited</span></div>
+                    </article>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="inherited">
+                <div class="inherited-head">
+                  Global hooks <span class="cnt">3</span>
+                  <span style="margin-left:auto;font-size:9px;color:var(--text-4)">workspace</span>
+                </div>
+                <p class="hint">Checked hooks are added to the list on the left and run in order. Uncheck one to skip it for this request only.</p>
+                <label class="inherit-row" data-global="attach-request-id">
+                  <span class="check on"><svg class="i"><use href="#i-check"/></svg></span>
+                  <span class="inherit-body"><b>Attach request id</b><span>Script · Pre-request</span></span>
+                </label>
+                <label class="inherit-row" data-global="capture-rate-limit">
+                  <span class="check on"><svg class="i"><use href="#i-check"/></svg></span>
+                  <span class="inherit-body"><b>Capture rate limit</b><span>Extract · Post-response</span></span>
+                </label>
+                <label class="inherit-row off" data-global="seed-trace">
+                  <span class="check"><svg class="i"><use href="#i-check"/></svg></span>
+                  <span class="inherit-body"><b>Seed trace</b><span>Run request · Pre-request</span></span>
+                </label>
+                <div class="inherit-foot">Disabled hooks stay off for this request, even if the global hook is edited later. <span style="color:var(--text-3)">Manage in Project settings → Hooks.</span></div>
+              </aside>
+            </div>
+          </section>
+
+          <section class="resp-panel glass">
+            <div class="resp-head">
+              <span class="status"><span class="dot"></span>201 Created</span>
+              <div class="rmeta"><span>165 ms total</span><span class="hook-chip">+23 ms hooks</span><span>1.24 KB</span><span>HTTP/2</span></div>
+              <div class="right">
+                <button class="btn ghost sm">Copy</button>
+                <button class="btn ghost sm">Save</button>
+                <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+              </div>
+            </div>
+            <div class="resp-tabs">
+              <div class="stab">Body</div>
+              <div class="stab">Headers <span class="cnt">9</span></div>
+              <div class="stab">Cookies</div>
+              <div class="stab">Timing</div>
+              <div class="stab on">Hooks <span class="cnt">5</span></div>
+              <div class="right"><span style="font-size:10px;color:var(--text-4)">Pretty</span></div>
+            </div>
+            <div class="resp-body">
+              <div class="mini-log">
+                <div class="ml-row">
+                  <span class="state ok">✓</span><span class="ml-name">Attach request id</span><span class="ml-type script">Script</span><span class="tag global" style="font-size:8px;padding:1px 4px">Global</span>
+                  <span class="ml-msg">X-Request-Id = 4c1e…9b2</span><span class="ml-time">1 ms</span>
+                </div>
+                <div class="ml-row">
+                  <span class="state ok">✓</span><span class="ml-name">Fetch auth token</span><span class="ml-type request">Run request</span>
+                  <span class="ml-msg">201 · wrote <span class="v">token</span> (secret)</span><span class="ml-time">18 ms</span>
+                </div>
+                <div class="ml-row">
+                  <span class="state ok">✓</span><span class="ml-name">Sign request</span><span class="ml-type script">Script</span>
+                  <span class="ml-msg">X-Trace = 9f2c…a17</span><span class="ml-time">3 ms</span>
+                </div>
+                <div class="ml-sep">POST {{baseUrl}}/v1/customers</div>
+                <div class="ml-row">
+                  <span class="state ok">✓</span><span class="ml-name">Save customer id</span><span class="ml-type extract">Extract</span>
+                  <span class="ml-msg"><span class="v">customerId</span> = cus_8421</span><span class="ml-time">1 ms</span>
+                </div>
+                <div class="ml-row">
+                  <span class="state warn">!</span><span class="ml-name">Capture rate limit</span><span class="ml-type extract">Extract</span><span class="tag global" style="font-size:8px;padding:1px 4px">Global</span>
+                  <span class="ml-msg">$.meta.rateLimit not found · skipped</span><span class="ml-time">0 ms</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ================= RUN LOG VIEW ================= -->
+        <div class="view" id="logView">
+          <div class="glass" style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
+            <div class="log-head">
+              <div class="badge"><svg class="i" style="width:16px;height:16px"><use href="#i-clock"/></svg></div>
+              <div><b>Hook run log</b><p>Create customer · 5 hooks · 23 ms in hooks · 1 warning</p></div>
+              <div class="right">
+                <button class="btn sm">Copy log</button>
+                <button class="btn sm">Clear</button>
+              </div>
+            </div>
+            <div class="log-summary">
+              <div class="ts-top"><span>Request timeline</span><span class="ts-total">165 ms total</span></div>
+              <div class="ts-bar">
+                <span class="ts-seg pre" style="flex:22"></span>
+                <span class="ts-seg req" style="flex:142"></span>
+                <span class="ts-seg post" style="flex:1"></span>
+              </div>
+              <div class="ts-legend">
+                <span><i class="dot pre"></i>Pre hooks <span class="val">22 ms</span></span>
+                <span><i class="dot req"></i>Request <span class="val">142 ms</span></span>
+                <span><i class="dot post"></i>Post hooks <span class="val">1 ms</span></span>
+              </div>
+            </div>
+            <div class="log-body">
+              <div class="timeline">
+                <div class="tl-group">BEFORE REQUEST</div>
+                <div class="tl-row">
+                  <span class="tl-idx">1</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Attach request id <span class="tag script">Script</span> <span class="tag">Global</span></div>
+                    <div class="tl-msg">ym.request.headers.set("X-Request-Id", "…")</div>
+                  </div>
+                  <span class="tl-times"><b>1 ms</b><span>at +0 ms</span></span>
+                </div>
+                <div class="tl-row">
+                  <span class="tl-idx">2</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Fetch auth token <span class="tag request">Run request</span> <span class="tag">Pre</span></div>
+                    <div class="tl-msg">Auth / Login → 201 · wrote <span class="v">token</span> <span style="color:var(--text-4)">(secret)</span></div>
+                  </div>
+                  <span class="tl-times"><b>18 ms</b><span>at +1 ms</span></span>
+                </div>
+                <div class="tl-row sel">
+                  <span class="tl-idx">3</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Sign request <span class="tag script">Script</span></div>
+                    <div class="tl-msg">set <span class="v">X-Trace</span> · console.log("trace 9f2c…a17")</div>
+                  </div>
+                  <span class="tl-times"><b>3 ms</b><span>at +19 ms</span></span>
+                </div>
+                <div class="tl-sep"><svg class="i"><use href="#i-arrow"/></svg> POST {{baseUrl}}/v1/customers → 201</div>
+                <div class="tl-group">AFTER RESPONSE</div>
+                <div class="tl-row">
+                  <span class="tl-idx">4</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Save customer id <span class="tag extract">Extract</span></div>
+                    <div class="tl-msg">$.id → <span class="v">customerId</span> = cus_8421</div>
+                  </div>
+                  <span class="tl-times"><b>1 ms</b><span>at +164 ms</span></span>
+                </div>
+                <div class="tl-row fail">
+                  <span class="tl-idx">5</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Capture rate limit <span class="tag extract">Extract</span> <span class="tag">Global</span></div>
+                    <div class="tl-msg"><span class="bad">$.meta.rateLimit not found</span> · continueOnError, skipped</div>
+                  </div>
+                  <span class="tl-times"><b>0 ms</b><span>at +165 ms</span></span>
+                </div>
+                <div class="tl-row" style="opacity:.55">
+                  <span class="tl-idx">–</span>
+                  <div class="tl-main">
+                    <div class="tl-name">Seed trace <span class="tag request">Run request</span> <span class="tag">Global</span></div>
+                    <div class="tl-msg">skipped · global hook disabled for this request</div>
+                  </div>
+                  <span class="tl-times"><b>—</b><span>not run</span></span>
+                </div>
+              </div>
+
+              <aside class="log-detail">
+                <div class="ld-head"><b>Sign request</b><span class="tag script">Script</span></div>
+                <div class="ld-sub">pre-request · 3 ms · worker #142</div>
+
+                <div class="ld-sec">
+                  <h5>Request mutation</h5>
+                  <div class="kv"><span class="k">X-Trace</span><span class="val">9f2c8be1a17</span></div>
+                  <div style="font-size:9.5px;color:var(--text-4);margin-top:5px">Header mutation only — environment unchanged.</div>
+                </div>
+
+                <div class="ld-sec">
+                  <h5>Console</h5>
+                  <div class="console"><span class="pre">[log]</span> trace 9f2c8be1a17
+<span class="pre">[log]</span> signed as workspace acme-pay</div>
+                </div>
+
+                <div class="ld-sec">
+                  <h5>Source</h5>
+                  <div class="console" style="color:#c8c8de">const trace = ym.env.get("traceId")
+  ?? crypto.randomUUID();
+ym.env.set("traceId", trace);
+ym.request.headers.set("X-Trace", trace);
+ym.console.log("trace", trace);</div>
+                </div>
+
+                <div class="ld-sec">
+                  <div class="callout warn">
+                    <svg class="i"><use href="#i-info"/></svg>
+                    <span>Post hooks run even when the response is an error, so error payloads can be captured too.</span>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- ================= GLOBAL HOOKS SHEET ================= -->
+      <div class="overlay" id="globalOverlay">
+        <div class="sheet">
+          <div class="sheet-head">
+            <div class="traffic-lights" style="position:static"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+            <div class="ws-chip">A</div>
+            <div class="sheet-title"><b>Acme Pay</b><span>~/.yame/acme-pay/workspace.yaml</span></div>
+            <div class="right"><span class="pill-live">Local</span><button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-x"/></svg></button></div>
+          </div>
+          <div class="sheet-body">
+            <nav class="sheet-nav">
+              <div class="snav">General</div>
+              <div class="snav">Environments</div>
+              <div class="snav on">Hooks <span class="count">3</span></div>
+              <div class="snav">Version control</div>
+              <div class="snav danger">Danger zone</div>
+            </nav>
+            <div class="sheet-content">
+              <div class="page-head">
+                <div>
+                  <h2>Hooks</h2>
+                  <p>Workspace hooks run on every request. A request can opt out of an individual global hook, but cannot edit it here.</p>
+                </div>
+                <button class="btn primary"><svg class="i" style="width:13px;height:13px"><use href="#i-plus"/></svg>New hook</button>
+              </div>
+              <div class="order-note"><svg class="i"><use href="#i-info"/></svg>Before-request hooks run top to bottom, then the request's own hooks. After-response hooks run in the reverse scope: request first, then workspace.</div>
+
+              <div class="gh-group">
+                <div class="gh-head"><span class="phase pre">Before request</span><span class="hint">2 hooks</span></div>
+                <div class="gh-card">
+                  <span class="drag">⋮⋮</span>
+                  <span class="hico script">JS</span>
+                  <div class="gh-body"><b>Attach request id</b><p>ym.request.headers.set("X-Request-Id", crypto.randomUUID())</p></div>
+                  <span class="sw on"></span>
+                  <button class="btn sm">Edit</button>
+                </div>
+                <div class="gh-card editing">
+                  <span class="drag">⋮⋮</span>
+                  <span class="hico request">RUN</span>
+                  <div class="gh-body"><b>Seed trace</b><p>POST /telemetry/session → $.traceId → traceId</p></div>
+                  <span class="sw on"></span>
+                  <button class="btn sm">Editing</button>
+                </div>
+
+                <div class="editing-card">
+                  <div class="form-grid">
+                    <div class="field"><label>Name</label><div class="input">Seed trace</div></div>
+                    <div class="field"><label><span class="step">1</span>Run</label>
+                      <div class="seg" id="editorRun"><button class="on" data-run="pre">Before request</button><button data-run="post">After response</button></div>
+                    </div>
+                  </div>
+                  <div class="form-grid" style="margin-top:10px">
+                    <div class="field"><label><span class="step">2</span>Type</label>
+                      <div class="select">Run request <svg class="i"><use href="#i-chev"/></svg></div>
+                      <span class="field-hint" id="typeHint">Available before request: Script · Run request</span>
+                    </div>
+                    <div class="field"><label><span class="step">3</span>Request</label><div class="select">Auth / Refresh token <svg class="i"><use href="#i-chev"/></svg></div></div>
+                  </div>
+                  <div style="display:flex;align-items:center;margin-top:13px">
+                    <label style="font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-4)">Extract from response</label>
+                    <button class="btn ghost sm" style="margin-left:auto"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>Add row</button>
+                  </div>
+                  <div class="extract-table">
+                    <div class="extract-head"><span>JSON path</span><span>Variable</span><span>Secret</span><span></span></div>
+                    <div class="extract-row"><span class="path">$.data.token</span><span>token</span><span class="secret-cell"><span class="sw on" style="width:26px;height:16px"></span>yes</span><span></span></div>
+                    <div class="extract-row"><span class="path">$.data.expiresAt</span><span>tokenExpiresAt</span><span class="secret-cell"><span class="sw" style="width:26px;height:16px"></span>no</span><span></span></div>
+                  </div>
+                  <div class="form-grid" style="margin-top:10px">
+                    <div class="field"><label>If a path is missing</label><div class="select">Continue · log a warning <svg class="i"><use href="#i-chev"/></svg></div></div>
+                    <div class="field"><label>If the hook fails</label><div class="select">Stop the request <svg class="i"><use href="#i-chev"/></svg></div></div>
+                  </div>
+                  <div class="editor-foot">
+                    <span class="hint">Writes to the active environment · Default env</span>
+                    <button class="btn danger sm"><svg class="i" style="width:12px;height:12px"><use href="#i-trash"/></svg>Delete</button>
+                    <button class="btn sm">Cancel</button>
+                    <button class="btn primary sm">Save hook</button>
+                  </div>
+                </div>
+
+                </div>
+
+              <div class="gh-group">
+                <div class="gh-head"><span class="phase post">After response</span><span class="hint">1 hook</span></div>
+                <div class="gh-card">
+                  <span class="drag">⋮⋮</span>
+                  <span class="hico extract">PATH</span>
+                  <div class="gh-body"><b>Capture rate limit</b><p>$.meta.rateLimit → rateLimit · continue on missing</p></div>
+                  <span class="sw on"></span>
+                  <button class="btn sm">Edit</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= SCRIPT EDITOR ================= -->
+      <div class="overlay" id="scriptOverlay">
+        <div class="script-modal">
+          <div class="sm-head">
+            <div class="traffic-lights" style="position:static"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+            <b>Edit hook</b><span class="sub">Sign request</span>
+            <div class="right">
+              <div class="seg" style="width:190px"><button class="on">Before request</button><button>After response</button></div>
+              <span class="sw on"></span>
+              <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-x"/></svg></button>
+            </div>
+          </div>
+          <div class="sm-body">
+            <aside class="api-ref">
+              <h4>Script API</h4>
+              <span class="api"><b>ym.env.get</b>(name)</span>
+              <span class="api"><b>ym.env.set</b>(name, value, opts?)</span>
+              <span class="api"><b>ym.env.unset</b>(name)</span>
+              <div class="div"></div>
+              <span class="api"><b>ym.request</b>.method</span>
+              <span class="api"><b>ym.request</b>.url</span>
+              <span class="api"><b>ym.request</b>.headers</span>
+              <span class="api"><b>ym.request</b>.body</span>
+              <div class="div"></div>
+              <span class="api"><b>ym.response</b>.status <em>· post</em></span>
+              <span class="api"><b>ym.response</b>.json() <em>· post</em></span>
+              <span class="api"><b>ym.console</b>.log / warn</span>
+              <div class="div"></div>
+              <p class="note">Runs in an isolated Web Worker. No filesystem or network access. 5 s timeout, async supported.</p>
+            </aside>
+            <div class="code-wrap">
+              <div class="code-head"><span class="dot"></span>JavaScript · pre-request<span class="right"><span>Ln 6, Col 24</span><span>Spaces: 2</span></span></div>
+              <pre class="code"><span class="c">// Runs before the request is sent. Mutations are visible to the</span>
+<span class="c">// main request and to later pre-request hooks.</span>
+<span class="k">const</span> trace = ym.env.get(<span class="s">"traceId"</span>)
+  ?? crypto.randomUUID();
+
+ym.env.<span class="f">set</span>(<span class="s">"traceId"</span>, trace);
+ym.request.headers.<span class="f">set</span>(<span class="s">"X-Trace"</span>, trace);
+ym.request.headers.<span class="f">set</span>(<span class="s">"X-Request-Id"</span>, crypto.randomUUID());
+
+ym.console.<span class="f">log</span>(<span class="s">"trace"</span>, trace);
+
+<span class="c">// Environment writes persist to the active environment.</span>
+<span class="c">// Return value is ignored; throw to fail the hook.</span>
+</pre>
+            </div>
+          </div>
+          <div class="sm-foot">
+            <span class="hint"><svg class="i" style="width:13px;height:13px"><use href="#i-info"/></svg>Changes apply from the next send.</span>
+            <button class="btn sm">Delete</button>
+            <button class="btn sm">Cancel</button>
+            <button class="btn primary sm">Save hook</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="switcher">
+  <button data-screen="request" class="on">Request hooks</button>
+  <button data-screen="global">Global hooks</button>
+  <button data-screen="script">Script editor</button>
+  <button data-screen="log">Run log</button>
+  <div class="sep"></div>
+  <button class="theme" id="themeBtn" title="Toggle appearance">◐</button>
+</div>
+
+<script>
+  const app = document.getElementById('app');
+  const requestView = document.getElementById('requestView');
+  const logView = document.getElementById('logView');
+  const globalOverlay = document.getElementById('globalOverlay');
+  const scriptOverlay = document.getElementById('scriptOverlay');
+  const buttons = [...document.querySelectorAll('.switcher [data-screen]')];
+
+  function setScreen(name) {
+    const config = {
+      request: { req: true, log: false, global: false, script: false },
+      global: { req: true, log: false, global: true, script: false },
+      script: { req: true, log: false, global: false, script: true },
+      log: { req: false, log: true, global: false, script: false },
+    }[name];
+    requestView.classList.toggle('on', config.req);
+    logView.classList.toggle('on', config.log);
+    globalOverlay.classList.toggle('on', config.global);
+    scriptOverlay.classList.toggle('on', config.script);
+    buttons.forEach((b) => b.classList.toggle('on', b.dataset.screen === name));
+    history.replaceState(null, '', '#' + name);
+  }
+
+  buttons.forEach((b) => b.addEventListener('click', () => setScreen(b.dataset.screen)));
+
+  document.getElementById('themeBtn').addEventListener('click', () => {
+    app.classList.toggle('light');
+  });
+
+  // Checking a global hook adds it to the request hook list, in run order.
+  const hookCount = document.getElementById('hookCount');
+  function updateHookCount() {
+    const cards = document.querySelectorAll('#requestView .hook-list .hook-card:not(.hidden)');
+    if (hookCount) hookCount.textContent = String(cards.length);
+  }
+  document.querySelectorAll('.inherit-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      const check = row.querySelector('.check');
+      const on = !check.classList.contains('on');
+      check.classList.toggle('on', on);
+      row.classList.toggle('off', !on);
+      const id = row.dataset.global;
+      if (id) {
+        document.querySelectorAll('[data-global-hook="' + id + '"]').forEach((card) => {
+          card.classList.toggle('hidden', !on);
+        });
+      }
+      updateHookCount();
+    });
+  });
+  updateHookCount();
+
+  // Run must be chosen before Type; available types depend on the phase.
+  const editorRun = document.getElementById('editorRun');
+  if (editorRun) {
+    editorRun.querySelectorAll('button').forEach((button) => {
+      button.addEventListener('click', () => {
+        editorRun.querySelectorAll('button').forEach((item) => item.classList.toggle('on', item === button));
+        const post = button.dataset.run === 'post';
+        const hint = document.getElementById('typeHint');
+        if (hint) {
+          hint.textContent = post
+            ? 'Available after response: Script · Run request · Extract'
+            : 'Available before request: Script · Run request';
+        }
+      });
+    });
+  }
+
+  // Lightweight switch toggles for the prototype.
+  document.querySelectorAll('.sw').forEach((sw) => {
+    sw.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sw.classList.toggle('on');
+    });
+  });
+
+  // Fit the 1440x900 window into the viewport.
+  function fit() {
+    const desktop = document.getElementById('desktop');
+    const scale = Math.min(1, (window.innerWidth - 24) / 1440, (window.innerHeight - 70) / 900);
+    desktop.style.transform = 'scale(' + Math.max(0.5, scale) + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  const initial = location.hash.replace('#', '');
+  setScreen(['request', 'global', 'script', 'log'].includes(initial) ? initial : 'request');
+</script>
+</body>
+</html>

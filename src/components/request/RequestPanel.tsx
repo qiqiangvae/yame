@@ -27,9 +27,10 @@ import { KeyValueTable } from './KeyValueTable';
 import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
 import { REQUEST_NAME_FOCUS_EVENT } from './events';
+import { HooksPanel } from '../hooks/HooksPanel';
 import { useT, type MessageKey } from '../../i18n';
 
-type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs';
+type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks';
 
 const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
   { id: 'none', labelKey: 'request.bodyTypes.none' },
@@ -74,6 +75,7 @@ export function RequestPanel() {
   const askConfirm = useApp((state) => state.askConfirm);
   const newRequest = useApp((state) => state.newRequest);
   const toast = useApp((state) => state.toast);
+  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
@@ -186,12 +188,18 @@ export function RequestPanel() {
     onSelect: () => patch({ auth: { ...request.auth, type: item.id } }),
   }));
 
+  const globalHooks = data?.hooks ?? [];
+  const disabledGlobalHooks = new Set(request.disabledGlobalHookIds ?? []);
+  const inheritedCount = globalHooks.filter((hook) => !disabledGlobalHooks.has(hook.id)).length;
+  const hooksCount = (request.hooks ?? []).length + inheritedCount;
+
   const tabs: { id: EditorTab; label: string; count?: number; dot?: boolean }[] = [
     { id: 'params', label: t('request.tab.params'), count: paramsCount },
     { id: 'headers', label: t('request.tab.headers'), count: headersCount },
     { id: 'body', label: t('request.tab.body'), dot: request.body.type !== 'none' },
     { id: 'auth', label: t('request.tab.auth'), dot: request.auth.type !== 'none' },
     { id: 'docs', label: t('request.tab.docs') },
+    { id: 'hooks', label: t('request.tab.hooks'), count: hooksCount },
   ];
 
   return (
@@ -481,6 +489,17 @@ export function RequestPanel() {
             placeholder={t('request.docsPlaceholder')}
             aria-label={t('request.docsAria')}
             spellCheck
+          />
+        ) : null}
+
+        {editorTab === 'hooks' && data ? (
+          <HooksPanel
+            request={request}
+            globalHooks={globalHooks}
+            tree={data.tree}
+            workspaceName={data.workspace.name}
+            onPatch={patch}
+            onOpenWorkspaceHooks={() => openWorkspaceSettings('hooks')}
           />
         ) : null}
       </div>
