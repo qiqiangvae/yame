@@ -32,25 +32,26 @@ import type {
 import { EmptyState, IconButton, Spinner, Switch } from '../ui';
 import {
   formatDate,
-  plural,
   revealPath,
   shortHash,
   useOverlayFocus,
   type SaveState,
 } from './shared';
+import { useT, type MessageKey } from '../../i18n';
 
 const NAV_ITEMS: {
   id: WorkspaceSettingsSection;
-  label: string;
+  labelKey: MessageKey;
   icon: typeof SlidersHorizontal;
 }[] = [
-  { id: 'general', label: 'General', icon: SlidersHorizontal },
-  { id: 'environments', label: 'Environments', icon: Droplet },
-  { id: 'git', label: 'Version control', icon: GitBranch },
-  { id: 'danger', label: 'Danger zone', icon: Trash },
+  { id: 'general', labelKey: 'wsettings.nav.general', icon: SlidersHorizontal },
+  { id: 'environments', labelKey: 'wsettings.nav.environments', icon: Droplet },
+  { id: 'git', labelKey: 'wsettings.nav.git', icon: GitBranch },
+  { id: 'danger', labelKey: 'wsettings.nav.danger', icon: Trash },
 ];
 
 export function WorkspaceSettings() {
+  const t = useT();
   const open = useApp((state) => state.overlays.workspaceSettings);
   const section = useApp((state) => state.overlays.workspaceSettingsSection);
   const setSection = useApp((state) => state.setWorkspaceSettingsSection);
@@ -87,7 +88,7 @@ export function WorkspaceSettings() {
         className="project-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={`${workspace.name} workspace settings`}
+        aria-label={t('wsettings.aria', { name: workspace.name })}
         tabIndex={-1}
       >
         <header className="project-head">
@@ -97,17 +98,17 @@ export function WorkspaceSettings() {
           <div className="project-head-text">
             <h1>{workspace.name}</h1>
             <p>
-              Workspace settings · <b>{workspacePath}</b>
+              {t('wsettings.subtitle')} · <b>{workspacePath}</b>
             </p>
           </div>
           <div className="project-head-right">
             <span className="project-local-pill">
               <i />
-              Local
+              {t('wsettings.local')}
             </span>
             <IconButton
               className="project-close"
-              label="Close workspace settings"
+              label={t('wsettings.close')}
               icon={<X size={14} />}
               onClick={closeWorkspaceSettings}
             />
@@ -115,7 +116,7 @@ export function WorkspaceSettings() {
         </header>
 
         <div className="project-body">
-          <nav className="project-nav" aria-label="Workspace settings sections">
+          <nav className="project-nav" aria-label={t('wsettings.sections')}>
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const danger = item.id === 'danger';
@@ -128,7 +129,7 @@ export function WorkspaceSettings() {
                   onClick={() => setSection(item.id)}
                 >
                   <Icon size={14} />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                   {item.id === 'environments' ? (
                     <span className="project-nav-count">{environmentCount}</span>
                   ) : null}
@@ -136,10 +137,10 @@ export function WorkspaceSettings() {
               );
             })}
             <div className="project-nav-foot">
-              {requestCount} {plural(requestCount, 'request')} · {collectionCount}{' '}
-              {plural(collectionCount, 'collection')}
+              {t('common.requestsCount', { count: requestCount })} ·{' '}
+              {t('common.collectionsCount', { count: collectionCount })}
               <br />
-              Created {formatDate(workspace.createdAt)}
+              {t('wsettings.created', { date: formatDate(workspace.createdAt) })}
             </div>
           </nav>
 
@@ -167,23 +168,23 @@ export function WorkspaceSettings() {
           {saveState === 'saved' ? (
             <span className="project-foot-ok">
               <Check size={11} />
-              All changes saved
+              {t('wsettings.footer.saved')}
             </span>
           ) : saveState === 'saving' ? (
             <span className="project-foot-saving">
               <Spinner size={10} />
-              Saving changes…
+              {t('wsettings.footer.saving')}
             </span>
           ) : (
             <span className="project-foot-saving">
               <i className="project-foot-dot" />
-              Unsaved changes
+              {t('wsettings.footer.unsaved')}
             </span>
           )}
           <span className="project-foot-sep">·</span>
-          <span>Plain YAML · ready for Git</span>
+          <span>{t('wsettings.footer.yaml')}</span>
           <button type="button" className="project-done" onClick={closeWorkspaceSettings}>
-            Done
+            {t('wsettings.done')}
           </button>
         </footer>
       </div>
@@ -203,6 +204,7 @@ function WorkspaceGeneralSection({
   data: WorkspaceData;
   reportSave: (state: SaveState) => void;
 }) {
+  const t = useT();
   const workspace = data.workspace;
   const root = useApp((state) => state.root);
   const renameWorkspace = useApp((state) => state.renameWorkspace);
@@ -232,11 +234,11 @@ function WorkspaceGeneralSection({
 
   return (
     <div className="project-section-view">
-      <h2>General</h2>
-      <p className="project-desc">Identity and defaults for this workspace.</p>
+      <h2>{t('wsettings.general.title')}</h2>
+      <p className="project-desc">{t('wsettings.general.desc')}</p>
 
       <div className="project-field">
-        <label htmlFor="workspace-name">Workspace name</label>
+        <label htmlFor="workspace-name">{t('wsettings.general.name')}</label>
         <input
           id="workspace-name"
           className="project-input"
@@ -249,43 +251,41 @@ function WorkspaceGeneralSection({
           spellCheck={false}
           autoComplete="off"
         />
-        <span className="project-field-hint">
-          Renames the folder on disk. Tabs stay exactly where they are.
-        </span>
+        <span className="project-field-hint">{t('wsettings.general.nameHint')}</span>
       </div>
 
       <div className="project-field">
-        <label>Data path</label>
+        <label>{t('wsettings.general.dataPath')}</label>
         <div className="project-path-card">
           <FolderOpen size={14} />
           <code title={dataPath}>{dataPath}</code>
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => void revealPath(dataPath, 'workspace folder')}
+            onClick={() => void revealPath(dataPath, t('wsettings.general.revealFolder'))}
           >
-            Reveal
+            {t('wsettings.general.reveal')}
           </button>
         </div>
       </div>
 
       <div className="project-stats">
         <div className="project-stat">
-          <span>Requests</span>
+          <span>{t('wsettings.general.requests')}</span>
           <b>{requestCount}</b>
         </div>
         <div className="project-stat">
-          <span>Collections</span>
+          <span>{t('wsettings.general.collections')}</span>
           <b>{collectionCount}</b>
         </div>
         <div className="project-stat">
-          <span>Environments</span>
+          <span>{t('wsettings.general.environments')}</span>
           <b>{data.environments.length}</b>
         </div>
       </div>
 
       <div className="project-field">
-        <label htmlFor="workspace-active-env">Active environment</label>
+        <label htmlFor="workspace-active-env">{t('wsettings.general.activeEnv')}</label>
         <div className="project-select-wrap">
           <select
             id="workspace-active-env"
@@ -298,7 +298,7 @@ function WorkspaceGeneralSection({
               );
             }}
           >
-            <option value="">No environment</option>
+            <option value="">{t('wsettings.general.noEnv')}</option>
             {data.environments.map((environment) => (
               <option key={environment.id} value={environment.id}>
                 {environment.name}
@@ -308,12 +308,13 @@ function WorkspaceGeneralSection({
           <ChevronDown size={12} aria-hidden="true" />
         </div>
         <span className="project-field-hint">
-          Used whenever Yame resolves <code>{'{{variable}}'}</code> placeholders.
+          {t('wsettings.general.activeEnvHintPre')} <code>{'{{variable}}'}</code>{' '}
+          {t('wsettings.general.activeEnvHintPost')}
         </span>
       </div>
 
       <div className="project-field">
-        <label>Created</label>
+        <label>{t('wsettings.general.created')}</label>
         <div className="project-readonly">{formatDate(workspace.createdAt)}</div>
       </div>
     </div>
@@ -347,10 +348,10 @@ function fromEnvironment(environment: Environment): EnvDraft {
   };
 }
 
-function emptyDraft(): EnvDraft {
+function emptyDraft(name: string): EnvDraft {
   return {
     key: `draft-${crypto.randomUUID()}`,
-    name: 'New environment',
+    name,
     rows: [],
   };
 }
@@ -366,6 +367,7 @@ function EnvironmentsSection({
   data: WorkspaceData;
   reportSave: (state: SaveState) => void;
 }) {
+  const t = useT();
   const root = useApp((state) => state.root);
   const activeTabId = useApp((state) => state.activeTabId);
   const revealedSecrets = useApp((state) => state.revealedSecrets);
@@ -404,7 +406,7 @@ function EnvironmentsSection({
     const revision = revisionRef.current;
     const payload: EnvironmentInput = {
       id: current.id,
-      name: current.name.trim() || 'Untitled environment',
+      name: current.name.trim() || t('wsettings.env.untitled'),
       variables: variablesOf(current.rows),
       makeActive: !current.id && activateOnCreateRef.current,
     };
@@ -531,7 +533,7 @@ function EnvironmentsSection({
 
   const createEnvironment = async () => {
     await flush();
-    const next = emptyDraft();
+    const next = emptyDraft(t('wsettings.env.new'));
     draftRef.current = next;
     setDraft(next);
     setSelectedKey(next.key);
@@ -558,11 +560,15 @@ function EnvironmentsSection({
     const environmentId = latest.id;
     const isActive = data.workspace.activeEnvironmentId === environmentId;
     const confirmed = await askConfirm({
-      title: 'Delete environment?',
+      title: t('wsettings.env.deleteTitle'),
       message: isActive
-        ? `“${latest.name || 'Untitled environment'}” is the active environment. Yame will switch to another one. Its variables will be removed permanently.`
-        : `“${latest.name || 'Untitled environment'}” and all of its variables will be removed permanently.`,
-      confirmLabel: 'Delete environment',
+        ? t('wsettings.env.deleteActive', {
+            name: latest.name || t('wsettings.env.untitled'),
+          })
+        : t('wsettings.env.deleteMessage', {
+            name: latest.name || t('wsettings.env.untitled'),
+          }),
+      confirmLabel: t('wsettings.env.deleteConfirm'),
       danger: true,
     });
     if (!confirmed) return;
@@ -632,7 +638,7 @@ function EnvironmentsSection({
     draft && draft.id && draft.id === data.workspace.activeEnvironmentId
       ? {
           id: draft.id,
-          name: draft.name || 'Untitled environment',
+          name: draft.name || t('wsettings.env.untitled'),
           order: storedEnvironment?.order ?? 0,
           variables: variablesOf(draft.rows),
           relPath: storedEnvironment?.relPath ?? '',
@@ -653,9 +659,10 @@ function EnvironmentsSection({
 
   return (
     <div className="project-section-view">
-      <h2>Environments</h2>
+      <h2>{t('wsettings.env.title')}</h2>
       <p className="project-desc">
-        Variables are substituted wherever you type <code>{'{{name}}'}</code>.
+        {t('wsettings.env.descPre')} <code>{'{{name}}'}</code>
+        {t('wsettings.env.descPost')}
       </p>
 
       <div className="project-env-top">
@@ -668,31 +675,31 @@ function EnvironmentsSection({
           >
             <span className="project-env-tab-name">{environment.name}</span>
             <span className="project-env-tab-count">
-              {environment.variables.length} {plural(environment.variables.length, 'var')}
+              {t('common.vars', { count: environment.variables.length })}
             </span>
           </button>
         ))}
         {unsavedDraft ? (
           <button type="button" className="project-env-tab on" aria-current="true">
             <span className="project-env-tab-name">
-              {unsavedDraft.name.trim() || 'New environment'}
+              {unsavedDraft.name.trim() || t('wsettings.env.new')}
             </span>
             <span className="project-env-tab-count">
-              {unsavedDraft.rows.length} {plural(unsavedDraft.rows.length, 'var')}
+              {t('common.vars', { count: unsavedDraft.rows.length })}
             </span>
           </button>
         ) : null}
         <button
           type="button"
           className="project-env-tab project-env-tab-add"
-          aria-label="New environment"
-          title="New environment"
+          aria-label={t('wsettings.env.new')}
+          title={t('wsettings.env.new')}
           onClick={() => void createEnvironment()}
         >
           <Plus size={13} />
         </button>
         <button type="button" className="project-new-env" onClick={() => void createEnvironment()}>
-          New environment
+          {t('wsettings.env.new')}
         </button>
       </div>
 
@@ -710,14 +717,14 @@ function EnvironmentsSection({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur();
                 }}
-                aria-label="Environment name"
+                aria-label={t('wsettings.env.nameAria')}
                 spellCheck={false}
                 autoComplete="off"
               />
               {draft.id && data.workspace.activeEnvironmentId === draft.id ? (
                 <span className="project-active-pill">
                   <i />
-                  Active
+                  {t('wsettings.env.active')}
                 </span>
               ) : null}
               <div className="project-env-head-right">
@@ -727,15 +734,15 @@ function EnvironmentsSection({
                     className="project-env-activate"
                     onClick={() => void activateDraft()}
                   >
-                    Set active
+                    {t('wsettings.env.setActive')}
                   </button>
                 ) : null}
                 <span className="project-env-path" title={storedEnvironment?.relPath}>
-                  {storedEnvironment?.relPath || 'Not saved yet'}
+                  {storedEnvironment?.relPath || t('wsettings.env.notSaved')}
                 </span>
                 <IconButton
                   size="sm"
-                  label="Delete environment"
+                  label={t('wsettings.env.delete')}
                   icon={<Trash size={13} />}
                   onClick={() => void removeEnvironment()}
                 />
@@ -743,10 +750,10 @@ function EnvironmentsSection({
             </div>
 
             <div className="project-env-hrow">
-              <span>Variable</span>
-              <span>Value</span>
-              <span className="project-env-center">Secret</span>
-              <span className="project-env-center">On</span>
+              <span>{t('wsettings.env.variable')}</span>
+              <span>{t('wsettings.env.value')}</span>
+              <span className="project-env-center">{t('wsettings.env.secret')}</span>
+              <span className="project-env-center">{t('wsettings.env.on')}</span>
               <span aria-hidden="true" />
             </div>
 
@@ -759,8 +766,8 @@ function EnvironmentsSection({
                     className="project-env-input"
                     value={row.key}
                     onChange={(event) => updateRow(row.uid, { key: event.target.value })}
-                    placeholder="variable"
-                    aria-label="Variable name"
+                    placeholder={t('wsettings.env.variablePlaceholder')}
+                    aria-label={t('wsettings.env.variableAria')}
                     spellCheck={false}
                     autoComplete="off"
                   />
@@ -770,8 +777,10 @@ function EnvironmentsSection({
                       type={row.secret && !revealed ? 'password' : 'text'}
                       value={row.value}
                       onChange={(event) => updateRow(row.uid, { value: event.target.value })}
-                      placeholder="value"
-                      aria-label={`Value for ${row.key || 'variable'}`}
+                      placeholder={t('wsettings.env.valuePlaceholder')}
+                      aria-label={t('wsettings.env.valueAria', {
+                        name: row.key || t('common.variable'),
+                      })}
                       spellCheck={false}
                       autoComplete="off"
                     />
@@ -779,8 +788,8 @@ function EnvironmentsSection({
                       <button
                         type="button"
                         className="project-eye-btn"
-                        aria-label={revealed ? 'Hide secret value' : 'Reveal secret value'}
-                        title={revealed ? 'Hide secret value' : 'Reveal secret value'}
+                        aria-label={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
+                        title={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
                         onClick={() =>
                           toggleSecretVisibility(
                             draft.id ?? draft.key,
@@ -798,10 +807,14 @@ function EnvironmentsSection({
                       className={`project-secret-btn ${row.secret ? 'on' : ''}`}
                       aria-label={
                         row.secret
-                          ? `Mark ${row.key || 'variable'} as not secret`
-                          : `Mark ${row.key || 'variable'} as secret`
+                          ? t('wsettings.env.markNotSecret', {
+                              name: row.key || t('common.variable'),
+                            })
+                          : t('wsettings.env.markSecret', {
+                              name: row.key || t('common.variable'),
+                            })
                       }
-                      title={row.secret ? 'Secret value' : 'Mark as secret'}
+                      title={row.secret ? t('wsettings.env.secretValue') : t('wsettings.env.markAsSecret')}
                       onClick={() => updateRow(row.uid, { secret: !row.secret })}
                     >
                       {row.secret ? <Lock size={11} /> : '—'}
@@ -812,14 +825,16 @@ function EnvironmentsSection({
                       small
                       checked={row.enabled}
                       onChange={(enabled) => updateRow(row.uid, { enabled })}
-                      label={`Enable ${row.key || 'variable'}`}
+                      label={t('wsettings.env.enable', { name: row.key || t('common.variable') })}
                     />
                   </div>
                   <button
                     type="button"
                     className="project-row-delete"
-                    aria-label={`Delete ${row.key || 'variable'}`}
-                    title="Delete variable"
+                    aria-label={t('wsettings.env.deleteVarAria', {
+                      name: row.key || t('common.variable'),
+                    })}
+                    title={t('wsettings.env.deleteVarTitle')}
                     onClick={() => removeRow(row.uid)}
                   >
                     <Trash size={12} />
@@ -830,19 +845,21 @@ function EnvironmentsSection({
 
             <button type="button" className="project-add-var" onClick={addRow}>
               <Plus size={11} />
-              Add variable
+              {t('wsettings.env.addVariable')}
             </button>
           </div>
 
           <div className="project-callout">
             <Lock size={12} />
-            Secret values are masked in the interface and excluded from Git.
+            {t('wsettings.env.masked')}
           </div>
 
           <div className="project-preview">
             <div className="project-preview-head">
               <Globe size={11} />
-              Resolved with {previewEnvironment?.name ?? 'no environment'}
+              {t('wsettings.env.resolved', {
+                name: previewEnvironment?.name ?? t('wsettings.env.noEnvLower'),
+              })}
             </div>
             <div className="project-preview-url">
               {tokenPrefix ? <span className="project-preview-path">{tokenPrefix}</span> : null}
@@ -863,19 +880,25 @@ function EnvironmentsSection({
         <EmptyState
           compact
           icon={<Globe size={18} />}
-          title="No environments yet"
-          description="Environments hold variables like base URLs and tokens. Create one to use {{placeholders}} in requests."
+          title={t('wsettings.env.empty.title')}
+          description={t('wsettings.env.empty.desc')}
           action={
             <button type="button" className="btn btn-primary" onClick={() => void createEnvironment()}>
               <Plus size={12} />
-              Create environment
+              {t('wsettings.env.create')}
             </button>
           }
         />
       )}
 
       <p className="project-env-footnote">
-        Environment files live under <code>{root ? `${root}/workspaces/${data.workspace.slug}` : 'your workspace'}</code>.
+        {t('wsettings.env.footnotePre')}{' '}
+        <code>
+          {root
+            ? `${root}/workspaces/${data.workspace.slug}`
+            : t('wsettings.env.yourWorkspace')}
+        </code>
+        {t('wsettings.env.footnotePost')}
       </p>
     </div>
   );
@@ -896,6 +919,7 @@ function changeTone(status: string): string {
 }
 
 function VersionControlSection() {
+  const t = useT();
   const root = useApp((state) => state.root);
   const gitStatus = useApp((state) => state.gitStatus);
   const gitLog = useApp((state) => state.gitLog);
@@ -933,23 +957,21 @@ function VersionControlSection() {
     <div className="project-section-view">
       <div className="project-section-head">
         <div>
-          <h2>Version control</h2>
-          <p className="project-desc">
-            Your data is plain YAML in a local Git repository. Nothing leaves this Mac.
-          </p>
+          <h2>{t('wsettings.vc.title')}</h2>
+          <p className="project-desc">{t('wsettings.vc.desc')}</p>
         </div>
         <div className="project-inline-actions">
           <button type="button" className="btn btn-ghost" onClick={() => void onRefresh()}>
             <RefreshCw size={12} className={busy ? 'project-spin' : undefined} />
-            Refresh
+            {t('common.refresh')}
           </button>
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => void revealPath(root, 'data folder')}
+            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
           >
             <FolderOpen size={12} />
-            Open data folder
+            {t('wsettings.vc.openFolder')}
           </button>
         </div>
       </div>
@@ -958,18 +980,16 @@ function VersionControlSection() {
         <div className="project-notice">
           <Info size={14} />
           <div>
-            <b>Git is not available</b>
-            <span>
-              Install Git to track history. Yame keeps saving your data to disk either way.
-            </span>
+            <b>{t('wsettings.vc.gitUnavailable')}</b>
+            <span>{t('wsettings.vc.installGit')}</span>
           </div>
         </div>
       ) : !initialized ? (
         <div className="project-notice">
           <GitBranch size={14} />
           <div>
-            <b>No repository yet</b>
-            <span>Yame initializes a local repository the next time it writes data.</span>
+            <b>{t('wsettings.vc.noRepo')}</b>
+            <span>{t('wsettings.vc.noRepoDesc')}</span>
           </div>
         </div>
       ) : null}
@@ -983,9 +1003,9 @@ function VersionControlSection() {
           <i />
           {gitStatus
             ? clean
-              ? 'Clean'
-              : `${changes.length} ${plural(changes.length, 'change')}`
-            : 'Checking…'}
+              ? t('wsettings.vc.clean')
+              : t('common.changes', { count: changes.length })
+            : t('wsettings.vc.checking')}
         </span>
         {gitStatus && (gitStatus.ahead > 0 || gitStatus.behind > 0) ? (
           <span className="project-status-chip neutral">
@@ -1004,19 +1024,19 @@ function VersionControlSection() {
 
       <div className="project-row">
         <div className="project-row-text">
-          <b>Auto-commit</b>
-          <span>Commit automatically a couple of seconds after each save.</span>
+          <b>{t('wsettings.vc.autoCommit')}</b>
+          <span>{t('wsettings.vc.autoCommitDesc')}</span>
         </div>
         <Switch
           checked={autoCommit}
           onChange={(value) => patchConfig({ git: { autoCommit: value } })}
-          label="Auto-commit changes"
+          label={t('wsettings.vc.autoCommitLabel')}
         />
       </div>
 
       <div className="project-card">
         <div className="project-card-head">
-          <span>Changes</span>
+          <span>{t('wsettings.vc.changesTitle')}</span>
           <span className="project-card-count">{changes.length}</span>
         </div>
         {changes.length ? (
@@ -1028,13 +1048,15 @@ function VersionControlSection() {
               <span className="project-change-path" title={change.path}>
                 {change.path}
               </span>
-              {change.staged ? <span className="project-change-staged">staged</span> : null}
+              {change.staged ? (
+                <span className="project-change-staged">{t('wsettings.vc.staged')}</span>
+              ) : null}
             </div>
           ))
         ) : (
           <div className="project-empty-row">
             <Check size={12} />
-            Working tree clean
+            {t('wsettings.vc.cleanTree')}
           </div>
         )}
       </div>
@@ -1050,8 +1072,8 @@ function VersionControlSection() {
           className="project-input"
           value={message}
           onChange={(event) => setMessage(event.target.value)}
-          placeholder="Commit message"
-          aria-label="Commit message"
+          placeholder={t('wsettings.vc.commitPlaceholder')}
+          aria-label={t('wsettings.vc.commitAria')}
           disabled={!available || !initialized}
           spellCheck={false}
           autoComplete="off"
@@ -1061,13 +1083,13 @@ function VersionControlSection() {
           className="btn btn-primary"
           disabled={!available || !initialized || !message.trim() || busy}
         >
-          Commit changes
+          {t('wsettings.vc.commitButton')}
         </button>
       </form>
 
       <div className="project-card">
         <div className="project-card-head">
-          <span>Recent commits</span>
+          <span>{t('wsettings.vc.recent')}</span>
           <span className="project-card-count">{commits.length}</span>
         </div>
         {commits.length ? (
@@ -1086,14 +1108,14 @@ function VersionControlSection() {
         ) : (
           <div className="project-empty-row">
             <GitCommitHorizontal size={12} />
-            No commits yet
+            {t('wsettings.vc.noCommits')}
           </div>
         )}
       </div>
 
       <div className="project-callout">
         <Lock size={12} />
-        Secret environments are ignored by Git through <code>.gitignore</code>.
+        {t('wsettings.vc.secretsIgnored')} <code>.gitignore</code>.
       </div>
     </div>
   );
@@ -1112,6 +1134,7 @@ function DangerZoneSection({
   workspacesCount: number;
   onClose: () => void;
 }) {
+  const t = useT();
   const deleteWorkspace = useApp((state) => state.deleteWorkspace);
   const askConfirm = useApp((state) => state.askConfirm);
   const [deleting, setDeleting] = useState(false);
@@ -1120,9 +1143,9 @@ function DangerZoneSection({
   const remove = async () => {
     if (isLast || deleting) return;
     const confirmed = await askConfirm({
-      title: 'Delete workspace?',
-      message: `This permanently removes “${data.workspace.name}”, including its collections, requests, environments and history. This cannot be undone.`,
-      confirmLabel: 'Delete workspace',
+      title: t('wsettings.danger.confirmTitle'),
+      message: t('wsettings.danger.confirmMessage', { name: data.workspace.name }),
+      confirmLabel: t('wsettings.danger.confirmLabel'),
       danger: true,
       requireText: data.workspace.name,
     });
@@ -1138,15 +1161,16 @@ function DangerZoneSection({
 
   return (
     <div className="project-section-view">
-      <h2>Danger zone</h2>
-      <p className="project-desc">Irreversible actions. Take a breath first.</p>
+      <h2>{t('wsettings.danger.title')}</h2>
+      <p className="project-desc">{t('wsettings.danger.desc')}</p>
 
       <div className="project-danger-card">
         <div>
-          <h3>Delete this workspace</h3>
+          <h3>{t('wsettings.danger.deleteTitle')}</h3>
           <p>
-            Removes <strong>{data.workspace.name}</strong> and every file under its folder. Yame
-            switches to another workspace automatically.
+            {t('wsettings.danger.deleteDescPre')}{' '}
+            <strong>{data.workspace.name}</strong>{' '}
+            {t('wsettings.danger.deleteDescPost')}
           </p>
         </div>
         <button
@@ -1156,20 +1180,16 @@ function DangerZoneSection({
           onClick={() => void remove()}
         >
           <Trash size={13} />
-          {deleting ? 'Deleting…' : 'Delete workspace'}
+          {deleting ? t('wsettings.danger.deleting') : t('wsettings.danger.delete')}
         </button>
         {isLast ? (
-          <p className="project-danger-note">
-            This is your only workspace. Create another one before deleting this.
-          </p>
+          <p className="project-danger-note">{t('wsettings.danger.lastNote')}</p>
         ) : null}
       </div>
 
       <div className="project-notice subtle">
         <Info size={13} />
-        <span>
-          Typing the workspace name is required to confirm. Removed data cannot be recovered.
-        </span>
+        <span>{t('wsettings.danger.confirmNote')}</span>
       </div>
     </div>
   );

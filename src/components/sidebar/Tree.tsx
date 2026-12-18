@@ -29,6 +29,7 @@ import { countRequests, findNode, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, IconButton, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
+import { useT } from '../../i18n';
 
 type ContainerNode = CollectionNode | FolderNode;
 
@@ -91,6 +92,7 @@ function InlineNameInput({
   onCommit: (name: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState(initial);
   const finishedRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -116,7 +118,7 @@ function InlineNameInput({
       ref={inputRef}
       className="tree-rename"
       value={value}
-      aria-label="Rename item"
+      aria-label={t('tree.renameAria')}
       spellCheck={false}
       onChange={(event) => setValue(event.target.value)}
       onClick={(event) => event.stopPropagation()}
@@ -139,6 +141,7 @@ function InlineNameInput({
 }
 
 export function Tree({ active = true }: { active?: boolean }) {
+  const t = useT();
   const data = useApp((state) => state.data);
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
@@ -266,11 +269,14 @@ export function Tree({ active = true }: { active?: boolean }) {
   const removeNode = async (node: TreeNode) => {
     const isRequest = node.type === 'request';
     const ok = await askConfirm({
-      title: isRequest ? `Delete “${node.name}”?` : `Delete ${node.type} “${node.name}”?`,
-      message: isRequest
-        ? 'This permanently deletes the request.'
-        : 'Everything inside it will also be permanently deleted.',
-      confirmLabel: 'Delete',
+      title: isRequest
+        ? t('tree.deleteRequestTitle', { name: node.name })
+        : t('tree.deleteNodeTitle', {
+            name: node.name,
+            type: node.type === 'folder' ? t('common.folder') : t('common.collection'),
+          }),
+      message: isRequest ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
+      confirmLabel: t('common.delete'),
       danger: true,
     });
     if (!ok) return;
@@ -283,14 +289,14 @@ export function Tree({ active = true }: { active?: boolean }) {
       return [
         {
           id: 'rename',
-          label: 'Rename',
+          label: t('tree.rename'),
           icon: <Pencil size={14} />,
           hint: 'F2',
           onSelect: () => startRename(node),
         },
         {
           id: 'delete',
-          label: 'Delete',
+          label: t('tree.delete'),
           icon: <Trash2 size={14} />,
           danger: true,
           separator: true,
@@ -301,19 +307,19 @@ export function Tree({ active = true }: { active?: boolean }) {
     return [
       {
         id: 'new-request',
-        label: 'New request',
+        label: t('tree.newRequest'),
         icon: <FilePlus2 size={14} />,
         onSelect: () => void beginCreate(node.id, 'request'),
       },
       {
         id: 'new-folder',
-        label: 'New folder',
+        label: t('tree.newFolder'),
         icon: <FolderPlus size={14} />,
         onSelect: () => void beginCreate(node.id, 'folder'),
       },
       {
         id: 'rename',
-        label: 'Rename',
+        label: t('tree.rename'),
         icon: <Pencil size={14} />,
         hint: 'F2',
         separator: true,
@@ -321,7 +327,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       },
       {
         id: 'delete',
-        label: 'Delete',
+        label: t('tree.delete'),
         icon: <Trash2 size={14} />,
         danger: true,
         onSelect: () => void removeNode(node),
@@ -478,8 +484,8 @@ export function Tree({ active = true }: { active?: boolean }) {
     <button
       type="button"
       className="tree-more"
-      aria-label={`Actions for ${node.name}`}
-      title="More actions"
+      aria-label={t('tree.actionsFor', { name: node.name })}
+      title={t('tree.moreActions')}
       draggable={false}
       onClick={(event) => openMoreMenu(event, node)}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -573,7 +579,7 @@ export function Tree({ active = true }: { active?: boolean }) {
               className="tree-hint"
               style={{ '--depth': depth + 1 } as CSSProperties}
             >
-              No requests yet
+              {t('tree.noRequests')}
             </div>
           )
         ) : null}
@@ -682,15 +688,15 @@ export function Tree({ active = true }: { active?: boolean }) {
     return (
       <EmptyState
         icon={<Inbox size={19} />}
-        title="No workspace open"
-        description="Create a workspace in the rail to start building requests."
+        title={t('tree.empty.noWorkspace')}
+        description={t('tree.empty.noWorkspaceDesc')}
         action={
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => setNewWorkspaceOpen(true)}
           >
-            New workspace
+            {t('tree.empty.newWorkspace')}
           </button>
         }
       />
@@ -701,15 +707,15 @@ export function Tree({ active = true }: { active?: boolean }) {
     return (
       <EmptyState
         icon={<Search size={18} />}
-        title="No matches"
-        description={`No requests match “${query}”.`}
+        title={t('tree.empty.noMatches')}
+        description={t('tree.empty.noMatchesDesc', { query })}
         action={
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => setSearchQuery('')}
           >
-            Clear search
+            {t('tree.empty.clearSearch')}
           </button>
         }
       />
@@ -720,15 +726,15 @@ export function Tree({ active = true }: { active?: boolean }) {
     return (
       <EmptyState
         icon={<FolderPlus size={19} />}
-        title="No collections yet"
-        description="Collections keep related requests together. Create one to get started."
+        title={t('tree.empty.noCollections')}
+        description={t('tree.empty.noCollectionsDesc')}
         action={
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => void beginCreate(null, 'collection')}
           >
-            New collection
+            {t('tree.empty.newCollection')}
           </button>
         }
       />
@@ -739,23 +745,23 @@ export function Tree({ active = true }: { active?: boolean }) {
     <>
       <div className="tree-scroll" ref={scrollRef}>
         {searchMode ? (
-          <div className="tree" role="tree" aria-label="Search results">
+          <div className="tree" role="tree" aria-label={t('tree.searchResults')}>
             <div className="tree-label">
-              <span>Results</span>
+              <span>{t('tree.results')}</span>
               <span className="tree-count">{searchHits.length}</span>
             </div>
             {searchHits.map(renderSearchRow)}
           </div>
         ) : (
-          <div className="tree" role="tree" aria-label="Collections">
+          <div className="tree" role="tree" aria-label={t('tree.collections')}>
             <div className="tree-label">
-              <span>Collections</span>
+              <span>{t('tree.collections')}</span>
               <span className="tree-count">{collections.length}</span>
               <IconButton
                 size="sm"
                 className="tree-label-add"
-                label="New collection"
-                title="New collection"
+                label={t('tree.empty.newCollection')}
+                title={t('tree.empty.newCollection')}
                 icon={<Plus size={12} />}
                 onClick={() => void beginCreate(null, 'collection')}
               />

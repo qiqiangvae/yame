@@ -38,6 +38,7 @@ import {
   timingSummary,
   type SaveExtension,
 } from './responseUtils';
+import { useT } from '../../i18n';
 
 type ResponseTab = 'body' | 'cookies' | 'timing';
 
@@ -50,6 +51,7 @@ export function ResponsePanel() {
 }
 
 function ResponseView({ tabId }: { tabId: string | null }) {
+  const t = useT();
   const responseState = useApp((state) =>
     tabId ? state.responses[tabId] : undefined,
   );
@@ -130,17 +132,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     : 0;
 
   let copyPayload: string | null = null;
-  let copyLabel = 'Copy response body';
-  let copyMessage = 'Response body copied';
+  let copyLabel = t('response.copyBody');
+  let copyMessage = t('response.bodyCopied');
   if (tab === 'body') {
     copyPayload = displayText;
   } else if (tab === 'cookies') {
-    copyLabel = 'Copy cookies';
-    copyMessage = 'Cookies copied';
+    copyLabel = t('response.copyCookies');
+    copyMessage = t('response.cookiesCopied');
     copyPayload = cookiesRaw || null;
   } else if (tab === 'timing' && response) {
-    copyLabel = 'Copy timing';
-    copyMessage = 'Timing copied';
+    copyLabel = t('response.copyTiming');
+    copyMessage = t('response.timingCopied');
     copyPayload = timingSummary(response);
   }
 
@@ -149,17 +151,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const saveExtension: SaveExtension = saveExtensionFor(response, jsonEligible);
   const filterName =
     saveExtension === 'json'
-      ? 'JSON'
+      ? t('response.saveFilter.json')
       : saveExtension === 'txt'
-        ? 'Text'
-        : 'Binary';
+        ? t('response.saveFilter.text')
+        : t('response.saveFilter.binary');
 
   const copyValue = async (text: string, message: string) => {
     try {
       await copyToClipboard(text);
       toast('success', message);
     } catch (error) {
-      toast('error', `Could not copy: ${String(error)}`);
+      toast('error', t('response.copyFailed', { error: String(error) }));
     }
   };
 
@@ -174,9 +176,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       });
       if (!path) return;
       await api.writeExportFile(path, contents, isBase64);
-      toast('success', 'Response saved');
+      toast('success', t('response.saved'));
     } catch (error) {
-      toast('error', `Could not save response: ${String(error)}`);
+      toast('error', t('response.saveFailed', { error: String(error) }));
     }
   };
 
@@ -200,11 +202,13 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       <section className="response-panel content-card">
         <EmptyState
           icon={<PanelBottom size={22} />}
-          title={request ? 'Send a request to see the response' : 'No request selected'}
+          title={
+            request ? t('response.empty.request') : t('response.empty.noRequest')
+          }
           description={
             request
-              ? 'Response status, body, headers, and timing will appear here.'
-              : 'Open or create a request to see its response here.'
+              ? t('response.empty.description')
+              : t('response.empty.noRequestDesc')
           }
           action={
             request ? (
@@ -212,14 +216,14 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 <div className="response-idle-target">
                   <MethodBadge method={request.method} size="xs" />
                   <span title={request.url || undefined}>
-                    {request.url || 'No URL yet'}
+                    {request.url || t('response.noUrl')}
                   </span>
                 </div>
                 <div className="response-idle-hint">
-                  <span>Press</span>
+                  <span>{t('response.press')}</span>
                   <Kbd>⌘</Kbd>
                   <Kbd>↵</Kbd>
-                  <span>to send</span>
+                  <span>{t('response.toSend')}</span>
                 </div>
               </div>
             ) : undefined
@@ -239,26 +243,26 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           ? statusClass(response.status)
           : 'neutral';
   const label = loading
-    ? 'Sending…'
+    ? t('response.sending')
     : status === 'error'
-      ? 'Error'
+      ? t('response.error')
       : status === 'cancelled'
-        ? 'Cancelled'
+        ? t('response.cancelled')
         : response
           ? statusLabel(response.status, response.statusText)
-          : 'Idle';
+          : t('response.idle');
   const errorKind =
     response?.error?.kind === 'timeout'
-      ? 'Timeout'
+      ? t('response.timeoutKind')
       : response?.error?.kind === 'invalid'
-        ? 'Invalid request'
-        : 'Network error';
+        ? t('response.invalidKind')
+        : t('response.networkKind');
   const errorTitle =
     response?.error?.kind === 'timeout'
-      ? 'Request timed out'
+      ? t('response.timeoutTitle')
       : response?.error?.kind === 'invalid'
-        ? 'Invalid request'
-        : 'Request failed';
+        ? t('response.invalidTitle')
+        : t('response.failedTitle');
   const detailsVisible = !windowNarrow || detailsOpen;
 
   return (
@@ -279,7 +283,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         </span>
 
         {loading ? (
-          <span className="response-meta" title="Elapsed time">
+          <span className="response-meta" title={t('response.elapsed')}>
             <Clock size={11} aria-hidden="true" />
             <b>{formatDuration(elapsed)}</b>
           </span>
@@ -299,7 +303,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             {status === 'success' && response.httpVersion ? (
               <span
                 className="response-meta response-meta-http"
-                title="HTTP version"
+                title={t('response.httpVersion')}
               >
                 {response.httpVersion}
               </span>
@@ -316,7 +320,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               disabled={!sending}
             >
               <X size={13} aria-hidden="true" />
-              Cancel
+              {t('response.cancel')}
             </button>
           ) : (
             <>
@@ -325,7 +329,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                   <div
                     className="segmented response-format"
                     role="group"
-                    aria-label="Response body formatting"
+                    aria-label={t('response.formatAria')}
                   >
                     <button
                       type="button"
@@ -334,12 +338,12 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       disabled={!prettyUsable}
                       title={
                         prettyUsable
-                          ? 'Pretty print JSON'
-                          : 'Response cannot be pretty printed'
+                          ? t('response.prettyTitle')
+                          : t('response.prettyUnavailable')
                       }
                       onClick={() => setPretty(true)}
                     >
-                      Pretty
+                      {t('response.pretty')}
                     </button>
                     <button
                       type="button"
@@ -347,7 +351,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       aria-pressed={!effectivePretty}
                       onClick={() => setPretty(false)}
                     >
-                      Raw
+                      {t('response.raw')}
                     </button>
                   </div>
                   <div className="divider-v" aria-hidden="true" />
@@ -357,8 +361,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 <IconButton
                   label={
                     detailsVisible
-                      ? 'Hide response details'
-                      : 'Show response details'
+                      ? t('response.hideDetails')
+                      : t('response.showDetails')
                   }
                   icon={<PanelRight size={14} />}
                   active={detailsVisible}
@@ -373,13 +377,13 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 onClick={() => void copyValue(copyPayload ?? '', copyMessage)}
               />
               <IconButton
-                label="Save response"
+                label={t('response.save')}
                 icon={<Download size={14} />}
                 disabled={!canSave}
                 onClick={() => void handleSave()}
               />
               <IconButton
-                label="Clear response"
+                label={t('response.clear')}
                 icon={<Trash2 size={14} />}
                 danger
                 onClick={handleClear}
@@ -404,7 +408,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           kind={errorKind}
           title={errorTitle}
           message={
-            response?.error?.message || 'The request could not be completed.'
+            response?.error?.message || t('response.errorBody')
           }
           onRetry={handleRetry}
         />
@@ -412,11 +416,10 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         <ResponseState
           tone="neutral"
           icon={<Ban size={24} aria-hidden="true" />}
-          kind="Cancelled"
-          title="Request cancelled"
+          kind={t('response.cancelledKind')}
+          title={t('response.cancelledTitle')}
           message={
-            response?.error?.message ||
-            'The request was cancelled before a response arrived.'
+            response?.error?.message || t('response.cancelledBody')
           }
           onRetry={handleRetry}
         />
@@ -426,7 +429,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             <div
               className="response-tablist"
               role="tablist"
-              aria-label="Response sections"
+              aria-label={t('response.sections')}
             >
               <button
                 type="button"
@@ -437,7 +440,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 className={`response-tab ${tab === 'body' ? 'on' : ''}`}
                 onClick={() => setTab('body')}
               >
-                Body
+                {t('response.tabs.body')}
               </button>
               <button
                 type="button"
@@ -448,7 +451,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 className={`response-tab ${tab === 'cookies' ? 'on' : ''}`}
                 onClick={() => setTab('cookies')}
               >
-                Cookies
+                {t('response.tabs.cookies')}
                 <span className="response-tab-count">{cookies.length}</span>
               </button>
               <button
@@ -460,14 +463,14 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 className={`response-tab ${tab === 'timing' ? 'on' : ''}`}
                 onClick={() => setTab('timing')}
               >
-                Timing
+                {t('response.tabs.timing')}
               </button>
             </div>
             <div className="response-tabs-right">
               {tab === 'body' && hasTextBody ? (
                 <IconButton
                   size="sm"
-                  label={wrap ? 'Disable word wrap' : 'Enable word wrap'}
+                  label={wrap ? t('response.wrapOn') : t('response.wrapOff')}
                   icon={<WrapText size={13} />}
                   active={wrap}
                   aria-pressed={wrap}
@@ -498,7 +501,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       <button
                         type="button"
                         className="response-details-scrim"
-                        aria-label="Close response details"
+                        aria-label={t('response.detailsClose')}
                         onClick={() => setDetailsOpen(false)}
                       />
                     ) : null}
@@ -507,7 +510,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       overlay={windowNarrow}
                       startedAt={startedAt}
                       onCopyHeader={(key, value) =>
-                        void copyValue(`${key}: ${value}`, 'Header copied')
+                        void copyValue(`${key}: ${value}`, t('response.headerCopied'))
                       }
                     />
                   </>
@@ -518,7 +521,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             {tab === 'cookies' ? (
               <ResponseCookies
                 cookies={cookies}
-                onCopy={(cookie) => void copyValue(cookie.raw, 'Cookie copied')}
+                onCopy={(cookie) => void copyValue(cookie.raw, t('response.cookieCopied'))}
               />
             ) : null}
 
@@ -531,8 +534,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         <EmptyState
           compact
           icon={<PanelBottom size={20} />}
-          title="No response"
-          description="Send the request again to get a response."
+          title={t('response.noResponse')}
+          description={t('response.noResponseDesc')}
         />
       )}
     </section>
@@ -540,12 +543,13 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 }
 
 function ResponseLoading({ elapsed }: { elapsed: number }) {
+  const t = useT();
   const widths = ['62%', '88%', '71%', '46%', '83%', '58%', '35%', '69%'];
   return (
     <div className="response-loading">
       <div className="response-loading-head">
         <Spinner size={16} />
-        <span role="status">Sending request…</span>
+        <span role="status">{t('response.loading')}</span>
         <span className="response-loading-elapsed" aria-hidden="true">
           {formatDuration(elapsed)}
         </span>
@@ -574,6 +578,7 @@ function ResponseState({
   message: string;
   onRetry: () => void;
 }) {
+  const t = useT();
   return (
     <div className="response-state">
       <div className={`response-state-orb ${tone}`}>{icon}</div>
@@ -583,7 +588,7 @@ function ResponseState({
       <div className="response-state-actions">
         <button type="button" className="btn btn-primary" onClick={onRetry}>
           <RotateCcw size={13} aria-hidden="true" />
-          Retry
+          {t('common.retry')}
         </button>
       </div>
     </div>

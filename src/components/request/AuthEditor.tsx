@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, ShieldOff } from 'lucide-react';
 import type { AuthConfig } from '../../types';
 import { Dropdown, EmptyState } from '../ui';
+import { t, useT } from '../../i18n';
 
 interface SecretFieldProps {
   id: string;
@@ -12,6 +13,7 @@ interface SecretFieldProps {
 }
 
 function SecretField({ id, label, value, placeholder, onChange }: SecretFieldProps) {
+  const t = useT();
   const [visible, setVisible] = useState(false);
   return (
     <div className="auth-field">
@@ -31,8 +33,12 @@ function SecretField({ id, label, value, placeholder, onChange }: SecretFieldPro
         <button
           type="button"
           className="auth-eye"
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-          title={visible ? 'Hide value' : 'Show value'}
+          aria-label={
+            visible
+              ? t('auth.hide', { label: label.toLowerCase() })
+              : t('auth.show', { label: label.toLowerCase() })
+          }
+          title={visible ? t('auth.hideValue') : t('auth.showValue')}
           onClick={() => setVisible((current) => !current)}
         >
           {visible ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -43,37 +49,15 @@ function SecretField({ id, label, value, placeholder, onChange }: SecretFieldPro
 }
 
 function authNote(auth: AuthConfig): ReactNode {
-  if (auth.type === 'bearer') {
-    return (
-      <>
-        Sends the token in the <code>Authorization</code> header as <code>Bearer &lt;token&gt;</code>.
-      </>
-    );
-  }
-  if (auth.type === 'basic') {
-    return (
-      <>
-        Sends <code>Authorization: Basic …</code> with the base64-encoded username and password.
-      </>
-    );
-  }
+  if (auth.type === 'bearer') return t('auth.note.bearer');
+  if (auth.type === 'basic') return t('auth.note.basic');
   if (auth.type === 'apiKey') {
     const key = auth.key || 'X-API-Key';
-    if (auth.addTo === 'query') {
-      return (
-        <>
-          Appends <code>{key}</code> as a query parameter on the final request URL.
-        </>
-      );
-    }
-    return (
-      <>
-        Adds a <code>{key}</code> request header. Choose “Query parameter” to append it to the URL
-        instead.
-      </>
-    );
+    return auth.addTo === 'query'
+      ? t('auth.note.apiKeyQuery', { key })
+      : t('auth.note.apiKeyHeader', { key });
   }
-  return 'No credentials are added to this request.';
+  return t('auth.note.none');
 }
 
 interface AuthEditorProps {
@@ -82,14 +66,15 @@ interface AuthEditorProps {
 }
 
 export function AuthEditor({ auth, update }: AuthEditorProps) {
+  const t = useT();
   if (auth.type === 'none') {
     return (
       <div className="auth-editor auth-none">
         <EmptyState
           compact
           icon={<ShieldOff size={20} />}
-          title="No authentication"
-          description="Requests are sent without credentials. Pick an auth type above to add one."
+          title={t('auth.noAuth.title')}
+          description={t('auth.noAuth.desc')}
         />
       </div>
     );
@@ -102,7 +87,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
           {auth.type === 'bearer' ? (
             <SecretField
               id="auth-bearer-token"
-              label="Token"
+              label={t('auth.token')}
               value={auth.token}
               placeholder="{{token}}"
               onChange={(token) => update({ token })}
@@ -112,7 +97,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
           {auth.type === 'basic' ? (
             <>
               <div className="auth-field">
-                <label htmlFor="auth-basic-username">Username</label>
+                <label htmlFor="auth-basic-username">{t('auth.username')}</label>
                 <input
                   id="auth-basic-username"
                   className="auth-input"
@@ -126,7 +111,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
               </div>
               <SecretField
                 id="auth-basic-password"
-                label="Password"
+                label={t('auth.password')}
                 value={auth.password}
                 placeholder="{{password}}"
                 onChange={(password) => update({ password })}
@@ -137,7 +122,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
           {auth.type === 'apiKey' ? (
             <>
               <div className="auth-field">
-                <label htmlFor="auth-api-key">Key</label>
+                <label htmlFor="auth-api-key">{t('auth.key')}</label>
                 <input
                   id="auth-api-key"
                   className="auth-input"
@@ -152,25 +137,25 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
               <div className="auth-field-row">
                 <SecretField
                   id="auth-api-value"
-                  label="Value"
+                  label={t('auth.value')}
                   value={auth.value}
                   placeholder="{{apiKey}}"
                   onChange={(value) => update({ value })}
                 />
                 <div className="auth-field auth-addto-field">
-                  <span className="auth-label">Add to</span>
+                  <span className="auth-label">{t('auth.addTo')}</span>
                   <Dropdown
                     width={168}
                     items={[
                       {
                         id: 'header',
-                        label: 'Header',
+                        label: t('auth.header'),
                         selected: auth.addTo === 'header',
                         onSelect: () => update({ addTo: 'header' }),
                       },
                       {
                         id: 'query',
-                        label: 'Query parameter',
+                        label: t('auth.query'),
                         selected: auth.addTo === 'query',
                         onSelect: () => update({ addTo: 'query' }),
                       },
@@ -182,10 +167,10 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
                         onClick={toggle}
                         aria-haspopup="menu"
                         aria-expanded={open}
-                        aria-label="Add API key to"
-                        title="Where to add the API key"
+                        aria-label={t('auth.addToAria')}
+                        title={t('auth.addToTitle')}
                       >
-                        <span>{auth.addTo === 'header' ? 'Header' : 'Query parameter'}</span>
+                        <span>{auth.addTo === 'header' ? t('auth.header') : t('auth.query')}</span>
                         <ChevronDown size={11} className="chev" />
                       </button>
                     )}
@@ -197,7 +182,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
         </div>
 
         <aside className="auth-note">
-          <h4>How this is applied</h4>
+          <h4>{t('auth.howApplied')}</h4>
           <p>{authNote(auth)}</p>
         </aside>
       </div>

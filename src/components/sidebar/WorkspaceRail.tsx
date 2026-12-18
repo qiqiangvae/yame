@@ -13,6 +13,7 @@ import type { WorkspaceMeta } from '../../types';
 import { IconButton, Modal } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { useT } from '../../i18n';
 
 interface NameDialogProps {
   open: boolean;
@@ -37,6 +38,7 @@ function WorkspaceNameDialog({
   onCancel,
   onSubmit,
 }: NameDialogProps) {
+  const t = useT();
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -68,7 +70,7 @@ function WorkspaceNameDialog({
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -82,14 +84,14 @@ function WorkspaceNameDialog({
       }
     >
       <label className="sidebar-field-label" htmlFor={inputId}>
-        Name
+        {t('dialog.name')}
       </label>
       <input
         id={inputId}
         ref={inputRef}
         className="text-input"
         value={value}
-        placeholder="Workspace name"
+        placeholder={t('dialog.workspaceNamePlaceholder')}
         spellCheck={false}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
@@ -105,6 +107,7 @@ function WorkspaceNameDialog({
 }
 
 export function WorkspaceRail() {
+  const t = useT();
   const workspaces = useApp((state) => state.workspaces);
   const activeId = useApp((state) => state.data?.workspace.id ?? null);
   const mode = useApp((state) => state.config.theme.mode);
@@ -140,10 +143,9 @@ export function WorkspaceRail() {
   const confirmDelete = async (workspace: WorkspaceMeta) => {
     if (workspaces.length <= 1) return;
     const ok = await askConfirm({
-      title: `Delete “${workspace.name}”?`,
-      message:
-        'This permanently deletes the workspace and all of its collections, requests, environments, and history from disk.',
-      confirmLabel: 'Delete workspace',
+      title: t('ws.delete.title', { name: workspace.name }),
+      message: t('ws.delete.message'),
+      confirmLabel: t('ws.delete.confirm'),
       danger: true,
     });
     if (ok) await deleteWorkspace(workspace.id);
@@ -154,22 +156,22 @@ export function WorkspaceRail() {
     if (workspace.id !== activeId) {
       items.push({
         id: 'switch',
-        label: 'Switch to workspace',
+        label: t('rail.switchTo'),
         icon: <ArrowRightLeft size={14} />,
         onSelect: () => void switchWorkspace(workspace.id),
       });
     }
     items.push({
       id: 'rename',
-      label: 'Rename',
+      label: t('rail.rename'),
       icon: <Pencil size={14} />,
       onSelect: () => setRenaming(workspace),
     });
     items.push({
       id: 'delete',
-      label: 'Delete',
+      label: t('rail.delete'),
       icon: <Trash2 size={14} />,
-      hint: workspaces.length <= 1 ? 'Last workspace' : undefined,
+      hint: workspaces.length <= 1 ? t('rail.lastWorkspace') : undefined,
       danger: true,
       disabled: workspaces.length <= 1,
       separator: true,
@@ -180,13 +182,13 @@ export function WorkspaceRail() {
 
   return (
     <>
-      <aside className="rail" aria-label="Workspaces">
+      <aside className="rail" aria-label={t('rail.aria')}>
         <div
           className="rail-drag-space"
           data-tauri-drag-region=""
           aria-hidden="true"
         />
-        <div className="rail-workspaces" role="group" aria-label="Workspace list">
+        <div className="rail-workspaces" role="group" aria-label={t('rail.list')}>
           {workspaces.map((workspace, index) => {
             const active = workspace.id === activeId;
             return (
@@ -196,8 +198,8 @@ export function WorkspaceRail() {
                 className={`rail-ws ${active ? 'active' : ''}`}
                 data-color={workspaceColor(index)}
                 aria-current={active ? 'page' : undefined}
-                aria-label={`${workspace.name} workspace`}
-                title={`${workspace.name}${active ? ' · current' : ''}`}
+                aria-label={t('rail.workspaceAria', { name: workspace.name })}
+                title={`${workspace.name}${active ? ` · ${t('rail.current')}` : ''}`}
                 onClick={() => {
                   if (!active) void switchWorkspace(workspace.id);
                 }}
@@ -221,8 +223,8 @@ export function WorkspaceRail() {
           <button
             type="button"
             className="rail-ws rail-ws-add"
-            aria-label="New workspace"
-            title="New workspace"
+            aria-label={t('rail.newWorkspace')}
+            title={t('rail.newWorkspace')}
             onClick={() => setNewWorkspaceOpen(true)}
           >
             <Plus size={16} />
@@ -233,19 +235,19 @@ export function WorkspaceRail() {
         <div className="rail-actions">
           <IconButton
             className="rail-btn"
-            label="Toggle appearance"
-            title="Toggle appearance"
+            label={t('rail.toggleAppearance')}
+            title={t('rail.toggleAppearance')}
             icon={isDark ? <Sun size={16} /> : <Moon size={16} />}
             onClick={toggleTheme}
           />
           <IconButton
             className="rail-btn"
-            label="Settings"
-            title="Settings"
+            label={t('rail.settings')}
+            title={t('rail.settings')}
             icon={<Settings size={16} />}
             onClick={() => openSettings('appearance')}
           />
-          <div className="rail-avatar" role="img" aria-label="Yame profile" title="Yame">
+          <div className="rail-avatar" role="img" aria-label={t('rail.profile')} title="Yame">
             Y
           </div>
         </div>
@@ -256,11 +258,11 @@ export function WorkspaceRail() {
       <WorkspaceNameDialog
         open={newWorkspaceOpen}
         inputId="new-workspace-name"
-        title="New workspace"
-        subtitle="Create a local workspace for a project or API."
+        title={t('ws.new.title')}
+        subtitle={t('ws.new.subtitle')}
         initialValue=""
-        confirmLabel="Create workspace"
-        hint="Stored locally in ~/.yame. You can switch between workspaces from the rail."
+        confirmLabel={t('ws.new.confirm')}
+        hint={t('ws.new.hint')}
         onCancel={() => setNewWorkspaceOpen(false)}
         onSubmit={(name) => {
           setNewWorkspaceOpen(false);
@@ -271,11 +273,11 @@ export function WorkspaceRail() {
       <WorkspaceNameDialog
         open={renaming !== null}
         inputId="rename-workspace-name"
-        title="Rename workspace"
-        subtitle={renaming ? `Update the name of “${renaming.name}”.` : undefined}
+        title={t('ws.rename.title')}
+        subtitle={renaming ? t('ws.rename.subtitle', { name: renaming.name }) : undefined}
         initialValue={renaming?.name ?? ''}
-        confirmLabel="Rename"
-        hint="Renaming also updates the workspace folder on disk."
+        confirmLabel={t('ws.rename.confirm')}
+        hint={t('ws.rename.hint')}
         onCancel={() => setRenaming(null)}
         onSubmit={(name) => {
           const target = renaming;

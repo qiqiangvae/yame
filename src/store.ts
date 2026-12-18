@@ -11,6 +11,7 @@ import {
 } from './lib/tree';
 import { buildWireRequest } from './lib/wire';
 import { applyTheme, nextThemeMode } from './lib/theme';
+import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
   ConfirmOptions,
@@ -42,6 +43,7 @@ export type DeepPartial<T> = T extends (infer U)[]
 const defaultConfig: AppConfig = {
   version: 1,
   activeWorkspaceId: null,
+  language: 'system',
   theme: { mode: 'dark', accent: 'aurora', glass: 72, aurora: true, motion: true },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
@@ -187,7 +189,7 @@ function queueConfigPersist(get: () => AppStore) {
   configTimer = setTimeout(() => {
     configTimer = null;
     api.patchConfig(get().config).catch((error) => {
-      get().toast('error', `Could not save settings: ${String(error)}`);
+      get().toast('error', t('toast.saveSettings', { error: String(error) }));
     });
   }, 220);
 }
@@ -257,12 +259,17 @@ export const useApp = create<AppStore>((set, get) => ({
   async boot() {
     try {
       const boot = await api.bootstrap();
-      applyTheme(boot.config.theme);
+      const config: AppConfig = {
+        ...boot.config,
+        language: boot.config.language ?? 'system',
+      };
+      applyLanguage(config.language);
+      applyTheme(config.theme);
       const ws = boot.activeWorkspace;
       let tabs: string[] = [];
       let active: string | null = null;
       if (ws) {
-        const saved = boot.config.ui.tabs[ws.workspace.id];
+        const saved = config.ui.tabs[ws.workspace.id];
         const ids = allRequestIds(ws.tree);
         tabs = (saved?.open ?? []).filter((id) => ids.has(id));
         active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
@@ -280,13 +287,13 @@ export const useApp = create<AppStore>((set, get) => ({
         root: boot.root,
         platform: boot.platform,
         gitAvailable: boot.gitAvailable,
-        config: boot.config,
+        config,
         workspaces: boot.workspaces,
         data: ws,
         tabs,
         activeTabId: active,
       });
-      if (ws && !boot.config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
+      if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
       void get().refreshGit();
     } catch (error) {
       set({ ready: true, bootError: String(error) });
@@ -299,6 +306,9 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ config: next });
     if (JSON.stringify(previous.theme) !== JSON.stringify(next.theme)) {
       applyTheme(next.theme);
+    }
+    if (previous.language !== next.language) {
+      applyLanguage(next.language);
     }
     queueConfigPersist(get);
   },
@@ -348,7 +358,7 @@ export const useApp = create<AppStore>((set, get) => ({
       if (!saved && tabs.length) get().persistTabs();
       void get().refreshGit();
     } catch (error) {
-      get().toast('error', `Could not switch workspace: ${String(error)}`);
+      get().toast('error', t('toast.switchWorkspace', { error: String(error) }));
     }
   },
 
@@ -357,10 +367,10 @@ export const useApp = create<AppStore>((set, get) => ({
       const meta = await api.createWorkspace(name);
       set((state) => ({ workspaces: [...state.workspaces, meta] }));
       await get().switchWorkspace(meta.id);
-      get().toast('success', `Workspace "${meta.name}" created`);
+      get().toast('success', t('toast.workspaceCreated', { name: meta.name }));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not create workspace: ${String(error)}`);
+      get().toast('error', t('toast.createWorkspace', { error: String(error) }));
     }
   },
 
@@ -379,7 +389,7 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not rename workspace: ${String(error)}`);
+      get().toast('error', t('toast.renameWorkspace', { error: String(error) }));
     }
   },
 
@@ -393,10 +403,10 @@ export const useApp = create<AppStore>((set, get) => ({
         if (remaining[0]) await get().switchWorkspace(remaining[0].id);
         else set({ data: null, tabs: [], activeTabId: null });
       }
-      get().toast('success', 'Workspace deleted');
+      get().toast('success', t('toast.workspaceDeleted'));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not delete workspace: ${String(error)}`);
+      get().toast('error', t('toast.deleteWorkspace', { error: String(error) }));
     }
   },
 
@@ -426,7 +436,7 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
       get().persistTabs();
     } catch (error) {
-      get().toast('error', `Could not load workspace: ${String(error)}`);
+      get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
     }
   },
 
@@ -434,7 +444,11 @@ export const useApp = create<AppStore>((set, get) => ({
     const data = get().data;
     if (!data) return null;
     const fallback =
-      type === 'collection' ? 'New collection' : type === 'folder' ? 'New folder' : 'New request';
+      type === 'collection'
+        ? t('new.collection')
+        : type === 'folder'
+          ? t('new.folder')
+          : t('new.request');
     try {
       const node = await api.createNode({
         workspaceId: data.workspace.id,
@@ -448,7 +462,18 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
       return node;
     } catch (error) {
-      get().toast('error', `Could not create ${type}: ${String(error)}`);
+      get().toast(
+        'error',
+        t('toast.createNode', {
+          type:
+            type === 'collection'
+              ? t('common.collection')
+              : type === 'folder'
+                ? t('common.folder')
+                : t('common.request'),
+          error: String(error),
+        }),
+      );
       return null;
     }
   },
@@ -461,7 +486,7 @@ export const useApp = create<AppStore>((set, get) => ({
       await get().reloadWorkspace();
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not rename: ${String(error)}`);
+      get().toast('error', t('toast.rename', { error: String(error) }));
     }
   },
 
@@ -477,10 +502,10 @@ export const useApp = create<AppStore>((set, get) => ({
       if (lastCollection && !findNode(get().data?.tree ?? [], lastCollection)) {
         get().patchConfig({ ui: { lastCollectionId: null } });
       }
-      get().toast('success', `Deleted "${node.name}"`);
+      get().toast('success', t('toast.deleteNode', { name: node.name }));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not delete: ${String(error)}`);
+      get().toast('error', t('toast.delete', { error: String(error) }));
     }
   },
 
@@ -497,7 +522,7 @@ export const useApp = create<AppStore>((set, get) => ({
       await get().reloadWorkspace();
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not move item: ${String(error)}`);
+      get().toast('error', t('toast.move', { error: String(error) }));
     }
   },
 
@@ -557,7 +582,7 @@ export const useApp = create<AppStore>((set, get) => ({
         saving: { ...current.saving, [id]: false },
         dirty: { ...current.dirty, [id]: true },
       }));
-      get().toast('error', `Could not save "${request.name}": ${String(error)}`);
+      get().toast('error', t('toast.saveRequest', { name: request.name, error: String(error) }));
     }
   },
 
@@ -616,11 +641,11 @@ export const useApp = create<AppStore>((set, get) => ({
       parentId = collectCollections(data.tree)[0]?.id ?? null;
     }
     if (!parentId) {
-      const collection = await get().createNode(null, 'collection', 'My Collection');
+      const collection = await get().createNode(null, 'collection', t('new.myCollection'));
       parentId = collection?.id ?? null;
     }
     if (!parentId) return;
-    await get().createNode(parentId, 'request', 'New request');
+    await get().createNode(parentId, 'request', t('new.request'));
   },
 
   async sendRequest(id) {
@@ -642,7 +667,10 @@ export const useApp = create<AppStore>((set, get) => ({
     if (built.missing.length) {
       get().toast(
         'info',
-        `Unresolved variable${built.missing.length > 1 ? 's' : ''}: ${built.missing.join(', ')}`,
+        t('toast.unresolvedVariables', {
+          count: built.missing.length,
+          names: built.missing.join(', '),
+        }),
       );
     }
     set((current) => ({
@@ -717,7 +745,7 @@ export const useApp = create<AppStore>((set, get) => ({
         }
         queueGitRefresh(get);
       } catch (error) {
-        get().toast('error', `Could not save history: ${String(error)}`);
+        get().toast('error', t('toast.historySave', { error: String(error) }));
       }
     }
   },
@@ -725,7 +753,7 @@ export const useApp = create<AppStore>((set, get) => ({
   cancelRequest(id) {
     if (!get().sending[id]) return;
     api.cancelRequest(id).catch((error) => {
-      get().toast('error', `Could not cancel request: ${String(error)}`);
+      get().toast('error', t('toast.cancelRequest', { error: String(error) }));
     });
   },
 
@@ -746,7 +774,7 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
       return saved;
     } catch (error) {
-      get().toast('error', `Could not save environment: ${String(error)}`);
+      get().toast('error', t('toast.saveEnvironment', { error: String(error) }));
       return null;
     }
   },
@@ -757,10 +785,10 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       await api.deleteEnvironment(data.workspace.id, envId);
       await get().reloadWorkspace();
-      get().toast('success', 'Environment deleted');
+      get().toast('success', t('toast.environmentDeleted'));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not delete environment: ${String(error)}`);
+      get().toast('error', t('toast.deleteEnvironment', { error: String(error) }));
     }
   },
 
@@ -781,7 +809,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ),
       }));
     } catch (error) {
-      get().toast('error', `Could not activate environment: ${String(error)}`);
+      get().toast('error', t('toast.activateEnvironment', { error: String(error) }));
     }
   },
 
@@ -803,10 +831,10 @@ export const useApp = create<AppStore>((set, get) => ({
       set((state) =>
         state.data ? { data: { ...state.data, history: [] } } : state,
       );
-      get().toast('success', 'History cleared');
+      get().toast('success', t('toast.historyCleared'));
       queueGitRefresh(get);
     } catch (error) {
-      get().toast('error', `Could not clear history: ${String(error)}`);
+      get().toast('error', t('toast.clearHistory', { error: String(error) }));
     }
   },
 
@@ -826,14 +854,14 @@ export const useApp = create<AppStore>((set, get) => ({
     const parent = parentId ? findNode(data.tree, parentId) : null;
     if (!parent || parent.type === 'request') parentId = collections[0]?.id ?? null;
     if (!parentId) {
-      const collection = await get().createNode(null, 'collection', 'My Collection');
+      const collection = await get().createNode(null, 'collection', t('new.myCollection'));
       parentId = collection?.id ?? null;
     }
     if (!parentId) return;
     const node = await get().createNode(
       parentId,
       'request',
-      entry.requestName || 'Replay request',
+      entry.requestName || t('new.replayRequest'),
     );
     if (!node || node.type !== 'request') return;
     get().updateRequest(node.id, { method: entry.method, url: entry.url });
@@ -853,10 +881,13 @@ export const useApp = create<AppStore>((set, get) => ({
   async commitGit(message) {
     try {
       const result = await api.gitCommit(message);
-      get().toast(result.committed ? 'success' : 'info', result.message);
+      get().toast(
+        result.committed ? 'success' : 'info',
+        result.committed ? t('toast.committed') : t('toast.nothingToCommit'),
+      );
       await get().refreshGit();
     } catch (error) {
-      get().toast('error', `Commit failed: ${String(error)}`);
+      get().toast('error', t('toast.commitFailed', { error: String(error) }));
     }
   },
 

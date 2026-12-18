@@ -6,6 +6,7 @@ import {
   type ParsedCookie,
 } from '../../lib/format';
 import type { HttpResponse } from '../../types';
+import { t } from '../../i18n';
 
 export const MAX_PRETTY_CHARS = 2_000_000;
 export const MAX_LINE_NUMBER_LINES = 5000;
@@ -45,9 +46,9 @@ export function timingValues(
 export function timingSummary(response: HttpResponse): string {
   const { waiting, download, total } = timingValues(response);
   return [
-    `Waiting: ${formatDuration(waiting)}`,
-    `Download: ${formatDuration(download)}`,
-    `Total: ${formatDuration(total)}`,
+    t('response.summary.waiting', { value: formatDuration(waiting) }),
+    t('response.summary.download', { value: formatDuration(download) }),
+    t('response.summary.total', { value: formatDuration(total) }),
   ].join('\n');
 }
 
@@ -105,8 +106,8 @@ export function imageDataUrl(
 }
 
 export function contentTypeLabel(contentType: string | null): string {
-  if (!contentType) return 'Unknown content type';
-  return contentType.split(';')[0].trim() || 'Unknown content type';
+  if (!contentType) return t('response.unknownType');
+  return contentType.split(';')[0].trim() || t('response.unknownType');
 }
 
 export async function copyToClipboard(text: string): Promise<void> {
@@ -128,5 +129,5 @@ export async function copyToClipboard(text: string): Promise<void> {
   area.select();
   const copied = document.execCommand('copy');
   area.remove();
-  if (!copied) throw new Error('Clipboard is unavailable');
+  if (!copied) throw new Error(t('shared.clipboardUnavailable'));
 }

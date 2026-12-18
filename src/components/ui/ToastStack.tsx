@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { useApp } from '../../store';
+import { useT } from '../../i18n';
 
 const ICONS = {
   success: CheckCircle2,
@@ -9,6 +10,7 @@ const ICONS = {
 };
 
 export function ToastStack() {
+  const t = useT();
   const toasts = useApp((state) => state.toasts);
   const dismiss = useApp((state) => state.dismissToast);
 
@@ -32,7 +34,7 @@ export function ToastStack() {
               <button
                 type="button"
                 className="toast-close"
-                aria-label="Dismiss notification"
+                aria-label={t('toast.dismiss')}
                 onClick={() => dismiss(toast.id)}
               >
                 <X size={12} />

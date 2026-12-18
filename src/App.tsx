@@ -14,11 +14,13 @@ import { useApp } from './store';
 import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { walkRequests } from './lib/tree';
+import { useT } from './i18n';
 
 const hasIpc = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const inTauri = hasIpc && !(window as unknown as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
 
 function PaneSplitter() {
+  const t = useT();
   const split = useApp((state) => state.config.ui.split);
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
@@ -50,13 +52,14 @@ function PaneSplitter() {
       onPointerDown={onPointerDown}
       role="separator"
       aria-orientation="horizontal"
-      aria-label="Resize request and response panels"
+      aria-label={t('app.splitterAria')}
       onDoubleClick={() => patchConfig({ ui: { split: 0.46 } })}
     />
   );
 }
 
 export default function App() {
+  const t = useT();
   const ready = useApp((state) => state.ready);
   const bootError = useApp((state) => state.bootError);
   const boot = useApp((state) => state.boot);
@@ -284,7 +287,7 @@ export default function App() {
         <div className="mark">Y</div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <Spinner size={14} />
-          <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Opening your workspace…</span>
+          <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('app.loading')}</span>
         </div>
       </div>
     );
@@ -294,7 +297,7 @@ export default function App() {
     return (
       <div className="app-error">
         <div className="mark">!</div>
-        <h1>Yame could not open your workspace</h1>
+        <h1>{t('app.bootErrorTitle')}</h1>
         <p>{bootError}</p>
         <button
           type="button"
@@ -305,7 +308,7 @@ export default function App() {
             void useApp.getState().boot();
           }}
         >
-          Try again
+          {t('app.retry')}
         </button>
       </div>
     );
@@ -334,8 +337,8 @@ export default function App() {
             </div>
           ) : (
             <div className="workspace-empty">
-              <h2>No workspace open</h2>
-              <p>Create a workspace with the + button in the rail.</p>
+              <h2>{t('app.noWorkspace')}</h2>
+              <p>{t('app.noWorkspaceHint')}</p>
             </div>
           )}
           <StatusBar />

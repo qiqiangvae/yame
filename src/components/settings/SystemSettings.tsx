@@ -22,69 +22,76 @@ import { useApp } from '../../store';
 import { ACCENTS } from '../../lib/theme';
 import type { Accent, SettingsSection, ThemeMode } from '../../types';
 import { Kbd, Switch } from '../ui';
-import { formatDate, plural, revealPath, shortHash, useOverlayFocus } from './shared';
+import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
+import type { LanguagePreference } from '../../types';
+import { formatDate, revealPath, shortHash, useOverlayFocus } from './shared';
 
 const NAV_ITEMS: {
   id: SettingsSection;
-  label: string;
+  labelKey: MessageKey;
   icon: typeof SlidersHorizontal;
-  keywords: string;
+  keywordsKey: MessageKey;
 }[] = [
-  { id: 'general', label: 'General', icon: SlidersHorizontal, keywords: 'startup data folder git storage' },
-  { id: 'appearance', label: 'Appearance', icon: Palette, keywords: 'theme accent glass aurora motion' },
-  { id: 'requests', label: 'Requests', icon: Send, keywords: 'timeout redirects tls certificates network' },
-  { id: 'git', label: 'Git', icon: GitBranch, keywords: 'version control commit branch repository' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: Command, keywords: 'keyboard keys hotkeys command' },
-  { id: 'about', label: 'About', icon: BookOpen, keywords: 'version tauri react data privacy' },
+  { id: 'general', labelKey: 'settings.nav.general', icon: SlidersHorizontal, keywordsKey: 'settings.keywords.general' },
+  { id: 'appearance', labelKey: 'settings.nav.appearance', icon: Palette, keywordsKey: 'settings.keywords.appearance' },
+  { id: 'requests', labelKey: 'settings.nav.requests', icon: Send, keywordsKey: 'settings.keywords.requests' },
+  { id: 'git', labelKey: 'settings.nav.git', icon: GitBranch, keywordsKey: 'settings.keywords.git' },
+  { id: 'shortcuts', labelKey: 'settings.nav.shortcuts', icon: Command, keywordsKey: 'settings.keywords.shortcuts' },
+  { id: 'about', labelKey: 'settings.nav.about', icon: BookOpen, keywordsKey: 'settings.keywords.about' },
 ];
 
-const THEME_CARDS: { id: ThemeMode; label: string }[] = [
-  { id: 'system', label: 'System' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'light', label: 'Light' },
+const THEME_CARDS: { id: ThemeMode; labelKey: MessageKey }[] = [
+  { id: 'system', labelKey: 'settings.theme.system' },
+  { id: 'dark', labelKey: 'settings.theme.dark' },
+  { id: 'light', labelKey: 'settings.theme.light' },
 ];
 
 const SHORTCUT_GROUPS: {
-  title: string;
-  items: { label: string; description: string; keys: string[] }[];
+  titleKey: MessageKey;
+  items: { labelKey: MessageKey; descKey: MessageKey; keys: string[] }[];
 }[] = [
   {
-    title: 'General',
+    titleKey: 'settings.shortcuts.general',
     items: [
-      { label: 'Command palette', description: 'Jump to any request, workspace or action', keys: ['⌘', 'K'] },
-      { label: 'Open settings', description: 'Show this settings window', keys: ['⌘', ','] },
-      { label: 'New workspace', description: 'Create a fresh local workspace', keys: ['⌘', '⇧', 'N'] },
-      { label: 'Close overlay', description: 'Dismiss settings, palette or dialogs', keys: ['Esc'] },
+      { labelKey: 'shortcut.palette', descKey: 'shortcut.paletteDesc', keys: ['⌘', 'K'] },
+      { labelKey: 'shortcut.openSettings', descKey: 'shortcut.openSettingsDesc', keys: ['⌘', ','] },
+      { labelKey: 'shortcut.newWorkspace', descKey: 'shortcut.newWorkspaceDesc', keys: ['⌘', '⇧', 'N'] },
+      { labelKey: 'shortcut.closeOverlay', descKey: 'shortcut.closeOverlayDesc', keys: ['Esc'] },
     ],
   },
   {
-    title: 'Requests',
+    titleKey: 'settings.shortcuts.requests',
     items: [
-      { label: 'Send request', description: 'Send the active request', keys: ['⌘', '↵'] },
-      { label: 'Save request', description: 'Persist the active request immediately', keys: ['⌘', 'S'] },
+      { labelKey: 'shortcut.send', descKey: 'shortcut.sendDesc', keys: ['⌘', '↵'] },
+      { labelKey: 'shortcut.save', descKey: 'shortcut.saveDesc', keys: ['⌘', 'S'] },
     ],
   },
   {
-    title: 'Tabs',
+    titleKey: 'settings.shortcuts.tabs',
     items: [
-      { label: 'New request', description: 'Create a request in the last collection', keys: ['⌘', 'T'] },
-      { label: 'Close tab', description: 'Close the active request tab', keys: ['⌘', 'W'] },
+      { labelKey: 'shortcut.newRequest', descKey: 'shortcut.newRequestDesc', keys: ['⌘', 'T'] },
+      { labelKey: 'shortcut.closeTab', descKey: 'shortcut.closeTabDesc', keys: ['⌘', 'W'] },
     ],
   },
   {
-    title: 'Appearance',
+    titleKey: 'settings.shortcuts.appearance',
     items: [
-      { label: 'Toggle appearance', description: 'Switch between light and dark', keys: ['⌘', '⇧', 'L'] },
+      { labelKey: 'shortcut.toggleAppearance', descKey: 'shortcut.toggleAppearanceDesc', keys: ['⌘', '⇧', 'L'] },
     ],
   },
 ];
 
-function sectionMatches(section: (typeof NAV_ITEMS)[number], query: string): boolean {
-  const haystack = `${section.label} ${section.keywords}`.toLowerCase();
+function sectionMatches(
+  section: (typeof NAV_ITEMS)[number],
+  query: string,
+  t: ReturnType<typeof useT>,
+): boolean {
+  const haystack = `${t(section.labelKey)} ${t(section.keywordsKey)}`.toLowerCase();
   return haystack.includes(query);
 }
 
 export function SystemSettings() {
+  const t = useT();
   const open = useApp((state) => state.overlays.settings);
   const section = useApp((state) => state.overlays.settingsSection);
   const setSection = useApp((state) => state.setSettingsSection);
@@ -96,8 +103,8 @@ export function SystemSettings() {
 
   const navigation = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? NAV_ITEMS.filter((item) => sectionMatches(item, q)) : NAV_ITEMS;
-  }, [query]);
+    return q ? NAV_ITEMS.filter((item) => sectionMatches(item, q, t)) : NAV_ITEMS;
+  }, [query, t]);
 
   if (!open) return null;
 
@@ -106,17 +113,17 @@ export function SystemSettings() {
     const q = value.trim().toLowerCase();
     if (!q) return;
     const current = NAV_ITEMS.find((item) => item.id === section);
-    if (current && sectionMatches(current, q)) return;
-    const first = NAV_ITEMS.find((item) => sectionMatches(item, q));
+    if (current && sectionMatches(current, q, t)) return;
+    const first = NAV_ITEMS.find((item) => sectionMatches(item, q, t));
     if (first) setSection(first.id);
   };
 
   const footerLabel =
     themeMode === 'system'
-      ? 'Follows system appearance'
+      ? t('settings.footerSystem')
       : themeMode === 'dark'
-        ? 'Dark appearance'
-        : 'Light appearance';
+        ? t('settings.footerDark')
+        : t('settings.footerLight');
 
   return createPortal(
     <div
@@ -130,7 +137,7 @@ export function SystemSettings() {
         className="settings-window"
         role="dialog"
         aria-modal="true"
-        aria-label="Yame settings"
+        aria-label={t('settings.title')}
         tabIndex={-1}
       >
         <div className="settings-traffic" aria-hidden="true">
@@ -138,12 +145,12 @@ export function SystemSettings() {
           <i className="yellow" />
           <i className="green" />
         </div>
-        <div className="settings-window-title">Yame Settings</div>
+        <div className="settings-window-title">{t('settings.title')}</div>
         <button
           type="button"
           className="settings-close"
-          aria-label="Close settings"
-          title="Close settings"
+          aria-label={t('settings.close')}
+          title={t('settings.close')}
           onClick={closeSettings}
         >
           <X size={14} />
@@ -161,14 +168,14 @@ export function SystemSettings() {
                   if (first) setSection(first.id);
                 }
               }}
-              placeholder="Search settings"
-              aria-label="Search settings"
+              placeholder={t('settings.search')}
+              aria-label={t('settings.search')}
               data-autofocus
               spellCheck={false}
             />
             <Kbd>⌘,</Kbd>
           </div>
-          <nav className="settings-nav" aria-label="Settings sections">
+          <nav className="settings-nav" aria-label={t('settings.sections')}>
             {navigation.map((item) => {
               const Icon = item.icon;
               return (
@@ -180,12 +187,12 @@ export function SystemSettings() {
                   onClick={() => setSection(item.id)}
                 >
                   <Icon size={14} />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                 </button>
               );
             })}
             {!navigation.length ? (
-              <p className="settings-nav-empty">No settings found.</p>
+              <p className="settings-nav-empty">{t('settings.noResults')}</p>
             ) : null}
           </nav>
           <div className="settings-version">
@@ -207,7 +214,7 @@ export function SystemSettings() {
           <footer className="settings-footer">
             <span className="settings-footer-ok">
               <Check size={11} />
-              Changes saved automatically
+              {t('settings.footerSaved')}
             </span>
             <span className="settings-footer-tail">{footerLabel}</span>
           </footer>
@@ -218,7 +225,16 @@ export function SystemSettings() {
   );
 }
 
+const ACCENT_KEYS: Record<Accent, { name: MessageKey; label: MessageKey }> = {
+  aurora: { name: 'accent.aurora', label: 'accent.aurora.label' },
+  mint: { name: 'accent.mint', label: 'accent.mint.label' },
+  sunset: { name: 'accent.sunset', label: 'accent.sunset.label' },
+  rose: { name: 'accent.rose', label: 'accent.rose.label' },
+  ocean: { name: 'accent.ocean', label: 'accent.ocean.label' },
+};
+
 function AppearanceSection() {
+  const t = useT();
   const config = useApp((state) => state.config);
   const patchConfig = useApp((state) => state.patchConfig);
   const setTheme = useApp((state) => state.setTheme);
@@ -227,11 +243,11 @@ function AppearanceSection() {
 
   return (
     <div className="settings-section-view">
-      <h1>Appearance</h1>
-      <p className="settings-sub">Make Yame feel at home. Follows your Mac by default.</p>
+      <h1>{t('settings.appearance.title')}</h1>
+      <p className="settings-sub">{t('settings.appearance.sub')}</p>
 
       <section className="settings-section">
-        <h2>Theme</h2>
+        <h2>{t('settings.theme.heading')}</h2>
         <div className="settings-theme-cards">
           {THEME_CARDS.map((card) => {
             const selected = config.theme.mode === card.id;
@@ -252,7 +268,7 @@ function AppearanceSection() {
                 </span>
                 <span className="settings-theme-caption">
                   {selected ? <Check size={11} /> : null}
-                  {card.label}
+                  {t(card.labelKey)}
                 </span>
               </button>
             );
@@ -261,7 +277,7 @@ function AppearanceSection() {
       </section>
 
       <section className="settings-section">
-        <h2>Accent</h2>
+        <h2>{t('settings.accent.heading')}</h2>
         <div className="settings-accents">
           {accents.map((id) => {
             const accent = ACCENTS[id];
@@ -273,14 +289,14 @@ function AppearanceSection() {
                 className={`settings-accent ${selected ? 'sel' : ''}`}
                 aria-pressed={selected}
                 onClick={() => setTheme({ accent: id })}
-                title={accent.label}
+                title={t(ACCENT_KEYS[id].label)}
               >
                 <i
                   style={{
                     background: `linear-gradient(145deg, rgba(255,255,255,.5), rgba(255,255,255,0) 46%), linear-gradient(145deg, ${accent.one}, ${accent.two})`,
                   }}
                 />
-                <span>{accent.name}</span>
+                <span>{t(ACCENT_KEYS[id].name)}</span>
               </button>
             );
           })}
@@ -288,7 +304,7 @@ function AppearanceSection() {
       </section>
 
       <section className="settings-section">
-        <h2>Glass intensity</h2>
+        <h2>{t('settings.glass.heading')}</h2>
         <div className="settings-slider-row">
           <input
             className="settings-range"
@@ -296,7 +312,7 @@ function AppearanceSection() {
             min={0}
             max={100}
             value={glass}
-            aria-label="Glass intensity"
+            aria-label={t('settings.glass.aria')}
             onChange={(event) => setTheme({ glass: Number(event.target.value) })}
             style={{
               background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${glass}%, var(--line-strong) ${glass}%, var(--line-strong) 100%)`,
@@ -305,34 +321,34 @@ function AppearanceSection() {
           <span className="settings-slider-value">{glass}%</span>
         </div>
         <div className="settings-slider-labels">
-          <span>Subtle</span>
-          <span>Liquid</span>
+          <span>{t('settings.glass.subtle')}</span>
+          <span>{t('settings.glass.liquid')}</span>
         </div>
       </section>
 
       <section className="settings-section">
-        <h2>Interface</h2>
+        <h2>{t('settings.interface.heading')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Aurora background</b>
-              <span>Slow colour movement behind your workspace.</span>
+              <b>{t('settings.aurora')}</b>
+              <span>{t('settings.auroraDesc')}</span>
             </div>
             <Switch
               checked={config.theme.aurora}
               onChange={(aurora) => patchConfig({ theme: { aurora } })}
-              label="Aurora background"
+              label={t('settings.aurora')}
             />
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Reduce motion</b>
-              <span>Disable drifting gradients and spring transitions.</span>
+              <b>{t('settings.reduceMotion')}</b>
+              <span>{t('settings.reduceMotionDesc')}</span>
             </div>
             <Switch
               checked={!config.theme.motion}
               onChange={(reduced) => patchConfig({ theme: { motion: !reduced } })}
-              label="Reduce motion"
+              label={t('settings.reduceMotion')}
             />
           </div>
         </div>
@@ -342,40 +358,91 @@ function AppearanceSection() {
 }
 
 function GeneralSection() {
+  const t = useT();
   const root = useApp((state) => state.root);
   const data = useApp((state) => state.data);
   const gitStatus = useApp((state) => state.gitStatus);
   const gitAvailable = useApp((state) => state.gitAvailable);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const language = useApp((state) => state.config.language);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const effectiveLocale = resolveLocale(language);
 
   const available = gitStatus?.available ?? gitAvailable;
   const branch = gitStatus?.branch ?? '—';
   const stateText = gitStatus
     ? !gitStatus.initialized
-      ? 'Repository not initialized'
+      ? t('settings.repoNotInit')
       : gitStatus.clean
-        ? 'Working tree clean'
-        : `${gitStatus.changes.length} ${plural(gitStatus.changes.length, 'change')}`
-    : 'Checking repository…';
+        ? t('settings.worktreeClean')
+        : t('common.changes', { count: gitStatus.changes.length })
+    : t('settings.checkingRepo');
   const lastCommit = gitStatus?.lastCommit;
+
+  const languageChoices: { id: LanguagePreference; label: string }[] = [
+    { id: 'system', label: t('settings.language.system') },
+    { id: 'en', label: LANGUAGES.en.label },
+    { id: 'zh', label: LANGUAGES.zh.label },
+  ];
 
   return (
     <div className="settings-section-view">
-      <h1>General</h1>
-      <p className="settings-sub">Startup, storage and repository health.</p>
+      <h1>{t('settings.general.title')}</h1>
+      <p className="settings-sub">{t('settings.general.sub')}</p>
 
       <section className="settings-section">
-        <h2>Start up</h2>
+        <h2>{t('settings.language.heading')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Reopen last workspace</b>
-              <span>Yame always restores your last workspace, tabs and panel layout on launch.</span>
+              <b>{t('settings.language.label')}</b>
+              <span>{t('settings.language.hint')}</span>
+            </div>
+            <div className="settings-row-control">
+              <div
+                className="segmented"
+                role="group"
+                aria-label={t('settings.language.label')}
+              >
+                {languageChoices.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    className={language === choice.id ? 'on' : ''}
+                    aria-pressed={language === choice.id}
+                    title={
+                      choice.id === 'system'
+                        ? t('settings.language.systemHint')
+                        : undefined
+                    }
+                    onClick={() => patchConfig({ language: choice.id })}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+        <p className="settings-hint">
+          {t('settings.language.effective', {
+            language: LANGUAGES[effectiveLocale].label,
+          })}
+        </p>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.startup.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.reopenLast')}</b>
+              <span>{t('settings.reopenLastDesc')}</span>
             </div>
             <div className="settings-row-control">
               <span className="pill success">
                 <Check size={10} />
-                Always on
+                {t('settings.alwaysOn')}
               </span>
             </div>
           </div>
@@ -383,7 +450,7 @@ function GeneralSection() {
       </section>
 
       <section className="settings-section">
-        <h2>Data folder</h2>
+        <h2>{t('settings.dataFolder.heading')}</h2>
         <div className="settings-path-card">
           <FolderOpen size={14} />
           <code className="settings-path" title={root || '~/.yame'}>
@@ -392,35 +459,36 @@ function GeneralSection() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => void revealPath(root, 'data folder')}
+            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
           >
-            Reveal in Finder
+            {t('settings.revealFinder')}
           </button>
         </div>
-        <p className="settings-hint">
-          Workspaces, environments and history live here as plain YAML files.
-        </p>
+        <p className="settings-hint">{t('settings.dataFolderHint')}</p>
       </section>
 
       <section className="settings-section">
-        <h2>Git repository</h2>
+        <h2>{t('settings.gitRepo.heading')}</h2>
         <div className="settings-status-grid">
           <div className="settings-stat">
-            <span>Branch</span>
-            <b>{available ? branch : 'Unavailable'}</b>
+            <span>{t('settings.branch')}</span>
+            <b>{available ? branch : t('common.unavailable')}</b>
           </div>
           <div className="settings-stat">
-            <span>Status</span>
-            <b>{available ? stateText : 'Git is not available'}</b>
+            <span>{t('settings.status')}</span>
+            <b>{available ? stateText : t('settings.gitNotAvailable')}</b>
           </div>
         </div>
         <div className="settings-subcard">
           <div className="settings-subcard-text">
-            <b>Version control</b>
+            <b>{t('settings.versionControl')}</b>
             <span>
               {lastCommit
-                ? `Last commit ${shortHash(lastCommit.hash)} · ${lastCommit.subject}`
-                : 'No commits yet. Every change is a file on disk.'}
+                ? t('settings.lastCommit', {
+                    hash: shortHash(lastCommit.hash),
+                    subject: lastCommit.subject,
+                  })
+                : t('settings.noCommits')}
             </span>
           </div>
           <button
@@ -429,7 +497,7 @@ function GeneralSection() {
             disabled={!data}
             onClick={() => openWorkspaceSettings('git')}
           >
-            Version control
+            {t('settings.versionControl')}
             <ChevronRight size={12} />
           </button>
         </div>
@@ -439,6 +507,7 @@ function GeneralSection() {
 }
 
 function RequestsSection() {
+  const t = useT();
   const config = useApp((state) => state.config);
   const patchConfig = useApp((state) => state.patchConfig);
   const [timeoutValue, setTimeoutValue] = useState(
@@ -466,16 +535,16 @@ function RequestsSection() {
 
   return (
     <div className="settings-section-view">
-      <h1>Requests</h1>
-      <p className="settings-sub">Defaults applied to every request you send.</p>
+      <h1>{t('settings.requests.title')}</h1>
+      <p className="settings-sub">{t('settings.requests.sub')}</p>
 
       <section className="settings-section">
-        <h2>Network</h2>
+        <h2>{t('settings.network.heading')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Timeout</b>
-              <span>How long Yame waits for a response before giving up. 1–300 seconds.</span>
+              <b>{t('settings.timeout')}</b>
+              <span>{t('settings.timeoutDesc')}</span>
             </div>
             <div className="settings-row-control">
               <input
@@ -484,7 +553,7 @@ function RequestsSection() {
                 min={1}
                 max={300}
                 value={timeoutValue}
-                aria-label="Request timeout in seconds"
+                aria-label={t('settings.timeoutAria')}
                 onChange={(event) => {
                   const value = event.target.value;
                   setTimeoutValue(value);
@@ -498,26 +567,26 @@ function RequestsSection() {
                   if (event.key === 'Enter') event.currentTarget.blur();
                 }}
               />
-              <span className="settings-input-suffix">seconds</span>
+              <span className="settings-input-suffix">{t('common.seconds')}</span>
             </div>
           </div>
 
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Follow redirects</b>
-              <span>Automatically follow 3xx responses to their final destination.</span>
+              <b>{t('settings.followRedirects')}</b>
+              <span>{t('settings.followRedirectsDesc')}</span>
             </div>
             <Switch
               checked={config.request.followRedirects}
               onChange={(followRedirects) => patchConfig({ request: { followRedirects } })}
-              label="Follow redirects"
+              label={t('settings.followRedirects')}
             />
           </div>
 
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Max redirects</b>
-              <span>Stop following after this many hops. 1–50.</span>
+              <b>{t('settings.maxRedirects')}</b>
+              <span>{t('settings.maxRedirectsDesc')}</span>
             </div>
             <div className="settings-row-control">
               <input
@@ -527,7 +596,7 @@ function RequestsSection() {
                 max={50}
                 value={redirectValue}
                 disabled={!config.request.followRedirects}
-                aria-label="Maximum redirects"
+                aria-label={t('settings.maxRedirectsAria')}
                 onChange={(event) => {
                   const value = event.target.value;
                   setRedirectValue(value);
@@ -541,19 +610,19 @@ function RequestsSection() {
                   if (event.key === 'Enter') event.currentTarget.blur();
                 }}
               />
-              <span className="settings-input-suffix">hops</span>
+              <span className="settings-input-suffix">{t('common.hops')}</span>
             </div>
           </div>
 
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Verify TLS certificates</b>
-              <span>Reject untrusted certificates. Leave this on unless you are testing locally.</span>
+              <b>{t('settings.verifyTls')}</b>
+              <span>{t('settings.verifyTlsDesc')}</span>
             </div>
             <Switch
               checked={config.request.verifyTls}
               onChange={(verifyTls) => patchConfig({ request: { verifyTls } })}
-              label="Verify TLS certificates"
+              label={t('settings.verifyTls')}
             />
           </div>
         </div>
@@ -561,11 +630,8 @@ function RequestsSection() {
           <div className="settings-warning">
             <Info size={13} />
             <div>
-              <b>TLS verification is off</b>
-              <span>
-                Only use this for local servers with self-signed certificates. Requests could be
-                intercepted.
-              </span>
+              <b>{t('settings.tlsOff')}</b>
+              <span>{t('settings.tlsOffDesc')}</span>
             </div>
           </div>
         ) : null}
@@ -575,6 +641,7 @@ function RequestsSection() {
 }
 
 function GitSection() {
+  const t = useT();
   const root = useApp((state) => state.root);
   const gitStatus = useApp((state) => state.gitStatus);
   const gitAvailable = useApp((state) => state.gitAvailable);
@@ -587,21 +654,21 @@ function GitSection() {
 
   return (
     <div className="settings-section-view">
-      <h1>Git</h1>
-      <p className="settings-sub">Local version history for your Yame data.</p>
+      <h1>{t('settings.git.title')}</h1>
+      <p className="settings-sub">{t('settings.git.sub')}</p>
 
       <section className="settings-section">
-        <h2>Automation</h2>
+        <h2>{t('settings.automation.heading')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Auto-commit</b>
-              <span>Commit changes automatically a couple of seconds after you save.</span>
+              <b>{t('settings.autoCommit')}</b>
+              <span>{t('settings.autoCommitDesc')}</span>
             </div>
             <Switch
               checked={autoCommit}
               onChange={(value) => patchConfig({ git: { autoCommit: value } })}
-              label="Auto-commit changes"
+              label={t('settings.autoCommitLabel')}
             />
           </div>
         </div>
@@ -609,19 +676,19 @@ function GitSection() {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2>Repository</h2>
+          <h2>{t('settings.repository.heading')}</h2>
           <div className="settings-inline-actions">
             <button type="button" className="btn btn-ghost" onClick={() => void refreshGit()}>
               <RefreshCw size={12} />
-              Refresh
+              {t('common.refresh')}
             </button>
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => void revealPath(root, 'data folder')}
+              onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
             >
               <FolderOpen size={12} />
-              Reveal data folder
+              {t('settings.revealDataFolder')}
             </button>
           </div>
         </div>
@@ -630,47 +697,47 @@ function GitSection() {
           <div className="settings-notice">
             <Info size={14} />
             <div>
-              <b>Git is not available</b>
-              <span>Install Git to track changes. Your data still saves to disk normally.</span>
+              <b>{t('settings.gitNotAvailable')}</b>
+              <span>{t('settings.installGit')}</span>
             </div>
           </div>
         ) : gitStatus && !gitStatus.initialized ? (
           <div className="settings-notice">
             <GitBranch size={14} />
             <div>
-              <b>Repository not initialized</b>
-              <span>Yame prepares a local repository the next time it writes data.</span>
+              <b>{t('settings.repoNotInit')}</b>
+              <span>{t('settings.repoNotInitDesc')}</span>
             </div>
           </div>
         ) : null}
 
         <div className="settings-status-grid">
           <div className="settings-stat">
-            <span>Branch</span>
+            <span>{t('settings.branch')}</span>
             <b>{available ? (gitStatus?.branch ?? '—') : '—'}</b>
           </div>
           <div className="settings-stat">
-            <span>Status</span>
+            <span>{t('settings.status')}</span>
             <b>
               {available
                 ? gitStatus
                   ? gitStatus.clean
-                    ? 'Clean'
-                    : `${gitStatus.changes.length} ${plural(gitStatus.changes.length, 'change')}`
-                  : 'Checking…'
-                : 'Unavailable'}
+                    ? t('wsettings.vc.clean')
+                    : t('common.changes', { count: gitStatus.changes.length })
+                  : t('common.checking')
+                : t('common.unavailable')}
             </b>
           </div>
           <div className="settings-stat">
-            <span>Ahead / behind</span>
+            <span>{t('settings.aheadBehind')}</span>
             <b>
               {gitStatus ? `${gitStatus.ahead} / ${gitStatus.behind}` : '—'}
             </b>
           </div>
           <div className="settings-stat">
-            <span>Last commit</span>
+            <span>{t('settings.lastCommitLabel')}</span>
             <b title={lastCommit?.subject}>
-              {lastCommit ? shortHash(lastCommit.hash) : 'No commits yet'}
+              {lastCommit ? shortHash(lastCommit.hash) : t('settings.noCommitsYet')}
             </b>
           </div>
         </div>
@@ -690,7 +757,7 @@ function GitSection() {
         <div className="settings-notice subtle">
           <Lock size={13} />
           <span>
-            Secret values are excluded from Git through <code>.gitignore</code>.
+            {t('settings.secretsIgnored')} <code>.gitignore</code>.
           </span>
         </div>
       </section>
@@ -699,24 +766,25 @@ function GitSection() {
 }
 
 function ShortcutsSection() {
+  const t = useT();
   return (
     <div className="settings-section-view">
-      <h1>Shortcuts</h1>
-      <p className="settings-sub">Every action is reachable from the keyboard.</p>
+      <h1>{t('settings.shortcuts.title')}</h1>
+      <p className="settings-sub">{t('settings.shortcuts.sub')}</p>
 
       {SHORTCUT_GROUPS.map((group) => (
-        <section className="settings-section" key={group.title}>
-          <h2>{group.title}</h2>
+        <section className="settings-section" key={group.titleKey}>
+          <h2>{t(group.titleKey)}</h2>
           <div className="settings-shortcuts">
             {group.items.map((item) => (
-              <div className="settings-shortcut-row" key={item.label}>
+              <div className="settings-shortcut-row" key={item.labelKey}>
                 <div className="settings-row-text">
-                  <b>{item.label}</b>
-                  <span>{item.description}</span>
+                  <b>{t(item.labelKey)}</b>
+                  <span>{t(item.descKey)}</span>
                 </div>
                 <span className="settings-keys" aria-label={item.keys.join(' ')}>
                   {item.keys.map((key) => (
-                    <Kbd key={`${item.label}-${key}`}>{key}</Kbd>
+                    <Kbd key={`${item.labelKey}-${key}`}>{key}</Kbd>
                   ))}
                 </span>
               </div>
@@ -729,74 +797,77 @@ function ShortcutsSection() {
 }
 
 function AboutSection() {
+  const t = useT();
   const root = useApp((state) => state.root);
   const platform = useApp((state) => state.platform);
   const platformLabel = platform ? (platform.toLowerCase() === 'macos' ? 'macOS' : platform) : 'macOS';
 
   return (
     <div className="settings-section-view">
-      <h1>About</h1>
-      <p className="settings-sub">A calm, local-first home for your API work.</p>
+      <h1>{t('settings.about.title')}</h1>
+      <p className="settings-sub">{t('settings.about.sub')}</p>
 
       <div className="settings-about-card">
         <div className="settings-about-mark">Y</div>
         <div className="settings-about-text">
           <b>Yame</b>
-          <span>Version 0.1.0 · REST workspace</span>
+          <span>
+            {t('settings.about.version')} 0.1.0 · {t('settings.about.restWorkspace')}
+          </span>
         </div>
         <Sparkles size={16} />
       </div>
 
       <section className="settings-section">
-        <h2>Details</h2>
+        <h2>{t('settings.about.details')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Version</b>
-              <span>Yame desktop</span>
+              <b>{t('settings.about.version')}</b>
+              <span>{t('settings.about.desktopVersion')}</span>
             </div>
             <code className="settings-mono">0.1.0</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Desktop runtime</b>
-              <span>Native window, local IPC</span>
+              <b>{t('settings.about.runtime')}</b>
+              <span>{t('settings.about.nativeWindow')}</span>
             </div>
             <code className="settings-mono">Tauri 2</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Interface</b>
-              <span>React with Zustand state</span>
+              <b>{t('settings.about.interface')}</b>
+              <span>{t('settings.about.react')}</span>
             </div>
             <code className="settings-mono">React 19</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Backend</b>
-              <span>Rust over local IPC</span>
+              <b>{t('settings.about.backend')}</b>
+              <span>{t('settings.about.rustDesc')}</span>
             </div>
             <code className="settings-mono">Rust</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Platform</b>
-              <span>Desktop build</span>
+              <b>{t('settings.about.platform')}</b>
+              <span>{t('settings.about.desktopBuild')}</span>
             </div>
             <code className="settings-mono">{platformLabel}</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>Homepage</b>
-              <span>Project page placeholder · no external link</span>
+              <b>{t('settings.about.homepage')}</b>
+              <span>{t('settings.about.homepageDesc')}</span>
             </div>
-            <span className="pill">Offline</span>
+            <span className="pill">{t('settings.about.offline')}</span>
           </div>
         </div>
       </section>
 
       <section className="settings-section">
-        <h2>Data location</h2>
+        <h2>{t('settings.about.dataLocation')}</h2>
         <div className="settings-path-card">
           <FolderOpen size={14} />
           <code className="settings-path" title={root || '~/.yame'}>
@@ -805,14 +876,14 @@ function AboutSection() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => void revealPath(root, 'data folder')}
+            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
           >
-            Reveal in Finder
+            {t('settings.revealFinder')}
           </button>
         </div>
         <div className="settings-lock-note">
           <Lock size={13} />
-          <span>All data stays on this Mac. No account, no cloud.</span>
+          <span>{t('settings.about.privacy')}</span>
         </div>
       </section>
     </div>

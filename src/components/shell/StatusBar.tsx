@@ -4,6 +4,7 @@ import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
 import { formatDuration, statusClass } from '../../lib/format';
 import type { GitStatus, HttpResponse } from '../../types';
+import { t, useT } from '../../i18n';
 
 function compactRoot(root: string): string {
   if (!root) return '~/.yame';
@@ -11,41 +12,37 @@ function compactRoot(root: string): string {
 }
 
 function gitStateLabel(status: GitStatus): string {
-  if (!status.available) return 'Git unavailable';
-  if (!status.initialized) return 'Not initialized';
-  if (status.clean) return 'clean';
-  const count = status.changes.length;
-  return `${count} change${count === 1 ? '' : 's'}`;
+  if (!status.available) return t('status.gitUnavailable');
+  if (!status.initialized) return t('status.notInitialized');
+  if (status.clean) return t('status.clean');
+  return t('common.changes', { count: status.changes.length });
 }
 
 function gitDescription(status: GitStatus): string {
-  if (!status.available) {
-    return 'Git is unavailable on this system. Open version control settings.';
-  }
-  if (!status.initialized) {
-    return 'Git is not initialized. Open version control settings.';
-  }
+  if (!status.available) return t('status.descUnavailable');
+  if (!status.initialized) return t('status.descNotInit');
   const parts = [
-    `Branch ${status.branch || 'detached HEAD'}`,
-    status.clean ? 'clean' : gitStateLabel(status),
+    t('settings.branch') + ' ' + (status.branch || t('status.detached')),
+    status.clean ? t('status.clean') : gitStateLabel(status),
   ];
-  if (status.ahead > 0) parts.push(`${status.ahead} ahead`);
-  if (status.behind > 0) parts.push(`${status.behind} behind`);
-  return `${parts.join(', ')}. Open version control settings.`;
+  if (status.ahead > 0) parts.push(t('status.ahead', { count: status.ahead }));
+  if (status.behind > 0) parts.push(t('status.behind', { count: status.behind }));
+  return `${parts.join(', ')}. ${t('status.openVcs')}`;
 }
 
 function responseLabelOf(response: HttpResponse | undefined): string | null {
   if (!response) return null;
   if (response.error) {
-    if (response.error.kind === 'cancelled') return 'Cancelled';
-    if (response.error.kind === 'timeout') return 'Timeout';
-    return 'Error';
+    if (response.error.kind === 'cancelled') return t('status.cancelled');
+    if (response.error.kind === 'timeout') return t('status.timeout');
+    return t('status.error');
   }
   if (!response.status) return null;
   return String(response.status);
 }
 
 export function StatusBar() {
+  const t = useT();
   const root = useApp((state) => state.root);
   const gitStatus = useApp((state) => state.gitStatus);
   const cursor = useApp((state) => state.cursor);
@@ -77,11 +74,11 @@ export function StatusBar() {
   const showStatusInfo = Boolean(request || cursor);
 
   return (
-    <footer className="statusbar" aria-label="Status bar">
+    <footer className="statusbar" aria-label={t('status.aria')}>
       <div className="statusbar-left">
-        <span className="status-item" title="All data is stored locally on this device">
+        <span className="status-item" title={t('status.localTitle')}>
           <span className="status-dot" aria-hidden="true" />
-          Local
+          {t('status.local')}
         </span>
         <span className="status-item status-path" title={root || '~/.yame'}>
           {compactRoot(root)}
@@ -93,7 +90,7 @@ export function StatusBar() {
               type="button"
               className="status-git"
               onClick={() => openWorkspaceSettings('git')}
-              title="Open version control settings"
+              title={t('status.openVcs')}
               aria-label={gitDescription(gitStatus)}
             >
               <GitBranch size={11} aria-hidden="true" />
@@ -130,7 +127,7 @@ export function StatusBar() {
             {isSending ? (
               <span className="status-item status-loading">
                 <span className="status-pulse" aria-hidden="true" />
-                Sending…
+                {t('status.sending')}
               </span>
             ) : responseLabel ? (
               <>
@@ -144,23 +141,23 @@ export function StatusBar() {
         ) : null}
 
         {cursor ? (
-          <span className="status-item status-cursor" title="Cursor position">
-            Ln {cursor.line}, Col {cursor.column}
+          <span className="status-item status-cursor" title={t('status.cursorTitle')}>
+            {t('status.cursor', { line: cursor.line, column: cursor.column })}
           </span>
         ) : null}
 
         {showStatusInfo ? <span className="status-sep" aria-hidden="true" /> : null}
-        <span className="status-item status-encoding" title="Text encoding">
+        <span className="status-item status-encoding" title={t('status.encodingTitle')}>
           UTF-8
         </span>
-        <span className="status-item status-encoding" title="Request body language">
+        <span className="status-item status-encoding" title={t('status.languageTitle')}>
           JSON
         </span>
         <span className="status-sep" aria-hidden="true" />
-        <span className="status-item status-send" title="Send request (⌘↵)">
+        <span className="status-item status-send" title={t('status.sendTitle')}>
           <kbd className="kbd">⌘</kbd>
           <kbd className="kbd">↵</kbd>
-          <span>Send</span>
+          <span>{t('status.send')}</span>
         </span>
       </div>
     </footer>

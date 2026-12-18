@@ -85,10 +85,16 @@ impl Default for UiConfig {
 pub struct AppConfig {
     pub version: u32,
     pub active_workspace_id: Option<String>,
+    #[serde(default = "default_language")]
+    pub language: String,
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
     pub git: GitConfig,
     pub ui: UiConfig,
+}
+
+fn default_language() -> String {
+    "system".into()
 }
 
 impl Default for AppConfig {
@@ -96,11 +102,29 @@ impl Default for AppConfig {
         Self {
             version: 1,
             active_workspace_id: None,
+            language: default_language(),
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
             ui: UiConfig::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::AppConfig;
+
+    #[test]
+    fn legacy_config_without_language_uses_system() {
+        let config: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.language, "system");
+    }
+
+    #[test]
+    fn language_preference_is_deserialized() {
+        let config: AppConfig = serde_json::from_str(r#"{"language":"zh"}"#).unwrap();
+        assert_eq!(config.language, "zh");
     }
 }
 

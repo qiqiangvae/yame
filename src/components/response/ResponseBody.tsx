@@ -15,6 +15,7 @@ import {
   imageDataUrl,
   MAX_LINE_NUMBER_LINES,
 } from './responseUtils';
+import { useT } from '../../i18n';
 
 interface ResponseBodyProps {
   response: HttpResponse;
@@ -31,6 +32,7 @@ export function ResponseBody({
   wrap,
   onSave,
 }: ResponseBodyProps) {
+  const t = useT();
   const showLineNumbers = useMemo(
     () => displayText !== null && countLines(displayText) <= MAX_LINE_NUMBER_LINES,
     [displayText],
@@ -41,7 +43,7 @@ export function ResponseBody({
       {response.truncated ? (
         <div className="response-truncated" role="status">
           <AlertTriangle size={12} aria-hidden="true" />
-          <span>Response truncated at 10 MB</span>
+          <span>{t('response.truncated')}</span>
         </div>
       ) : null}
 
@@ -54,7 +56,7 @@ export function ResponseBody({
             lineNumbers={showLineNumbers}
             wrap={wrap}
             className="response-code"
-            ariaLabel="Response body"
+            ariaLabel={t('body.aria')}
           />
         </div>
       ) : response.bodyBase64 ? (
@@ -63,13 +65,13 @@ export function ResponseBody({
         <EmptyState
           compact
           icon={<FileText size={20} />}
-          title="No response body"
+          title={t('response.noBody.title')}
           description={
             response.status === 204
-              ? 'The server returned 204 No Content.'
+              ? t('response.noBody.204')
               : response.status === 304
-                ? 'The server returned 304 Not Modified.'
-                : 'This response did not include a body.'
+                ? t('response.noBody.304')
+                : t('response.noBody.generic')
           }
         />
       )}
@@ -84,6 +86,7 @@ function BinaryBody({
   response: HttpResponse;
   onSave: () => void;
 }) {
+  const t = useT();
   const kind = contentTypeKind(response.contentType);
   const body = response.bodyBase64 ?? '';
   const [imageBroken, setImageBroken] = useState(false);
@@ -99,7 +102,7 @@ function BinaryBody({
           <img
             className="response-image"
             src={imageDataUrl(response.contentType, body)}
-            alt="Response image preview"
+            alt={t('response.imageAlt')}
             draggable={false}
             onError={() => setImageBroken(true)}
           />
@@ -127,17 +130,17 @@ function BinaryBody({
         </div>
         <h3>
           {imageBroken
-            ? 'Image preview unavailable'
+            ? t('response.imageUnavailable')
             : isPdf
-              ? 'PDF document'
-              : 'Binary response'}
+              ? t('response.pdf')
+              : t('response.binary')}
         </h3>
         <p>
           {contentTypeLabel(response.contentType)} · {formatBytes(response.size)}
         </p>
         <button type="button" className="btn btn-ghost" onClick={onSave}>
           <Download size={13} aria-hidden="true" />
-          Save response
+          {t('response.save')}
         </button>
       </div>
     </div>

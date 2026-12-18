@@ -1,3 +1,5 @@
+import { getLanguageTag, t } from '../i18n';
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -22,15 +24,15 @@ export function relativeTime(iso: string): string {
   if (!Number.isFinite(then)) return '';
   const diff = Math.max(0, Date.now() - then);
   const sec = Math.floor(diff / 1000);
-  if (sec < 10) return 'just now';
-  if (sec < 60) return `${sec}s ago`;
+  if (sec < 10) return t('time.justNow');
+  if (sec < 60) return t('time.secondsAgo', { count: sec });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
+  if (min < 60) return t('time.minutesAgo', { count: min });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
+  if (hr < 24) return t('time.hoursAgo', { count: hr });
   const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
-  return new Date(then).toLocaleDateString();
+  if (day < 30) return t('time.daysAgo', { count: day });
+  return new Date(then).toLocaleDateString(getLanguageTag());
 }
 
 export function statusClass(status: number): string {
@@ -42,7 +44,7 @@ export function statusClass(status: number): string {
 }
 
 export function statusLabel(status: number, statusText: string): string {
-  return status ? `${status} ${statusText}`.trim() : 'Error';
+  return status ? `${status} ${statusText}`.trim() : t('common.error');
 }
 
 export function isJsonContentType(contentType: string | null): boolean {

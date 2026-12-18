@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Lock } from 'lucide-react';
 import type { Environment } from '../../types';
 import { enabledVariables } from '../../lib/wire';
+import { useT } from '../../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
 
@@ -35,6 +36,7 @@ interface UrlFieldProps {
 }
 
 export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFieldProps) {
+  const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const trackRef = useRef<HTMLSpanElement>(null);
 
@@ -82,11 +84,11 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
             event.preventDefault();
             onEnter();
           }}
-          placeholder={placeholder ?? 'https://api.example.com/v1/resource'}
+          placeholder={placeholder ?? t('url.placeholder')}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          aria-label="Request URL"
+          aria-label={t('url.aria')}
         />
       </div>
     </div>

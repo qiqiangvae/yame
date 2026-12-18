@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { t } from './i18n';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/ui.css';
@@ -50,12 +51,12 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
       return (
         <div className="app-error">
           <div className="mark">!</div>
-          <h1>Something went wrong</h1>
+          <h1>{t('app.somethingWrong')}</h1>
           <p style={{ whiteSpace: 'pre-wrap', textAlign: 'left', userSelect: 'text' }}>
             {this.state.error.message}
           </p>
           <button type="button" className="btn btn-primary" onClick={() => location.reload()}>
-            Reload
+            {t('app.reload')}
           </button>
         </div>
       );
@@ -66,19 +67,19 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 window.addEventListener('error', (event) => {
   if ((event.target as HTMLElement | null)?.id === 'root') return;
-  showFatal('Yame hit a runtime error', event.error?.stack ?? event.message);
+  showFatal(t('app.runtimeError'), event.error?.stack ?? event.message);
 });
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason;
   showFatal(
-    'Yame hit an unexpected error',
+    t('app.unexpectedError'),
     reason instanceof Error ? (reason.stack ?? reason.message) : String(reason),
   );
 });
 
 async function start() {
   const container = document.getElementById('root');
-  if (!container) throw new Error('Root element not found');
+  if (!container) throw new Error(t('app.rootMissing'));
 
   const params = new URLSearchParams(window.location.search);
   if (!('__TAURI_INTERNALS__' in window) && params.has('mock')) {

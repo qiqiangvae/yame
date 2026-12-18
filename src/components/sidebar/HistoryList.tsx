@@ -4,10 +4,12 @@ import { useApp } from '../../store';
 import type { HistoryEntry } from '../../types';
 import { formatDuration, relativeTime, statusClass } from '../../lib/format';
 import { EmptyState, MethodBadge } from '../ui';
+import { useT } from '../../i18n';
 
 const EMPTY: HistoryEntry[] = [];
 
 export function HistoryList() {
+  const t = useT();
   const history = useApp((state) => state.data?.history ?? EMPTY);
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
@@ -47,11 +49,9 @@ export function HistoryList() {
   const clear = async () => {
     if (!history.length || clearing) return;
     const ok = await askConfirm({
-      title: 'Clear history?',
-      message: `This removes all ${history.length} recorded request${
-        history.length === 1 ? '' : 's'
-      }. This cannot be undone.`,
-      confirmLabel: 'Clear history',
+      title: t('history.clearTitle'),
+      message: t('history.clearMessage', { count: history.length }),
+      confirmLabel: t('history.clearConfirm'),
       danger: true,
     });
     if (!ok) return;
@@ -67,7 +67,7 @@ export function HistoryList() {
     <div className="history-pane">
       <div className="history-head">
         <span className="tree-label">
-          <span>Recent</span>
+          <span>{t('history.recent')}</span>
           <span className="tree-count">{history.length}</span>
         </span>
         <button
@@ -76,7 +76,7 @@ export function HistoryList() {
           disabled={!history.length || clearing}
           onClick={() => void clear()}
         >
-          Clear
+          {t('history.clear')}
         </button>
       </div>
 
@@ -84,22 +84,22 @@ export function HistoryList() {
         <EmptyState
           compact
           icon={<Clock size={18} />}
-          title="No history yet"
-          description="No requests yet — send one to see it here."
+          title={t('history.empty')}
+          description={t('history.emptyDesc')}
         />
       ) : entries.length === 0 ? (
         <EmptyState
           compact
           icon={<Search size={17} />}
-          title="No matches"
-          description="No history entries match your search."
+          title={t('history.noMatches')}
+          description={t('history.noMatchesDesc')}
           action={
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => setSearchQuery('')}
             >
-              Clear search
+              {t('history.clearSearch')}
             </button>
           }
         />
@@ -114,9 +114,18 @@ export function HistoryList() {
                 type="button"
                 className={`history-row ${pendingId === entry.id ? 'is-pending' : ''}`}
                 title={`${entry.method} ${entry.url}`}
-                aria-label={`${entry.method} ${entry.url}${
-                  entry.status ? `, status ${entry.status}` : ''
-                }`}
+                aria-label={
+                  entry.status
+                    ? t('history.entryAria', {
+                        method: entry.method,
+                        url: entry.url,
+                        status: entry.status,
+                      })
+                    : t('history.entryAriaNoStatus', {
+                        method: entry.method,
+                        url: entry.url,
+                      })
+                }
                 onClick={() => void replay(entry)}
               >
                 <MethodBadge method={entry.method} size="xs" className="history-method" />

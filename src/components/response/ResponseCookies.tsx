@@ -1,6 +1,7 @@
 import { Cookie, Copy } from 'lucide-react';
 import type { ParsedCookie } from '../../lib/format';
 import { EmptyState, IconButton } from '../ui';
+import { useT } from '../../i18n';
 
 interface ResponseCookiesProps {
   cookies: ParsedCookie[];
@@ -8,14 +9,15 @@ interface ResponseCookiesProps {
 }
 
 export function ResponseCookies({ cookies, onCopy }: ResponseCookiesProps) {
+  const t = useT();
   if (cookies.length === 0) {
     return (
       <div className="response-cookies">
         <EmptyState
           compact
           icon={<Cookie size={20} />}
-          title="No cookies"
-          description="This response didn't set any cookies."
+          title={t('response.cookies.none')}
+          description={t('response.cookies.noneDesc')}
         />
       </div>
     );
@@ -26,23 +28,23 @@ export function ResponseCookies({ cookies, onCopy }: ResponseCookiesProps) {
       <div className="response-cookie-scroll">
         <table
           className="response-cookie-table"
-          aria-label="Cookies set by the response"
+          aria-label={t('response.cookies.aria')}
         >
           <thead>
             <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Value</th>
-              <th scope="col">Domain</th>
-              <th scope="col">Path</th>
-              <th scope="col">Expires</th>
+              <th scope="col">{t('response.cookies.name')}</th>
+              <th scope="col">{t('response.cookies.value')}</th>
+              <th scope="col">{t('response.cookies.domain')}</th>
+              <th scope="col">{t('response.cookies.path')}</th>
+              <th scope="col">{t('response.cookies.expires')}</th>
               <th scope="col" className="center">
-                HttpOnly
+                {t('response.cookies.httpOnly')}
               </th>
               <th scope="col" className="center">
-                Secure
+                {t('response.cookies.secure')}
               </th>
               <th scope="col">
-                <span className="sr-only">Copy</span>
+                <span className="sr-only">{t('response.cookies.copy')}</span>
               </th>
             </tr>
           </thead>
@@ -57,21 +59,25 @@ export function ResponseCookies({ cookies, onCopy }: ResponseCookiesProps) {
                 </td>
                 <td title={cookie.domain || undefined}>{cookie.domain || '—'}</td>
                 <td>{cookie.path || '/'}</td>
-                <td title={cookie.expires || 'Session'}>{cookie.expires || 'Session'}</td>
+                <td title={cookie.expires || t('response.cookies.session')}>
+                  {cookie.expires || t('response.cookies.session')}
+                </td>
                 <td className="center">
                   <span className={cookie.httpOnly ? 'cookie-flag on' : 'cookie-flag'}>
-                    {cookie.httpOnly ? 'Yes' : '—'}
+                    {cookie.httpOnly ? t('common.yes') : '—'}
                   </span>
                 </td>
                 <td className="center">
                   <span className={cookie.secure ? 'cookie-flag on' : 'cookie-flag'}>
-                    {cookie.secure ? 'Yes' : '—'}
+                    {cookie.secure ? t('common.yes') : '—'}
                   </span>
                 </td>
                 <td className="center cookie-copy">
                   <IconButton
                     size="sm"
-                    label={`Copy raw Set-Cookie for ${cookie.name || 'cookie'}`}
+                    label={t('response.cookies.copyAria', {
+                      name: cookie.name || t('response.cookies.copy'),
+                    })}
                     icon={<Copy size={12} />}
                     onClick={() => onCopy(cookie)}
                   />

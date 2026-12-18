@@ -6,6 +6,7 @@ import { useApp } from '../../store';
 import { KeyValueTable } from './KeyValueTable';
 import { FormDataTable } from './FormDataTable';
 import { pickFile } from './filePicker';
+import { useT } from '../../i18n';
 
 const CODE_LANGUAGE: Partial<Record<RequestBody['type'], 'json' | 'text' | 'xml'>> = {
   json: 'json',
@@ -15,7 +16,6 @@ const CODE_LANGUAGE: Partial<Record<RequestBody['type'], 'json' | 'text' | 'xml'
 
 const CODE_PLACEHOLDER: Partial<Record<RequestBody['type'], string>> = {
   json: '{ "name": "Ada Lovelace" }',
-  text: 'Type the raw request body here…',
   xml: '<note>Hello from Yame</note>',
 };
 
@@ -26,6 +26,7 @@ interface BodyEditorProps {
 }
 
 export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
+  const t = useT();
   const toast = useApp((state) => state.toast);
   const body = request.body;
   const language = CODE_LANGUAGE[body.type];
@@ -46,8 +47,8 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
         <EmptyState
           compact
           icon={<FileCode2 size={20} />}
-          title="No request body"
-          description="Pick a body type above to send content with this request."
+          title={t('body.noBody.title')}
+          description={t('body.noBody.desc')}
         />
       </div>
     );
@@ -56,11 +57,11 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
   if (body.type === 'binary') {
     const choose = async () => {
       try {
-        const picked = await pickFile('Choose binary file');
+        const picked = await pickFile(t('body.chooseBinary'));
         if (!picked) return;
         updateBody({ ...body, filePath: picked.path, fileName: picked.name });
       } catch (error) {
-        toast('error', `Could not choose a file: ${String(error)}`);
+        toast('error', t('kv.chooseFailed', { error: String(error) }));
       }
     };
 
@@ -71,15 +72,13 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
             <File size={22} />
           </div>
           <h3 className="binary-title">
-            {body.fileName ? 'Binary file selected' : 'No binary file selected'}
+            {body.fileName ? t('body.binarySelected') : t('body.binaryEmpty')}
           </h3>
-          <p className="binary-desc">
-            The selected file is sent as the raw request body. Choose a file to enable Send.
-          </p>
+          <p className="binary-desc">{t('body.binaryDesc')}</p>
           <div className="binary-actions">
             <button type="button" className="btn btn-ghost" onClick={() => void choose()}>
               <FolderOpen size={13} />
-              {body.fileName ? 'Change file' : 'Choose File'}
+              {body.fileName ? t('body.changeFile') : t('body.chooseFile')}
             </button>
             {body.fileName ? (
               <button
@@ -88,7 +87,7 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
                 onClick={() => updateBody({ ...body, filePath: undefined, fileName: undefined })}
               >
                 <X size={13} />
-                Clear
+                {t('body.clear')}
               </button>
             ) : null}
           </div>
@@ -110,8 +109,8 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
           rows={body.form ?? []}
           onChange={(form) => updateBody({ ...body, form })}
           makeRow={() => ({ key: '', value: '', enabled: true, type: 'text' })}
-          noun="field"
-          emptyLabel="No fields yet. Add one below."
+          noun={t('kv.noun.field')}
+          emptyLabel={t('kv.noFields')}
         />
       </div>
     );
@@ -130,7 +129,7 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
       {jsonError ? (
         <div className="body-warning" role="status">
           <AlertTriangle size={12} />
-          <span>Invalid JSON — the request will still be sent as typed.</span>
+          <span>{t('body.jsonInvalid')}</span>
         </div>
       ) : null}
       <div className="body-code">
@@ -139,8 +138,10 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
           onChange={(raw) => updateBody({ ...body, raw })}
           language={language ?? 'text'}
           wrap={wrap}
-          placeholder={CODE_PLACEHOLDER[body.type]}
-          ariaLabel="Request body"
+          placeholder={
+            body.type === 'text' ? t('body.placeholder.text') : CODE_PLACEHOLDER[body.type]
+          }
+          ariaLabel={t('body.aria')}
         />
       </div>
     </div>

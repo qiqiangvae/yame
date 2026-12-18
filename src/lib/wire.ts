@@ -9,6 +9,7 @@ import type {
   SendRequestInput,
   WireBodyInput,
 } from '../types';
+import { t } from '../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
 
@@ -47,7 +48,7 @@ export function missingVariables(text: string, env: Environment | null): string[
 
 function normalizeUrl(raw: string): string {
   const url = raw.trim();
-  if (!url) throw new Error('Enter a URL to send');
+  if (!url) throw new Error(t('error.enterUrl'));
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) return url;
   if (url.startsWith('{{')) return url;
   if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/i.test(url)) return `http://${url}`;
@@ -168,8 +169,8 @@ export function buildWireRequest(
 
   if (!/^https?:\/\//i.test(finalUrl)) {
     throw new Error(finalUrl.startsWith('{{')
-      ? 'The base URL contains an unresolved environment variable'
-      : 'Only http:// and https:// URLs are supported');
+      ? t('error.unresolvedBase')
+      : t('error.scheme'));
   }
 
   return {

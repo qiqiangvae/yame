@@ -4,6 +4,7 @@ import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { Kbd, MethodBadge } from '../ui';
 import { requestNameFocus } from './events';
+import { useT } from '../../i18n';
 
 interface DropTarget {
   id: string;
@@ -11,6 +12,7 @@ interface DropTarget {
 }
 
 export function TabBar() {
+  const t = useT();
   const data = useApp((state) => state.data);
   const tabs = useApp((state) => state.tabs);
   const activeTabId = useApp((state) => state.activeTabId);
@@ -119,7 +121,7 @@ export function TabBar() {
         ref={scrollRef}
         className="tabbar-tabs"
         role="tablist"
-        aria-label="Open requests"
+        aria-label={t('tabbar.openRequests')}
         data-tauri-drag-region
         onWheel={(event) => {
           if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
@@ -148,7 +150,7 @@ export function TabBar() {
               role="tab"
               tabIndex={0}
               aria-selected={active}
-              aria-label={`${request.name}, ${request.method}${isDirty ? ', unsaved changes' : ''}`}
+              aria-label={`${request.name}, ${request.method}${isDirty ? `, ${t('request.unsaved')}` : ''}`}
               data-tab-id={id}
               draggable
               className={[
@@ -181,13 +183,13 @@ export function TabBar() {
               <MethodBadge method={request.method} size="xs" />
               <span className="tab-name">{request.name}</span>
               {isDirty ? (
-                <span className="tab-dirty" title="Unsaved changes" aria-hidden="true" />
+                <span className="tab-dirty" title={t('request.unsaved')} aria-hidden="true" />
               ) : null}
               <button
                 type="button"
                 className="tab-close"
-                aria-label={`Close ${request.name}`}
-                title="Close tab"
+                aria-label={`${t('common.close')} ${request.name}`}
+                title={t('shortcut.closeTab')}
                 onClick={(event) => {
                   event.stopPropagation();
                   closeTab(id);
@@ -203,8 +205,8 @@ export function TabBar() {
       <button
         type="button"
         className="tab-add"
-        aria-label="New request"
-        title="New request (⌘T)"
+        aria-label={t('request.empty.new')}
+        title={`${t('request.empty.new')} (⌘T)`}
         onClick={() => void handleNewRequest()}
       >
         <Plus size={14} />
@@ -223,10 +225,10 @@ export function TabBar() {
         type="button"
         className="quick-open"
         onClick={openPalette}
-        title="Quick open (⌘K)"
+        title={`${t('shortcut.palette')} (⌘K)`}
       >
         <Command size={13} />
-        <span>Quick open</span>
+        <span>{t('shortcut.palette')}</span>
         <Kbd>⌘K</Kbd>
       </button>
     </div>

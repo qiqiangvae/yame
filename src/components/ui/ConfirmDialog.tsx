@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../store';
 import { Modal } from './Modal';
+import { useT } from '../../i18n';
 
 export function ConfirmDialog() {
+  const t = useT();
   const confirmState = useApp((state) => state.confirmState);
   const resolveConfirm = useApp((state) => state.resolveConfirm);
   const [text, setText] = useState('');
@@ -28,7 +30,7 @@ export function ConfirmDialog() {
             className="btn btn-ghost"
             onClick={() => resolveConfirm(false)}
           >
-            {options.cancelLabel ?? 'Cancel'}
+            {options.cancelLabel ?? t('common.cancel')}
           </button>
           <button
             type="button"
@@ -36,7 +38,7 @@ export function ConfirmDialog() {
             disabled={!canConfirm}
             onClick={() => resolveConfirm(true)}
           >
-            {options.confirmLabel ?? 'Confirm'}
+            {options.confirmLabel ?? t('common.confirm')}
           </button>
         </>
       }
@@ -45,7 +47,8 @@ export function ConfirmDialog() {
       {options.requireText ? (
         <div className="confirm-field">
           <label htmlFor="confirm-text">
-            Type <strong>{options.requireText}</strong> to confirm
+            {t('confirm.typePre')}{' '}
+            <strong>{options.requireText}</strong> {t('confirm.typePost')}
           </label>
           <input
             id="confirm-text"

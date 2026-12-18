@@ -3,6 +3,7 @@ import { Check, File, FileText, FolderOpen, Plus, X } from 'lucide-react';
 import type { FormField } from '../../types';
 import { useApp } from '../../store';
 import { pickFile } from './filePicker';
+import { useT } from '../../i18n';
 
 interface FormDataTableProps {
   rows: FormField[];
@@ -11,6 +12,7 @@ interface FormDataTableProps {
 }
 
 export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableProps) {
+  const t = useT();
   const toast = useApp((state) => state.toast);
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | null>(null);
@@ -56,7 +58,7 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
 
   const chooseFile = async (index: number) => {
     try {
-      const picked = await pickFile('Choose a form-data file');
+      const picked = await pickFile(t('kv.chooseFormFile'));
       if (!picked) return;
       updateRow(index, {
         type: 'file',
@@ -64,7 +66,7 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
         fileName: picked.name,
       });
     } catch (error) {
-      toast('error', `Could not choose a file: ${String(error)}`);
+      toast('error', t('kv.chooseFailed', { error: String(error) }));
     }
   };
 
@@ -93,19 +95,23 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
     <div className="fd-table" ref={rootRef}>
       <div className="fd-head" aria-hidden="true">
         <span className="kv-col-check" />
-        <span>Key</span>
-        <span>Type</span>
-        <span>Value</span>
+        <span>{t('kv.key')}</span>
+        <span>{t('kv.type')}</span>
+        <span>{t('kv.value')}</span>
         <span />
       </div>
-      {rows.length === 0 ? <div className="kv-empty">No fields yet. Add one below.</div> : null}
+      {rows.length === 0 ? <div className="kv-empty">{t('kv.noFields')}</div> : null}
       {rows.map((row, index) => (
         <div className={`fd-row ${row.enabled ? '' : 'disabled'}`} key={index}>
           <button
             type="button"
             role="checkbox"
             aria-checked={row.enabled}
-            aria-label={`${row.enabled ? 'Disable' : 'Enable'} field ${index + 1}`}
+            aria-label={t('kv.checkboxAria', {
+              action: row.enabled ? t('kv.disable') : t('kv.enable'),
+              noun: t('kv.noun.field'),
+              index: index + 1,
+            })}
             className={`kv-check ${row.enabled ? 'on' : ''}`}
             onClick={() => updateRow(index, { enabled: !row.enabled })}
           >
@@ -115,23 +121,29 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
             className="kv-input fd-key"
             data-fd-row={index}
             value={row.key}
-            placeholder="Key"
+            placeholder={t('kv.key')}
             onChange={(event) => updateRow(index, { key: event.target.value })}
             onKeyDown={handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            aria-label={`Field ${index + 1} key`}
+            aria-label={t('kv.fieldKeyAria', { index: index + 1 })}
           />
           <button
             type="button"
             className={`fd-type-btn ${row.type}`}
             onClick={() => toggleType(index)}
-            title={`Switch to ${row.type === 'text' ? 'file' : 'text'} field`}
-            aria-label={`Field ${index + 1} is ${row.type === 'text' ? 'text' : 'file'}; switch to ${row.type === 'text' ? 'file' : 'text'}`}
+            title={t('kv.fieldToggleTitle', {
+              type: row.type === 'text' ? t('kv.file') : t('kv.text'),
+            })}
+            aria-label={t('kv.fieldToggleAria', {
+              index: index + 1,
+              current: row.type === 'text' ? t('kv.text') : t('kv.file'),
+              next: row.type === 'text' ? t('kv.file') : t('kv.text'),
+            })}
           >
             {row.type === 'text' ? <FileText size={10} /> : <File size={10} />}
-            <span>{row.type === 'text' ? 'Text' : 'File'}</span>
+            <span>{row.type === 'text' ? t('kv.text') : t('kv.file')}</span>
           </button>
           {row.type === 'file' ? (
             <div className="fd-file">
@@ -139,18 +151,18 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
                 type="button"
                 className={`file-select-btn ${row.fileName ? 'has-file' : ''}`}
                 onClick={() => void chooseFile(index)}
-                title="Choose a file"
+                title={t('kv.chooseFile')}
               >
                 <FolderOpen size={11} />
-                <span className="file-name">{row.fileName ?? 'Choose File'}</span>
+                <span className="file-name">{row.fileName ?? t('kv.chooseFile')}</span>
               </button>
               {row.fileName ? (
                 <button
                   type="button"
                   className="fd-file-clear"
                   onClick={() => clearFile(index)}
-                  title="Clear file"
-                  aria-label={`Clear file ${row.fileName}`}
+                  title={t('kv.clearFile')}
+                  aria-label={t('kv.clearFileAria', { name: row.fileName })}
                 >
                   <X size={11} />
                 </button>
@@ -160,20 +172,20 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
             <input
               className="kv-input fd-value"
               value={row.value}
-              placeholder="Value"
+              placeholder={t('kv.value')}
               onChange={(event) => updateRow(index, { value: event.target.value })}
               onKeyDown={handleKeyDown}
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              aria-label={`Field ${index + 1} value`}
+              aria-label={t('kv.fieldValueAria', { index: index + 1 })}
             />
           )}
           <button
             type="button"
             className="kv-delete"
-            aria-label={`Delete field ${index + 1}`}
-            title="Delete field"
+            aria-label={t('kv.fieldDeleteAria', { index: index + 1 })}
+            title={t('kv.fieldDeleteTitle')}
             onClick={() => removeRow(index)}
           >
             <X size={12} />
@@ -182,7 +194,7 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
       ))}
       <button type="button" className="kv-add" onClick={addRow}>
         <Plus size={12} />
-        Add field
+        {t('kv.addField')}
       </button>
     </div>
   );

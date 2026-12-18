@@ -20,12 +20,14 @@ import { Dropdown, IconButton, Kbd, type DropdownItem } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { useT } from '../../i18n';
 
 const DEFAULT_SIDEBAR_WIDTH = 286;
 const MIN_SIDEBAR_WIDTH = 240;
 const MAX_SIDEBAR_WIDTH = 420;
 
 function SidebarFooter() {
+  const t = useT();
   const data = useApp((state) => state.data);
   const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
@@ -42,11 +44,11 @@ function SidebarFooter() {
           type="button"
           className="env-chip"
           disabled
-          aria-label="No environment available"
-          title="No workspace open"
+          aria-label={t('sidebar.noEnvironmentAvailable')}
+          title={t('sidebar.noWorkspaceOpen')}
         >
           <Droplet size={14} className="env-chip-icon" aria-hidden="true" />
-          <b>No environment</b>
+          <b>{t('sidebar.noEnvironment')}</b>
           <span className="env-dot" aria-hidden="true" />
           <ChevronDown size={12} className="env-chev" aria-hidden="true" />
         </button>
@@ -54,8 +56,8 @@ function SidebarFooter() {
           type="button"
           className="git-chip"
           disabled
-          aria-label="Version control unavailable"
-          title="No workspace open"
+          aria-label={t('sidebar.vcsUnavailable')}
+          title={t('sidebar.noWorkspaceOpen')}
         >
           <GitBranch size={12} aria-hidden="true" />
           <b>main</b>
@@ -64,7 +66,7 @@ function SidebarFooter() {
           </span>
           <span className="git-state muted">
             <span className="git-dot" aria-hidden="true" />
-            no workspace
+            {t('sidebar.noWorkspaceShort')}
           </span>
         </button>
       </footer>
@@ -77,9 +79,7 @@ function SidebarFooter() {
       environmentItems.push({
         id: environment.id,
         label: environment.name,
-        hint: `${environment.variables.length} var${
-          environment.variables.length === 1 ? '' : 's'
-        }`,
+        hint: t('common.vars', { count: environment.variables.length }),
         selected: environment.id === activeEnvironment?.id,
         icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
         onSelect: () => void setActiveEnvironment(environment.id),
@@ -87,7 +87,7 @@ function SidebarFooter() {
     }
     environmentItems.push({
       id: '__none',
-      label: 'No environment',
+      label: t('sidebar.noEnvironment'),
       selected: !activeEnvironment,
       icon: <CircleOff size={13} />,
       onSelect: () => void setActiveEnvironment(null),
@@ -95,34 +95,33 @@ function SidebarFooter() {
   } else {
     environmentItems.push({
       id: '__empty',
-      label: 'No environments yet',
+      label: t('sidebar.noEnvironments'),
       disabled: true,
       onSelect: () => undefined,
     });
   }
   environmentItems.push({
     id: '__manage',
-    label: 'Manage environments',
+    label: t('sidebar.manageEnvironments'),
     icon: <SlidersHorizontal size={13} />,
     onSelect: () => openWorkspaceSettings('environments'),
   });
 
-  const envLabel = activeEnvironment?.name ?? 'No environment';
+  const envLabel = activeEnvironment?.name ?? t('sidebar.noEnvironment');
   const envVariableCount = activeEnvironment?.variables.length ?? 0;
 
-  let gitLabel = 'checking…';
+  let gitLabel = t('sidebar.checking');
   let gitTone = 'muted';
   if (gitStatus) {
     if (!gitStatus.available) {
-      gitLabel = 'git off';
+      gitLabel = t('sidebar.gitOff');
     } else if (!gitStatus.initialized) {
-      gitLabel = 'not initialized';
+      gitLabel = t('sidebar.notInitialized');
     } else if (gitStatus.clean) {
-      gitLabel = 'clean';
+      gitLabel = t('sidebar.clean');
       gitTone = 'ok';
     } else {
-      const count = gitStatus.changes.length;
-      gitLabel = `${count} change${count === 1 ? '' : 's'}`;
+      gitLabel = t('common.changes', { count: gitStatus.changes.length });
       gitTone = 'warn';
     }
   }
@@ -141,15 +140,15 @@ function SidebarFooter() {
             className="env-chip"
             aria-haspopup="menu"
             aria-expanded={open}
-            aria-label={`Switch environment. Active: ${envLabel}`}
-            title="Switch environment"
+            aria-label={t('sidebar.switchEnvironmentActive', { name: envLabel })}
+            title={t('sidebar.switchEnvironment')}
             onClick={toggle}
           >
             <Droplet size={14} className="env-chip-icon" aria-hidden="true" />
             <b>{envLabel}</b>
             {activeEnvironment ? (
               <span className="env-vars">
-                {envVariableCount} var{envVariableCount === 1 ? '' : 's'}
+                {t('common.vars', { count: envVariableCount })}
               </span>
             ) : null}
             <span
@@ -165,8 +164,8 @@ function SidebarFooter() {
         type="button"
         className="git-chip"
         onClick={() => openWorkspaceSettings('git')}
-        aria-label={`Version control: ${gitBranch}, ${gitLabel}`}
-        title="Open version control settings"
+        aria-label={t('sidebar.vcsAria', { branch: gitBranch, state: gitLabel })}
+        title={t('sidebar.openVcs')}
       >
         <GitBranch size={12} aria-hidden="true" />
         <b>{gitBranch}</b>
@@ -183,6 +182,7 @@ function SidebarFooter() {
 }
 
 function SidebarResizer() {
+  const t = useT();
   const sidebarWidth = useApp((state) => state.config.ui.sidebarWidth);
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
@@ -232,12 +232,12 @@ function SidebarResizer() {
       className={`sidebar-resizer ${dragging ? 'dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={t('sidebar.resize')}
       aria-valuemin={MIN_SIDEBAR_WIDTH}
       aria-valuemax={MAX_SIDEBAR_WIDTH}
       aria-valuenow={sidebarWidth}
       tabIndex={0}
-      title="Drag to resize · double-click to reset"
+      title={t('sidebar.resizeHint')}
       onPointerDown={onPointerDown}
       onDoubleClick={() => setWidth(DEFAULT_SIDEBAR_WIDTH)}
       onKeyDown={onKeyDown}
@@ -246,6 +246,7 @@ function SidebarResizer() {
 }
 
 export function Sidebar() {
+  const t = useT();
   const data = useApp((state) => state.data);
   const workspaces = useApp((state) => state.workspaces);
   const activeId = data?.workspace.id ?? null;
@@ -261,7 +262,7 @@ export function Sidebar() {
 
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
-  const workspaceName = data?.workspace.name ?? 'No workspace';
+  const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
 
   const workspaceItems: DropdownItem[] = workspaces.map((workspace, index) => ({
     id: workspace.id,
@@ -274,13 +275,13 @@ export function Sidebar() {
   }));
   workspaceItems.push({
     id: '__new-workspace',
-    label: 'New workspace',
+    label: t('rail.newWorkspace'),
     icon: <Plus size={14} />,
     onSelect: () => setNewWorkspaceOpen(true),
   });
 
   return (
-    <aside className="sidebar" aria-label="Workspace sidebar">
+    <aside className="sidebar" aria-label={t('sidebar.aria')}>
       <header className="sidebar-head">
         <Dropdown
           className="sidebar-ws-switcher"
@@ -293,8 +294,8 @@ export function Sidebar() {
               className="sidebar-ws-trigger"
               aria-haspopup="menu"
               aria-expanded={open}
-              aria-label={`Switch workspace. Current: ${workspaceName}`}
-              title="Switch workspace"
+              aria-label={t('sidebar.switchWorkspaceCurrent', { name: workspaceName })}
+              title={t('sidebar.switchWorkspace')}
               onClick={toggle}
             >
               <span
@@ -306,7 +307,7 @@ export function Sidebar() {
               </span>
               <span className="sidebar-ws-name">
                 <b>{workspaceName}</b>
-                <span>{data ? 'Personal · local' : 'No workspace open'}</span>
+                <span>{data ? t('sidebar.personalLocal') : t('sidebar.noWorkspaceOpen')}</span>
               </span>
               <ChevronDown size={12} className="sidebar-ws-chevron" aria-hidden="true" />
             </button>
@@ -314,8 +315,8 @@ export function Sidebar() {
         />
         <IconButton
           className="sidebar-settings-btn"
-          label="Workspace settings"
-          title="Workspace settings"
+          label={t('sidebar.workspaceSettings')}
+          title={t('sidebar.workspaceSettings')}
           icon={<MoreHorizontal size={15} />}
           disabled={!data}
           onClick={() => openWorkspaceSettings()}
@@ -328,8 +329,8 @@ export function Sidebar() {
           ref={searchRef}
           type="text"
           value={searchQuery}
-          placeholder="Search requests"
-          aria-label="Search requests"
+          placeholder={t('sidebar.search')}
+          aria-label={t('sidebar.search')}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setSearchQuery(event.target.value)}
@@ -345,8 +346,8 @@ export function Sidebar() {
           <IconButton
             size="sm"
             className="sidebar-search-clear"
-            label="Clear search"
-            title="Clear search"
+            label={t('sidebar.clearSearch')}
+            title={t('sidebar.clearSearch')}
             icon={<X size={12} />}
             onClick={() => {
               setSearchQuery('');
@@ -358,14 +359,14 @@ export function Sidebar() {
         )}
       </div>
 
-      <div className="sidebar-segmented" role="group" aria-label="Sidebar view">
+      <div className="sidebar-segmented" role="group" aria-label={t('sidebar.view')}>
         <button
           type="button"
           className={sidebarMode === 'collections' ? 'on' : ''}
           aria-pressed={sidebarMode === 'collections'}
           onClick={() => setSidebarMode('collections')}
         >
-          Collections
+          {t('sidebar.collections')}
         </button>
         <button
           type="button"
@@ -373,7 +374,7 @@ export function Sidebar() {
           aria-pressed={sidebarMode === 'history'}
           onClick={() => setSidebarMode('history')}
         >
-          History
+          {t('sidebar.history')}
         </button>
       </div>
 

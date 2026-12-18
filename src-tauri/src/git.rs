@@ -46,16 +46,16 @@ const MAX_LOG_LIMIT: usize = 500;
 /// repository or multiple initialization problems are reported as errors (the
 /// caller logs them) but never panic.
 pub fn ensure_repo(state: &AppState) -> Result<(), String> {
-    fs::create_dir_all(&state.root).map_err(|err| format!("无法创建数据目录：{err}"))?;
+    fs::create_dir_all(&state.root).map_err(|err| format!("Could not create data folder: {err}"))?;
 
     if !git_available() {
-        return Err("未找到 git 命令，版本管理功能不可用".into());
+        return Err("Git command not found; version control is unavailable".into());
     }
 
     if !is_repo(&state.root) {
         let output = run_git(&state.root, &["init", "-b", "main"])?;
         if !output.status.success() {
-            return Err(command_failure("初始化 Git 仓库", &output));
+            return Err(command_failure("Initialize Git repository", &output));
         }
     }
 
@@ -83,7 +83,7 @@ fn run_git(root: &Path, args: &[&str]) -> Result<Output, String> {
         .args(args)
         .current_dir(root)
         .output()
-        .map_err(|err| format!("无法执行 git：{err}"))
+        .map_err(|err| format!("Could not run git: {err}"))
 }
 
 fn command_failure(context: &str, output: &Output) -> String {
@@ -91,7 +91,7 @@ fn command_failure(context: &str, output: &Output) -> String {
     let stderr = stderr.trim();
     if stderr.is_empty() {
         format!(
-            "{context}失败（退出码 {}）",
+            "{context} failed (exit code {})",
             output
                 .status
                 .code()
@@ -99,7 +99,7 @@ fn command_failure(context: &str, output: &Output) -> String {
                 .unwrap_or_else(|| "unknown".into())
         )
     } else {
-        format!("{context}失败：{stderr}")
+        format!("{context} failed: {stderr}")
     }
 }
 
@@ -108,7 +108,7 @@ fn ensure_gitignore(root: &Path) -> Result<(), String> {
     let existing = match fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("无法读取 .gitignore：{err}")),
+        Err(err) => return Err(format!("Could not read .gitignore: {err}")),
     };
 
     let mut contents = existing.clone();
@@ -128,7 +128,7 @@ fn ensure_gitignore(root: &Path) -> Result<(), String> {
     }
 
     if changed {
-        fs::write(&path, contents).map_err(|err| format!("无法写入 .gitignore：{err}"))?;
+        fs::write(&path, contents).map_err(|err| format!("Could not write .gitignore: {err}"))?;
     }
 
     Ok(())
@@ -147,7 +147,7 @@ fn ensure_identity(root: &Path) -> Result<(), String> {
         if effective_config(root, key)?.is_none() {
             let output = run_git(root, &["config", "--local", key, fallback])?;
             if !output.status.success() {
-                return Err(command_failure(&format!("设置 git {key}"), &output));
+                return Err(command_failure(&format!("Configure git {key}"), &output));
             }
         }
     }
@@ -182,20 +182,20 @@ fn maybe_initial_commit(state: &AppState) {
     let result = (|| -> Result<(), String> {
         let output = run_git(&state.root, &["add", "-A"])?;
         if !output.status.success() {
-            return Err(command_failure("暂存初始文件", &output));
+            return Err(command_failure("Stage initial files", &output));
         }
         if !has_staged_changes(&state.root)? {
             return Ok(());
         }
         let output = run_git(&state.root, &["commit", "-m", INITIAL_COMMIT_MESSAGE])?;
         if !output.status.success() {
-            return Err(command_failure("创建初始提交", &output));
+            return Err(command_failure("Create initial commit", &output));
         }
         Ok(())
     })();
 
     if let Err(err) = result {
-        eprintln!("[yame] 初始提交跳过：{err}");
+        eprintln!("[yame] initial commit skipped: {err}");
     }
 }
 
@@ -211,7 +211,7 @@ fn has_staged_changes(root: &Path) -> Result<bool, String> {
     match output.status.code() {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
-        _ => Err(command_failure("检查暂存区", &output)),
+        _ => Err(command_failure("Check staging area", &output)),
     }
 }
 
@@ -224,11 +224,11 @@ pub fn status(state: &AppState) -> GitStatus {
         return status_only(
             false,
             false,
-            Some("未找到 git 命令，版本控制不可用".into()),
+            Some("Git command not found; version control is unavailable".into()),
         );
     }
     if !is_repo(&state.root) {
-        return status_only(true, false, Some("Git 仓库尚未初始化".into()));
+        return status_only(true, false, Some("Git repository is not initialized".into()));
     }
 
     match read_status(&state.root) {
@@ -271,7 +271,7 @@ fn read_status(root: &Path) -> Result<GitStatus, String> {
         ],
     )?;
     if !output.status.success() {
-        return Err(command_failure("读取 Git 状态", &output));
+        return Err(command_failure("Read Git status", &output));
     }
 
     let parsed = parse_porcelain_v2(&String::from_utf8_lossy(&output.stdout));
@@ -325,29 +325,29 @@ pub async fn commit(state: &AppState, message: &str) -> Result<GitCommitResult, 
     let _guard = state.git.commit_lock.lock().await;
 
     if !git_available() {
-        return Err("未找到 git 命令，无法提交".into());
+        return Err("Git command not found; cannot commit".into());
     }
     if !is_repo(&state.root) {
-        return Err("Git 仓库尚未初始化".into());
+        return Err("Git repository is not initialized".into());
     }
 
     let output = run_git(&state.root, &["add", "-A"])?;
     if !output.status.success() {
-        return Err(command_failure("暂存更改", &output));
+        return Err(command_failure("Stage changes", &output));
     }
 
     if !has_staged_changes(&state.root)? {
         return Ok(GitCommitResult {
             committed: false,
             commit: None,
-            message: "没有需要提交的更改".into(),
+            message: "Nothing to commit".into(),
         });
     }
 
     let message = normalized_commit_message(message);
     let output = run_git(&state.root, &["commit", "-m", &message])?;
     if !output.status.success() {
-        return Err(command_failure("提交更改", &output));
+        return Err(command_failure("Commit changes", &output));
     }
 
     // A manual commit resolved whatever the last background failure was.
@@ -356,7 +356,7 @@ pub async fn commit(state: &AppState, message: &str) -> Result<GitCommitResult, 
     Ok(GitCommitResult {
         committed: true,
         commit: read_last_commit(&state.root),
-        message: "已提交".into(),
+        message: "Committed".into(),
     })
 }
 
@@ -409,7 +409,7 @@ pub fn schedule_auto_commit(root: PathBuf, git: GitRuntime, enabled: bool, summa
         match auto_commit(&root, &summary) {
             Ok(_) => record_last_error(&git, None),
             Err(err) => {
-                eprintln!("[yame] 自动提交失败：{err}");
+                eprintln!("[yame] auto-commit failed: {err}");
                 record_last_error(&git, Some(err));
             }
         }
@@ -418,15 +418,15 @@ pub fn schedule_auto_commit(root: PathBuf, git: GitRuntime, enabled: bool, summa
 
 fn auto_commit(root: &Path, summary: &str) -> Result<bool, String> {
     if !git_available() {
-        return Err("未找到 git 命令".into());
+        return Err("Git command not found".into());
     }
     if !is_repo(root) {
-        return Err("Git 仓库尚未初始化".into());
+        return Err("Git repository is not initialized".into());
     }
 
     let output = run_git(root, &["add", "-A"])?;
     if !output.status.success() {
-        return Err(command_failure("暂存更改", &output));
+        return Err(command_failure("Stage changes", &output));
     }
     if !has_staged_changes(root)? {
         return Ok(false);
@@ -435,7 +435,7 @@ fn auto_commit(root: &Path, summary: &str) -> Result<bool, String> {
     let message = auto_commit_message(summary);
     let output = run_git(root, &["commit", "-m", &message])?;
     if !output.status.success() {
-        return Err(command_failure("自动提交", &output));
+        return Err(command_failure("Auto-commit", &output));
     }
     Ok(true)
 }
@@ -718,7 +718,7 @@ u UU N... 100644 100644 100644 100644 1111 2222 3333 conflict.yaml
 
     #[test]
     fn auto_commit_message_respects_utf8_boundaries() {
-        let message = auto_commit_message(&"变更".repeat(100));
+        let message = auto_commit_message(&"change".repeat(100));
         assert_eq!(message.chars().count(), 72);
         assert!(message.starts_with("yame: "));
         // Slicing must be valid UTF-8 (String guarantees it, but the original

@@ -26,6 +26,7 @@ import { fuzzyFilter } from '../../lib/fuzzy';
 import { walkRequests } from '../../lib/tree';
 import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
+import { t, useT, type MessageKey } from '../../i18n';
 
 const WORKSPACE_COLORS = ['violet', 'mint', 'amber', 'ocean', 'rose'];
 
@@ -54,8 +55,8 @@ interface PaletteGroup {
 
 interface PaletteAction {
   id: string;
-  label: string;
-  keywords: string;
+  labelKey: MessageKey;
+  keywordsKey: MessageKey;
   icon: ReactNode;
   keys?: string[];
   run: () => void | Promise<void>;
@@ -64,28 +65,28 @@ interface PaletteAction {
 async function revealDataFolder(): Promise<void> {
   const state = useApp.getState();
   if (!state.root) {
-    state.toast('info', 'Data folder is not available yet');
+    state.toast('info', t('palette.dataFolderUnavailable'));
     return;
   }
   try {
     const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
     await revealItemInDir(state.root);
   } catch (error) {
-    state.toast('error', `Could not reveal data folder: ${String(error)}`);
+    state.toast('error', t('palette.revealFailed', { error: String(error) }));
   }
 }
 
 const ACTIONS: PaletteAction[] = [
   {
     id: 'new-request',
-    label: 'New request',
-    keywords: 'create request tab add',
+    labelKey: 'palette.action.newRequest',
+    keywordsKey: 'palette.keywords.newRequest',
     icon: <Plus size={15} />,
     keys: ['⌘', 'T'],
     run: () => {
       const state = useApp.getState();
       if (!state.data) {
-        state.toast('info', 'Open a workspace first');
+        state.toast('info', t('palette.openWorkspaceFirst'));
         return;
       }
       void state.newRequest();
@@ -93,22 +94,22 @@ const ACTIONS: PaletteAction[] = [
   },
   {
     id: 'new-workspace',
-    label: 'New workspace',
-    keywords: 'create project workspace add',
+    labelKey: 'palette.action.newWorkspace',
+    keywordsKey: 'palette.keywords.newWorkspace',
     icon: <Layers size={15} />,
     keys: ['⇧', '⌘', 'N'],
     run: () => useApp.getState().setNewWorkspaceOpen(true),
   },
   {
     id: 'send-request',
-    label: 'Send request',
-    keywords: 'run execute http fire',
+    labelKey: 'palette.action.sendRequest',
+    keywordsKey: 'palette.keywords.sendRequest',
     icon: <Send size={15} />,
     keys: ['⌘', '↵'],
     run: () => {
       const state = useApp.getState();
       if (!state.activeTabId) {
-        state.toast('info', 'No request is open');
+        state.toast('info', t('palette.noRequestOpen'));
         return;
       }
       void state.sendRequest(state.activeTabId);
@@ -116,14 +117,14 @@ const ACTIONS: PaletteAction[] = [
   },
   {
     id: 'save-request',
-    label: 'Save request',
-    keywords: 'persist write disk commit',
+    labelKey: 'palette.action.saveRequest',
+    keywordsKey: 'palette.keywords.saveRequest',
     icon: <Save size={15} />,
     keys: ['⌘', 'S'],
     run: () => {
       const state = useApp.getState();
       if (!state.activeTabId) {
-        state.toast('info', 'No request is open');
+        state.toast('info', t('palette.noRequestOpen'));
         return;
       }
       void state.saveRequestNow(state.activeTabId);
@@ -131,31 +132,31 @@ const ACTIONS: PaletteAction[] = [
   },
   {
     id: 'toggle-appearance',
-    label: 'Toggle appearance',
-    keywords: 'theme dark light mode appearance',
+    labelKey: 'palette.action.toggleAppearance',
+    keywordsKey: 'palette.keywords.toggleAppearance',
     icon: <SunMoon size={15} />,
     keys: ['⇧', '⌘', 'L'],
     run: () => useApp.getState().toggleTheme(),
   },
   {
     id: 'open-settings',
-    label: 'Open settings',
-    keywords: 'preferences system settings',
+    labelKey: 'palette.action.openSettings',
+    keywordsKey: 'palette.keywords.openSettings',
     icon: <Settings size={15} />,
     keys: ['⌘', ','],
     run: () => useApp.getState().openSettings('appearance'),
   },
   {
     id: 'open-workspace-settings',
-    label: 'Open workspace settings',
-    keywords: 'project environments variables git danger',
+    labelKey: 'palette.action.openWorkspaceSettings',
+    keywordsKey: 'palette.keywords.openWorkspaceSettings',
     icon: <SlidersHorizontal size={15} />,
     run: () => useApp.getState().openWorkspaceSettings(),
   },
   {
     id: 'reveal-data-folder',
-    label: 'Reveal data folder',
-    keywords: 'open finder data directory yame home',
+    labelKey: 'palette.action.revealDataFolder',
+    keywordsKey: 'palette.keywords.revealDataFolder',
     icon: <FolderOpen size={15} />,
     run: () => {
       void revealDataFolder();
@@ -163,8 +164,8 @@ const ACTIONS: PaletteAction[] = [
   },
   {
     id: 'refresh-git',
-    label: 'Refresh Git status',
-    keywords: 'git status source control reload',
+    labelKey: 'palette.action.refreshGit',
+    keywordsKey: 'palette.keywords.refreshGit',
     icon: <RefreshCw size={15} />,
     run: () => {
       void useApp.getState().refreshGit();
@@ -177,6 +178,7 @@ function rowId(index: number): string {
 }
 
 export function CommandPalette() {
+  const t = useT();
   const open = useApp((state) => state.overlays.palette);
   const data = useApp((state) => state.data);
   const workspaces = useApp((state) => state.workspaces);
@@ -195,11 +197,11 @@ export function CommandPalette() {
     const actionRows: PaletteRow[] = fuzzyFilter(
       ACTIONS,
       query,
-      (action) => `${action.label} ${action.keywords}`,
+      (action) => `${t(action.labelKey)} ${t(action.keywordsKey)}`,
       ACTIONS.length,
     ).map((action) => ({
       key: `action-${action.id}`,
-      label: action.label,
+      label: t(action.labelKey),
       icon: action.icon,
       keys: action.keys,
       run: action.run,
@@ -231,7 +233,7 @@ export function CommandPalette() {
         label: workspace.name,
         workspaceColor: WORKSPACE_COLORS[(colorIndex < 0 ? 0 : colorIndex) % WORKSPACE_COLORS.length],
         workspaceInitial: workspace.name.trim().slice(0, 1).toUpperCase() || '?',
-        activeLabel: workspace.id === activeWorkspaceId ? 'current' : undefined,
+        activeLabel: workspace.id === activeWorkspaceId ? t('palette.current') : undefined,
         run: () => {
           void useApp.getState().switchWorkspace(workspace.id);
         },
@@ -248,7 +250,7 @@ export function CommandPalette() {
       key: `environment-${environment.id}`,
       label: environment.name,
       icon: <Globe2 size={15} />,
-      activeLabel: environment.id === activeEnvironmentId ? 'active' : undefined,
+      activeLabel: environment.id === activeEnvironmentId ? t('palette.active') : undefined,
       run: () => {
         void useApp.getState().setActiveEnvironment(environment.id);
       },
@@ -256,17 +258,17 @@ export function CommandPalette() {
 
     let cursor = 0;
     return [
-      { id: 'actions', label: 'Actions', rows: actionRows },
-      { id: 'requests', label: 'Requests', rows: requestRows },
-      { id: 'workspaces', label: 'Workspaces', rows: workspaceRows },
-      { id: 'environments', label: 'Environments', rows: environmentRows },
+      { id: 'actions', label: t('palette.actions'), rows: actionRows },
+      { id: 'requests', label: t('palette.requests'), rows: requestRows },
+      { id: 'workspaces', label: t('palette.workspaces'), rows: workspaceRows },
+      { id: 'environments', label: t('palette.environments'), rows: environmentRows },
     ]
       .filter((group) => group.rows.length > 0)
       .map((group) => ({
         ...group,
         rows: group.rows.map((row) => ({ ...row, index: cursor++ })),
       }));
-  }, [activeEnvironmentId, activeWorkspaceId, data, query, requestEntries, workspaces]);
+  }, [activeEnvironmentId, activeWorkspaceId, data, query, requestEntries, workspaces, t]);
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
   const activeIndex = rows.length ? Math.min(selected, rows.length - 1) : -1;
@@ -350,7 +352,7 @@ export function CommandPalette() {
         className="palette-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t('palette.aria')}
         onKeyDown={onKeyDown}
       >
         <div className="palette-search">
@@ -364,8 +366,8 @@ export function CommandPalette() {
             aria-controls="palette-listbox"
             aria-autocomplete="list"
             aria-activedescendant={activeRow ? rowId(activeRow.index) : undefined}
-            aria-label="Search requests, commands, workspaces"
-            placeholder="Search requests, commands, workspaces…"
+            aria-label={t('palette.searchAria')}
+            placeholder={t('palette.search')}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -378,14 +380,14 @@ export function CommandPalette() {
         </div>
 
         <div className="palette-body" ref={listRef}>
-          <div id="palette-listbox" role="listbox" aria-label="Search results">
+          <div id="palette-listbox" role="listbox" aria-label={t('palette.results')}>
             {rows.length === 0 ? (
               <div className="palette-empty" role="status">
                 <span className="palette-empty-icon" aria-hidden="true">
                   <Search size={20} />
                 </span>
-                <p>No matches for “{query}”</p>
-                <span>Try a request name, URL, path, or command.</span>
+                <p>{t('palette.empty', { query })}</p>
+                <span>{t('palette.emptyHint')}</span>
               </div>
             ) : (
               groups.map((group) => (
@@ -462,15 +464,15 @@ export function CommandPalette() {
           <span className="palette-hint">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd>
-            navigate
+            {t('palette.navigate')}
           </span>
           <span className="palette-hint">
             <Kbd>↵</Kbd>
-            open
+            {t('palette.open')}
           </span>
           <span className="palette-hint">
             <Kbd>esc</Kbd>
-            close
+            {t('palette.close')}
           </span>
           <span className="palette-brand">
             <Sparkles size={12} aria-hidden="true" />

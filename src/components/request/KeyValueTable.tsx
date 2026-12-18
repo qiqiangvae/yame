@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import type { KeyValue } from '../../types';
+import { useT } from '../../i18n';
 
 interface KeyValueTableProps<T extends KeyValue> {
   rows: T[];
@@ -20,9 +21,12 @@ export function KeyValueTable<T extends KeyValue>({
   noun,
   emptyLabel,
   addVersion = 0,
-  keyPlaceholder = 'Key',
-  valuePlaceholder = 'Value',
+  keyPlaceholder,
+  valuePlaceholder,
 }: KeyValueTableProps<T>) {
+  const t = useT();
+  const keyLabel = keyPlaceholder ?? t('kv.key');
+  const valueLabel = valuePlaceholder ?? t('kv.value');
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | null>(null);
   const lastAddVersion = useRef(addVersion);
@@ -78,8 +82,8 @@ export function KeyValueTable<T extends KeyValue>({
     <div className="kv-table" ref={rootRef}>
       <div className="kv-head" aria-hidden="true">
         <span className="kv-col-check" />
-        <span>{keyPlaceholder}</span>
-        <span>{valuePlaceholder}</span>
+        <span>{keyLabel}</span>
+        <span>{valueLabel}</span>
         <span />
       </div>
       {rows.length === 0 ? <div className="kv-empty">{emptyLabel}</div> : null}
@@ -89,7 +93,11 @@ export function KeyValueTable<T extends KeyValue>({
             type="button"
             role="checkbox"
             aria-checked={row.enabled}
-            aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${noun} ${index + 1}`}
+            aria-label={t('kv.checkboxAria', {
+              action: row.enabled ? t('kv.disable') : t('kv.enable'),
+              noun,
+              index: index + 1,
+            })}
             className={`kv-check ${row.enabled ? 'on' : ''}`}
             onClick={() => updateRow(index, { enabled: !row.enabled })}
           >
@@ -99,30 +107,30 @@ export function KeyValueTable<T extends KeyValue>({
             className="kv-input kv-key"
             data-kv-row={index}
             value={row.key}
-            placeholder={keyPlaceholder}
+            placeholder={keyLabel}
             onChange={(event) => updateRow(index, { key: event.target.value })}
             onKeyDown={handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            aria-label={`${noun} ${index + 1} key`}
+            aria-label={t('kv.keyAria', { noun, index: index + 1 })}
           />
           <input
             className="kv-input kv-value"
             value={row.value}
-            placeholder={valuePlaceholder}
+            placeholder={valueLabel}
             onChange={(event) => updateRow(index, { value: event.target.value })}
             onKeyDown={handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            aria-label={`${noun} ${index + 1} value`}
+            aria-label={t('kv.valueAria', { noun, index: index + 1 })}
           />
           <button
             type="button"
             className="kv-delete"
-            aria-label={`Delete ${noun} ${index + 1}`}
-            title={`Delete ${noun}`}
+            aria-label={t('kv.deleteAria', { noun, index: index + 1 })}
+            title={t('kv.deleteTitle', { noun })}
             onClick={() => removeRow(index)}
           >
             <X size={12} />
@@ -131,7 +139,7 @@ export function KeyValueTable<T extends KeyValue>({
       ))}
       <button type="button" className="kv-add" onClick={addRow}>
         <Plus size={12} />
-        Add {noun}
+        {t('kv.add', { noun })}
       </button>
     </div>
   );

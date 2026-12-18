@@ -27,24 +27,25 @@ import { KeyValueTable } from './KeyValueTable';
 import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
 import { REQUEST_NAME_FOCUS_EVENT } from './events';
+import { useT, type MessageKey } from '../../i18n';
 
 type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs';
 
-const BODY_TYPES: { id: BodyType; label: string }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'json', label: 'JSON' },
-  { id: 'text', label: 'Text' },
-  { id: 'xml', label: 'XML' },
-  { id: 'x-www-form-urlencoded', label: 'Form URL-encoded' },
-  { id: 'form-data', label: 'Form Data' },
-  { id: 'binary', label: 'Binary' },
+const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
+  { id: 'none', labelKey: 'request.bodyTypes.none' },
+  { id: 'json', labelKey: 'request.bodyTypes.json' },
+  { id: 'text', labelKey: 'request.bodyTypes.text' },
+  { id: 'xml', labelKey: 'request.bodyTypes.xml' },
+  { id: 'x-www-form-urlencoded', labelKey: 'request.bodyTypes.formUrlEncoded' },
+  { id: 'form-data', labelKey: 'request.bodyTypes.formData' },
+  { id: 'binary', labelKey: 'request.bodyTypes.binary' },
 ];
 
-const AUTH_TYPES: { id: AuthType; label: string }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'bearer', label: 'Bearer' },
-  { id: 'basic', label: 'Basic' },
-  { id: 'apiKey', label: 'API Key' },
+const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
+  { id: 'none', labelKey: 'request.authTypes.none' },
+  { id: 'bearer', labelKey: 'request.authTypes.bearer' },
+  { id: 'basic', labelKey: 'request.authTypes.basic' },
+  { id: 'apiKey', labelKey: 'request.authTypes.apiKey' },
 ];
 
 function countRows(rows: KeyValue[]): number {
@@ -52,6 +53,7 @@ function countRows(rows: KeyValue[]): number {
 }
 
 export function RequestPanel() {
+  const t = useT();
   const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
   const dirty = useApp((state) =>
@@ -107,9 +109,9 @@ export function RequestPanel() {
   const handleDelete = async () => {
     if (!request) return;
     const confirmed = await askConfirm({
-      title: 'Delete request?',
-      message: `"${request.name}" will be permanently deleted from this workspace.`,
-      confirmLabel: 'Delete request',
+      title: t('request.deleteTitle'),
+      message: t('request.deleteMessage', { name: request.name }),
+      confirmLabel: t('request.deleteConfirm'),
       danger: true,
     });
     if (confirmed) await deleteNode(request.id);
@@ -119,7 +121,7 @@ export function RequestPanel() {
     if (!request) return;
     const result = prettyJson(request.body.raw);
     if (!result.ok) {
-      toast('error', 'Could not format JSON. Fix the syntax and try again.');
+      toast('error', t('request.formatError'));
       return;
     }
     patch({ body: { ...request.body, raw: result.text } });
@@ -130,12 +132,12 @@ export function RequestPanel() {
       <section className="request-panel content-card request-empty">
         <EmptyState
           icon={<Send size={22} />}
-          title="Open a request or press ⌘T"
-          description="Choose a request from the sidebar, or start a new one."
+          title={t('request.empty.title')}
+          description={t('request.empty.desc')}
           action={
             <button type="button" className="btn btn-primary" onClick={() => void newRequest()}>
               <Plus size={13} />
-              New request
+              {t('request.empty.new')}
             </button>
           }
         />
@@ -154,40 +156,46 @@ export function RequestPanel() {
   const path = data ? nodePathNames(data.tree, request.id).join(' / ') : '';
   const paramsCount = countRows(request.params);
   const headersCount = countRows(request.headers);
-  const bodyTypeLabel =
-    BODY_TYPES.find((item) => item.id === request.body.type)?.label ?? 'None';
-  const authTypeLabel =
-    AUTH_TYPES.find((item) => item.id === request.auth.type)?.label ?? 'None';
+  const bodyTypeLabel = request.body.type
+    ? t(BODY_TYPES.find((item) => item.id === request.body.type)?.labelKey ?? 'request.bodyTypes.none')
+    : t('request.bodyTypes.none');
+  const authTypeLabel = request.auth.type
+    ? t(AUTH_TYPES.find((item) => item.id === request.auth.type)?.labelKey ?? 'request.authTypes.none')
+    : t('request.authTypes.none');
   const isCodeBody = request.body.type === 'json' || request.body.type === 'text' || request.body.type === 'xml';
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
   const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
   const savedAgo = relativeTime(request.updatedAt);
-  const saveLabel = saving ? 'Saving…' : dirty ? 'Unsaved' : `Saved ${savedAgo || 'just now'}`;
+  const saveLabel = saving
+    ? t('request.saving')
+    : dirty
+      ? t('request.unsaved')
+      : t('request.saved', { ago: savedAgo || t('time.justNow') });
 
   const bodyTypeItems: DropdownItem[] = BODY_TYPES.map((item) => ({
     id: item.id,
-    label: item.label,
+    label: t(item.labelKey),
     selected: request.body.type === item.id,
     onSelect: () => patch({ body: { ...request.body, type: item.id } }),
   }));
 
   const authTypeItems: DropdownItem[] = AUTH_TYPES.map((item) => ({
     id: item.id,
-    label: item.label,
+    label: t(item.labelKey),
     selected: request.auth.type === item.id,
     onSelect: () => patch({ auth: { ...request.auth, type: item.id } }),
   }));
 
   const tabs: { id: EditorTab; label: string; count?: number; dot?: boolean }[] = [
-    { id: 'params', label: 'Params', count: paramsCount },
-    { id: 'headers', label: 'Headers', count: headersCount },
-    { id: 'body', label: 'Body', dot: request.body.type !== 'none' },
-    { id: 'auth', label: 'Auth', dot: request.auth.type !== 'none' },
-    { id: 'docs', label: 'Docs' },
+    { id: 'params', label: t('request.tab.params'), count: paramsCount },
+    { id: 'headers', label: t('request.tab.headers'), count: headersCount },
+    { id: 'body', label: t('request.tab.body'), dot: request.body.type !== 'none' },
+    { id: 'auth', label: t('request.tab.auth'), dot: request.auth.type !== 'none' },
+    { id: 'docs', label: t('request.tab.docs') },
   ];
 
   return (
-    <section className="request-panel content-card" aria-label="Request builder">
+    <section className="request-panel content-card" aria-label={t('request.builder')}>
       <header className="request-head">
         <div className="request-title">
           <input
@@ -196,9 +204,9 @@ export function RequestPanel() {
             style={{ width: `${Math.min(Math.max(request.name.length + 1, 7), 40)}ch` }}
             value={request.name}
             onChange={(event) => patch({ name: event.target.value })}
-            placeholder="Request name"
+            placeholder={t('request.namePlaceholder')}
             spellCheck={false}
-            aria-label="Request name"
+            aria-label={t('request.nameAria')}
           />
           {path ? (
             <span className="request-path" title={path}>
@@ -210,7 +218,7 @@ export function RequestPanel() {
           <span
             className={`save-status ${saveState}`}
             role="status"
-            title={dirty ? 'Changes save automatically' : 'All changes saved'}
+            title={dirty ? t('request.dirtyTitle') : t('request.savedTitle')}
           >
             {saving ? (
               <Spinner size={11} />
@@ -227,7 +235,7 @@ export function RequestPanel() {
             items={[
               {
                 id: 'delete',
-                label: 'Delete request',
+                label: t('request.deleteAction'),
                 icon: <Trash2 size={13} />,
                 danger: true,
                 onSelect: () => void handleDelete(),
@@ -235,7 +243,7 @@ export function RequestPanel() {
             ]}
             trigger={({ open, toggle }) => (
               <IconButton
-                label="Request options"
+                label={t('request.options')}
                 icon={<MoreHorizontal size={15} />}
                 onClick={toggle}
                 aria-haspopup="menu"
@@ -258,8 +266,8 @@ export function RequestPanel() {
           <button
             type="button"
             className={`url-save ${dirty ? 'dirty' : ''}`}
-            aria-label="Save request"
-            title="Save request (⌘S)"
+            aria-label={t('request.saveAria')}
+            title={t('request.saveTitle')}
             disabled={saving}
             onClick={() => void saveRequestNow(request.id)}
           >
@@ -271,12 +279,12 @@ export function RequestPanel() {
             disabled={!sending && binaryMissing}
             title={
               binaryMissing && !sending
-                ? 'Choose a binary file before sending'
+                ? t('request.binaryMissing')
                 : sending
-                  ? 'Cancel request'
-                  : 'Send request (⌘↵)'
+                  ? t('request.cancelTitle')
+                  : t('request.sendTitle')
             }
-            aria-label={sending ? 'Cancel request' : 'Send request'}
+            aria-label={sending ? t('request.cancelAria') : t('request.sendAria')}
             onClick={() => {
               if (sending) cancelRequest(request.id);
               else void sendRequest(request.id);
@@ -285,12 +293,12 @@ export function RequestPanel() {
             {sending ? (
               <>
                 <Spinner size={13} />
-                <span>Cancel</span>
+                <span>{t('request.cancel')}</span>
               </>
             ) : (
               <>
                 <Send size={14} />
-                <span>Send</span>
+                <span>{t('request.send')}</span>
               </>
             )}
           </button>
@@ -301,18 +309,15 @@ export function RequestPanel() {
         <div className="request-url-warning" role="status">
           <AlertTriangle size={11} />
           <span>
-            Unknown variable{missing.length > 1 ? 's' : ''}{' '}
-            {missing.map((name, index) => (
-              <span key={name}>
-                {index > 0 ? ', ' : ''}
-                <code>&quot;{name}&quot;</code>
-              </span>
-            ))}
+            {t('request.unknownVariable', {
+              count: missing.length,
+              names: missing.map((name) => `"${name}"`).join(', '),
+            })}
           </span>
         </div>
       ) : null}
 
-      <div className="request-subtabs" role="tablist" aria-label="Request sections">
+      <div className="request-subtabs" role="tablist" aria-label={t('request.sections')}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -326,7 +331,7 @@ export function RequestPanel() {
             {typeof tab.count === 'number' ? (
               <span className="request-count">{tab.count}</span>
             ) : null}
-            {tab.dot ? <span className="request-dot" aria-label="Configured" /> : null}
+            {tab.dot ? <span className="request-dot" aria-label={t('request.configured')} /> : null}
             {editorTab === tab.id ? (
               <motion.span
                 layoutId="request-subtab-underline"
@@ -345,7 +350,7 @@ export function RequestPanel() {
               onClick={() => setParamAddVersion((value) => value + 1)}
             >
               <Plus size={11} />
-              Add param
+              {t('request.addParam')}
             </button>
           ) : null}
 
@@ -356,7 +361,7 @@ export function RequestPanel() {
               onClick={() => setHeaderAddVersion((value) => value + 1)}
             >
               <Plus size={11} />
-              Add header
+              {t('request.addHeader')}
             </button>
           ) : null}
 
@@ -366,7 +371,7 @@ export function RequestPanel() {
                 <IconButton
                   size="sm"
                   active={wrap}
-                  label={wrap ? 'Disable word wrap' : 'Enable word wrap'}
+                  label={wrap ? t('request.wrapOn') : t('request.wrapOff')}
                   icon={<WrapText size={13} />}
                   onClick={() => setWrap((value) => !value)}
                 />
@@ -376,10 +381,10 @@ export function RequestPanel() {
                   type="button"
                   className="request-ghost-btn"
                   onClick={formatBody}
-                  title="Format JSON"
+                  title={t('request.formatTitle')}
                 >
                   <Wand2 size={11} />
-                  Format
+                  {t('request.format')}
                 </button>
               ) : null}
               <Dropdown
@@ -393,8 +398,8 @@ export function RequestPanel() {
                     onClick={toggle}
                     aria-haspopup="menu"
                     aria-expanded={open}
-                    aria-label={`Request body type: ${bodyTypeLabel}`}
-                    title="Change body type"
+                    aria-label={t('request.bodyTypeAria', { type: bodyTypeLabel })}
+                    title={t('request.changeBodyType')}
                   >
                     <Braces size={11} />
                     <span>{bodyTypeLabel}</span>
@@ -417,8 +422,8 @@ export function RequestPanel() {
                   onClick={toggle}
                   aria-haspopup="menu"
                   aria-expanded={open}
-                  aria-label={`Authentication type: ${authTypeLabel}`}
-                  title="Change authentication type"
+                  aria-label={t('request.authTypeAria', { type: authTypeLabel })}
+                  title={t('request.changeAuthType')}
                 >
                   <KeyRound size={11} />
                   <span>{authTypeLabel}</span>
@@ -436,8 +441,8 @@ export function RequestPanel() {
             rows={request.params}
             onChange={(params) => patch({ params })}
             makeRow={() => ({ key: '', value: '', enabled: true })}
-            noun="param"
-            emptyLabel="No params yet. Add one below."
+            noun={t('kv.noun.param')}
+            emptyLabel={t('request.paramsEmpty')}
             addVersion={paramAddVersion}
           />
         ) : null}
@@ -447,8 +452,8 @@ export function RequestPanel() {
             rows={request.headers}
             onChange={(headers) => patch({ headers })}
             makeRow={() => ({ key: '', value: '', enabled: true })}
-            noun="header"
-            emptyLabel="No headers yet. Add one below."
+            noun={t('kv.noun.header')}
+            emptyLabel={t('request.headersEmpty')}
             addVersion={headerAddVersion}
           />
         ) : null}
@@ -473,8 +478,8 @@ export function RequestPanel() {
             className="docs-area"
             value={request.docs}
             onChange={(event) => patch({ docs: event.target.value })}
-            placeholder="Describe this request — its purpose, parameters, and any notes for your team…"
-            aria-label="Request documentation"
+            placeholder={t('request.docsPlaceholder')}
+            aria-label={t('request.docsAria')}
             spellCheck
           />
         ) : null}

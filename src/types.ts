@@ -1,5 +1,7 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+/** `system` follows the OS language; the rest force a specific catalog. */
+export type LanguagePreference = 'system' | 'en' | 'zh';
 
 export interface ThemeConfig {
   mode: ThemeMode;
@@ -31,6 +33,7 @@ export interface UiConfig {
 export interface AppConfig {
   version: number;
   activeWorkspaceId: string | null;
+  language: LanguagePreference;
   theme: ThemeConfig;
   request: RequestDefaults;
   git: { autoCommit: boolean };

@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import type { HttpMethod } from '../../types';
 import { getMethodClass } from '../../lib/tree';
 import { Dropdown } from '../ui';
+import { useT } from '../../i18n';
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -11,6 +12,7 @@ interface MethodSelectProps {
 }
 
 export function MethodSelect({ method, onChange }: MethodSelectProps) {
+  const t = useT();
   const current = method.toUpperCase();
   const cls = getMethodClass(current);
 
@@ -30,10 +32,10 @@ export function MethodSelect({ method, onChange }: MethodSelectProps) {
           type="button"
           className={`method-select ${cls}`}
           onClick={toggle}
-          aria-label={`HTTP method: ${current}`}
+          aria-label={t('method.aria', { method: current })}
           aria-haspopup="menu"
           aria-expanded={open}
-          title="Change HTTP method"
+          title={t('method.title')}
         >
           <span className="method-dot" />
           <span className="method-select-label">{current}</span>

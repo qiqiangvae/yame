@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useApp } from '../../store';
+import { getLanguageTag, t } from '../../i18n';
 
 /**
  * Focus management + dismissal for the custom settings overlays.
@@ -70,14 +71,14 @@ export function useOverlayFocus(open: boolean, onClose: () => void) {
 
 export async function revealPath(path: string, label = 'folder'): Promise<void> {
   if (!path) {
-    useApp.getState().toast('error', `No ${label} path is available yet`);
+    useApp.getState().toast('error', t('shared.noPath', { label }));
     return;
   }
   try {
     const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
     await revealItemInDir(path);
   } catch (error) {
-    useApp.getState().toast('error', `Could not reveal ${label}: ${String(error)}`);
+    useApp.getState().toast('error', t('shared.revealFailed', { label, error: String(error) }));
   }
 }
 
@@ -85,7 +86,7 @@ export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('en-US', {
+  return date.toLocaleDateString(getLanguageTag(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

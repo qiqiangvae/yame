@@ -18,6 +18,8 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
 - **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
+- **Languages** — English and Simplified Chinese, following your macOS language by default and switchable in
+  Settings → General → Language. The preference is stored in `config.yaml` as `language`.
 
 ## Requirements
 
@@ -89,7 +91,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 
 ```
 ~/.yame/
-  config.yaml
+  config.yaml                  # theme, language, request defaults, UI state
   workspaces/<slug>/
     workspace.yaml
     .secrets.yaml              # git-ignored

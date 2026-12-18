@@ -264,7 +264,7 @@ fn read_file(path: &str) -> Result<Vec<u8>, HttpError> {
 
 fn file_read_message(path: &str, error: &std::io::Error) -> String {
     match error.kind() {
-        std::io::ErrorKind::NotFound => format!("文件不存在: {path}"),
+        std::io::ErrorKind::NotFound => format!("File not found: {path}"),
         std::io::ErrorKind::PermissionDenied => format!("Cannot read file (permission denied): {path}"),
         _ => format!("Cannot read file {path}: {error}"),
     }
@@ -588,7 +588,7 @@ fn map_reqwest_error(error: &reqwest::Error, timeout_ms: u64) -> HttpError {
     } else {
         HttpError {
             kind: "network".into(),
-            message: format!("网络错误: {error}"),
+            message: format!("Network error: {error}"),
         }
     }
 }
@@ -634,18 +634,18 @@ fn error_response(request_id: String, final_url: String, error: HttpError) -> Ht
 
 pub fn write_export_file(path: &str, contents: &str, is_base64: bool) -> Result<(), String> {
     if path.trim().is_empty() {
-        return Err("保存路径不能为空".into());
+        return Err("Save path cannot be empty".into());
     }
 
     let bytes = if is_base64 {
         base64::engine::general_purpose::STANDARD
             .decode(contents.trim())
-            .map_err(|e| format!("Base64 数据无效: {e}"))?
+            .map_err(|e| format!("Invalid Base64 data: {e}"))?
     } else {
         contents.as_bytes().to_vec()
     };
 
-    atomic_write(Path::new(path), &bytes).map_err(|e| format!("保存文件失败: {e}"))
+    atomic_write(Path::new(path), &bytes).map_err(|e| format!("Could not save file: {e}"))
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -944,7 +944,7 @@ mod tests {
         match build_body(&body) {
             Err(error) => {
                 assert_eq!(error.kind, "invalid");
-                assert!(error.message.contains("文件不存在"));
+                assert!(error.message.contains("File not found"));
             }
             Ok(_) => panic!("expected missing file error"),
         }

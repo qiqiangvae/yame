@@ -156,6 +156,7 @@
 
 .tabbar .quick-open {
   flex: none;
+  white-space: nowrap;
   height: 28px;
   display: flex;
   align-items: center;
