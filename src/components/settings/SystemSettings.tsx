@@ -240,6 +240,7 @@ function AppearanceSection() {
   const setTheme = useApp((state) => state.setTheme);
   const glass = Math.min(100, Math.max(0, config.theme.glass));
   const accents = Object.keys(ACCENTS) as Accent[];
+  const transparent = config.theme.background === 'transparent';
 
   return (
     <div className="settings-section-view">
@@ -331,13 +332,48 @@ function AppearanceSection() {
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
+              <b>{t('settings.background')}</b>
+              <span>{t('settings.backgroundDesc')}</span>
+            </div>
+            <div className="settings-row-control">
+              <div
+                className="segmented"
+                role="group"
+                aria-label={t('settings.background')}
+              >
+                <button
+                  type="button"
+                  className={transparent ? '' : 'on'}
+                  aria-pressed={!transparent}
+                  onClick={() => setTheme({ background: 'ambient' })}
+                >
+                  {t('settings.background.ambient')}
+                </button>
+                <button
+                  type="button"
+                  className={transparent ? 'on' : ''}
+                  aria-pressed={transparent}
+                  onClick={() => setTheme({ background: 'transparent' })}
+                >
+                  {t('settings.background.transparent')}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
               <b>{t('settings.aurora')}</b>
-              <span>{t('settings.auroraDesc')}</span>
+              <span>
+                {transparent
+                  ? t('settings.auroraDisabled')
+                  : t('settings.auroraDesc')}
+              </span>
             </div>
             <Switch
               checked={config.theme.aurora}
               onChange={(aurora) => patchConfig({ theme: { aurora } })}
               label={t('settings.aurora')}
+              disabled={transparent}
             />
           </div>
           <div className="settings-row">

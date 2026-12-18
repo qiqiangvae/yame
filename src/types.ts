@@ -1,5 +1,7 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+/** `ambient` paints the aurora backdrop; `transparent` shows the desktop. */
+export type BackgroundMode = 'ambient' | 'transparent';
 /** `system` follows the OS language; the rest force a specific catalog. */
 export type LanguagePreference = 'system' | 'en' | 'zh';
 
@@ -9,6 +11,7 @@ export interface ThemeConfig {
   glass: number;
   aurora: boolean;
   motion: boolean;
+  background: BackgroundMode;
 }
 
 export interface RequestDefaults {

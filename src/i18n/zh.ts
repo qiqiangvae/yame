@@ -96,6 +96,10 @@ export const zh: Record<MessageKey, string> = {
   'settings.theme.system': '系统',
   'settings.theme.dark': '深色',
   'settings.theme.light': '浅色',
+  'settings.background': '背景',
+  'settings.backgroundDesc': '在工作区背后绘制氛围背景，或让桌面透过窗口显示。',
+  'settings.background.ambient': '氛围',
+  'settings.background.transparent': '桌面',
   'settings.accent.heading': '强调色',
   'accent.aurora': '极光',
   'accent.mint': '薄荷',
@@ -114,6 +118,7 @@ export const zh: Record<MessageKey, string> = {
   'settings.interface.heading': '界面',
   'settings.aurora': '极光背景',
   'settings.auroraDesc': '工作区背后缓慢流动的色彩。',
+  'settings.auroraDisabled': '仅在氛围背景下可用。',
   'settings.reduceMotion': '减少动态效果',
   'settings.reduceMotionDesc': '关闭漂移渐变和弹簧过渡。',
 

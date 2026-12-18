@@ -107,6 +107,10 @@ export const en = {
   'settings.theme.system': 'System',
   'settings.theme.dark': 'Dark',
   'settings.theme.light': 'Light',
+  'settings.background': 'Background',
+  'settings.backgroundDesc': 'Paint an ambient backdrop, or let the desktop show through the window.',
+  'settings.background.ambient': 'Ambient',
+  'settings.background.transparent': 'Desktop',
   'settings.accent.heading': 'Accent',
   'accent.aurora': 'Aurora',
   'accent.mint': 'Mint',
@@ -125,6 +129,7 @@ export const en = {
   'settings.interface.heading': 'Interface',
   'settings.aurora': 'Aurora background',
   'settings.auroraDesc': 'Slow colour movement behind your workspace.',
+  'settings.auroraDisabled': 'Only available with the ambient background.',
   'settings.reduceMotion': 'Reduce motion',
   'settings.reduceMotionDesc': 'Disable drifting gradients and spring transitions.',
 
