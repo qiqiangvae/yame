@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
@@ -19,8 +19,16 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../store';
+import { api } from '../../api';
 import { ACCENTS } from '../../lib/theme';
-import type { Accent, SettingsSection, ThemeMode } from '../../types';
+import { loadBackgroundUrl, releaseBackgroundUrl } from '../../lib/background';
+import { pickFile } from '../request/filePicker';
+import type {
+  Accent,
+  BackgroundMode,
+  SettingsSection,
+  ThemeMode,
+} from '../../types';
 import { Kbd, Switch } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
 import type { LanguagePreference } from '../../types';
@@ -238,9 +246,68 @@ function AppearanceSection() {
   const config = useApp((state) => state.config);
   const patchConfig = useApp((state) => state.patchConfig);
   const setTheme = useApp((state) => state.setTheme);
+  const toast = useApp((state) => state.toast);
   const glass = Math.min(100, Math.max(0, config.theme.glass));
   const accents = Object.keys(ACCENTS) as Accent[];
-  const transparent = config.theme.background === 'transparent';
+  const background = config.theme.background;
+  const ambient = background === 'ambient';
+  const imageRel = config.theme.backgroundImage;
+  const scrim = Math.min(100, Math.max(0, config.theme.backgroundScrim));
+  const blur = Math.min(24, Math.max(0, config.theme.backgroundBlur));
+  const [preview, setPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageRel) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    loadBackgroundUrl(imageRel).then(
+      (url) => {
+        if (!cancelled) setPreview(url);
+      },
+      () => {
+        if (!cancelled) setPreview(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [imageRel]);
+
+  async function chooseImage() {
+    try {
+      const picked = await pickFile(t('settings.background.choose'), [
+        {
+          name: t('settings.background.imageFilter'),
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'avif'],
+        },
+      ]);
+      if (!picked) return;
+      const rel = await api.importBackground(picked.path);
+      const previous = useApp.getState().config.theme.backgroundImage;
+      setTheme({ background: 'image', backgroundImage: rel });
+      if (previous && previous !== rel) {
+        releaseBackgroundUrl(previous);
+        void api.removeBackground(previous).catch(() => undefined);
+      }
+    } catch (error) {
+      toast('error', t('toast.backgroundImport', { error: String(error) }));
+    }
+  }
+
+  function removeImage() {
+    const previous = useApp.getState().config.theme.backgroundImage;
+    setTheme({ background: 'ambient', backgroundImage: null });
+    if (previous) {
+      releaseBackgroundUrl(previous);
+      void api.removeBackground(previous).catch(() => undefined);
+    }
+  }
+
+  function selectBackground(mode: BackgroundMode) {
+    setTheme({ background: mode });
+  }
 
   return (
     <div className="settings-section-view">
@@ -343,19 +410,27 @@ function AppearanceSection() {
               >
                 <button
                   type="button"
-                  className={transparent ? '' : 'on'}
-                  aria-pressed={!transparent}
-                  onClick={() => setTheme({ background: 'ambient' })}
+                  className={background === 'ambient' ? 'on' : ''}
+                  aria-pressed={background === 'ambient'}
+                  onClick={() => selectBackground('ambient')}
                 >
                   {t('settings.background.ambient')}
                 </button>
                 <button
                   type="button"
-                  className={transparent ? 'on' : ''}
-                  aria-pressed={transparent}
-                  onClick={() => setTheme({ background: 'transparent' })}
+                  className={background === 'transparent' ? 'on' : ''}
+                  aria-pressed={background === 'transparent'}
+                  onClick={() => selectBackground('transparent')}
                 >
                   {t('settings.background.transparent')}
+                </button>
+                <button
+                  type="button"
+                  className={background === 'image' ? 'on' : ''}
+                  aria-pressed={background === 'image'}
+                  onClick={() => selectBackground('image')}
+                >
+                  {t('settings.background.image')}
                 </button>
               </div>
             </div>
@@ -364,16 +439,16 @@ function AppearanceSection() {
             <div className="settings-row-text">
               <b>{t('settings.aurora')}</b>
               <span>
-                {transparent
-                  ? t('settings.auroraDisabled')
-                  : t('settings.auroraDesc')}
+                {ambient
+                  ? t('settings.auroraDesc')
+                  : t('settings.auroraDisabled')}
               </span>
             </div>
             <Switch
               checked={config.theme.aurora}
               onChange={(aurora) => patchConfig({ theme: { aurora } })}
               label={t('settings.aurora')}
-              disabled={transparent}
+              disabled={!ambient}
             />
           </div>
           <div className="settings-row">
@@ -389,6 +464,94 @@ function AppearanceSection() {
           </div>
         </div>
       </section>
+
+      {background === 'image' ? (
+        <section className="settings-section">
+          <h2>{t('settings.background.imageHeading')}</h2>
+          <div className="settings-rows">
+            <div className="settings-row">
+              <div className="settings-row-text">
+                <b>{t('settings.background.imageLabel')}</b>
+                <span>
+                  {imageRel
+                    ? t('settings.background.imageSelected')
+                    : t('settings.background.imageHint')}
+                </span>
+              </div>
+              <div className="settings-row-control">
+                {preview ? (
+                  <img
+                    className="settings-background-thumb"
+                    src={preview}
+                    alt=""
+                    draggable={false}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void chooseImage()}
+                >
+                  {imageRel
+                    ? t('settings.background.change')
+                    : t('settings.background.choose')}
+                </button>
+                {imageRel ? (
+                  <button
+                    type="button"
+                    className="btn btn-subtle"
+                    onClick={removeImage}
+                  >
+                    {t('settings.background.remove')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="settings-slider-row" style={{ marginTop: 12 }}>
+            <span className="settings-slider-label">
+              {t('settings.background.scrim')}
+            </span>
+            <input
+              className="settings-range"
+              type="range"
+              min={0}
+              max={80}
+              value={scrim}
+              aria-label={t('settings.background.scrim')}
+              onChange={(event) =>
+                setTheme({ backgroundScrim: Number(event.target.value) })
+              }
+              style={{
+                background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(scrim / 80) * 100}%, var(--line-strong) ${(scrim / 80) * 100}%, var(--line-strong) 100%)`,
+              }}
+            />
+            <span className="settings-slider-value">{scrim}%</span>
+          </div>
+
+          <div className="settings-slider-row" style={{ marginTop: 10 }}>
+            <span className="settings-slider-label">
+              {t('settings.background.blur')}
+            </span>
+            <input
+              className="settings-range"
+              type="range"
+              min={0}
+              max={24}
+              value={blur}
+              aria-label={t('settings.background.blur')}
+              onChange={(event) =>
+                setTheme({ backgroundBlur: Number(event.target.value) })
+              }
+              style={{
+                background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(blur / 24) * 100}%, var(--line-strong) ${(blur / 24) * 100}%, var(--line-strong) 100%)`,
+              }}
+            />
+            <span className="settings-slider-value">{blur}px</span>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
