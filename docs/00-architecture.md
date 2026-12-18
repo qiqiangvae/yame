@@ -1,0 +1,204 @@
+# Yame · 总体架构与约定
+
+> 产品：本地优先的 REST API 工作台，液态玻璃视觉，Tauri v2。
+> 状态：v1 已确认，进入实现。
+
+## 1. 目标与非目标
+
+**v1 必须可用：**
+- 多工作空间；左侧集合 / 目录 / 请求树；多标签。
+- REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key）。
+- 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
+- 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
+- 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
+- 全部数据落 `~/.yame`，YAML；Git 状态 / 历史 / 手动提交 / 自动提交。
+- 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
+
+**v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL / OpenAPI 导入导出、自动 Cookie Jar、代理设置。
+
+## 2. 技术栈
+
+- 桌面：Tauri v2，macOS 原生窗口（Overlay titlebar + vibrancy）。
+- 后端：Rust（storage / reqwest / git CLI），命令式 IPC。
+- 前端：React 19 + TypeScript + Vite + Zustand + Motion + lucide-react。
+- 数据：`~/.yame` 下的 YAML，`serde_yaml`；不引入数据库。
+- Git：调用系统 `git` CLI（不捆绑 libgit2）。
+
+## 3. 进程与数据流
+
+```
+React UI ──invoke──> Rust commands
+   │                   ├── storage（YAML，~/.yame）
+   │                   ├── http（reqwest，返回响应）
+   │                   └── git（status / log / commit）
+   │
+   └── Zustand store（单一事实源，乐观更新 + 防抖持久化）
+```
+
+- 渲染进程不直接访问文件系统或网络；所有 IO 经 IPC。
+- 环境变量替换、Params 合并、Auth 注入在**前端**完成，Rust 只执行“最终 wire request”。
+- 请求自动保存：输入停止 600ms 后 `update_request`；切换工作空间 / 关闭窗口前 flush。
+- 配置持久化：Zustand 动作立即更新内存，250ms 防抖 `patch_config`；主题即时生效。
+- Rust 每次写操作后触发 Git 自动提交调度（若开启），2s 防抖。
+
+## 4. 目录与模块所有权
+
+```
+src/
+  main.tsx / App.tsx          集成（主控）
+  types.ts                    共享 DTO（冻结）
+  api.ts                      invoke 封装（冻结）
+  store.ts                    Zustand store（冻结）
+  lib/                        环境替换、wire request、树工具、格式化
+  styles/
+    tokens.css, base.css      设计 token 与基础样式（冻结）
+    shell.css                 ← 模块 04
+    sidebar.css               ← 模块 05
+    request.css               ← 模块 06
+    response.css              ← 模块 07
+    settings.css              ← 模块 08
+    overlays.css              ← 模块 09
+  components/
+    ui/                       共享原子组件（主控实现）
+    shell/                    ← 模块 04（含 Ambient、TitleBar、StatusBar）
+    sidebar/                  ← 模块 05（Rail、Sidebar、Tree、HistoryList）
+    request/                  ← 模块 06（TabBar、RequestPanel、Body/Auth）
+    response/                 ← 模块 07（ResponsePanel、Details、History? 不，历史在 sidebar）
+    settings/                 ← 模块 08（SystemSettings、WorkspaceSettings）
+    palette/                  ← 模块 09（CommandPalette、ConfirmDialog? 见 ui）
+src-tauri/
+  src/lib.rs                 组装、窗口设置、命令注册（主控）
+  src/state.rs               AppState（主控）
+  src/models.rs              共享 serde DTO（主控）
+  src/storage.rs             ← 模块 01
+  src/http.rs                ← 模块 02
+  src/git.rs                 ← 模块 03
+  src/commands/              各 agent 只实现自己的 commands 子模块
+```
+
+**冻结文件**：`types.ts`、`api.ts`、`store.ts`、`lib/*`、`styles/tokens.css`、`styles/base.css`、`components/ui/*`、`src-tauri/src/models.rs`、`src-tauri/src/state.rs`、`src-tauri/src/lib.rs`、`Cargo.toml`、`tauri.conf.json`。子 agent 不得修改；若需变更，在交付说明中提出，由主控改。
+
+## 5. 共享数据契约
+
+字段统一 camelCase；Rust DTO 使用 `#[serde(rename_all = "camelCase")]`。
+
+### 5.1 配置
+
+```ts
+type ThemeMode = 'system' | 'light' | 'dark';
+type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+
+interface AppConfig {
+  version: 1;
+  activeWorkspaceId: string | null;
+  theme: { mode: ThemeMode; accent: Accent; glass: number; aurora: boolean; motion: boolean };
+  request: { timeoutMs: number; followRedirects: boolean; maxRedirects: number; verifyTls: boolean };
+  git: { autoCommit: boolean };
+  ui: {
+    sidebarWidth: number;          // 240–420
+    split: number;                 // request 面板占比 0.3–0.7
+    tabs: Record<string, { open: string[]; active: string | null }>;
+    lastCollectionId: string | null;
+  };
+}
+```
+
+### 5.2 工作空间与树
+
+```ts
+interface WorkspaceMeta { id; name; slug; createdAt; activeEnvironmentId: string | null }
+interface WorkspaceData { workspace: WorkspaceMeta; tree: TreeNode[]; environments: Environment[]; history: HistoryEntry[]; dataDir: string }
+
+type TreeNode = CollectionNode | FolderNode | RequestNode;
+interface CollectionNode { type:'collection'; id; name; description; order; relPath; children: TreeNode[] }
+interface FolderNode   { type:'folder'; id; name; order; relPath; children: TreeNode[] }
+interface RequestNode  { type:'request'; id; name; method; url; params; headers; body; auth; docs; order; createdAt; updatedAt; relPath }
+```
+
+### 5.3 请求
+
+```ts
+interface KeyValue { key: string; value: string; enabled: boolean; description?: string }
+interface FormField extends KeyValue { type: 'text' | 'file'; filePath?: string; fileName?: string }
+type BodyType = 'none' | 'json' | 'text' | 'xml' | 'x-www-form-urlencoded' | 'form-data' | 'binary';
+interface RequestBody { type: BodyType; raw: string; form: FormField[]; filePath?: string; fileName?: string }
+interface AuthConfig { type:'none'|'bearer'|'basic'|'apiKey'; token; username; password; key; value; addTo:'header'|'query' }
+```
+
+### 5.4 响应
+
+```ts
+interface HttpResponse {
+  requestId: string;
+  ok: boolean;
+  status: number; statusText: string; httpVersion: string;
+  headers: [string, string][];
+  bodyText: string | null; bodyBase64: string | null;
+  contentType: string | null;
+  size: number; timeMs: number; headerTimeMs: number;
+  finalUrl: string;
+  truncated: boolean;
+  error: { kind: 'network'|'timeout'|'cancelled'|'invalid'; message: string } | null;
+}
+```
+
+### 5.5 Git
+
+```ts
+interface GitStatus {
+  available: boolean; initialized: boolean;
+  branch: string | null;
+  changes: { path: string; status: string; staged: boolean }[];
+  clean: boolean; ahead: number; behind: number;
+  lastCommit: { hash: string; subject: string; author: string; date: string } | null;
+  error: string | null;
+}
+```
+
+## 6. IPC 命令清单
+
+| 命令 | 说明 | 模块 |
+| --- | --- | --- |
+| `bootstrap` | 初始化 + 返回 config/workspaces/activeWorkspace | 主控/01 |
+| `patch_config` | 深合并配置 | 01 |
+| `load_workspace` | 读取一个工作空间完整数据 | 01 |
+| `create_workspace` / `rename_workspace` / `delete_workspace` / `set_active_workspace` | 工作空间 | 01 |
+| `create_node` / `update_request` / `rename_node` / `delete_node` / `move_node` | 树 | 01 |
+| `save_environment` / `delete_environment` / `set_active_environment` | 环境 | 01 |
+| `add_history` / `clear_history` | 历史 | 01 |
+| `send_request` / `cancel_request` | HTTP | 02 |
+| `git_status` / `git_log` / `git_commit` | Git | 03 |
+| `write_export_file` | 保存响应到用户选择路径 | 02 |
+
+所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。
+
+## 7. 视觉与交互基线
+
+- 以 `prototype/index.html` 为视觉参照：深色极光、紫色 / 青色玻璃、20px 大圆角、发丝描边、方法色。
+- 功能层（rail / sidebar / tabs / palette / settings）玻璃化；内容层（请求、响应卡片）使用厚材质。
+- 字号：UI 11–13px，代码 12.5px；macOS 桌面最小点击区 28×28，工具栏按钮 26–30px。
+- 动效：160–320ms；Reduce Motion 时关闭漂移、位移与 spring。
+- 所有 icon-only 按钮必须有 `aria-label` 与 `title`。
+- 焦点可见：`outline: 2px solid var(--accent-2)`，键盘全部可达。
+- 空状态、加载态、错误态必须设计；不允许空白面板。
+
+## 8. 主题 token（冻结，见 `tokens.css`）
+
+- 深色底：`#08080f`，面板 `rgba(16,16,28,.66)`，线 `rgba(255,255,255,.09)`。
+- 浅色底：`#f4f4fa`，面板 `rgba(255,255,255,.82)`，线 `rgba(20,18,40,.10)`。
+- 极光：`#8B7BFF`、`#5FD8FF`、`#7EE7A8`、`#FF6BCB`。
+- 方法色：GET `#7FE6FF`、POST `#8EF0B0`、PUT `#FFD47E`、PATCH `#D7A8FF`、DELETE `#FF9DAA`。
+- 字体：系统字体；等宽 `SF Mono / ui-monospace`。
+
+## 9. 构建与验证
+
+```bash
+npm install
+npm run build            # tsc --noEmit + vite build
+npm run tauri:dev        # 开发窗口
+npm run tauri:build      # 产物 .app（验收用）
+```
+
+- Rust：`cargo check` / `cargo test`（在 `src-tauri`）。
+- 数据目录测试：可用 `YAME_HOME=/tmp/yame-test` 隔离（Rust 读取该环境变量）。
+- 最终交付：源码、`docs/`、`prototype/`、可运行 `.app`、截图、README。

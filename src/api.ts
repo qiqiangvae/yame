@@ -1,0 +1,65 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  AppConfig,
+  Bootstrap,
+  CreateNodeInput,
+  Environment,
+  GitCommit,
+  GitCommitResult,
+  GitStatus,
+  HistoryEntry,
+  HistoryInput,
+  HttpResponse,
+  MoveNodeInput,
+  SaveEnvironmentInput,
+  SendRequestInput,
+  TreeNode,
+  WorkspaceData,
+  WorkspaceMeta,
+} from './types';
+
+export const api = {
+  bootstrap: () => invoke<Bootstrap>('bootstrap'),
+  patchConfig: (patch: unknown) => invoke<AppConfig>('patch_config', { patch }),
+
+  loadWorkspace: (workspaceId: string) =>
+    invoke<WorkspaceData>('load_workspace', { workspaceId }),
+  createWorkspace: (name: string) => invoke<WorkspaceMeta>('create_workspace', { name }),
+  renameWorkspace: (workspaceId: string, name: string) =>
+    invoke<WorkspaceMeta>('rename_workspace', { workspaceId, name }),
+  deleteWorkspace: (workspaceId: string) =>
+    invoke<void>('delete_workspace', { workspaceId }),
+  setActiveWorkspace: (workspaceId: string) =>
+    invoke<WorkspaceMeta>('set_active_workspace', { workspaceId }),
+
+  createNode: (input: CreateNodeInput) => invoke<TreeNode>('create_node', { input }),
+  updateRequest: (workspaceId: string, requestId: string, patch: unknown) =>
+    invoke<TreeNode>('update_request', { workspaceId, requestId, patch }),
+  renameNode: (workspaceId: string, nodeId: string, name: string) =>
+    invoke<TreeNode>('rename_node', { workspaceId, nodeId, name }),
+  deleteNode: (workspaceId: string, nodeId: string) =>
+    invoke<void>('delete_node', { workspaceId, nodeId }),
+  moveNode: (input: MoveNodeInput) => invoke<void>('move_node', { input }),
+
+  saveEnvironment: (input: SaveEnvironmentInput) =>
+    invoke<Environment>('save_environment', { input }),
+  deleteEnvironment: (workspaceId: string, envId: string) =>
+    invoke<string | null>('delete_environment', { workspaceId, envId }),
+  setActiveEnvironment: (workspaceId: string, envId: string | null) =>
+    invoke<void>('set_active_environment', { workspaceId, envId }),
+
+  addHistory: (workspaceId: string, entry: HistoryInput) =>
+    invoke<HistoryEntry>('add_history', { workspaceId, entry }),
+  clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
+
+  sendRequest: (input: SendRequestInput) =>
+    invoke<HttpResponse>('send_request', { input }),
+  cancelRequest: (requestId: string) =>
+    invoke<void>('cancel_request', { requestId }),
+  writeExportFile: (path: string, contents: string, isBase64: boolean) =>
+    invoke<void>('write_export_file', { path, contents, isBase64 }),
+
+  gitStatus: () => invoke<GitStatus>('git_status'),
+  gitLog: (limit = 30) => invoke<GitCommit[]>('git_log', { limit }),
+  gitCommit: (message: string) => invoke<GitCommitResult>('git_commit', { message }),
+};

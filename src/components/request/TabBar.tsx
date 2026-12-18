@@ -1,0 +1,234 @@
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { Command, Plus, X } from 'lucide-react';
+import { useApp } from '../../store';
+import { findRequest } from '../../lib/tree';
+import { Kbd, MethodBadge } from '../ui';
+import { requestNameFocus } from './events';
+
+interface DropTarget {
+  id: string;
+  after: boolean;
+}
+
+export function TabBar() {
+  const data = useApp((state) => state.data);
+  const tabs = useApp((state) => state.tabs);
+  const activeTabId = useApp((state) => state.activeTabId);
+  const dirty = useApp((state) => state.dirty);
+  const setActiveTab = useApp((state) => state.setActiveTab);
+  const closeTab = useApp((state) => state.closeTab);
+  const reorderTabs = useApp((state) => state.reorderTabs);
+  const newRequest = useApp((state) => state.newRequest);
+  const openPalette = useApp((state) => state.openPalette);
+
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef(new Map<string, HTMLDivElement>());
+
+  useEffect(() => {
+    if (!activeTabId) return;
+    const container = scrollRef.current;
+    const element = tabRefs.current.get(activeTabId);
+    if (!container || !element) return;
+    const containerRect = container.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const pad = 6;
+    if (rect.left < containerRect.left + pad) {
+      container.scrollLeft -= containerRect.left + pad - rect.left;
+    } else if (rect.right > containerRect.right - pad) {
+      container.scrollLeft += rect.right - (containerRect.right - pad);
+    }
+  }, [activeTabId, tabs]);
+
+  const resetDrag = () => {
+    setDragId(null);
+    setDropTarget(null);
+  };
+
+  const dropAtEnd = (event: DragEvent<HTMLElement>) => {
+    if (!dragId) return;
+    event.preventDefault();
+    reorderTabs([...tabs.filter((id) => id !== dragId), dragId]);
+    resetDrag();
+  };
+
+  const handleTabsDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!dragId) return;
+    event.preventDefault();
+    const container = event.currentTarget;
+    const rect = container.getBoundingClientRect();
+    const edge = 36;
+    if (event.clientX < rect.left + edge) container.scrollLeft -= 10;
+    else if (event.clientX > rect.right - edge) container.scrollLeft += 10;
+  };
+
+  const handleTabDragOver = (event: DragEvent<HTMLDivElement>, id: string) => {
+    if (!dragId || dragId === id) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientX > rect.left + rect.width / 2;
+    setDropTarget((current) =>
+      current && current.id === id && current.after === after ? current : { id, after },
+    );
+  };
+
+  const handleTabDrop = (event: DragEvent<HTMLDivElement>, id: string) => {
+    if (!dragId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dragId !== id) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const after = event.clientX > rect.left + rect.width / 2;
+      const next = tabs.filter((tabId) => tabId !== dragId);
+      let index = next.indexOf(id);
+      if (index < 0) index = next.length;
+      else if (after) index += 1;
+      next.splice(index, 0, dragId);
+      reorderTabs(next);
+    }
+    resetDrag();
+  };
+
+  const handleNewRequest = async () => {
+    await newRequest();
+    requestNameFocus();
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, id: string) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setActiveTab(id);
+      return;
+    }
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const index = tabs.indexOf(id);
+    if (index < 0) return;
+    const direction = event.key === 'ArrowRight' ? 1 : -1;
+    const nextId = tabs[(index + direction + tabs.length) % tabs.length];
+    if (!nextId) return;
+    setActiveTab(nextId);
+    window.requestAnimationFrame(() => tabRefs.current.get(nextId)?.focus());
+  };
+
+  return (
+    <div className="tabbar" data-tauri-drag-region>
+      <div
+        ref={scrollRef}
+        className="tabbar-tabs"
+        role="tablist"
+        aria-label="Open requests"
+        data-tauri-drag-region
+        onWheel={(event) => {
+          if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          event.currentTarget.scrollLeft += event.deltaY;
+        }}
+        onDragOver={handleTabsDragOver}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropTarget(null);
+        }}
+        onDrop={dropAtEnd}
+      >
+        {tabs.map((id) => {
+          const request = data ? findRequest(data.tree, id) : null;
+          if (!request) return null;
+          const active = id === activeTabId;
+          const isDirty = Boolean(dirty[id]);
+          const target = dropTarget?.id === id ? dropTarget : null;
+          return (
+            <div
+              key={id}
+              ref={(element) => {
+                if (element) tabRefs.current.set(id, element);
+                else tabRefs.current.delete(id);
+              }}
+              role="tab"
+              tabIndex={0}
+              aria-selected={active}
+              aria-label={`${request.name}, ${request.method}${isDirty ? ', unsaved changes' : ''}`}
+              data-tab-id={id}
+              draggable
+              className={[
+                'tab',
+                active ? 'active' : '',
+                dragId === id ? 'dragging' : '',
+                target ? (target.after ? 'drop-after' : 'drop-before') : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => setActiveTab(id)}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                closeTab(id);
+              }}
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault();
+              }}
+              onKeyDown={(event) => handleTabKeyDown(event, id)}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', id);
+                setDragId(id);
+              }}
+              onDragOver={(event) => handleTabDragOver(event, id)}
+              onDrop={(event) => handleTabDrop(event, id)}
+              onDragEnd={resetDrag}
+            >
+              <MethodBadge method={request.method} size="xs" />
+              <span className="tab-name">{request.name}</span>
+              {isDirty ? (
+                <span className="tab-dirty" title="Unsaved changes" aria-hidden="true" />
+              ) : null}
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close ${request.name}`}
+                title="Close tab"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  closeTab(id);
+                }}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <button
+        type="button"
+        className="tab-add"
+        aria-label="New request"
+        title="New request (⌘T)"
+        onClick={() => void handleNewRequest()}
+      >
+        <Plus size={14} />
+      </button>
+
+      <div
+        className="tabbar-spacer"
+        data-tauri-drag-region
+        onDragOver={(event) => {
+          if (dragId) event.preventDefault();
+        }}
+        onDrop={dropAtEnd}
+      />
+
+      <button
+        type="button"
+        className="quick-open"
+        onClick={openPalette}
+        title="Quick open (⌘K)"
+      >
+        <Command size={13} />
+        <span>Quick open</span>
+        <Kbd>⌘K</Kbd>
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,140 @@
+use crate::models::*;
+use crate::state::AppState;
+use crate::storage;
+use tauri::State;
+
+#[tauri::command]
+pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
+    storage::bootstrap(&state)
+}
+
+#[tauri::command]
+pub fn patch_config(
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+) -> Result<AppConfig, String> {
+    storage::patch_config(&state, patch)
+}
+
+#[tauri::command]
+pub fn load_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<WorkspaceData, String> {
+    storage::load_workspace(&state, &workspace_id)
+}
+
+#[tauri::command]
+pub fn create_workspace(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<WorkspaceMeta, String> {
+    storage::create_workspace(&state, &name)
+}
+
+#[tauri::command]
+pub fn rename_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    name: String,
+) -> Result<WorkspaceMeta, String> {
+    storage::rename_workspace(&state, &workspace_id, &name)
+}
+
+#[tauri::command]
+pub fn delete_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<(), String> {
+    storage::delete_workspace(&state, &workspace_id)
+}
+
+#[tauri::command]
+pub fn set_active_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<WorkspaceMeta, String> {
+    storage::set_active_workspace(&state, &workspace_id)
+}
+
+#[tauri::command]
+pub fn create_node(
+    state: State<'_, AppState>,
+    input: CreateNodeInput,
+) -> Result<TreeNode, String> {
+    storage::create_node(&state, input)
+}
+
+#[tauri::command]
+pub fn update_request(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    request_id: String,
+    patch: RequestPatch,
+) -> Result<TreeNode, String> {
+    storage::update_request(&state, &workspace_id, &request_id, patch)
+}
+
+#[tauri::command]
+pub fn rename_node(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    node_id: String,
+    name: String,
+) -> Result<TreeNode, String> {
+    storage::rename_node(&state, &workspace_id, &node_id, &name)
+}
+
+#[tauri::command]
+pub fn delete_node(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    node_id: String,
+) -> Result<(), String> {
+    storage::delete_node(&state, &workspace_id, &node_id)
+}
+
+#[tauri::command]
+pub fn move_node(state: State<'_, AppState>, input: MoveNodeInput) -> Result<(), String> {
+    storage::move_node(&state, input)
+}
+
+#[tauri::command]
+pub fn save_environment(
+    state: State<'_, AppState>,
+    input: SaveEnvironmentInput,
+) -> Result<Environment, String> {
+    storage::save_environment(&state, input)
+}
+
+#[tauri::command]
+pub fn delete_environment(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    env_id: String,
+) -> Result<Option<String>, String> {
+    storage::delete_environment(&state, &workspace_id, &env_id)
+}
+
+#[tauri::command]
+pub fn set_active_environment(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    env_id: Option<String>,
+) -> Result<(), String> {
+    storage::set_active_environment(&state, &workspace_id, env_id)
+}
+
+#[tauri::command]
+pub fn add_history(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    entry: HistoryInput,
+) -> Result<HistoryEntry, String> {
+    storage::add_history(&state, &workspace_id, entry)
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>, workspace_id: String) -> Result<(), String> {
+    storage::clear_history(&state, &workspace_id)
+}

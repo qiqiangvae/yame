@@ -1,0 +1,2471 @@
+//! Local YAML storage for Yame.
+//!
+//! Everything lives under `YAME_HOME` (or `~/.yame`):
+//!
+//! ```text
+//! config.yaml
+//! README.md
+//! .gitignore
+//! workspaces/<ws-slug>/
+//!   workspace.yaml
+//!   history.yaml
+//!   .secrets.yaml
+//!   collections/<collection-slug>/
+//!     collection.yaml
+//!     <folder-slug>/folder.yaml
+//!     <request-slug>.req.yaml
+//!   environments/<env-slug>.yaml
+//! ```
+//!
+//! Internal DTOs (`RequestFile`, `CollectionFile`, …) only contain the
+//! fields that are persisted; API-only fields such as `type`, `relPath`
+//! and `children` never reach the disk.
+
+use crate::models::*;
+use crate::state::AppState;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::MutexGuard;
+
+const REQUEST_SUFFIX: &str = ".req.yaml";
+const MAX_HISTORY: usize = 150;
+const DEFAULT_BASE_URL: &str = "https://jsonplaceholder.typicode.com";
+
+/* ------------------------------------------------------------------ */
+/* lifecycle                                                           */
+/* ------------------------------------------------------------------ */
+
+pub fn init(state: &AppState) -> Result<(), String> {
+    ensure_layout(state)?;
+    let config = load_config(&state.root)?;
+    state.set_config(config);
+    Ok(())
+}
+
+fn ensure_layout(state: &AppState) -> Result<(), String> {
+    fs::create_dir_all(&state.root)
+        .map_err(|e| format!("Failed to create data directory {}: {e}", state.root.display()))?;
+    fs::create_dir_all(state.root.join("workspaces"))
+        .map_err(|e| format!("Failed to create workspaces directory: {e}"))?;
+
+    let readme = state.root.join("README.md");
+    if !readme.exists() {
+        atomic_write(&readme, README_CONTENT)?;
+    }
+
+    ensure_gitignore(&state.root)?;
+
+    let config_path = config_path(&state.root);
+    if !config_path.exists() {
+        write_config_file(&state.root, &AppConfig::default())?;
+    }
+    Ok(())
+}
+
+fn ensure_gitignore(root: &Path) -> Result<(), String> {
+    const ENTRIES: [&str; 3] = ["**/.secrets.yaml", "*.tmp", ".DS_Store"];
+    let path = root.join(".gitignore");
+    let existing = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
+    };
+    let mut lines: Vec<String> = existing.lines().map(|line| line.trim().to_string()).collect();
+    let mut changed = false;
+    for entry in ENTRIES {
+        if !lines.iter().any(|line| line == entry) {
+            lines.push(entry.to_string());
+            changed = true;
+        }
+    }
+    if changed || existing.is_empty() {
+        let mut text = lines
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        text.push('\n');
+        atomic_write(&path, &text)?;
+    }
+    Ok(())
+}
+
+pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
+    ensure_layout(state)?;
+
+    let (config, records, seeded) = {
+        let _guard = lock_fs(state)?;
+        let mut config = load_config(&state.root)?;
+        let mut records = list_workspaces(&state.root)?;
+        let mut seeded = false;
+        if records.is_empty() {
+            create_workspace_inner(state, "Playground", true)?;
+            records = list_workspaces(&state.root)?;
+            seeded = true;
+        }
+
+        let active_is_valid = config
+            .active_workspace_id
+            .as_ref()
+            .map(|id| records.iter().any(|record| &record.file.id == id))
+            .unwrap_or(false);
+        if !active_is_valid {
+            config.active_workspace_id = records.first().map(|record| record.file.id.clone());
+            write_config_file(&state.root, &config)?;
+        }
+        state.set_config(config.clone());
+        (config, records, seeded)
+    };
+
+    let active_workspace = match config.active_workspace_id.as_deref() {
+        Some(id) => Some(load_workspace(state, id)?),
+        None => None,
+    };
+
+    if seeded {
+        schedule(state, "Initialize Yame data");
+    }
+
+    Ok(Bootstrap {
+        root: state.root.display().to_string(),
+        config,
+        workspaces: records.iter().map(WorkspaceRecord::meta).collect(),
+        active_workspace,
+        platform: std::env::consts::OS.to_string(),
+        git_available: crate::git::status(state).available,
+    })
+}
+
+/* ------------------------------------------------------------------ */
+/* config                                                              */
+/* ------------------------------------------------------------------ */
+
+pub fn patch_config(state: &AppState, patch: serde_json::Value) -> Result<AppConfig, String> {
+    let config = {
+        let _guard = lock_fs(state)?;
+        let path = config_path(&state.root);
+        let mut merged = default_config_value()?;
+        if let Some(current) = read_yaml_opt::<serde_json::Value>(&path)? {
+            deep_merge(&mut merged, current);
+        }
+        deep_merge(&mut merged, patch);
+        let config: AppConfig = serde_json::from_value(merged.clone())
+            .map_err(|e| format!("Invalid config patch: {e}"))?;
+        write_yaml(&path, &merged)?;
+        state.set_config(config.clone());
+        config
+    };
+    schedule(state, "Update config");
+    Ok(config)
+}
+
+fn load_config(root: &Path) -> Result<AppConfig, String> {
+    let mut merged = default_config_value()?;
+    if let Some(current) = read_yaml_opt::<serde_json::Value>(&config_path(root))? {
+        deep_merge(&mut merged, current);
+    }
+    serde_json::from_value(merged).map_err(|e| format!("Invalid config.yaml: {e}"))
+}
+
+/// Write known config fields while keeping unknown top-level/nested keys
+/// from the existing file for forward compatibility.
+fn write_config_file(root: &Path, config: &AppConfig) -> Result<(), String> {
+    let path = config_path(root);
+    let mut value = read_yaml_opt::<serde_json::Value>(&path)?.unwrap_or_else(|| serde_json::json!({}));
+    let known = serde_json::to_value(config)
+        .map_err(|e| format!("Failed to serialize config: {e}"))?;
+    deep_merge(&mut value, known);
+    write_yaml(&path, &value)
+}
+
+fn config_path(root: &Path) -> PathBuf {
+    root.join("config.yaml")
+}
+
+fn default_config_value() -> Result<serde_json::Value, String> {
+    serde_json::to_value(AppConfig::default())
+        .map_err(|e| format!("Failed to serialize default config: {e}"))
+}
+
+fn deep_merge(base: &mut serde_json::Value, patch: serde_json::Value) {
+    match (base, patch) {
+        (serde_json::Value::Object(base_map), serde_json::Value::Object(patch_map)) => {
+            for (key, value) in patch_map {
+                if let Some(slot) = base_map.get_mut(&key) {
+                    deep_merge(slot, value);
+                } else {
+                    base_map.insert(key, value);
+                }
+            }
+        }
+        (slot, value) => *slot = value,
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* workspaces                                                          */
+/* ------------------------------------------------------------------ */
+
+pub fn create_workspace(state: &AppState, name: &str) -> Result<WorkspaceMeta, String> {
+    let meta = {
+        let _guard = lock_fs(state)?;
+        create_workspace_inner(state, name, false)?
+    };
+    schedule(state, format!("Create workspace {}", meta.name));
+    Ok(meta)
+}
+
+fn create_workspace_inner(
+    state: &AppState,
+    raw_name: &str,
+    with_examples: bool,
+) -> Result<WorkspaceMeta, String> {
+    let name = normalize_name(raw_name, "Workspace");
+    let workspaces_root = state.root.join("workspaces");
+    fs::create_dir_all(&workspaces_root)
+        .map_err(|e| format!("Failed to create workspaces directory: {e}"))?;
+
+    let records = list_workspaces(&state.root)?;
+    let order = records.iter().map(|record| record.file.order).max().unwrap_or(0) + 1;
+
+    let dir = unique_path_except(&workspaces_root, &slugify(&name), "", None);
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create workspace {}: {e}", dir.display()))?;
+
+    let env_id = seed_default_environment(&dir)?;
+    let file = WorkspaceFile {
+        id: new_id("ws_"),
+        name,
+        created_at: now_iso(),
+        order,
+        active_environment_id: Some(env_id),
+    };
+    write_workspace_file(&dir, &file)?;
+    if with_examples {
+        seed_examples(&dir)?;
+    }
+    Ok(workspace_meta(&dir, &file))
+}
+
+pub fn rename_workspace(
+    state: &AppState,
+    workspace_id: &str,
+    name: &str,
+) -> Result<WorkspaceMeta, String> {
+    let meta = {
+        let _guard = lock_fs(state)?;
+        let record = find_workspace(state, workspace_id)?
+            .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Workspace name cannot be empty".into());
+        }
+        let new_name = trimmed.to_string();
+        let parent = record
+            .dir
+            .parent()
+            .ok_or_else(|| "Invalid workspace directory".to_string())?;
+        let target = unique_path_except(parent, &slugify(&new_name), "", Some(&record.dir));
+        if target != record.dir {
+            fs::rename(&record.dir, &target)
+                .map_err(|e| format!("Failed to rename workspace directory: {e}"))?;
+        }
+        let mut file = record.file;
+        file.name = new_name;
+        write_workspace_file(&target, &file)?;
+        workspace_meta(&target, &file)
+    };
+    schedule(state, format!("Rename workspace {}", meta.name));
+    Ok(meta)
+}
+
+pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let records = list_workspaces(&state.root)?;
+        let record = records
+            .iter()
+            .find(|record| record.file.id == workspace_id)
+            .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+        if records.len() <= 1 {
+            return Err("At least one workspace must be kept".into());
+        }
+        fs::remove_dir_all(&record.dir)
+            .map_err(|e| format!("Failed to delete workspace: {e}"))?;
+
+        let mut config = state.config();
+        if config.active_workspace_id.as_deref() == Some(workspace_id) {
+            config.active_workspace_id = records
+                .iter()
+                .find(|record| record.file.id != workspace_id)
+                .map(|record| record.file.id.clone());
+            write_config_file(&state.root, &config)?;
+            state.set_config(config);
+        }
+    }
+    schedule(state, "Delete workspace");
+    Ok(())
+}
+
+pub fn set_active_workspace(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<WorkspaceMeta, String> {
+    let meta = {
+        let _guard = lock_fs(state)?;
+        let record = find_workspace(state, workspace_id)?
+            .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+        let mut config = state.config();
+        config.active_workspace_id = Some(record.file.id.clone());
+        write_config_file(&state.root, &config)?;
+        state.set_config(config);
+        record.meta()
+    };
+    schedule(state, format!("Set active workspace {}", meta.name));
+    Ok(meta)
+}
+
+pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceData, String> {
+    let record = find_workspace(state, workspace_id)?
+        .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let tree = scan_collections(&record.dir)?;
+    let environments = load_environments(&record.dir)?;
+    let history = read_history(&record.dir)?;
+    Ok(WorkspaceData {
+        workspace: record.meta(),
+        tree,
+        environments,
+        history,
+        data_dir: record.dir.display().to_string(),
+    })
+}
+
+#[derive(Clone)]
+struct WorkspaceRecord {
+    dir: PathBuf,
+    file: WorkspaceFile,
+}
+
+impl WorkspaceRecord {
+    fn meta(&self) -> WorkspaceMeta {
+        workspace_meta(&self.dir, &self.file)
+    }
+}
+
+fn workspace_meta(dir: &Path, file: &WorkspaceFile) -> WorkspaceMeta {
+    WorkspaceMeta {
+        id: file.id.clone(),
+        name: file.name.clone(),
+        slug: dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        created_at: file.created_at.clone(),
+        active_environment_id: file.active_environment_id.clone(),
+    }
+}
+
+fn list_workspaces(root: &Path) -> Result<Vec<WorkspaceRecord>, String> {
+    let workspaces_root = root.join("workspaces");
+    let mut records = Vec::new();
+    if !workspaces_root.exists() {
+        return Ok(records);
+    }
+    let entries = fs::read_dir(&workspaces_root)
+        .map_err(|e| format!("Failed to read {}: {e}", workspaces_root.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read workspaces: {e}"))?;
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let meta_path = dir.join("workspace.yaml");
+        if !meta_path.is_file() {
+            continue;
+        }
+        let mut file: WorkspaceFile = match read_yaml_opt(&meta_path)? {
+            Some(file) => file,
+            None => continue,
+        };
+        let slug = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if file.id.trim().is_empty() {
+            file.id = fallback_id("ws_", &slug);
+        }
+        if file.name.trim().is_empty() {
+            file.name = slug.clone();
+        }
+        records.push(WorkspaceRecord { dir, file });
+    }
+    records.sort_by(|a, b| order_name_cmp(a.file.order, &a.file.name, b.file.order, &b.file.name));
+    Ok(records)
+}
+
+fn find_workspace(state: &AppState, id: &str) -> Result<Option<WorkspaceRecord>, String> {
+    Ok(list_workspaces(&state.root)?
+        .into_iter()
+        .find(|record| record.file.id == id))
+}
+
+fn workspace_dir(state: &AppState, id: &str) -> Result<PathBuf, String> {
+    find_workspace(state, id)?
+        .map(|record| record.dir)
+        .ok_or_else(|| format!("Workspace not found: {id}"))
+}
+
+fn write_workspace_file(dir: &Path, file: &WorkspaceFile) -> Result<(), String> {
+    write_yaml(&dir.join("workspace.yaml"), file)
+}
+
+fn update_workspace_active(ws_dir: &Path, env_id: Option<&str>) -> Result<(), String> {
+    let path = ws_dir.join("workspace.yaml");
+    let mut file: WorkspaceFile = read_yaml_opt(&path)?
+        .ok_or_else(|| format!("Missing {}", path.display()))?;
+    file.active_environment_id = env_id.map(str::to_string);
+    write_yaml(&path, &file)
+}
+
+/* ------------------------------------------------------------------ */
+/* tree: read                                                          */
+/* ------------------------------------------------------------------ */
+
+fn scan_collections(ws_dir: &Path) -> Result<Vec<TreeNode>, String> {
+    let collections_dir = ws_dir.join("collections");
+    let mut nodes = Vec::new();
+    if !collections_dir.exists() {
+        return Ok(nodes);
+    }
+    let entries = fs::read_dir(&collections_dir)
+        .map_err(|e| format!("Failed to read {}: {e}", collections_dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read collections: {e}"))?;
+        let path = entry.path();
+        if !path.is_dir() || !path.join("collection.yaml").is_file() {
+            continue;
+        }
+        let file = read_collection(&path, ws_dir)?;
+        let children = scan_children(ws_dir, &path)?;
+        nodes.push(TreeNode::Collection(CollectionNode {
+            id: file.id,
+            name: file.name,
+            description: file.description,
+            order: file.order,
+            rel_path: relative_path(ws_dir, &path),
+            children,
+        }));
+    }
+    sort_tree(&mut nodes);
+    Ok(nodes)
+}
+
+fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
+    let entries = scan_child_entries(ws_dir, dir)?;
+    let mut nodes = Vec::new();
+    for entry in entries {
+        match entry {
+            ChildEntry::Folder { path, file } => {
+                let children = scan_children(ws_dir, &path)?;
+                nodes.push(TreeNode::Folder(FolderNode {
+                    id: file.id,
+                    name: file.name,
+                    order: file.order,
+                    rel_path: relative_path(ws_dir, &path),
+                    children,
+                }));
+            }
+            ChildEntry::Request { path, file } => {
+                nodes.push(TreeNode::Request(request_node(
+                    file,
+                    relative_path(ws_dir, &path),
+                )));
+            }
+        }
+    }
+    Ok(nodes)
+}
+
+enum ChildEntry {
+    Folder { path: PathBuf, file: FolderFile },
+    Request { path: PathBuf, file: RequestFile },
+}
+
+impl ChildEntry {
+    fn path(&self) -> &Path {
+        match self {
+            ChildEntry::Folder { path, .. } | ChildEntry::Request { path, .. } => path,
+        }
+    }
+
+    fn order(&self) -> i64 {
+        match self {
+            ChildEntry::Folder { file, .. } => file.order,
+            ChildEntry::Request { file, .. } => file.order,
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            ChildEntry::Folder { file, .. } => &file.name,
+            ChildEntry::Request { file, .. } => &file.name,
+        }
+    }
+}
+
+fn scan_child_entries(ws_dir: &Path, dir: &Path) -> Result<Vec<ChildEntry>, String> {
+    let mut entries = Vec::new();
+    if !dir.exists() {
+        return Ok(entries);
+    }
+    let dir_entries = fs::read_dir(dir).map_err(|e| format!("Failed to read {}: {e}", dir.display()))?;
+    for entry in dir_entries {
+        let entry = entry.map_err(|e| format!("Failed to read {}: {e}", dir.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            if path.join("folder.yaml").is_file() {
+                let file = read_folder(&path, ws_dir)?;
+                entries.push(ChildEntry::Folder { path, file });
+            }
+        } else if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+            if name.ends_with(REQUEST_SUFFIX) {
+                let file = read_request(&path, ws_dir)?;
+                entries.push(ChildEntry::Request { path, file });
+            }
+        }
+    }
+    entries.sort_by(|a, b| order_name_cmp(a.order(), a.name(), b.order(), b.name()));
+    Ok(entries)
+}
+
+fn read_collection(dir: &Path, ws_dir: &Path) -> Result<CollectionFile, String> {
+    let path = dir.join("collection.yaml");
+    let mut file: CollectionFile = read_yaml_or_default(&path)?;
+    if file.id.trim().is_empty() {
+        file.id = fallback_id("col_", &relative_path(ws_dir, dir));
+    }
+    if file.name.trim().is_empty() {
+        file.name = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled collection".into());
+    }
+    Ok(file)
+}
+
+fn read_folder(dir: &Path, ws_dir: &Path) -> Result<FolderFile, String> {
+    let path = dir.join("folder.yaml");
+    let mut file: FolderFile = read_yaml_or_default(&path)?;
+    if file.id.trim().is_empty() {
+        file.id = fallback_id("dir_", &relative_path(ws_dir, dir));
+    }
+    if file.name.trim().is_empty() {
+        file.name = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled folder".into());
+    }
+    Ok(file)
+}
+
+fn read_request(path: &Path, ws_dir: &Path) -> Result<RequestFile, String> {
+    let mut file: RequestFile = read_yaml_or_default(path)?;
+    if file.id.trim().is_empty() {
+        file.id = fallback_id("req_", &relative_path(ws_dir, path));
+    }
+    if file.name.trim().is_empty() {
+        file.name = request_name_from_path(path);
+    }
+    Ok(normalize_request(file))
+}
+
+fn request_name_from_path(path: &Path) -> String {
+    let stem = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.trim_end_matches(REQUEST_SUFFIX))
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("Untitled request");
+    stem.replace('-', " ")
+}
+
+fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
+    RequestNode {
+        id: file.id,
+        name: file.name,
+        method: file.method,
+        url: file.url,
+        params: file.params,
+        headers: file.headers,
+        body: file.body,
+        auth: file.auth,
+        docs: file.docs,
+        order: file.order,
+        created_at: file.created_at,
+        updated_at: file.updated_at,
+        rel_path,
+    }
+}
+
+fn sort_tree(nodes: &mut [TreeNode]) {
+    nodes.sort_by(|a, b| order_name_cmp(node_order(a), node_name(a), node_order(b), node_name(b)));
+}
+
+fn order_name_cmp(a_order: i64, a_name: &str, b_order: i64, b_name: &str) -> std::cmp::Ordering {
+    a_order
+        .cmp(&b_order)
+        .then_with(|| a_name.to_lowercase().cmp(&b_name.to_lowercase()))
+        .then_with(|| a_name.cmp(b_name))
+}
+
+fn node_order(node: &TreeNode) -> i64 {
+    match node {
+        TreeNode::Collection(node) => node.order,
+        TreeNode::Folder(node) => node.order,
+        TreeNode::Request(node) => node.order,
+    }
+}
+
+fn node_name(node: &TreeNode) -> &str {
+    match node {
+        TreeNode::Collection(node) => &node.name,
+        TreeNode::Folder(node) => &node.name,
+        TreeNode::Request(node) => &node.name,
+    }
+}
+
+fn node_rel_path(node: &TreeNode) -> &str {
+    match node {
+        TreeNode::Collection(node) => &node.rel_path,
+        TreeNode::Folder(node) => &node.rel_path,
+        TreeNode::Request(node) => &node.rel_path,
+    }
+}
+
+fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+    for node in tree {
+        let matches = match node {
+            TreeNode::Collection(node) => node.id == id,
+            TreeNode::Folder(node) => node.id == id,
+            TreeNode::Request(node) => node.id == id,
+        };
+        if matches {
+            return Some(node);
+        }
+        let children = match node {
+            TreeNode::Collection(node) => &node.children,
+            TreeNode::Folder(node) => &node.children,
+            TreeNode::Request(_) => continue,
+        };
+        if let Some(found) = find_in_tree(children, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/* ------------------------------------------------------------------ */
+/* tree: mutation                                                      */
+/* ------------------------------------------------------------------ */
+
+pub fn create_node(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        create_node_inner(state, input)?
+    };
+    let label = match node {
+        TreeNode::Collection(_) => "collection",
+        TreeNode::Folder(_) => "folder",
+        TreeNode::Request(_) => "request",
+    };
+    schedule(state, format!("Create {label} {}", node_name(&node)));
+    Ok(node)
+}
+
+fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
+    let ws_dir = workspace_dir(state, &input.workspace_id)?;
+    let tree = scan_collections(&ws_dir)?;
+    let now = now_iso();
+
+    match input.node_type.to_lowercase().as_str() {
+        "collection" => {
+            if input.parent_id.is_some() {
+                return Err("Collections must be created at the workspace root".into());
+            }
+            let name = normalize_name(&input.name, "New collection");
+            let collections_dir = ws_dir.join("collections");
+            fs::create_dir_all(&collections_dir)
+                .map_err(|e| format!("Failed to create collections directory: {e}"))?;
+            let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
+            fs::create_dir_all(&path)
+                .map_err(|e| format!("Failed to create collection: {e}"))?;
+            let file = CollectionFile {
+                id: new_id("col_"),
+                name,
+                description: String::new(),
+                order: tree.iter().map(node_order).max().unwrap_or(0) + 1,
+                created_at: now,
+            };
+            write_yaml(&path.join("collection.yaml"), &file)?;
+            Ok(TreeNode::Collection(CollectionNode {
+                id: file.id,
+                name: file.name,
+                description: file.description,
+                order: file.order,
+                rel_path: relative_path(&ws_dir, &path),
+                children: Vec::new(),
+            }))
+        }
+        "folder" | "request" => {
+            let parent_id = input
+                .parent_id
+                .as_deref()
+                .ok_or_else(|| "Choose a collection or folder as the parent".to_string())?;
+            let parent = find_in_tree(&tree, parent_id)
+                .ok_or_else(|| format!("Parent not found: {parent_id}"))?;
+            let (parent_dir, parent_order) = match parent {
+                TreeNode::Collection(node) => (
+                    ws_dir.join(&node.rel_path),
+                    node.children.iter().map(node_order).max().unwrap_or(0),
+                ),
+                TreeNode::Folder(node) => (
+                    ws_dir.join(&node.rel_path),
+                    node.children.iter().map(node_order).max().unwrap_or(0),
+                ),
+                TreeNode::Request(_) => {
+                    return Err("Requests cannot contain other nodes".into())
+                }
+            };
+
+            if input.node_type.eq_ignore_ascii_case("folder") {
+                let name = normalize_name(&input.name, "New folder");
+                let path = unique_path_except(&parent_dir, &slugify(&name), "", None);
+                fs::create_dir_all(&path)
+                    .map_err(|e| format!("Failed to create folder: {e}"))?;
+                let file = FolderFile {
+                    id: new_id("dir_"),
+                    name,
+                    order: parent_order + 1,
+                    created_at: now,
+                };
+                write_yaml(&path.join("folder.yaml"), &file)?;
+                Ok(TreeNode::Folder(FolderNode {
+                    id: file.id,
+                    name: file.name,
+                    order: file.order,
+                    rel_path: relative_path(&ws_dir, &path),
+                    children: Vec::new(),
+                }))
+            } else {
+                let name = normalize_name(&input.name, "New request");
+                let path = unique_path_except(&parent_dir, &slugify(&name), REQUEST_SUFFIX, None);
+                let file = RequestFile {
+                    id: new_id("req_"),
+                    name,
+                    method: "GET".into(),
+                    url: String::new(),
+                    params: Vec::new(),
+                    headers: Vec::new(),
+                    body: default_body(),
+                    auth: default_auth(),
+                    docs: String::new(),
+                    order: parent_order + 1,
+                    created_at: now.clone(),
+                    updated_at: now,
+                };
+                write_yaml(&path, &file)?;
+                Ok(TreeNode::Request(request_node(
+                    file,
+                    relative_path(&ws_dir, &path),
+                )))
+            }
+        }
+        other => Err(format!("Unknown node type: {other}")),
+    }
+}
+
+pub fn update_request(
+    state: &AppState,
+    workspace_id: &str,
+    request_id: &str,
+    patch: RequestPatch,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        update_request_inner(&ws_dir, request_id, patch)?
+    };
+    schedule(state, format!("Update request {}", node_name(&node)));
+    Ok(node)
+}
+
+fn update_request_inner(
+    ws_dir: &Path,
+    request_id: &str,
+    patch: RequestPatch,
+) -> Result<TreeNode, String> {
+    let tree = scan_collections(ws_dir)?;
+    let node = find_in_tree(&tree, request_id)
+        .ok_or_else(|| format!("Request not found: {request_id}"))?;
+    let rel_path = match node {
+        TreeNode::Request(node) => node.rel_path.clone(),
+        _ => return Err("Node is not a request".into()),
+    };
+    let old_path = ws_dir.join(&rel_path);
+    let mut file: RequestFile = read_yaml_or_default(&old_path)?;
+    if file.id.trim().is_empty() {
+        file.id = request_id.to_string();
+    }
+
+    if let Some(name) = patch.name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            file.name = trimmed.to_string();
+        }
+    }
+    if let Some(method) = patch.method {
+        file.method = method;
+    }
+    if let Some(url) = patch.url {
+        file.url = url;
+    }
+    if let Some(params) = patch.params {
+        file.params = params;
+    }
+    if let Some(headers) = patch.headers {
+        file.headers = headers;
+    }
+    if let Some(body) = patch.body {
+        file.body = body;
+    }
+    if let Some(auth) = patch.auth {
+        file.auth = auth;
+    }
+    if let Some(docs) = patch.docs {
+        file.docs = docs;
+    }
+
+    file = normalize_request(file);
+    file.updated_at = now_iso();
+
+    let parent = old_path
+        .parent()
+        .ok_or_else(|| "Invalid request path".to_string())?;
+    let target = unique_path_except(parent, &slugify(&file.name), REQUEST_SUFFIX, Some(&old_path));
+    write_yaml(&target, &file)?;
+    if target != old_path {
+        fs::remove_file(&old_path)
+            .map_err(|e| format!("Failed to remove old request file: {e}"))?;
+    }
+
+    Ok(TreeNode::Request(request_node(
+        file,
+        relative_path(ws_dir, &target),
+    )))
+}
+
+pub fn rename_node(
+    state: &AppState,
+    workspace_id: &str,
+    node_id: &str,
+    name: &str,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        rename_node_inner(&ws_dir, node_id, name)?
+    };
+    schedule(state, format!("Rename node {}", node_name(&node)));
+    Ok(node)
+}
+
+fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNode, String> {
+    let tree = scan_collections(ws_dir)?;
+    let existing = find_in_tree(&tree, node_id)
+        .cloned()
+        .ok_or_else(|| format!("Node not found: {node_id}"))?;
+
+    match existing {
+        TreeNode::Request(_) => {
+            let patch = RequestPatch {
+                name: Some(name.to_string()),
+                ..Default::default()
+            };
+            update_request_inner(ws_dir, node_id, patch)
+        }
+        TreeNode::Collection(collection) => {
+            let path = ws_dir.join(&collection.rel_path);
+            let mut file = read_collection(&path, ws_dir)?;
+            let fallback = file.name.clone();
+            file.name = normalize_name(name, &fallback);
+            let parent = path
+                .parent()
+                .ok_or_else(|| "Invalid collection path".to_string())?;
+            let target = unique_path_except(parent, &slugify(&file.name), "", Some(&path));
+            if target != path {
+                fs::rename(&path, &target)
+                    .map_err(|e| format!("Failed to rename collection: {e}"))?;
+            }
+            write_yaml(&target.join("collection.yaml"), &file)?;
+            let children = scan_children(ws_dir, &target)?;
+            Ok(TreeNode::Collection(CollectionNode {
+                id: file.id,
+                name: file.name,
+                description: file.description,
+                order: file.order,
+                rel_path: relative_path(ws_dir, &target),
+                children,
+            }))
+        }
+        TreeNode::Folder(folder) => {
+            let path = ws_dir.join(&folder.rel_path);
+            let mut file = read_folder(&path, ws_dir)?;
+            let fallback = file.name.clone();
+            file.name = normalize_name(name, &fallback);
+            let parent = path
+                .parent()
+                .ok_or_else(|| "Invalid folder path".to_string())?;
+            let target = unique_path_except(parent, &slugify(&file.name), "", Some(&path));
+            if target != path {
+                fs::rename(&path, &target)
+                    .map_err(|e| format!("Failed to rename folder: {e}"))?;
+            }
+            write_yaml(&target.join("folder.yaml"), &file)?;
+            let children = scan_children(ws_dir, &target)?;
+            Ok(TreeNode::Folder(FolderNode {
+                id: file.id,
+                name: file.name,
+                order: file.order,
+                rel_path: relative_path(ws_dir, &target),
+                children,
+            }))
+        }
+    }
+}
+
+pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        let tree = scan_collections(&ws_dir)?;
+        let node = find_in_tree(&tree, node_id)
+            .cloned()
+            .ok_or_else(|| format!("Node not found: {node_id}"))?;
+        let path = ws_dir.join(node_rel_path(&node));
+        match node {
+            TreeNode::Collection(_) | TreeNode::Folder(_) => {
+                fs::remove_dir_all(&path)
+                    .map_err(|e| format!("Failed to delete node: {e}"))?;
+            }
+            TreeNode::Request(_) => {
+                fs::remove_file(&path)
+                    .map_err(|e| format!("Failed to delete request: {e}"))?;
+            }
+        }
+    }
+    schedule(state, "Delete node");
+    Ok(())
+}
+
+pub fn move_node(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        move_node_inner(state, input)?;
+    }
+    schedule(state, "Move node");
+    Ok(())
+}
+
+fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
+    let ws_dir = workspace_dir(state, &input.workspace_id)?;
+    let tree = scan_collections(&ws_dir)?;
+    let node = find_in_tree(&tree, &input.node_id)
+        .cloned()
+        .ok_or_else(|| format!("Node not found: {}", input.node_id))?;
+    let node_path = ws_dir.join(node_rel_path(&node));
+
+    match &node {
+        TreeNode::Collection(_) => {
+            if input.parent_id.is_some() {
+                return Err("Collections must stay at the workspace root".into());
+            }
+            reorder_collections(&ws_dir, Some(&node_path))?;
+        }
+        TreeNode::Folder(_) | TreeNode::Request(_) => {
+            let parent_id = input
+                .parent_id
+                .as_deref()
+                .ok_or_else(|| "Choose a destination collection or folder".to_string())?;
+            let parent = find_in_tree(&tree, parent_id)
+                .ok_or_else(|| format!("Parent not found: {parent_id}"))?;
+            let parent_dir = match parent {
+                TreeNode::Collection(node) => ws_dir.join(&node.rel_path),
+                TreeNode::Folder(node) => ws_dir.join(&node.rel_path),
+                TreeNode::Request(_) => {
+                    return Err("Requests cannot contain other nodes".into())
+                }
+            };
+
+            if matches!(node, TreeNode::Folder(_)) && path_is_same_or_descendant(&parent_dir, &node_path)
+            {
+                return Err("Cannot move a folder into itself or one of its children".into());
+            }
+
+            let source_dir = node_path
+                .parent()
+                .ok_or_else(|| "Invalid node path".to_string())?;
+
+            if source_dir == parent_dir {
+                reorder_children(&ws_dir, source_dir, Some(&node_path))?;
+            } else {
+                let name = node_name(&node);
+                let target = match &node {
+                    TreeNode::Folder(_) => {
+                        unique_path_except(&parent_dir, &slugify(name), "", None)
+                    }
+                    TreeNode::Request(_) => {
+                        unique_path_except(&parent_dir, &slugify(name), REQUEST_SUFFIX, None)
+                    }
+                    TreeNode::Collection(_) => {
+                        return Err("Collections cannot be moved into a folder".into())
+                    }
+                };
+                fs::rename(&node_path, &target)
+                    .map_err(|e| format!("Failed to move node: {e}"))?;
+                reorder_children(&ws_dir, source_dir, None)?;
+                reorder_children(&ws_dir, &parent_dir, Some(&target))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String> {
+    let collections_dir = ws_dir.join("collections");
+    let mut entries = Vec::new();
+    if collections_dir.exists() {
+        let dir_entries = fs::read_dir(&collections_dir)
+            .map_err(|e| format!("Failed to read collections: {e}"))?;
+        for entry in dir_entries {
+            let entry = entry.map_err(|e| format!("Failed to read collections: {e}"))?;
+            let path = entry.path();
+            if path.is_dir() && path.join("collection.yaml").is_file() {
+                let file = read_collection(&path, ws_dir)?;
+                entries.push((path, file));
+            }
+        }
+    }
+    entries.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
+    move_to_end(&mut entries, last, |entry| entry.0.as_path());
+    for (index, (path, mut file)) in entries.into_iter().enumerate() {
+        file.order = index as i64 + 1;
+        write_yaml(&path.join("collection.yaml"), &file)?;
+    }
+    Ok(())
+}
+
+fn reorder_children(ws_dir: &Path, dir: &Path, last: Option<&Path>) -> Result<(), String> {
+    let mut entries = scan_child_entries(ws_dir, dir)?;
+    move_to_end(&mut entries, last, ChildEntry::path);
+    for (index, entry) in entries.iter_mut().enumerate() {
+        let order = index as i64 + 1;
+        match entry {
+            ChildEntry::Folder { path, file } => {
+                file.order = order;
+                write_yaml(&path.join("folder.yaml"), file)?;
+            }
+            ChildEntry::Request { path, file } => {
+                file.order = order;
+                write_yaml(path, file)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn move_to_end<T>(items: &mut Vec<T>, last: Option<&Path>, path_of: impl Fn(&T) -> &Path) {
+    if let Some(last_path) = last {
+        if let Some(index) = items.iter().position(|item| path_of(item) == last_path) {
+            let item = items.remove(index);
+            items.push(item);
+        }
+    }
+}
+
+fn path_is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
+    candidate == ancestor || candidate.starts_with(ancestor)
+}
+
+/* ------------------------------------------------------------------ */
+/* environments + secrets                                              */
+/* ------------------------------------------------------------------ */
+
+pub fn save_environment(
+    state: &AppState,
+    input: SaveEnvironmentInput,
+) -> Result<Environment, String> {
+    let environment = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, &input.workspace_id)?;
+        save_environment_inner(&ws_dir, input)?
+    };
+    schedule(state, format!("Save environment {}", environment.name));
+    Ok(environment)
+}
+
+fn save_environment_inner(
+    ws_dir: &Path,
+    input: SaveEnvironmentInput,
+) -> Result<Environment, String> {
+    let env_dir = ws_dir.join("environments");
+    fs::create_dir_all(&env_dir)
+        .map_err(|e| format!("Failed to create environments directory: {e}"))?;
+
+    let scanned = scan_environment_files(ws_dir)?;
+    let requested_id = input.env.id.as_deref().filter(|id| !id.is_empty());
+    let (mut file, old_path) = match requested_id {
+        Some(id) => {
+            let (path, file) = scanned
+                .iter()
+                .find(|(_, file)| file.id == id)
+                .ok_or_else(|| format!("Environment not found: {id}"))?;
+            (file.clone(), Some(path.clone()))
+        }
+        None => (
+            EnvironmentFile {
+                id: new_id("env_"),
+                name: String::new(),
+                order: scanned.iter().map(|(_, file)| file.order).max().unwrap_or(0) + 1,
+                variables: Vec::new(),
+            },
+            None,
+        ),
+    };
+
+    let fallback = if file.name.trim().is_empty() {
+        "New environment".to_string()
+    } else {
+        file.name.clone()
+    };
+    file.name = normalize_name(&input.env.name, &fallback);
+
+    let (stored_variables, secret_values) = split_variables(input.env.variables);
+    file.variables = stored_variables;
+
+    let mut secrets = read_secrets(ws_dir)?;
+    if secret_values.is_empty() {
+        secrets.remove(&file.id);
+    } else {
+        secrets.insert(file.id.clone(), secret_values.clone());
+    }
+    write_secrets(ws_dir, &secrets)?;
+
+    let target = unique_path_except(
+        &env_dir,
+        &slugify(&file.name),
+        ".yaml",
+        old_path.as_deref(),
+    );
+    write_yaml(&target, &file)?;
+    if let Some(old) = old_path {
+        if old != target {
+            fs::remove_file(&old)
+                .map_err(|e| format!("Failed to remove old environment file: {e}"))?;
+        }
+    }
+
+    if input.env.make_active {
+        update_workspace_active(ws_dir, Some(&file.id))?;
+    }
+
+    let variables = file
+        .variables
+        .iter()
+        .map(|variable| {
+            let mut variable = environment_variable_from_file(variable);
+            if variable.secret {
+                variable.value = secret_values
+                    .get(&variable.key)
+                    .cloned()
+                    .unwrap_or_default();
+            }
+            variable
+        })
+        .collect();
+
+    Ok(Environment {
+        id: file.id,
+        name: file.name,
+        order: file.order,
+        variables,
+        rel_path: relative_path(ws_dir, &target),
+    })
+}
+
+pub fn delete_environment(
+    state: &AppState,
+    workspace_id: &str,
+    env_id: &str,
+) -> Result<Option<String>, String> {
+    let active = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        let scanned = scan_environment_files(&ws_dir)?;
+        let (path, deleted) = scanned
+            .iter()
+            .find(|(_, file)| file.id == env_id)
+            .ok_or_else(|| format!("Environment not found: {env_id}"))?;
+        let deleted_order = deleted.order;
+        fs::remove_file(path).map_err(|e| format!("Failed to delete environment: {e}"))?;
+
+        let mut secrets = read_secrets(&ws_dir)?;
+        secrets.remove(env_id);
+        write_secrets(&ws_dir, &secrets)?;
+
+        let remaining = scan_environment_files(&ws_dir)?;
+        let workspace_path = ws_dir.join("workspace.yaml");
+        let mut workspace: WorkspaceFile = read_yaml_opt(&workspace_path)?
+            .ok_or_else(|| format!("Missing {}", workspace_path.display()))?;
+        if workspace.active_environment_id.as_deref() == Some(env_id) {
+            let next = remaining
+                .iter()
+                .find(|(_, file)| file.order > deleted_order)
+                .or_else(|| remaining.first());
+            workspace.active_environment_id = next.map(|(_, file)| file.id.clone());
+            write_yaml(&workspace_path, &workspace)?;
+        }
+        workspace.active_environment_id
+    };
+    schedule(state, "Delete environment");
+    Ok(active)
+}
+
+pub fn set_active_environment(
+    state: &AppState,
+    workspace_id: &str,
+    env_id: Option<String>,
+) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        if let Some(id) = env_id.as_deref() {
+            let exists = scan_environment_files(&ws_dir)?
+                .iter()
+                .any(|(_, file)| file.id == id);
+            if !exists {
+                return Err(format!("Environment not found: {id}"));
+            }
+        }
+        update_workspace_active(&ws_dir, env_id.as_deref())?;
+    }
+    schedule(state, "Set active environment");
+    Ok(())
+}
+
+fn load_environments(ws_dir: &Path) -> Result<Vec<Environment>, String> {
+    let secrets = read_secrets(ws_dir)?;
+    let files = scan_environment_files(ws_dir)?;
+    Ok(files
+        .into_iter()
+        .map(|(path, file)| {
+            let id = file.id.clone();
+            let mut variables: Vec<EnvironmentVariable> = file
+                .variables
+                .iter()
+                .map(environment_variable_from_file)
+                .collect();
+            let env_secrets = secrets.get(&id);
+            for variable in &mut variables {
+                if variable.secret {
+                    // Secret values only ever come from .secrets.yaml.
+                    variable.value = env_secrets
+                        .and_then(|values| values.get(&variable.key))
+                        .cloned()
+                        .unwrap_or_default();
+                }
+            }
+            Environment {
+                id,
+                name: file.name,
+                order: file.order,
+                variables,
+                rel_path: relative_path(ws_dir, &path),
+            }
+        })
+        .collect())
+}
+
+fn scan_environment_files(ws_dir: &Path) -> Result<Vec<(PathBuf, EnvironmentFile)>, String> {
+    let env_dir = ws_dir.join("environments");
+    let mut files = Vec::new();
+    if !env_dir.exists() {
+        return Ok(files);
+    }
+    let entries =
+        fs::read_dir(&env_dir).map_err(|e| format!("Failed to read environments: {e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read environments: {e}"))?;
+        let path = entry.path();
+        if !path.is_file() || path.extension().and_then(|ext| ext.to_str()) != Some("yaml") {
+            continue;
+        }
+        let file = read_environment_file(&path, ws_dir)?;
+        files.push((path, file));
+    }
+    files.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
+    Ok(files)
+}
+
+fn read_environment_file(path: &Path, ws_dir: &Path) -> Result<EnvironmentFile, String> {
+    let mut file: EnvironmentFile = read_yaml_or_default(path)?;
+    if file.id.trim().is_empty() {
+        file.id = fallback_id("env_", &relative_path(ws_dir, path));
+    }
+    if file.name.trim().is_empty() {
+        file.name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Environment".into());
+    }
+    Ok(file)
+}
+
+type SecretStore = BTreeMap<String, BTreeMap<String, String>>;
+
+fn read_secrets(ws_dir: &Path) -> Result<SecretStore, String> {
+    Ok(read_yaml_opt::<SecretStore>(&ws_dir.join(".secrets.yaml"))?.unwrap_or_default())
+}
+
+fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
+    write_yaml(&ws_dir.join(".secrets.yaml"), secrets)
+}
+
+/// Empty the inline value of every secret variable and collect the real
+/// values for `.secrets.yaml`.
+fn split_variables(
+    variables: Vec<EnvironmentVariable>,
+) -> (Vec<EnvVarFile>, BTreeMap<String, String>) {
+    let mut stored = Vec::with_capacity(variables.len());
+    let mut secret_values = BTreeMap::new();
+    for variable in variables {
+        if variable.secret {
+            secret_values.insert(variable.key.clone(), variable.value.clone());
+            stored.push(EnvVarFile {
+                key: variable.key,
+                value: String::new(),
+                enabled: variable.enabled,
+                secret: true,
+            });
+        } else {
+            stored.push(EnvVarFile {
+                key: variable.key,
+                value: variable.value,
+                enabled: variable.enabled,
+                secret: false,
+            });
+        }
+    }
+    (stored, secret_values)
+}
+
+fn environment_variable_from_file(variable: &EnvVarFile) -> EnvironmentVariable {
+    EnvironmentVariable {
+        key: variable.key.clone(),
+        value: variable.value.clone(),
+        enabled: variable.enabled,
+        secret: variable.secret,
+    }
+}
+
+fn seed_default_environment(ws_dir: &Path) -> Result<String, String> {
+    let env_dir = ws_dir.join("environments");
+    fs::create_dir_all(&env_dir)
+        .map_err(|e| format!("Failed to create environments directory: {e}"))?;
+    let env_id = new_id("env_");
+    let file = EnvironmentFile {
+        id: env_id.clone(),
+        name: "Default".into(),
+        order: 1,
+        variables: vec![
+            EnvVarFile {
+                key: "baseUrl".into(),
+                value: DEFAULT_BASE_URL.into(),
+                enabled: true,
+                secret: false,
+            },
+            EnvVarFile {
+                key: "token".into(),
+                value: String::new(),
+                enabled: true,
+                secret: true,
+            },
+        ],
+    };
+    write_yaml(&env_dir.join("default.yaml"), &file)?;
+    write_secrets(ws_dir, &SecretStore::new())?;
+    Ok(env_id)
+}
+
+/* ------------------------------------------------------------------ */
+/* seed data                                                           */
+/* ------------------------------------------------------------------ */
+
+fn seed_examples(ws_dir: &Path) -> Result<(), String> {
+    let collections_dir = ws_dir.join("collections");
+    let examples_dir = collections_dir.join("examples");
+    fs::create_dir_all(&examples_dir)
+        .map_err(|e| format!("Failed to create example collection: {e}"))?;
+    let now = now_iso();
+
+    write_yaml(
+        &examples_dir.join("collection.yaml"),
+        &CollectionFile {
+            id: new_id("col_"),
+            name: "Examples".into(),
+            description: "Sample requests to get started".into(),
+            order: 1,
+            created_at: now.clone(),
+        },
+    )?;
+
+    let list_posts = RequestFile {
+        id: new_id("req_"),
+        name: "List posts".into(),
+        method: "GET".into(),
+        url: "{{baseUrl}}/posts?_limit=8".into(),
+        params: Vec::new(),
+        headers: vec![KeyValue {
+            key: "Accept".into(),
+            value: "application/json".into(),
+            enabled: true,
+            description: None,
+        }],
+        body: default_body(),
+        auth: default_auth(),
+        docs: "Fetches the first eight posts from JSONPlaceholder.".into(),
+        order: 1,
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    write_yaml(&examples_dir.join("list-posts.req.yaml"), &list_posts)?;
+
+    let create_post = RequestFile {
+        id: new_id("req_"),
+        name: "Create post".into(),
+        method: "POST".into(),
+        url: "{{baseUrl}}/posts".into(),
+        params: Vec::new(),
+        headers: vec![
+            KeyValue {
+                key: "Accept".into(),
+                value: "application/json".into(),
+                enabled: true,
+                description: None,
+            },
+            KeyValue {
+                key: "Content-Type".into(),
+                value: "application/json".into(),
+                enabled: true,
+                description: None,
+            },
+        ],
+        body: RequestBody {
+            body_type: "json".into(),
+            raw: "{\n  \"title\": \"Yame\",\n  \"body\": \"Hello from Yame\",\n  \"userId\": 1\n}"
+                .into(),
+            ..Default::default()
+        },
+        auth: default_auth(),
+        docs: "Creates a post on JSONPlaceholder.".into(),
+        order: 2,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    write_yaml(&examples_dir.join("create-post.req.yaml"), &create_post)?;
+
+    Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/* history                                                             */
+/* ------------------------------------------------------------------ */
+
+pub fn add_history(
+    state: &AppState,
+    workspace_id: &str,
+    input: HistoryInput,
+) -> Result<HistoryEntry, String> {
+    let entry = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        let method = input.method.trim();
+        let entry = HistoryEntry {
+            id: new_id("hist_"),
+            at: now_iso(),
+            method: if method.is_empty() {
+                "GET".into()
+            } else {
+                method.to_uppercase()
+            },
+            url: input.url,
+            status: input.status,
+            time_ms: input.time_ms,
+            size: input.size,
+            request_id: input.request_id,
+            request_name: input.request_name,
+            error: input.error,
+        };
+        let mut history = read_history(&ws_dir)?;
+        history.insert(0, entry.clone());
+        history.truncate(MAX_HISTORY);
+        write_history(&ws_dir, &history)?;
+        entry
+    };
+    schedule(state, "Add history entry");
+    Ok(entry)
+}
+
+pub fn clear_history(state: &AppState, workspace_id: &str) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        write_history(&ws_dir, &[])?;
+    }
+    schedule(state, "Clear history");
+    Ok(())
+}
+
+fn read_history(ws_dir: &Path) -> Result<Vec<HistoryEntry>, String> {
+    let file: HistoryFile = read_yaml_or_default(&ws_dir.join("history.yaml"))?;
+    let mut history: Vec<HistoryEntry> = file
+        .history
+        .into_iter()
+        .map(HistoryEntry::from)
+        .collect();
+    history.truncate(MAX_HISTORY);
+    Ok(history)
+}
+
+fn write_history(ws_dir: &Path, history: &[HistoryEntry]) -> Result<(), String> {
+    let file = HistoryFile {
+        history: history.iter().map(HistoryEntryFile::from).collect(),
+    };
+    write_yaml(&ws_dir.join("history.yaml"), &file)
+}
+
+/* ------------------------------------------------------------------ */
+/* on-disk DTOs                                                        */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct WorkspaceFile {
+    id: String,
+    name: String,
+    created_at: String,
+    order: i64,
+    active_environment_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct CollectionFile {
+    id: String,
+    name: String,
+    description: String,
+    order: i64,
+    created_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct FolderFile {
+    id: String,
+    name: String,
+    order: i64,
+    created_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct RequestFile {
+    id: String,
+    name: String,
+    method: String,
+    url: String,
+    params: Vec<KeyValue>,
+    headers: Vec<KeyValue>,
+    body: RequestBody,
+    auth: AuthConfig,
+    docs: String,
+    order: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct EnvironmentFile {
+    id: String,
+    name: String,
+    order: i64,
+    variables: Vec<EnvVarFile>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct EnvVarFile {
+    key: String,
+    value: String,
+    enabled: bool,
+    secret: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct HistoryFile {
+    history: Vec<HistoryEntryFile>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct HistoryEntryFile {
+    id: String,
+    at: String,
+    method: String,
+    url: String,
+    status: Option<u16>,
+    time_ms: Option<u64>,
+    size: Option<u64>,
+    request_id: Option<String>,
+    request_name: Option<String>,
+    error: Option<String>,
+}
+
+impl From<HistoryEntryFile> for HistoryEntry {
+    fn from(file: HistoryEntryFile) -> Self {
+        HistoryEntry {
+            id: file.id,
+            at: file.at,
+            method: file.method,
+            url: file.url,
+            status: file.status,
+            time_ms: file.time_ms,
+            size: file.size,
+            request_id: file.request_id,
+            request_name: file.request_name,
+            error: file.error,
+        }
+    }
+}
+
+impl From<&HistoryEntry> for HistoryEntryFile {
+    fn from(entry: &HistoryEntry) -> Self {
+        HistoryEntryFile {
+            id: entry.id.clone(),
+            at: entry.at.clone(),
+            method: entry.method.clone(),
+            url: entry.url.clone(),
+            status: entry.status,
+            time_ms: entry.time_ms,
+            size: entry.size,
+            request_id: entry.request_id.clone(),
+            request_name: entry.request_name.clone(),
+            error: entry.error.clone(),
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* normalization                                                       */
+/* ------------------------------------------------------------------ */
+
+fn normalize_request(mut file: RequestFile) -> RequestFile {
+    let method = file.method.trim();
+    file.method = if method.is_empty() {
+        "GET".into()
+    } else {
+        method.to_uppercase()
+    };
+    file.body.body_type = normalize_body_type(&file.body.body_type);
+    for field in &mut file.body.form {
+        field.field_type = if field.field_type == "file" {
+            "file".into()
+        } else {
+            "text".into()
+        };
+    }
+    file.auth.auth_type = normalize_auth_type(&file.auth.auth_type);
+    file.auth.add_to = if file.auth.add_to == "query" {
+        "query".into()
+    } else {
+        "header".into()
+    };
+    if file.updated_at.trim().is_empty() {
+        file.updated_at = file.created_at.clone();
+    }
+    file
+}
+
+fn normalize_body_type(body_type: &str) -> String {
+    match body_type.trim().to_lowercase().as_str() {
+        "none" | "" => "none",
+        "json" => "json",
+        "text" => "text",
+        "xml" => "xml",
+        "x-www-form-urlencoded" => "x-www-form-urlencoded",
+        "form-data" => "form-data",
+        "binary" => "binary",
+        _ => "none",
+    }
+    .to_string()
+}
+
+fn normalize_auth_type(auth_type: &str) -> String {
+    match auth_type.trim().to_lowercase().as_str() {
+        "bearer" => "bearer",
+        "basic" => "basic",
+        "apikey" => "apiKey",
+        _ => "none",
+    }
+    .to_string()
+}
+
+fn default_body() -> RequestBody {
+    RequestBody {
+        body_type: "none".into(),
+        ..Default::default()
+    }
+}
+
+fn default_auth() -> AuthConfig {
+    AuthConfig {
+        auth_type: "none".into(),
+        add_to: "header".into(),
+        ..Default::default()
+    }
+}
+
+fn normalize_name(raw: &str, fallback: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* paths, ids, IO                                                      */
+/* ------------------------------------------------------------------ */
+
+fn new_id(prefix: &str) -> String {
+    let uuid = uuid::Uuid::new_v4().simple().to_string();
+    format!("{prefix}{}", &uuid[..12])
+}
+
+/// Deterministic id for hand-created files that are missing one.
+fn fallback_id(prefix: &str, seed: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in seed.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{prefix}{:012x}", hash & 0x0000_ffff_ffff_ffff)
+}
+
+fn now_iso() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn slugify(name: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in name.trim().chars() {
+        if ch.is_alphanumeric() {
+            for lower in ch.to_lowercase() {
+                slug.push(lower);
+            }
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        return "untitled".into();
+    }
+    let truncated: String = slug.chars().take(64).collect();
+    let truncated = truncated.trim_end_matches('-');
+    if truncated.is_empty() {
+        "untitled".into()
+    } else {
+        truncated.to_string()
+    }
+}
+
+fn unique_path_except(dir: &Path, stem: &str, suffix: &str, except: Option<&Path>) -> PathBuf {
+    let mut counter = 1;
+    loop {
+        let name = if counter == 1 {
+            format!("{stem}{suffix}")
+        } else {
+            format!("{stem}-{counter}{suffix}")
+        };
+        let candidate = dir.join(name);
+        let allowed = match except {
+            Some(path) => candidate == path || !candidate.exists(),
+            None => !candidate.exists(),
+        };
+        if allowed {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+fn relative_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn read_yaml_opt<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
+    };
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_yaml::from_str(&text)
+        .map(Some)
+        .map_err(|e| format!("Invalid YAML in {}: {e}", path.display()))
+}
+
+fn read_yaml_or_default<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    Ok(read_yaml_opt(path)?.unwrap_or_default())
+}
+
+fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let text = serde_yaml::to_string(value)
+        .map_err(|e| format!("Failed to serialize {}: {e}", path.display()))?;
+    atomic_write(path, &text)
+}
+
+fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("Invalid path: {}", path.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file");
+    let tmp = parent.join(format!(
+        ".{file_name}.{}.{}.tmp",
+        std::process::id(),
+        sequence
+    ));
+
+    fs::write(&tmp, contents)
+        .map_err(|e| format!("Failed to write {}: {e}", tmp.display()))?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Failed to save {}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+fn lock_fs(state: &AppState) -> Result<MutexGuard<'_, ()>, String> {
+    state
+        .fs_lock
+        .lock()
+        .map_err(|_| "Storage is busy; please retry".to_string())
+}
+
+fn schedule(state: &AppState, summary: impl Into<String>) {
+    let auto_commit = state.config().git.auto_commit;
+    crate::git::schedule_auto_commit(
+        state.root.clone(),
+        state.git.clone(),
+        auto_commit,
+        summary.into(),
+    );
+}
+
+const README_CONTENT: &str = "\
+# Yame data
+
+Yame keeps all of its data locally as YAML.
+
+- `config.yaml` — app and UI settings.
+- `workspaces/` — one directory per workspace.
+  - `workspace.yaml` — workspace metadata and active environment.
+  - `collections/` — collections, folders and requests.
+  - `environments/` — environment variables.
+  - `.secrets.yaml` — secret variable values (ignored by Git).
+  - `history.yaml` — the most recent request history.
+
+You can initialize this directory as a Git repository to version your
+requests. Secret values are never written to regular YAML files.
+";
+
+/* ------------------------------------------------------------------ */
+/* tests                                                               */
+/* ------------------------------------------------------------------ */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "yame-storage-{tag}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn slugify_makes_safe_names() {
+        assert_eq!(slugify("Create customer"), "create-customer");
+        assert_eq!(slugify("  Hello, World!  "), "hello-world");
+        assert_eq!(slugify("a__b"), "a-b");
+        assert_eq!(slugify(""), "untitled");
+        assert_eq!(slugify("!!!"), "untitled");
+        assert_eq!(slugify("Héllo Wörld"), "héllo-wörld");
+        assert_eq!(slugify("中文 名称"), "中文-名称");
+        assert_eq!(slugify("../../etc/passwd"), "etc-passwd");
+    }
+
+    #[test]
+    fn unique_paths_get_numeric_suffixes() {
+        let dir = temp_dir("unique");
+        let first = unique_path_except(&dir, "request", REQUEST_SUFFIX, None);
+        assert_eq!(first, dir.join("request.req.yaml"));
+        fs::write(&first, "").unwrap();
+
+        let second = unique_path_except(&dir, "request", REQUEST_SUFFIX, None);
+        assert_eq!(second, dir.join("request-2.req.yaml"));
+        fs::write(&second, "").unwrap();
+
+        let third = unique_path_except(&dir, "request", REQUEST_SUFFIX, None);
+        assert_eq!(third, dir.join("request-3.req.yaml"));
+
+        // The current path may be reused (e.g. rename without a slug change).
+        let same = unique_path_except(&dir, "request", REQUEST_SUFFIX, Some(&first));
+        assert_eq!(same, first);
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn deep_merge_keeps_unknown_fields_and_replaces_arrays() {
+        let mut base = json!({
+            "version": 1,
+            "theme": { "mode": "dark", "glass": 72, "unknown": true },
+            "ui": { "tabs": { "ws_1": { "open": [] } } },
+            "future": { "keep": "me" }
+        });
+        deep_merge(
+            &mut base,
+            json!({
+                "theme": { "mode": "light" },
+                "ui": { "tabs": { "ws_1": { "open": ["req_1"], "active": "req_1" } } },
+                "arr": [1, 2, 3]
+            }),
+        );
+        assert_eq!(base["version"], json!(1));
+        assert_eq!(base["theme"]["mode"], json!("light"));
+        assert_eq!(base["theme"]["glass"], json!(72));
+        assert_eq!(base["theme"]["unknown"], json!(true));
+        assert_eq!(base["ui"]["tabs"]["ws_1"]["open"], json!(["req_1"]));
+        assert_eq!(base["future"]["keep"], json!("me"));
+        assert_eq!(base["arr"], json!([1, 2, 3]));
+    }
+
+    #[test]
+    fn secret_values_are_split_out_of_environment_yaml() {
+        let variables = vec![
+            EnvironmentVariable {
+                key: "baseUrl".into(),
+                value: "https://example.com".into(),
+                enabled: true,
+                secret: false,
+            },
+            EnvironmentVariable {
+                key: "token".into(),
+                value: "super-secret".into(),
+                enabled: true,
+                secret: true,
+            },
+        ];
+        let (stored, secrets) = split_variables(variables);
+
+        assert_eq!(stored[0].value, "https://example.com");
+        assert!(!stored[0].secret);
+        assert_eq!(stored[1].value, "");
+        assert!(stored[1].secret);
+        assert_eq!(secrets.get("token").map(String::as_str), Some("super-secret"));
+        assert!(!secrets.contains_key("baseUrl"));
+    }
+
+    #[test]
+    fn order_then_name_sorting() {
+        let mut items = vec![(2, "Alpha"), (1, "beta"), (1, "Alpha")];
+        items.sort_by(|a, b| order_name_cmp(a.0, a.1, b.0, b.1));
+        assert_eq!(items, vec![(1, "Alpha"), (1, "beta"), (2, "Alpha")]);
+    }
+
+    #[test]
+    fn move_cycle_detection() {
+        let folder = Path::new("/yame/collections/examples/folder");
+        assert!(path_is_same_or_descendant(folder, folder));
+        assert!(path_is_same_or_descendant(
+            &folder.join("nested"),
+            folder
+        ));
+        assert!(!path_is_same_or_descendant(
+            Path::new("/yame/collections/examples/other"),
+            folder
+        ));
+        assert!(!path_is_same_or_descendant(
+            Path::new("/yame/collections/examples/folder-2"),
+            folder
+        ));
+    }
+
+    #[test]
+    fn fallback_ids_are_stable() {
+        let first = fallback_id("req_", "collections/examples/list-posts.req.yaml");
+        let second = fallback_id("req_", "collections/examples/list-posts.req.yaml");
+        let other = fallback_id("req_", "collections/examples/create-post.req.yaml");
+        assert_eq!(first, second);
+        assert_ne!(first, other);
+        assert!(first.starts_with("req_"));
+        assert_eq!(first.len(), 4 + 12);
+    }
+
+    /* -- integration style tests against a temporary YAME_HOME ---------- */
+
+    fn test_state(tag: &str) -> AppState {
+        AppState {
+            root: temp_dir(tag),
+            config: std::sync::Mutex::new(AppConfig::default()),
+            cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
+            fs_lock: std::sync::Mutex::new(()),
+            git: crate::state::GitRuntime::default(),
+        }
+    }
+
+    fn find_node<'a>(nodes: &'a [TreeNode], name: &str) -> Option<&'a TreeNode> {
+        for node in nodes {
+            if node_name(node) == name {
+                return Some(node);
+            }
+            let children = match node {
+                TreeNode::Collection(node) => &node.children,
+                TreeNode::Folder(node) => &node.children,
+                TreeNode::Request(_) => continue,
+            };
+            if let Some(found) = find_node(children, name) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn request_id(node: &TreeNode) -> String {
+        match node {
+            TreeNode::Request(node) => node.id.clone(),
+            _ => panic!("expected a request node"),
+        }
+    }
+
+    #[test]
+    fn bootstrap_seeds_layout_and_data() {
+        let state = test_state("bootstrap");
+        let boot = bootstrap(&state).unwrap();
+
+        assert!(state.root.join("config.yaml").is_file());
+        assert!(state.root.join("README.md").is_file());
+        let gitignore = fs::read_to_string(state.root.join(".gitignore")).unwrap();
+        assert!(gitignore.contains("**/.secrets.yaml"));
+        assert!(gitignore.contains("*.tmp"));
+        assert!(gitignore.contains(".DS_Store"));
+        assert_eq!(boot.workspaces.len(), 1);
+        assert_eq!(boot.workspaces[0].name, "Playground");
+        assert_eq!(
+            boot.git_available,
+            crate::git::status(&state).available
+        );
+
+        let data = boot.active_workspace.unwrap();
+        let examples = find_node(&data.tree, "Examples").expect("examples collection");
+        assert_eq!(examples_node_children(examples), 2);
+        assert_eq!(data.environments.len(), 1);
+        let env = &data.environments[0];
+        assert_eq!(env.name, "Default");
+        let base_url = env.variables.iter().find(|v| v.key == "baseUrl").unwrap();
+        assert_eq!(base_url.value, DEFAULT_BASE_URL);
+        let token = env.variables.iter().find(|v| v.key == "token").unwrap();
+        assert!(token.secret);
+        assert_eq!(token.value, "");
+        assert_eq!(
+            data.workspace.active_environment_id.as_deref(),
+            Some(env.id.as_str())
+        );
+
+        // A second bootstrap must not seed duplicates.
+        let boot2 = bootstrap(&state).unwrap();
+        assert_eq!(boot2.workspaces.len(), 1);
+        assert_eq!(boot2.active_workspace.unwrap().tree.len(), 1);
+
+        // The last workspace cannot be deleted.
+        assert!(delete_workspace(&state, &data.workspace.id).is_err());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    fn examples_node_children(node: &TreeNode) -> usize {
+        match node {
+            TreeNode::Collection(node) => node.children.len(),
+            _ => panic!("expected a collection"),
+        }
+    }
+
+    #[test]
+    fn tree_mutations_keep_disk_and_tree_in_sync() {
+        let state = test_state("tree");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples = find_node(&data.tree, "Examples").unwrap();
+        let examples_id = match examples {
+            TreeNode::Collection(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+
+        let created = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id.clone()),
+                node_type: "request".into(),
+                name: "Get todo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(node_name(&created), "Get todo");
+        let req_id = request_id(&created);
+        let original_rel = match &created {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            original_rel,
+            "collections/examples/get-todo.req.yaml".to_string()
+        );
+
+        let renamed = update_request(
+            &state,
+            &ws_id,
+            &req_id,
+            RequestPatch {
+                name: Some("Fetch todo".into()),
+                url: Some("{{baseUrl}}/todos/1".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(node_name(&renamed), "Fetch todo");
+        match &renamed {
+            TreeNode::Request(node) => {
+                assert_eq!(node.rel_path, "collections/examples/fetch-todo.req.yaml");
+                assert_eq!(node.url, "{{baseUrl}}/todos/1");
+            }
+            _ => unreachable!(),
+        }
+        assert!(!state
+            .root
+            .join("workspaces/playground")
+            .join(&original_rel)
+            .exists());
+
+        let folder = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id),
+                node_type: "folder".into(),
+                name: "Group".into(),
+            },
+        )
+        .unwrap();
+        let folder_id = match &folder {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: req_id.clone(),
+                parent_id: Some(folder_id.clone()),
+                index: Some(0),
+            },
+        )
+        .unwrap();
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        let moved = find_node(&reloaded.tree, "Fetch todo").unwrap();
+        assert_eq!(
+            node_rel_path(moved),
+            "collections/examples/group/fetch-todo.req.yaml"
+        );
+
+        // Moving a folder into itself (or a descendant) is rejected.
+        let err = move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: folder_id.clone(),
+                parent_id: Some(folder_id),
+                index: None,
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("itself"), "unexpected error: {err}");
+
+        // A request cannot be a parent.
+        let err = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(req_id),
+                node_type: "request".into(),
+                name: "Child".into(),
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("cannot contain"));
+
+        delete_node(&state, &ws_id, &request_id(moved)).unwrap();
+        let after_delete = load_workspace(&state, &ws_id).unwrap();
+        assert!(find_node(&after_delete.tree, "Fetch todo").is_none());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn environment_secrets_never_hit_environment_yaml() {
+        let state = test_state("env");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+
+        let saved = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: Some(default_env.id.clone()),
+                    name: "Default".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: DEFAULT_BASE_URL.into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "top-secret-value".into(),
+                            enabled: true,
+                            secret: true,
+                        },
+                    ],
+                    make_active: true,
+                },
+            },
+        )
+        .unwrap();
+        let token = saved.variables.iter().find(|v| v.key == "token").unwrap();
+        assert_eq!(token.value, "top-secret-value");
+
+        let env_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground/environments/default.yaml"),
+        )
+        .unwrap();
+        assert!(!env_yaml.contains("top-secret-value"));
+        let secrets_yaml =
+            fs::read_to_string(state.root.join("workspaces/playground/.secrets.yaml")).unwrap();
+        assert!(secrets_yaml.contains("top-secret-value"));
+
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        let token = reloaded.environments[0]
+            .variables
+            .iter()
+            .find(|v| v.key == "token")
+            .unwrap();
+        assert_eq!(token.value, "top-secret-value");
+
+        // A second environment can become active and deletion falls back.
+        let second = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![EnvironmentVariable {
+                        key: "baseUrl".into(),
+                        value: "https://staging.example.com".into(),
+                        enabled: true,
+                        secret: false,
+                    }],
+                    make_active: true,
+                },
+            },
+        )
+        .unwrap();
+        let new_active = delete_environment(&state, &ws_id, &second.id).unwrap();
+        assert_eq!(new_active.as_deref(), Some(default_env.id.as_str()));
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(reloaded.workspace.active_environment_id, new_active);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn workspaces_create_rename_switch_and_delete() {
+        let state = test_state("workspaces");
+        let boot = bootstrap(&state).unwrap();
+        let first_id = boot.workspaces[0].id.clone();
+
+        let second = create_workspace(&state, "Second Space").unwrap();
+        assert_eq!(second.name, "Second Space");
+        assert_eq!(second.slug, "second-space");
+        let second_data = load_workspace(&state, &second.id).unwrap();
+        assert_eq!(second_data.environments.len(), 1);
+        assert_eq!(second_data.environments[0].name, "Default");
+
+        // Creating a workspace does not steal the active workspace.
+        let boot2 = bootstrap(&state).unwrap();
+        assert_eq!(boot2.workspaces.len(), 2);
+        assert_eq!(
+            boot2.config.active_workspace_id.as_deref(),
+            Some(first_id.as_str())
+        );
+
+        set_active_workspace(&state, &second.id).unwrap();
+        let boot3 = bootstrap(&state).unwrap();
+        assert_eq!(
+            boot3.active_workspace.unwrap().workspace.id,
+            second.id
+        );
+
+        let renamed = rename_workspace(&state, &second.id, "Renamed Space").unwrap();
+        assert_eq!(renamed.name, "Renamed Space");
+        assert_eq!(renamed.slug, "renamed-space");
+        assert!(state
+            .root
+            .join("workspaces/renamed-space/workspace.yaml")
+            .is_file());
+        assert!(!state.root.join("workspaces/second-space").exists());
+
+        delete_workspace(&state, &second.id).unwrap();
+        let boot4 = bootstrap(&state).unwrap();
+        assert_eq!(boot4.workspaces.len(), 1);
+        assert_eq!(
+            boot4.config.active_workspace_id.as_deref(),
+            Some(first_id.as_str())
+        );
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn patch_config_preserves_unknown_fields() {
+        let state = test_state("config");
+        bootstrap(&state).unwrap();
+
+        let config_path = state.root.join("config.yaml");
+        let mut raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        raw["futureFeature"] = json!({ "enabled": true });
+        fs::write(&config_path, serde_yaml::to_string(&raw).unwrap()).unwrap();
+
+        let updated = patch_config(&state, json!({ "theme": { "mode": "light" } })).unwrap();
+        assert_eq!(updated.theme.mode, "light");
+        assert_eq!(updated.ui.sidebar_width, 286);
+        assert_eq!(state.config().theme.mode, "light");
+
+        let saved: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(saved["futureFeature"]["enabled"], json!(true));
+        assert_eq!(saved["theme"]["mode"], json!("light"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn history_is_prepended_and_capped() {
+        let state = test_state("history");
+        let boot = bootstrap(&state).unwrap();
+        let ws_id = boot.active_workspace.as_ref().unwrap().workspace.id.clone();
+
+        for index in 0..160u16 {
+            add_history(
+                &state,
+                &ws_id,
+                HistoryInput {
+                    method: "GET".into(),
+                    url: format!("https://example.com/{index}"),
+                    status: Some(200),
+                    time_ms: Some(10),
+                    size: Some(2),
+                    request_id: None,
+                    request_name: None,
+                    error: None,
+                },
+            )
+            .unwrap();
+        }
+        let data = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(data.history.len(), MAX_HISTORY);
+        assert_eq!(data.history[0].url, "https://example.com/159");
+        assert!(data.history[0].id.starts_with("hist_"));
+
+        clear_history(&state, &ws_id).unwrap();
+        let data = load_workspace(&state, &ws_id).unwrap();
+        assert!(data.history.is_empty());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+}

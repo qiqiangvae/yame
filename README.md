@@ -1,0 +1,139 @@
+# Yame
+
+A local-first, liquid-glass REST workspace for macOS. Built with Tauri v2, React and Rust.
+
+Yame keeps every collection, request, environment and history entry as plain YAML under
+`~/.yame` — ready for Git, readable by humans, and completely offline.
+
+![Yame](docs/screenshots/main-dark.png)
+
+## Highlights
+
+- **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
+- **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
+- **Collections** — collections, nested folders, drag-and-drop, search, context menus.
+- **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
+  Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
+- **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
+- **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
+- **Command palette** — `⌘K` for requests, workspaces, environments and actions.
+- **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
+
+## Requirements
+
+- macOS 13+ (liquid glass effects need macOS 26+; Yame falls back to native vibrancy)
+- Node.js 20+
+- Rust stable
+- Xcode Command Line Tools
+
+## Develop
+
+```bash
+npm install
+npm run tauri:dev
+```
+
+The app reads and writes `~/.yame`. Override for testing:
+
+```bash
+YAME_HOME=/tmp/yame-dev npm run tauri:dev
+```
+
+### Browser preview (design QA)
+
+The React UI can run in a normal browser with an in-memory IPC mock and the
+checked-in demo fixture:
+
+```bash
+npm run dev
+open "http://localhost:1420/?mock=1"
+```
+
+Useful URL parameters: `autosend=1&request=Create%20customer`, `state=settings`,
+`state=palette`, `state=workspace-settings`, `theme=light`, `sidebar=history`.
+Screenshots can be captured through Chrome DevTools Protocol with
+`node scripts/capture-preview.mjs <out.png> "<query>"` (requires Chrome headless
+on port 9222 and Vite on 1420).
+
+## Build
+
+```bash
+npm run tauri:build -- --bundles app
+```
+
+The macOS app bundle is written to
+`src-tauri/target/release/bundle/macos/Yame.app`.
+
+## A look around
+
+| | |
+| --- | --- |
+| ![Main, dark](docs/screenshots/main-dark.png) | ![Main, light](docs/screenshots/main-light.png) |
+| ![Command palette](docs/screenshots/command-palette.png) | ![History](docs/screenshots/history.png) |
+| ![System settings](docs/screenshots/settings-appearance.png) | ![Workspace environments](docs/screenshots/workspace-environments.png) |
+| ![Version control](docs/screenshots/workspace-version-control.png) | ![Danger zone](docs/screenshots/workspace-danger.png) |
+
+All settings pages are captured in [`docs/screenshots`](docs/screenshots). Screenshots use the bundled demo fixture and local mock API.
+
+## Verification
+
+- `npm run build` — TypeScript + Vite production build.
+- `cd src-tauri && cargo test --lib` — 42 Rust tests (storage, HTTP, Git parsing).
+- `cargo check` — clean, no warnings.
+- The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
+  Playground workspace, initialized Git, made an initial commit, and sent a real
+  HTTP request. The webview snapshot pipeline in `src-tauri/src/lib.rs`
+  (`YAME_CAPTURE`) works without macOS screen-recording permission.
+
+## Storage layout
+
+```
+~/.yame/
+  config.yaml
+  workspaces/<slug>/
+    workspace.yaml
+    .secrets.yaml              # git-ignored
+    collections/<collection>/
+      collection.yaml
+      <folder>/folder.yaml
+      <request>.req.yaml
+    environments/<env>.yaml
+    history.yaml
+```
+
+Everything except `.secrets.yaml` is designed to be committed to Git. Yame initializes the
+repository and can auto-commit changes.
+
+## Keyboard
+
+| Shortcut | Action |
+| --- | --- |
+| `⌘K` | Command palette |
+| `⌘↵` | Send request |
+| `⌘S` | Save request |
+| `⌘T` | New request |
+| `⌘W` | Close tab |
+| `⇧⌘L` | Toggle appearance |
+| `⇧⌘N` | New workspace |
+| `⌘,` | Settings |
+| `Esc` | Close overlay |
+
+## Docs
+
+- [Architecture](docs/00-architecture.md)
+- [Storage](docs/01-storage.md)
+- [HTTP engine](docs/02-http-engine.md)
+- [Git](docs/03-git.md)
+- [Shell & theme](docs/04-shell-theme.md)
+- [Sidebar & tree](docs/05-sidebar-tree.md)
+- [Tabs & request builder](docs/06-tabs-request.md)
+- [Response panel](docs/07-response.md)
+- [Settings & environments](docs/08-settings-environments.md)
+- [Palette & shortcuts](docs/09-palette-shortcuts.md)
+- [QA & acceptance](docs/10-qa-acceptance.md)
+
+## Local QA API
+
+```bash
+python3 scripts/mock-server.py   # http://127.0.0.1:8787/json
+```

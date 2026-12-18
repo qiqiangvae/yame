@@ -1,0 +1,388 @@
+import {
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
+  ChevronDown,
+  CircleOff,
+  Droplet,
+  GitBranch,
+  MoreHorizontal,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../store';
+import { Dropdown, IconButton, Kbd, type DropdownItem } from '../ui';
+import { Tree } from './Tree';
+import { HistoryList } from './HistoryList';
+import { workspaceColor, workspaceInitial } from './workspacePalette';
+
+const DEFAULT_SIDEBAR_WIDTH = 286;
+const MIN_SIDEBAR_WIDTH = 240;
+const MAX_SIDEBAR_WIDTH = 420;
+
+function SidebarFooter() {
+  const data = useApp((state) => state.data);
+  const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
+  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const gitStatus = useApp((state) => state.gitStatus);
+
+  const environments = data?.environments ?? [];
+  const activeEnvironment =
+    environments.find((env) => env.id === data?.workspace.activeEnvironmentId) ?? null;
+
+  if (!data) {
+    return (
+      <footer className="sidebar-foot">
+        <button
+          type="button"
+          className="env-chip"
+          disabled
+          aria-label="No environment available"
+          title="No workspace open"
+        >
+          <Droplet size={14} className="env-chip-icon" aria-hidden="true" />
+          <b>No environment</b>
+          <span className="env-dot" aria-hidden="true" />
+          <ChevronDown size={12} className="env-chev" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="git-chip"
+          disabled
+          aria-label="Version control unavailable"
+          title="No workspace open"
+        >
+          <GitBranch size={12} aria-hidden="true" />
+          <b>main</b>
+          <span className="git-sep" aria-hidden="true">
+            ·
+          </span>
+          <span className="git-state muted">
+            <span className="git-dot" aria-hidden="true" />
+            no workspace
+          </span>
+        </button>
+      </footer>
+    );
+  }
+
+  const environmentItems: DropdownItem[] = [];
+  if (environments.length) {
+    for (const [index, environment] of environments.entries()) {
+      environmentItems.push({
+        id: environment.id,
+        label: environment.name,
+        hint: `${environment.variables.length} var${
+          environment.variables.length === 1 ? '' : 's'
+        }`,
+        selected: environment.id === activeEnvironment?.id,
+        icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+        onSelect: () => void setActiveEnvironment(environment.id),
+      });
+    }
+    environmentItems.push({
+      id: '__none',
+      label: 'No environment',
+      selected: !activeEnvironment,
+      icon: <CircleOff size={13} />,
+      onSelect: () => void setActiveEnvironment(null),
+    });
+  } else {
+    environmentItems.push({
+      id: '__empty',
+      label: 'No environments yet',
+      disabled: true,
+      onSelect: () => undefined,
+    });
+  }
+  environmentItems.push({
+    id: '__manage',
+    label: 'Manage environments',
+    icon: <SlidersHorizontal size={13} />,
+    onSelect: () => openWorkspaceSettings('environments'),
+  });
+
+  const envLabel = activeEnvironment?.name ?? 'No environment';
+  const envVariableCount = activeEnvironment?.variables.length ?? 0;
+
+  let gitLabel = 'checking…';
+  let gitTone = 'muted';
+  if (gitStatus) {
+    if (!gitStatus.available) {
+      gitLabel = 'git off';
+    } else if (!gitStatus.initialized) {
+      gitLabel = 'not initialized';
+    } else if (gitStatus.clean) {
+      gitLabel = 'clean';
+      gitTone = 'ok';
+    } else {
+      const count = gitStatus.changes.length;
+      gitLabel = `${count} change${count === 1 ? '' : 's'}`;
+      gitTone = 'warn';
+    }
+  }
+  const gitBranch = gitStatus?.branch ?? 'main';
+
+  return (
+    <footer className="sidebar-foot">
+      <Dropdown
+        className="env-chip-anchor"
+        width={232}
+        align="left"
+        items={environmentItems}
+        trigger={({ open, toggle }) => (
+          <button
+            type="button"
+            className="env-chip"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={`Switch environment. Active: ${envLabel}`}
+            title="Switch environment"
+            onClick={toggle}
+          >
+            <Droplet size={14} className="env-chip-icon" aria-hidden="true" />
+            <b>{envLabel}</b>
+            {activeEnvironment ? (
+              <span className="env-vars">
+                {envVariableCount} var{envVariableCount === 1 ? '' : 's'}
+              </span>
+            ) : null}
+            <span
+              className={`env-dot ${activeEnvironment ? 'on' : ''}`}
+              aria-hidden="true"
+            />
+            <ChevronDown size={12} className="env-chev" aria-hidden="true" />
+          </button>
+        )}
+      />
+
+      <button
+        type="button"
+        className="git-chip"
+        onClick={() => openWorkspaceSettings('git')}
+        aria-label={`Version control: ${gitBranch}, ${gitLabel}`}
+        title="Open version control settings"
+      >
+        <GitBranch size={12} aria-hidden="true" />
+        <b>{gitBranch}</b>
+        <span className="git-sep" aria-hidden="true">
+          ·
+        </span>
+        <span className={`git-state ${gitTone}`}>
+          <span className="git-dot" aria-hidden="true" />
+          {gitLabel}
+        </span>
+      </button>
+    </footer>
+  );
+}
+
+function SidebarResizer() {
+  const sidebarWidth = useApp((state) => state.config.ui.sidebarWidth);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const [dragging, setDragging] = useState(false);
+
+  const setWidth = (width: number) => {
+    const next = Math.round(
+      Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)),
+    );
+    patchConfig({ ui: { sidebarWidth: next } });
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    setDragging(true);
+    document.body.classList.add('sidebar-resizing');
+
+    const onMove = (moveEvent: PointerEvent) => {
+      setWidth(startWidth + moveEvent.clientX - startX);
+    };
+    const onUp = () => {
+      setDragging(false);
+      document.body.classList.remove('sidebar-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      setWidth(sidebarWidth + (event.key === 'ArrowLeft' ? -8 : 8));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setWidth(DEFAULT_SIDEBAR_WIDTH);
+    }
+  };
+
+  return (
+    <div
+      className={`sidebar-resizer ${dragging ? 'dragging' : ''}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      aria-valuemin={MIN_SIDEBAR_WIDTH}
+      aria-valuemax={MAX_SIDEBAR_WIDTH}
+      aria-valuenow={sidebarWidth}
+      tabIndex={0}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => setWidth(DEFAULT_SIDEBAR_WIDTH)}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
+
+export function Sidebar() {
+  const data = useApp((state) => state.data);
+  const workspaces = useApp((state) => state.workspaces);
+  const activeId = data?.workspace.id ?? null;
+  const searchQuery = useApp((state) => state.searchQuery);
+  const setSearchQuery = useApp((state) => state.setSearchQuery);
+  const sidebarMode = useApp((state) => state.sidebarMode);
+  const setSidebarMode = useApp((state) => state.setSidebarMode);
+  const switchWorkspace = useApp((state) => state.switchWorkspace);
+  const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
+  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
+  const color = workspaceColor(Math.max(0, activeIndex));
+  const workspaceName = data?.workspace.name ?? 'No workspace';
+
+  const workspaceItems: DropdownItem[] = workspaces.map((workspace, index) => ({
+    id: workspace.id,
+    label: workspace.name,
+    selected: workspace.id === activeId,
+    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    onSelect: () => {
+      if (workspace.id !== activeId) void switchWorkspace(workspace.id);
+    },
+  }));
+  workspaceItems.push({
+    id: '__new-workspace',
+    label: 'New workspace',
+    icon: <Plus size={14} />,
+    onSelect: () => setNewWorkspaceOpen(true),
+  });
+
+  return (
+    <aside className="sidebar" aria-label="Workspace sidebar">
+      <header className="sidebar-head">
+        <Dropdown
+          className="sidebar-ws-switcher"
+          width={252}
+          align="left"
+          items={workspaceItems}
+          trigger={({ open, toggle }) => (
+            <button
+              type="button"
+              className="sidebar-ws-trigger"
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-label={`Switch workspace. Current: ${workspaceName}`}
+              title="Switch workspace"
+              onClick={toggle}
+            >
+              <span
+                className="sidebar-ws-mark"
+                data-color={color}
+                aria-hidden="true"
+              >
+                {workspaceInitial(workspaceName, 'Y')}
+              </span>
+              <span className="sidebar-ws-name">
+                <b>{workspaceName}</b>
+                <span>{data ? 'Personal · local' : 'No workspace open'}</span>
+              </span>
+              <ChevronDown size={12} className="sidebar-ws-chevron" aria-hidden="true" />
+            </button>
+          )}
+        />
+        <IconButton
+          className="sidebar-settings-btn"
+          label="Workspace settings"
+          title="Workspace settings"
+          icon={<MoreHorizontal size={15} />}
+          disabled={!data}
+          onClick={() => openWorkspaceSettings()}
+        />
+      </header>
+
+      <div className="sidebar-search">
+        <Search size={14} aria-hidden="true" />
+        <input
+          ref={searchRef}
+          type="text"
+          value={searchQuery}
+          placeholder="Search requests"
+          aria-label="Search requests"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (searchQuery) setSearchQuery('');
+            else event.currentTarget.blur();
+          }}
+        />
+        {searchQuery ? (
+          <IconButton
+            size="sm"
+            className="sidebar-search-clear"
+            label="Clear search"
+            title="Clear search"
+            icon={<X size={12} />}
+            onClick={() => {
+              setSearchQuery('');
+              searchRef.current?.focus();
+            }}
+          />
+        ) : (
+          <Kbd>⌘K</Kbd>
+        )}
+      </div>
+
+      <div className="sidebar-segmented" role="group" aria-label="Sidebar view">
+        <button
+          type="button"
+          className={sidebarMode === 'collections' ? 'on' : ''}
+          aria-pressed={sidebarMode === 'collections'}
+          onClick={() => setSidebarMode('collections')}
+        >
+          Collections
+        </button>
+        <button
+          type="button"
+          className={sidebarMode === 'history' ? 'on' : ''}
+          aria-pressed={sidebarMode === 'history'}
+          onClick={() => setSidebarMode('history')}
+        >
+          History
+        </button>
+      </div>
+
+      <div className="sidebar-content">
+        {sidebarMode === 'collections' ? <Tree /> : <HistoryList />}
+      </div>
+
+      <SidebarFooter />
+      <SidebarResizer />
+    </aside>
+  );
+}

@@ -1,0 +1,351 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Ambient } from './components/shell/Ambient';
+import { StatusBar } from './components/shell/StatusBar';
+import { WorkspaceRail } from './components/sidebar/WorkspaceRail';
+import { Sidebar } from './components/sidebar/Sidebar';
+import { TabBar } from './components/request/TabBar';
+import { RequestPanel } from './components/request/RequestPanel';
+import { ResponsePanel } from './components/response/ResponsePanel';
+import { CommandPalette } from './components/palette/CommandPalette';
+import { SystemSettings } from './components/settings/SystemSettings';
+import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
+import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
+import { useApp } from './store';
+import { api } from './api';
+import { applyTheme, watchSystemTheme } from './lib/theme';
+import { walkRequests } from './lib/tree';
+
+const hasIpc = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const inTauri = hasIpc && !(window as unknown as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
+
+function PaneSplitter() {
+  const split = useApp((state) => state.config.ui.split);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const [dragging, setDragging] = useState(false);
+  const handleRef = useRef<HTMLDivElement>(null);
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const panes = handleRef.current?.parentElement;
+    if (!panes) return;
+    const rect = panes.getBoundingClientRect();
+    setDragging(true);
+    const onMove = (moveEvent: PointerEvent) => {
+      const fraction = (moveEvent.clientY - rect.top) / rect.height;
+      patchConfig({ ui: { split: Math.min(0.7, Math.max(0.3, Number(fraction.toFixed(3)))) } });
+    };
+    const onUp = () => {
+      setDragging(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <div
+      ref={handleRef}
+      className={`split-handle ${dragging ? 'dragging' : ''}`}
+      onPointerDown={onPointerDown}
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize request and response panels"
+      onDoubleClick={() => patchConfig({ ui: { split: 0.46 } })}
+    />
+  );
+}
+
+export default function App() {
+  const ready = useApp((state) => state.ready);
+  const bootError = useApp((state) => state.bootError);
+  const boot = useApp((state) => state.boot);
+  const data = useApp((state) => state.data);
+  const config = useApp((state) => state.config);
+  const booted = useRef(false);
+
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    void boot();
+  }, [boot]);
+
+  const themeMode = config.theme.mode;
+  useEffect(() => {
+    if (themeMode !== 'system') return;
+    return watchSystemTheme(() => applyTheme(useApp.getState().config.theme));
+  }, [themeMode]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      const state = useApp.getState();
+      const active = state.activeTabId;
+
+      if (mod && key === 'k') {
+        event.preventDefault();
+        if (state.overlays.palette) state.closePalette();
+        else state.openPalette();
+      } else if (mod && event.key === ',') {
+        event.preventDefault();
+        state.openSettings();
+      } else if (mod && event.key === 'Enter') {
+        event.preventDefault();
+        if (active) void state.sendRequest(active);
+      } else if (mod && key === 's') {
+        event.preventDefault();
+        if (active) void state.saveRequestNow(active);
+      } else if (mod && key === 't') {
+        event.preventDefault();
+        void state.newRequest();
+      } else if (mod && key === 'w') {
+        event.preventDefault();
+        if (active) state.closeTab(active);
+      } else if (mod && event.shiftKey && key === 'l') {
+        event.preventDefault();
+        state.toggleTheme();
+      } else if (mod && event.shiftKey && key === 'n') {
+        event.preventDefault();
+        state.setNewWorkspaceOpen(true);
+      } else if (event.key === 'Escape') {
+        state.closePalette();
+        state.closeSettings();
+        state.closeWorkspaceSettings();
+        state.setNewWorkspaceOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !hasIpc) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const flags = await invoke<{
+          state?: string | null;
+          autosend?: string | null;
+          theme?: string | null;
+          request?: string | null;
+          layout?: string | null;
+          export?: string | null;
+          sidebar?: string | null;
+          settingsSection?: string | null;
+          workspaceSection?: string | null;
+        }>('dev_flags');
+        if (cancelled) return;
+        const state = useApp.getState();
+        if (flags.export) {
+          const data = state.data;
+          const scrubbed = data
+            ? {
+                ...data,
+                environments: data.environments.map((environment) => ({
+                  ...environment,
+                  variables: environment.variables.map((variable) =>
+                    variable.secret ? { ...variable, value: 'dev-secret' } : variable,
+                  ),
+                })),
+              }
+            : null;
+          const fixture = {
+            root: state.root,
+            config: state.config,
+            workspaces: state.workspaces,
+            activeWorkspace: scrubbed,
+            platform: state.platform,
+            gitAvailable: state.gitAvailable,
+            gitStatus: state.gitStatus,
+            gitLog: state.gitLog,
+          };
+          api
+            .writeExportFile(flags.export, JSON.stringify(fixture, null, 2), false)
+            .catch((error) => console.warn('[yame] fixture export failed', error));
+        }
+        if (flags.layout) {
+          const existing = document.getElementById('yame-layout-debug');
+          const pre = existing ?? document.createElement('pre');
+          pre.id = 'yame-layout-debug';
+          pre.style.cssText =
+            'position:fixed;right:8px;bottom:8px;z-index:99999;margin:0;padding:8px;border-radius:8px;background:rgba(0,0,0,.82);color:#9effc7;font:10px/1.5 ui-monospace,monospace;white-space:pre;pointer-events:none;';
+          if (!existing) document.body.append(pre);
+          const measure = () => {
+            const box = (selector: string) => {
+              const element = document.querySelector(selector);
+              if (!element) return 'none';
+              const rect = element.getBoundingClientRect();
+              const style = getComputedStyle(element);
+              return `${Math.round(rect.top)}..${Math.round(rect.bottom)} h${Math.round(rect.height)} o${style.opacity} v${style.visibility} z${style.zIndex} ov${style.overflow}`;
+            };
+            const snapshot = useApp.getState();
+            const treeSummary = (snapshot.data?.tree ?? [])
+              .map((node) => `${node.name}:${node.type === 'request' ? 0 : node.children.length}`)
+              .join(', ');
+            pre.textContent = [
+              `viewport ${window.innerWidth}x${window.innerHeight}`,
+              `main   ${box('.workspace-main')}`,
+              `tabbar ${box('.tabbar')}`,
+              `panes  ${box('.panes')}`,
+              `req    ${box('.pane-request')}`,
+              `res    ${box('.pane-response')}`,
+              `status ${box('.statusbar')}`,
+              `root   ${box('#root')}`,
+              `rows   ${document.querySelectorAll('.tree-row').length} requests ${document.querySelectorAll('.tree-row.request').length} children ${document.querySelectorAll('.tree-children').length}`,
+              `tree   ${treeSummary || 'none'}`,
+              `scroll ${box('.tree-scroll')}`,
+            ].join('\n');
+          };
+          measure();
+          window.setInterval(measure, 800);
+        }
+        if (flags.theme === 'light' || flags.theme === 'dark') {
+          state.setTheme({ mode: flags.theme });
+        }
+        if (flags.sidebar === 'history') {
+          state.setSidebarMode('history');
+        }
+        const requests = state.data ? walkRequests(state.data.tree).map((item) => item.request) : [];
+        const wanted = flags.request?.trim().toLowerCase();
+        const target =
+          (wanted
+            ? requests.find(
+                (request) =>
+                  request.name.toLowerCase() === wanted || request.id === flags.request,
+              )
+            : null) ??
+          requests.find((request) => request.name.toLowerCase().includes(wanted ?? '')) ??
+          requests[0];
+        if (target) state.openRequest(target.id);
+        if (flags.autosend && target) {
+          window.setTimeout(() => {
+            void useApp.getState().sendRequest(target.id);
+          }, 700);
+        }
+        window.setTimeout(() => {
+          if (cancelled) return;
+          const current = useApp.getState();
+          if (flags.state === 'settings')
+            current.openSettings(
+              (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'appearance',
+            );
+          else if (flags.state === 'settings-git') current.openSettings('git');
+          else if (flags.state === 'workspace-settings')
+            current.openWorkspaceSettings(
+              (flags.workspaceSection as typeof current.overlays.workspaceSettingsSection) ??
+                'environments',
+            );
+          else if (flags.state === 'workspace-git')
+            current.openWorkspaceSettings('git');
+          else if (flags.state === 'palette') current.openPalette();
+        }, 420);
+      } catch {
+        // Dev flags are optional.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    let closing = false;
+    (async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        const current = getCurrentWindow();
+        unlisten = await current.onCloseRequested(async (event) => {
+          if (closing) return;
+          event.preventDefault();
+          closing = true;
+          try {
+            await useApp.getState().flushSaves();
+            await api.patchConfig(useApp.getState().config);
+          } catch (error) {
+            console.warn('[yame] close flush failed', error);
+          }
+          await current.close();
+        });
+      } catch (error) {
+        console.warn('[yame] window close hook unavailable', error);
+      }
+    })();
+    return () => unlisten?.();
+  }, []);
+
+  if (!ready) {
+    return (
+      <div className="app-loading">
+        <div className="mark">Y</div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Spinner size={14} />
+          <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Opening your workspace…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootError) {
+    return (
+      <div className="app-error">
+        <div className="mark">!</div>
+        <h1>Yame could not open your workspace</h1>
+        <p>{bootError}</p>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            useApp.setState({ ready: false, bootError: null });
+            booted.current = true;
+            void useApp.getState().boot();
+          }}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  const gridStyle = { '--sidebar-width': `${config.ui.sidebarWidth}px` } as CSSProperties;
+  const panesStyle = { '--split': config.ui.split } as CSSProperties;
+
+  return (
+    <div className="app">
+      <Ambient />
+      <div className="app-grid" style={gridStyle}>
+        <WorkspaceRail />
+        <Sidebar />
+        <main className="workspace-main">
+          <TabBar />
+          {data ? (
+            <div className="panes" style={panesStyle}>
+              <div className="pane-request">
+                <RequestPanel />
+              </div>
+              <PaneSplitter />
+              <div className="pane-response">
+                <ResponsePanel />
+              </div>
+            </div>
+          ) : (
+            <div className="workspace-empty">
+              <h2>No workspace open</h2>
+              <p>Create a workspace with the + button in the rail.</p>
+            </div>
+          )}
+          <StatusBar />
+        </main>
+      </div>
+      <CommandPalette />
+      <SystemSettings />
+      <WorkspaceSettings />
+      <ToastStack />
+      <ConfirmDialog />
+    </div>
+  );
+}

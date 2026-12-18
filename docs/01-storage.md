@@ -1,0 +1,181 @@
+# 模块 01 · 本地存储与数据模型
+
+**Owner**：Rust 子 agent A
+**文件**：`src-tauri/src/storage.rs`、`src-tauri/src/commands/storage.rs`
+**依赖**：`models.rs`、`state.rs`（冻结，由主控提供）
+
+## 1. 职责
+
+`~/.yame` 下所有 YAML 的读写、目录扫描、树结构维护、环境变量、历史、配置。不得依赖 HTTP / UI。
+
+数据根目录：`std::env::var("YAME_HOME")`，否则 `dirs::home_dir()/.yame`。
+首次启动自动创建目录、README、`.gitignore`、默认工作空间与示例请求。
+
+## 2. 磁盘结构
+
+```
+~/.yame/
+  config.yaml
+  README.md
+  .gitignore                 # 忽略 **/.secrets.yaml、*.tmp、.DS_Store
+  workspaces/<ws-slug>/
+    workspace.yaml           # id, name, createdAt, order, activeEnvironmentId
+    history.yaml             # history: [HistoryEntry]
+    .secrets.yaml            # envId -> { variableKey: plainValue }（永不进 Git）
+    collections/<collection-slug>/
+      collection.yaml        # id, name, description, order, createdAt
+      <folder-slug>/
+        folder.yaml          # id, name, order, createdAt
+        <request-slug>.req.yaml
+      <request-slug>.req.yaml
+    environments/<env-slug>.yaml
+```
+
+- 请求文件名：`slug(req.name) + ".req.yaml"`；改名时重命名文件（冲突自动 `-2`）。
+- 目录 / 集合：`slug(name)`，同名自动 `-2`。
+- ID：`col_/dir_/req_/env_/ws_/hist_` + 12 位 hex；创建后不再变化。
+- 排序：每个节点 `order` 数字，新节点为同级最大值 +1。移动后重排为 1..n。
+- 所有写文件使用「临时文件 + rename」原子写；YAML 采用 2 空格缩进、`lineWidth: 120`。
+
+## 3. YAML schema
+
+### config.yaml
+
+```yaml
+version: 1
+activeWorkspaceId: ws_xxx
+theme: { mode: dark, accent: aurora, glass: 72, aurora: true, motion: true }
+request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true }
+git: { autoCommit: true }
+ui:
+  sidebarWidth: 286
+  split: 0.46
+  tabs: {}
+  lastCollectionId: null
+```
+
+读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。
+
+### 请求文件
+
+```yaml
+id: req_xxx
+name: Create customer
+method: POST
+url: "{{baseUrl}}/v1/customers"
+params:
+  - { key: limit, value: "10", enabled: true }
+headers:
+  - { key: Accept, value: application/json, enabled: true }
+body:
+  type: json
+  raw: |
+    {
+      "email": "ada@example.com"
+    }
+  form: []
+  filePath: null
+auth: { type: none }
+docs: ""
+order: 1
+createdAt: 2026-12-19T00:00:00Z
+updatedAt: 2026-12-19T00:00:00Z
+```
+
+- `params` 是 URL 的附加查询参数（前端合并），`url` 不强制拆分。
+- 所有字段读入时做默认值归一化，缺失字段不报错。
+- `body.type` 非法时回退 `none`；`auth.type` 非法时回退 `none`。
+
+### 环境文件与 secrets
+
+```yaml
+id: env_xxx
+name: Default
+order: 1
+variables:
+  - { key: baseUrl, value: https://jsonplaceholder.typicode.com, enabled: true, secret: false }
+  - { key: token, value: "", enabled: true, secret: true }
+```
+
+- `secret: true` 的值写入 `<ws>/.secrets.yaml`，环境 YAML 中 `value` 恒为空字符串。
+- 读取环境时按 `envId + key` 从 `.secrets.yaml` 合并真实值返回前端；前端负责掩码。
+- 删除变量时同时删除对应 secret。
+- `.secrets.yaml` 必须已在 `.gitignore` 中；初始化时写入，缺失时补写。
+
+### history.yaml
+
+```yaml
+history:
+  - {
+      id: hist_xxx, at: 2026-12-19T00:00:00Z, method: GET, url: "...",
+      status: 200, timeMs: 120, size: 1024,
+      requestId: req_xxx, requestName: "List posts", error: null,
+    }
+```
+
+最多保留 150 条，新记录在最前。清空写空数组。
+
+## 4. 命令
+
+### 主控已注册、需要实现
+
+```rust
+bootstrap() -> Bootstrap
+patch_config(patch: serde_json::Value) -> AppConfig
+load_workspace(workspace_id: String) -> WorkspaceData
+create_workspace(name: String) -> WorkspaceMeta
+rename_workspace(workspace_id: String, name: String) -> WorkspaceMeta
+delete_workspace(workspace_id: String) -> ()
+set_active_workspace(workspace_id: String) -> WorkspaceMeta
+create_node(input: CreateNodeInput) -> TreeNode
+update_request(workspace_id: String, request_id: String, patch: RequestPatch) -> RequestNode
+rename_node(workspace_id: String, node_id: String, name: String) -> TreeNode
+delete_node(workspace_id: String, node_id: String) -> ()
+move_node(input: MoveNodeInput) -> ()
+save_environment(input: SaveEnvironmentInput) -> Environment
+delete_environment(workspace_id: String, env_id: String) -> Option<String> // 新 active env
+set_active_environment(workspace_id: String, env_id: Option<String>) -> ()
+add_history(workspace_id: String, entry: HistoryInput) -> HistoryEntry
+clear_history(workspace_id: String) -> ()
+```
+
+具体 DTO 见 `models.rs`（已冻结）。
+
+### 行为细则
+
+- `bootstrap`：确保根目录、`.gitignore`、默认工作空间（Playground + Examples 集合 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。
+- `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `https://jsonplaceholder.typicode.com`），可选 seed 示例集合（v1 首个工作空间即可）。
+- `create_node`：
+  - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。
+  - 名称 trim；空名回退 `New collection/folder/request`。
+  - 返回新节点（含 children: []）。
+- `update_request`：只允许 patch 请求字段；自动填 `updatedAt`；`name` 变化时安全重命名文件；ID / createdAt 不可变。
+- `rename_node`：collection/folder 需重命名目录并更新 meta；request 走 update。
+- `delete_node`：collection/folder 递归删除；request 删文件。
+- `move_node`：
+  - collection 只能改根级顺序；folder/request 可跨目录移动；
+  - 禁止把 folder 移入自身或后代；禁止 request 作为 parent；
+  - 移动后重写源/目标目录的 `order`（按当前顺序，被移动项放到末尾）。
+  - v1 只要求“移入目录 + 放到末尾”，前端拖拽排序在同类内由 `order` 重排；接受 index 参数但允许忽略精确序号。
+- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 workspace.yaml；返回完整 Environment（含 secret 真实值）。
+- `delete_environment`：删除文件与 secret；若为 active，自动选下一个；返回新的 activeEnvironmentId。
+- `add_history`：prepend，截断 150。
+- 所有命令不得 panic；IO / YAML 错误转为中文或英文的可读错误字符串。
+- 互斥：storage 内部用 `Mutex` 保护写操作；读取可并行。
+
+## 5. 示例数据
+
+首次启动的 Playground：
+- Examples 集合：
+  - `GET {{baseUrl}}/posts?_limit=8`（URL 带 query 也可以）
+  - `POST {{baseUrl}}/posts`，JSON body `{title, body, userId}`，Accept/Content-Type。
+- 环境 Default：`baseUrl=https://jsonplaceholder.typicode.com`，`token=""`（secret）。
+
+## 6. 验收
+
+- 冷启动生成完整目录；二次启动不重复 seed。
+- 创建 / 重命名 / 删除 / 移动后，磁盘与返回树一致；同名冲突自动编号。
+- 环境 secret 不出现在环境 YAML，`.secrets.yaml` 被 gitignore。
+- 用 `YAME_HOME=/tmp/yame-test` 可以完整跑通。
+- 单元测试：slug / unique name / 深合并 / secret 拆分 / 树排序 / 移动防环。
+- `cargo check` 无 warning（允许 dead_code 已在主控标注）。

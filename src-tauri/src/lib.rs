@@ -1,0 +1,237 @@
+mod commands;
+mod git;
+mod http;
+mod models;
+mod state;
+mod storage;
+
+use state::AppState;
+use tauri::menu::{MenuBuilder, SubmenuBuilder};
+use tauri::Manager;
+
+/// Development-only UI state hints used by the screenshot/QA pipeline.
+/// Values come from environment variables and are absent in normal use.
+#[tauri::command]
+fn dev_flags() -> serde_json::Value {
+    serde_json::json!({
+        "state": std::env::var("YAME_UI_STATE").ok(),
+        "autosend": std::env::var("YAME_AUTOSEND").ok(),
+        "theme": std::env::var("YAME_THEME").ok(),
+        "request": std::env::var("YAME_ACTIVE_REQUEST").ok(),
+        "layout": std::env::var("YAME_LAYOUT").ok(),
+        "export": std::env::var("YAME_EXPORT").ok(),
+        "sidebar": std::env::var("YAME_SIDEBAR").ok(),
+        "settingsSection": std::env::var("YAME_SETTINGS_SECTION").ok(),
+        "workspaceSection": std::env::var("YAME_WORKSPACE_SECTION").ok(),
+    })
+}
+
+/// Capture the webview into a TIFF using WKWebView's own snapshot API. This
+/// avoids macOS screen-recording permissions, which is useful for the QA
+/// screenshot pipeline. Convert the result with `sips -s format png`.
+#[cfg(target_os = "macos")]
+fn capture_webview(window: &tauri::WebviewWindow, path: String) -> Result<(), String> {
+    window
+        .with_webview(move |platform| {
+            use block2::RcBlock;
+            use objc2_app_kit::NSImage;
+            use objc2_foundation::NSString;
+            use objc2_web_kit::{WKWebView, WKSnapshotConfiguration};
+
+            let ptr = platform.inner();
+            if ptr.is_null() {
+                eprintln!("[yame] snapshot failed: null webview");
+                return;
+            }
+            let mtm = objc2::MainThreadMarker::new();
+            if let Some(mtm) = mtm {
+                let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+                app.activate();
+            }
+            let ns_path = NSString::from_str(&path);
+            let block = RcBlock::new(move |image: *mut NSImage, _error: *mut objc2_foundation::NSError| {
+                if image.is_null() {
+                    eprintln!("[yame] snapshot failed: no image");
+                    return;
+                }
+                let image = unsafe { &*image };
+                if let Some(data) = image.TIFFRepresentation() {
+                    let ok = data.writeToFile_atomically(&ns_path, true);
+                    eprintln!("[yame] snapshot written to {path}: {ok}");
+                }
+            });
+            unsafe {
+                let webview: &WKWebView = &*(ptr as *const WKWebView);
+                let mtm = objc2::MainThreadMarker::new().expect("snapshot on main thread");
+                let config = WKSnapshotConfiguration::new(mtm);
+                webview.takeSnapshotWithConfiguration_completionHandler(Some(&config), &block);
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn activate_app(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|_| {
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            app.activate();
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn capture_webview_pdf(window: &tauri::WebviewWindow, path: String) -> Result<(), String> {
+    window
+        .with_webview(move |platform| {
+            use block2::RcBlock;
+            use objc2_foundation::{NSData, NSString, NSError};
+            use objc2_web_kit::WKWebView;
+
+            let ptr = platform.inner();
+            if ptr.is_null() {
+                eprintln!("[yame] pdf capture failed: null webview");
+                return;
+            }
+            let ns_path = NSString::from_str(&path);
+            let block = RcBlock::new(move |data: *mut NSData, _error: *mut NSError| {
+                if data.is_null() {
+                    eprintln!("[yame] pdf capture failed: no data");
+                    return;
+                }
+                let data = unsafe { &*data };
+                let ok = data.writeToFile_atomically(&ns_path, true);
+                eprintln!("[yame] pdf capture written to {path}: {ok}");
+            });
+            unsafe {
+                let webview: &WKWebView = &*(ptr as *const WKWebView);
+                webview.createPDFWithConfiguration_completionHandler(None, &block);
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+fn install_menu(app: &mut tauri::App) -> tauri::Result<()> {
+    let app_menu = SubmenuBuilder::new(app, "Yame")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let view_menu = SubmenuBuilder::new(app, "View").fullscreen().build()?;
+    let window_menu = SubmenuBuilder::new(app, "Window").minimize().build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_menu, &edit_menu, &view_menu, &window_menu])
+        .build()?;
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::all())
+                .build(),
+        )
+        .setup(|app| {
+            if let Err(err) = install_menu(app) {
+                eprintln!("[yame] menu setup failed: {err}");
+            }
+            let state = AppState::new();
+            if let Err(err) = storage::init(&state) {
+                eprintln!("[yame] storage init failed: {err}");
+            }
+            if let Err(err) = git::ensure_repo(&state) {
+                eprintln!("[yame] git init skipped: {err}");
+            }
+            app.manage(state);
+
+            #[cfg(target_os = "macos")]
+            if let Ok(path) = std::env::var("YAME_CAPTURE") {
+                let delay = std::env::var("YAME_CAPTURE_DELAY")
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(4500);
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    for attempt in 0..3u32 {
+                        let wait = if attempt == 0 { delay } else { 2500 };
+                        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            activate_app(&window);
+                            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                            let _ = capture_webview(&window, path.clone());
+                        }
+                    }
+                });
+            #[cfg(target_os = "macos")]
+            if let Ok(path) = std::env::var("YAME_CAPTURE_PDF") {
+                let delay = std::env::var("YAME_CAPTURE_DELAY")
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(4500);
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay + 1500)).await;
+                    if let Some(window) = handle.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        activate_app(&window);
+                        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                        let _ = capture_webview_pdf(&window, path);
+                    }
+                });
+            }
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::storage::bootstrap,
+            commands::storage::patch_config,
+            commands::storage::load_workspace,
+            commands::storage::create_workspace,
+            commands::storage::rename_workspace,
+            commands::storage::delete_workspace,
+            commands::storage::set_active_workspace,
+            commands::storage::create_node,
+            commands::storage::update_request,
+            commands::storage::rename_node,
+            commands::storage::delete_node,
+            commands::storage::move_node,
+            commands::storage::save_environment,
+            commands::storage::delete_environment,
+            commands::storage::set_active_environment,
+            commands::storage::add_history,
+            commands::storage::clear_history,
+            commands::http::send_request,
+            commands::http::cancel_request,
+            commands::http::write_export_file,
+            commands::git::git_status,
+            commands::git::git_log,
+            commands::git::git_commit,
+            dev_flags,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Yame");
+}

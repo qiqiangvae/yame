@@ -1,0 +1,103 @@
+# 模块 02 · REST 请求引擎
+
+**Owner**：Rust 子 agent B
+**文件**：`src-tauri/src/http.rs`、`src-tauri/src/commands/http.rs`、`src-tauri/src/commands/files.rs`
+**依赖**：`models.rs`、`state.rs`（冻结）
+
+## 1. 职责
+
+接收前端已经完成环境替换 / Params 合并 / Auth 注入的「最终请求」，用 reqwest 执行，返回结构化响应。必须支持取消、超时、重定向、TLS 校验开关、压缩、字符集解码、二进制、form-data 文件。
+
+前端负责：`{{var}}` 替换、query 合并、Bearer/Basic/API-Key 注入、Content-Type 默认值。
+Rust 负责：网络执行与字节级处理。
+
+## 2. 输入
+
+```rust
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendRequestInput {
+    pub request_id: String,     // 用于取消；前端 uuid
+    pub method: String,         // GET/POST/...
+    pub url: String,
+    pub headers: Vec<KeyValue>,
+    pub body: WireBody,
+    pub timeout_ms: u64,
+    pub follow_redirects: bool,
+    pub max_redirects: u32,
+    pub verify_tls: bool,
+}
+
+pub struct WireBody {
+    pub kind: String,           // none/json/text/xml/x-www-form-urlencoded/form-data/binary
+    pub raw: Option<String>,
+    pub form: Vec<FormField>,
+    pub file_path: Option<String>,
+}
+```
+
+- 只允许 `http` / `https`；其他 scheme 返回 `invalid`。
+- header key 为空或 `enabled=false` 的忽略；同名 header 允许多个。
+- 方法大写校验，非法回退 GET。
+
+## 3. 请求构造
+
+- `none`：无 body。
+- `json` / `text` / `xml`：UTF-8 bytes；若未显式设置 Content-Type，按类型设置 `application/json` / `text/plain` / `application/xml`。
+- `x-www-form-urlencoded`：对 enabled 的 text 字段使用 `url::form_urlencoded::Serializer` 编码；Content-Type 默认 `application/x-www-form-urlencoded`。
+- `form-data`：`reqwest::multipart::Form`；text 字段 → text part；file 字段读取本地文件（路径不存在返回可读错误），文件名取文件名。让 reqwest 自动生成 boundary；不要手写 Content-Type。
+- `binary`：读取 `body.file_path` 为 bytes；未设置 Content-Type 时用 `mime_guess` 推断。
+- 前端若设置了 Content-Type，尊重前端，不覆盖。
+
+## 4. 执行
+
+- 每次请求构建独立 `reqwest::Client`：
+  - `timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
+  - `danger_accept_invalid_certs(!verify_tls)`
+  - `redirect(Policy::limited(max_redirects))` 或 `Policy::none()`
+  - 不启用自动 cookie jar（v1）；只回传 Set-Cookie 头。
+  - User-Agent 默认 `Yame/0.1`（若用户未设置）。
+- 取消：`AppState` 持有 `Mutex<HashMap<String, CancellationToken>>`（`tokio_util`）。命令开始时插入 token，`tokio::select!` 等待请求或 token cancelled；取消时映射为 `cancelled` 错误；结束后移除。
+- 计时：
+  - `header_time_ms`：从开始到收到响应头；
+  - `time_ms`：从开始到读完 body。
+  - 无 DNS / TLS 分阶段数据，UI 不得伪造。
+- 响应：
+  - `status`, `status_text`, `http_version`（`HTTP/1.1` / `HTTP/2`）。
+  - headers 保留重复项，顺序稳定；Set-Cookie 单独提取为 `cookies: string[]`。
+  - body：读取 bytes；`content-type` 的 charset 决定 `encoding_rs` 解码；默认 UTF-8，失败用 lossy。
+  - 文本型（text/*、json、xml、javascript、x-www-form-urlencoded、svg）→ `body_text`；其余 → `body_base64`。
+  - 上限 10 MiB：超出截断并 `truncated: true`；图片 / PDF 等二进制同样限制。
+  - `size` 为实际接收字节数（reqwest 解压后）；`content_type` 原样。
+  - `final_url` 取 `response.url()`。
+- 错误映射：
+  - timeout → `{kind:"timeout", message:"请求超时（30s）"}`
+  - cancelled → `{kind:"cancelled", message:"请求已取消"}`
+  - builder/connect/dns/tls → `{kind:"network", message}`（附底层错误信息）
+  - invalid URL / scheme → `{kind:"invalid", message:"URL 无效..."}`
+  - 错误时仍返回 `HttpResponse`，status 0、headers 空，便于 UI 统一处理。
+  - 不允许 panic；请求体构造错误（文件不存在等）返回 `invalid`。
+
+## 5. 文件保存
+
+`write_export_file(path, contents, is_base64)`：
+- 若 `is_base64`，base64 解码后写 bytes；否则 UTF-8 写入。
+- 路径由前端通过 dialog 插件选择；Rust 不弹窗。
+- 原子写；返回 `()`；错误可读。
+
+## 6. 前端约定（供 UI 模块使用）
+
+- 发送前调用 `buildWireRequest()`（`src/lib/wire.ts`），负责：
+  1. 环境变量替换（URL / headers / params / body / auth）；缺失变量保留 `{{name}}` 并在 UI 警告，不阻止发送。
+  2. URL 合并 enabled params。
+  3. 注入 auth：Bearer → `Authorization: Bearer <token>`；Basic → base64；API Key → header 或 query。
+- 响应进入 store 的 `responses[requestId]`；取消按钮调用 `cancel_request(requestId)`。
+- 发送按钮 loading 期间禁止同一请求重复发送；切换标签不打断请求。
+
+## 7. 验收
+
+- GET https://httpbin.org/get、POST json、form-urlencoded、multipart 文件、binary、超时、取消、重定向、自签证书开关全部可用。
+- 中文 / gzip / br 响应正确显示；图片响应显示预览；10MB 截断标记。
+- 取消后 Rust 不泄漏 token；并发两个请求互不影响。
+- 单元测试：body 构造（JSON / form / urlencoded）、错误映射、文本判定；文件读取失败。
+- `cargo check` 通过。

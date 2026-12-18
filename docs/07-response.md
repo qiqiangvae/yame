@@ -1,0 +1,89 @@
+# 模块 07 · 响应面板
+
+**Owner**：前端子 agent G
+**文件**：`src/components/response/*`、`src/styles/response.css`
+**冻结**：store / types / api / ui primitives（含 CodeArea）
+
+## 1. 职责
+
+展示当前标签的响应（成功 / 失败 / 加载 / 取消 / 空），包括状态、耗时、大小、Body、Headers、Cookies、Timing、复制 / 另存 / 清空、二进制预览。不负责发送（模块 06 触发）。不负责历史列表（模块 05）。
+
+## 2. 状态来源
+
+- `store.responses[activeRequestId]`：
+  ```ts
+  { status: 'idle' | 'loading' | 'success' | 'error' | 'cancelled';
+    response?: HttpResponse;
+    startedAt?: number; }
+  ```
+- 当前标签的请求快照（method / url）用于空状态展示。
+- actions：`cancelRequest(id)`、`clearResponse(id)`、`saveResponse(id, path)`、`toast`。
+
+## 3. 布局
+
+- 卡片圆角 20，厚材质；位于请求面板下方。
+- 与请求面板之间有 6px 拖拽条：cursor row-resize，拖动更新 `config.ui.split`（0.3–0.7），双击恢复 0.46。拖拽条属于本模块，但作用于整体布局（通过 store.patchConfig）。
+- Header（49px）：
+  - 成功：绿色状态 pill `201 Created`（圆点 + 文本，非仅颜色）。
+  - 4xx/5xx：红色 pill；3xx：琥珀；1xx/其它：中性。
+  - 元信息 pill：`<182> ms`、`<1.34> KB`、`HTTP/2`；hover title 显示精确字节 / 毫秒。
+  - 右侧：Pretty / Raw segmented、Copy、Save、Clear（带 title/aria-label）。
+- Tabs（35px）：Body / Cookies (count) / Timing。右侧 Wrap toggle（仅 Body 文本时显示）。
+  - 当前激活 tab 使用共享下划线。
+- 内容区：
+  - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（296px）显示 Headers + Timing（沿用原型）。
+  - Cookies 模式：表格 name / value / domain / path / expires / httpOnly / secure；Set-Cookie 原始行可复制。
+  - Timing 模式：条形图 + 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
+- 空白：请求未发送时显示 EmptyState（玻璃 orb + “Send a request to see the response” + `⌘↵` 提示）。
+- 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。
+- 错误/取消：错误卡片显示 kind + message + 重试按钮（调用 store.sendRequest(activeTabId)）；取消显示中性提示 + 重新发送。
+
+## 4. Body 展示
+
+- `bodyText`：
+  - content-type 为 JSON 或文本可 parse JSON → Pretty 用格式化 JSON（2 空格）+ 高亮；Raw 显示原文。
+  - 文本：plain `<pre>`（CodeArea 只读模式，行号可关闭）。
+  - XML/HTML：按文本显示（不做高亮，v1）。
+- `bodyBase64`：
+  - `image/*` → `<img src="data:...">`，棋盘格背景，最大宽高 100%，可点击打开？v1 只预览。
+  - `application/pdf` → 提示“Binary response” + Save 按钮（不做内嵌 PDF）。
+  - 其它 → 十六进制/大小提示 + Save。
+- `truncated: true` → 顶部黄色提示条 `Response truncated at 10 MB`。
+- 大文本：CodeArea 虚拟化不要求；限制高度与滚动。10MB 文本渲染可能卡顿，先用 `content-visibility` / 只渲染前 1MB？Rust 已截断；仍需注意。使用 `<pre>` 显示，避免逐行 React 节点爆炸（行号可仅对 ≤ 5000 行显示）。
+- 复制：复制当前显示文本（Pretty 后），toast；二进制无复制。
+- Save：`@tauri-apps/plugin-dialog` save dialog（默认文件名 `response-<status>-<timestamp>.json/.txt/.bin`），然后 `api.writeExportFile(path, content, isBase64)`。
+- Clear：清空当前响应状态（不删除历史）。
+
+## 5. Headers 与 Cookies
+
+- Headers 保留重复项；Details 栏每行 key（10px mono 三级）+ value（10.5px 二级，单行省略，title 完整）；hover 可复制单条（可选）。
+- 可切换 `Raw` 查看完整 headers 文本？v1 Details 足够；不额外做。
+- Cookies：解析 `headers` 中所有 `set-cookie`；字段解析容错；无 cookies 显示空状态。
+- Headers 数量 tab 不单独存在（常驻 Details），避免与原型不一致；Cookies 计数使用解析数量。
+
+## 6. Timing
+
+真实数据只有：
+- `headerTimeMs`（Waiting / 首字节前）
+- `timeMs - headerTimeMs`（Download）
+- 总耗时。
+不显示 DNS / TLS 分项（Rust 不提供）；UI 不得伪造。Timing tab 显示这两段条形图 + 总耗时；Details 栏显示简版。
+- 可显示 `finalUrl`（重定向后）与 `HTTP/2`。
+- `request` 时间线：发送开始 → headers → 完成。
+
+## 7. 交互与样式
+
+- 状态 pill、方法色、状态色使用 token；错误红 `--danger`。
+- Header/Details 字体与原型一致；深/浅主题适配。
+- 所有按钮 28×28 命中区；键盘可达；Copy/Save 有 toast。
+- resize split 时两侧内容不溢出；Details 在窗口 < 1200px 时可折叠为 tab 或隐藏（响应式：宽度 < 1000 时 Details 收起，Header 提供 `Details` 按钮）。v1 至少保证最小窗口 1080 下可用。
+- reduce motion：加载 spinner 仍可（低强度），骨架渐隐关闭。
+
+## 8. 验收
+
+- GET / POST / 4xx / 5xx / 网络错误 / 超时 / 取消 六种状态显示正确。
+- JSON pretty/raw、wrap、复制、另存、清空正确；另存的文件内容与显示一致。
+- 图片响应预览；10MB 截断提示。
+- Headers 重复项与 Cookies 解析正确；Timing 与总耗时一致（不伪造阶段）。
+- 切换标签时每个响应互不串台；发送中切换回来仍是 loading。
+- 最小窗口与深浅主题下布局正常；无控制台错误。

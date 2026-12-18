@@ -1,0 +1,591 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Ban,
+  Clock,
+  Copy,
+  Download,
+  PanelBottom,
+  PanelRight,
+  RotateCcw,
+  Timer,
+  Trash2,
+  WrapText,
+  X,
+} from 'lucide-react';
+import { save } from '@tauri-apps/plugin-dialog';
+import { api } from '../../api';
+import { useApp } from '../../store';
+import { findRequest } from '../../lib/tree';
+import {
+  contentTypeKind,
+  formatBytes,
+  formatDuration,
+  statusClass,
+  statusLabel,
+} from '../../lib/format';
+import { EmptyState, IconButton, Kbd, MethodBadge, Spinner } from '../ui';
+import { ResponseBody } from './ResponseBody';
+import { ResponseCookies } from './ResponseCookies';
+import { ResponseDetails } from './ResponseDetails';
+import { ResponseTiming } from './ResponseTiming';
+import {
+  collectResponseCookies,
+  copyToClipboard,
+  makeSaveFileName,
+  prettyBody,
+  saveExtensionFor,
+  timingSummary,
+  type SaveExtension,
+} from './responseUtils';
+
+type ResponseTab = 'body' | 'cookies' | 'timing';
+
+/** Keeps the send clock across tab switches (store drops startedAt on success). */
+const rememberedStarts = new Map<string, number>();
+
+export function ResponsePanel() {
+  const activeTabId = useApp((state) => state.activeTabId);
+  return <ResponseView key={activeTabId ?? '__no-tab__'} tabId={activeTabId} />;
+}
+
+function ResponseView({ tabId }: { tabId: string | null }) {
+  const responseState = useApp((state) =>
+    tabId ? state.responses[tabId] : undefined,
+  );
+  const data = useApp((state) => state.data);
+  const sending = useApp((state) =>
+    tabId ? state.sending[tabId] === true : false,
+  );
+  const sendRequest = useApp((state) => state.sendRequest);
+  const cancelRequest = useApp((state) => state.cancelRequest);
+  const clearResponse = useApp((state) => state.clearResponse);
+  const toast = useApp((state) => state.toast);
+
+  const request = data ? findRequest(data.tree, tabId) : null;
+  const status = responseState?.status ?? 'idle';
+  const response = responseState?.response ?? null;
+  const loading = status === 'loading';
+  const startedAtFromState = responseState?.startedAt;
+  const startedAt =
+    startedAtFromState ?? (tabId ? rememberedStarts.get(tabId) : undefined);
+
+  const [tab, setTab] = useState<ResponseTab>('body');
+  const [pretty, setPretty] = useState(true);
+  const [wrap, setWrap] = useState(false);
+  const [windowNarrow, setWindowNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
+  );
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1100px)');
+    const update = () => setWindowNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!loading) return;
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 100);
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    if (loading) {
+      setTab('body');
+      setDetailsOpen(false);
+    }
+  }, [loading]);
+
+  useEffect(() => {
+    if (tabId && loading && typeof startedAtFromState === 'number') {
+      rememberedStarts.set(tabId, startedAtFromState);
+    }
+  }, [tabId, loading, startedAtFromState]);
+
+  const bodyText = response?.bodyText ?? null;
+  const hasTextBody = bodyText !== null && bodyText.length > 0;
+  const hasBinaryBody = Boolean(response?.bodyBase64);
+  const kind = contentTypeKind(response?.contentType ?? null);
+
+  const parsed = useMemo(() => prettyBody(bodyText), [bodyText]);
+  const jsonEligible =
+    hasTextBody && (kind === 'json' || parsed?.ok === true);
+  const prettyUsable = jsonEligible && parsed?.ok === true;
+  const effectivePretty = pretty && prettyUsable;
+  const displayText = hasTextBody
+    ? effectivePretty && parsed?.ok
+      ? parsed.text
+      : bodyText
+    : null;
+
+  const cookies = useMemo(() => collectResponseCookies(response), [response]);
+  const cookiesRaw = cookies.map((cookie) => cookie.raw).join('\n');
+  const elapsed = loading
+    ? Math.max(0, clock - (startedAtFromState ?? clock))
+    : 0;
+
+  let copyPayload: string | null = null;
+  let copyLabel = 'Copy response body';
+  let copyMessage = 'Response body copied';
+  if (tab === 'body') {
+    copyPayload = displayText;
+  } else if (tab === 'cookies') {
+    copyLabel = 'Copy cookies';
+    copyMessage = 'Cookies copied';
+    copyPayload = cookiesRaw || null;
+  } else if (tab === 'timing' && response) {
+    copyLabel = 'Copy timing';
+    copyMessage = 'Timing copied';
+    copyPayload = timingSummary(response);
+  }
+
+  const canSave =
+    tab === 'body' && Boolean(response) && (displayText !== null || hasBinaryBody);
+  const saveExtension: SaveExtension = saveExtensionFor(response, jsonEligible);
+  const filterName =
+    saveExtension === 'json'
+      ? 'JSON'
+      : saveExtension === 'txt'
+        ? 'Text'
+        : 'Binary';
+
+  const copyValue = async (text: string, message: string) => {
+    try {
+      await copyToClipboard(text);
+      toast('success', message);
+    } catch (error) {
+      toast('error', `Could not copy: ${String(error)}`);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!response || !canSave) return;
+    const isBase64 = displayText === null && hasBinaryBody;
+    const contents = isBase64 ? (response.bodyBase64 ?? '') : (displayText ?? '');
+    try {
+      const path = await save({
+        defaultPath: makeSaveFileName(response.status, saveExtension),
+        filters: [{ name: filterName, extensions: [saveExtension] }],
+      });
+      if (!path) return;
+      await api.writeExportFile(path, contents, isBase64);
+      toast('success', 'Response saved');
+    } catch (error) {
+      toast('error', `Could not save response: ${String(error)}`);
+    }
+  };
+
+  const handleRetry = () => {
+    if (tabId) void sendRequest(tabId);
+  };
+
+  const handleCancel = () => {
+    if (tabId) cancelRequest(tabId);
+  };
+
+  const handleClear = () => {
+    if (!tabId) return;
+    rememberedStarts.delete(tabId);
+    clearResponse(tabId);
+    setTab('body');
+  };
+
+  if (!responseState || status === 'idle') {
+    return (
+      <section className="response-panel content-card">
+        <EmptyState
+          icon={<PanelBottom size={22} />}
+          title={request ? 'Send a request to see the response' : 'No request selected'}
+          description={
+            request
+              ? 'Response status, body, headers, and timing will appear here.'
+              : 'Open or create a request to see its response here.'
+          }
+          action={
+            request ? (
+              <div className="response-idle-action">
+                <div className="response-idle-target">
+                  <MethodBadge method={request.method} size="xs" />
+                  <span title={request.url || undefined}>
+                    {request.url || 'No URL yet'}
+                  </span>
+                </div>
+                <div className="response-idle-hint">
+                  <span>Press</span>
+                  <Kbd>⌘</Kbd>
+                  <Kbd>↵</Kbd>
+                  <span>to send</span>
+                </div>
+              </div>
+            ) : undefined
+          }
+        />
+      </section>
+    );
+  }
+
+  const tone = loading
+    ? 'info'
+    : status === 'error'
+      ? 'danger'
+      : status === 'cancelled'
+        ? 'neutral'
+        : response
+          ? statusClass(response.status)
+          : 'neutral';
+  const label = loading
+    ? 'Sending…'
+    : status === 'error'
+      ? 'Error'
+      : status === 'cancelled'
+        ? 'Cancelled'
+        : response
+          ? statusLabel(response.status, response.statusText)
+          : 'Idle';
+  const errorKind =
+    response?.error?.kind === 'timeout'
+      ? 'Timeout'
+      : response?.error?.kind === 'invalid'
+        ? 'Invalid request'
+        : 'Network error';
+  const errorTitle =
+    response?.error?.kind === 'timeout'
+      ? 'Request timed out'
+      : response?.error?.kind === 'invalid'
+        ? 'Invalid request'
+        : 'Request failed';
+  const detailsVisible = !windowNarrow || detailsOpen;
+
+  return (
+    <section className="response-panel content-card">
+      <header className="response-head">
+        <span
+          className={`response-status ${tone}`}
+          role="status"
+          aria-live="polite"
+          title={label}
+        >
+          {loading ? (
+            <Spinner size={11} />
+          ) : (
+            <span className="response-status-dot" aria-hidden="true" />
+          )}
+          <span className="response-status-label">{label}</span>
+        </span>
+
+        {loading ? (
+          <span className="response-meta" title="Elapsed time">
+            <Clock size={11} aria-hidden="true" />
+            <b>{formatDuration(elapsed)}</b>
+          </span>
+        ) : response ? (
+          <>
+            {status === 'success' || response.timeMs > 0 ? (
+              <span className="response-meta" title={`${response.timeMs} ms`}>
+                <Clock size={11} aria-hidden="true" />
+                <b>{formatDuration(response.timeMs)}</b>
+              </span>
+            ) : null}
+            {status === 'success' ? (
+              <span className="response-meta" title={`${response.size} bytes`}>
+                {formatBytes(response.size)}
+              </span>
+            ) : null}
+            {status === 'success' && response.httpVersion ? (
+              <span
+                className="response-meta response-meta-http"
+                title="HTTP version"
+              >
+                {response.httpVersion}
+              </span>
+            ) : null}
+          </>
+        ) : null}
+
+        <div className="response-head-right">
+          {loading ? (
+            <button
+              type="button"
+              className="btn btn-ghost response-cancel"
+              onClick={handleCancel}
+              disabled={!sending}
+            >
+              <X size={13} aria-hidden="true" />
+              Cancel
+            </button>
+          ) : (
+            <>
+              {tab === 'body' && jsonEligible ? (
+                <>
+                  <div
+                    className="segmented response-format"
+                    role="group"
+                    aria-label="Response body formatting"
+                  >
+                    <button
+                      type="button"
+                      className={effectivePretty ? 'on' : ''}
+                      aria-pressed={effectivePretty}
+                      disabled={!prettyUsable}
+                      title={
+                        prettyUsable
+                          ? 'Pretty print JSON'
+                          : 'Response cannot be pretty printed'
+                      }
+                      onClick={() => setPretty(true)}
+                    >
+                      Pretty
+                    </button>
+                    <button
+                      type="button"
+                      className={!effectivePretty ? 'on' : ''}
+                      aria-pressed={!effectivePretty}
+                      onClick={() => setPretty(false)}
+                    >
+                      Raw
+                    </button>
+                  </div>
+                  <div className="divider-v" aria-hidden="true" />
+                </>
+              ) : null}
+              {status === 'success' && response && tab === 'body' && windowNarrow ? (
+                <IconButton
+                  label={
+                    detailsVisible
+                      ? 'Hide response details'
+                      : 'Show response details'
+                  }
+                  icon={<PanelRight size={14} />}
+                  active={detailsVisible}
+                  aria-expanded={detailsVisible}
+                  onClick={() => setDetailsOpen((value) => !value)}
+                />
+              ) : null}
+              <IconButton
+                label={copyLabel}
+                icon={<Copy size={14} />}
+                disabled={copyPayload === null}
+                onClick={() => void copyValue(copyPayload ?? '', copyMessage)}
+              />
+              <IconButton
+                label="Save response"
+                icon={<Download size={14} />}
+                disabled={!canSave}
+                onClick={() => void handleSave()}
+              />
+              <IconButton
+                label="Clear response"
+                icon={<Trash2 size={14} />}
+                danger
+                onClick={handleClear}
+              />
+            </>
+          )}
+        </div>
+      </header>
+
+      {loading ? (
+        <ResponseLoading elapsed={elapsed} />
+      ) : status === 'error' ? (
+        <ResponseState
+          tone="danger"
+          icon={
+            response?.error?.kind === 'timeout' ? (
+              <Timer size={24} aria-hidden="true" />
+            ) : (
+              <AlertTriangle size={24} aria-hidden="true" />
+            )
+          }
+          kind={errorKind}
+          title={errorTitle}
+          message={
+            response?.error?.message || 'The request could not be completed.'
+          }
+          onRetry={handleRetry}
+        />
+      ) : status === 'cancelled' ? (
+        <ResponseState
+          tone="neutral"
+          icon={<Ban size={24} aria-hidden="true" />}
+          kind="Cancelled"
+          title="Request cancelled"
+          message={
+            response?.error?.message ||
+            'The request was cancelled before a response arrived.'
+          }
+          onRetry={handleRetry}
+        />
+      ) : status === 'success' && response ? (
+        <>
+          <div className="response-tabs">
+            <div
+              className="response-tablist"
+              role="tablist"
+              aria-label="Response sections"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-body"
+                aria-selected={tab === 'body'}
+                aria-controls="response-panel-body"
+                className={`response-tab ${tab === 'body' ? 'on' : ''}`}
+                onClick={() => setTab('body')}
+              >
+                Body
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-cookies"
+                aria-selected={tab === 'cookies'}
+                aria-controls="response-panel-cookies"
+                className={`response-tab ${tab === 'cookies' ? 'on' : ''}`}
+                onClick={() => setTab('cookies')}
+              >
+                Cookies
+                <span className="response-tab-count">{cookies.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-timing"
+                aria-selected={tab === 'timing'}
+                aria-controls="response-panel-timing"
+                className={`response-tab ${tab === 'timing' ? 'on' : ''}`}
+                onClick={() => setTab('timing')}
+              >
+                Timing
+              </button>
+            </div>
+            <div className="response-tabs-right">
+              {tab === 'body' && hasTextBody ? (
+                <IconButton
+                  size="sm"
+                  label={wrap ? 'Disable word wrap' : 'Enable word wrap'}
+                  icon={<WrapText size={13} />}
+                  active={wrap}
+                  aria-pressed={wrap}
+                  onClick={() => setWrap((value) => !value)}
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className="response-body"
+            role="tabpanel"
+            id={`response-panel-${tab}`}
+            aria-labelledby={`response-tab-${tab}`}
+          >
+            {tab === 'body' ? (
+              <>
+                <ResponseBody
+                  response={response}
+                  displayText={displayText}
+                  jsonLanguage={jsonEligible}
+                  wrap={wrap}
+                  onSave={() => void handleSave()}
+                />
+                {detailsVisible ? (
+                  <>
+                    {windowNarrow ? (
+                      <button
+                        type="button"
+                        className="response-details-scrim"
+                        aria-label="Close response details"
+                        onClick={() => setDetailsOpen(false)}
+                      />
+                    ) : null}
+                    <ResponseDetails
+                      response={response}
+                      overlay={windowNarrow}
+                      startedAt={startedAt}
+                      onCopyHeader={(key, value) =>
+                        void copyValue(`${key}: ${value}`, 'Header copied')
+                      }
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+
+            {tab === 'cookies' ? (
+              <ResponseCookies
+                cookies={cookies}
+                onCopy={(cookie) => void copyValue(cookie.raw, 'Cookie copied')}
+              />
+            ) : null}
+
+            {tab === 'timing' ? (
+              <ResponseTiming response={response} startedAt={startedAt} />
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          compact
+          icon={<PanelBottom size={20} />}
+          title="No response"
+          description="Send the request again to get a response."
+        />
+      )}
+    </section>
+  );
+}
+
+function ResponseLoading({ elapsed }: { elapsed: number }) {
+  const widths = ['62%', '88%', '71%', '46%', '83%', '58%', '35%', '69%'];
+  return (
+    <div className="response-loading">
+      <div className="response-loading-head">
+        <Spinner size={16} />
+        <span role="status">Sending request…</span>
+        <span className="response-loading-elapsed" aria-hidden="true">
+          {formatDuration(elapsed)}
+        </span>
+      </div>
+      <div className="response-skeleton" aria-hidden="true">
+        {widths.map((width, index) => (
+          <span key={index} style={{ width }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ResponseState({
+  tone,
+  icon,
+  kind,
+  title,
+  message,
+  onRetry,
+}: {
+  tone: 'danger' | 'neutral';
+  icon: ReactNode;
+  kind: string;
+  title: string;
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="response-state">
+      <div className={`response-state-orb ${tone}`}>{icon}</div>
+      <span className={`response-state-kind ${tone}`}>{kind}</span>
+      <h3>{title}</h3>
+      <p className="response-state-message selectable">{message}</p>
+      <div className="response-state-actions">
+        <button type="button" className="btn btn-primary" onClick={onRetry}>
+          <RotateCcw size={13} aria-hidden="true" />
+          Retry
+        </button>
+      </div>
+    </div>
+  );
+}

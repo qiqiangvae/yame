@@ -1,0 +1,120 @@
+# 模块 06 · 多标签与请求构建器
+
+**Owner**：前端子 agent F
+**文件**：`src/components/request/*`、`src/styles/request.css`
+**冻结**：store / types / api / ui primitives（含 CodeArea、EditableTable、Dropdown、Modal）
+
+## 1. 职责
+
+- 多标签条：显示、切换、关闭、拖拽重排、新建。
+- 请求面板：名称、方法、URL、发送/取消、Params、Headers、Body、Auth、Docs。
+- 自动保存、脏状态、环境变量高亮、缺变量警告、请求校验。
+- 不实现响应面板、侧栏、设置。
+
+## 2. TabBar
+
+- 高度 52px；标签 34px 高，圆角 11，最多显示 220px（名称省略）。
+- 内容：方法徽标（8px mono）、名称、未保存点、关闭 ×（hover / active 显示）。
+- Active：玻璃高光 + 1px 描边 + 阴影。点击切换；中键关闭。
+- 拖拽重排：使用 Motion `Reorder.Group` 或 HTML5 drag；更新 store 标签顺序并持久化。
+- `+`：新建请求到 `lastCollectionId`（若空则第一个 collection；若没有 collection 先创建一个 `My Collection`），打开新标签并聚焦名称。
+- 右侧：`⌘K Quick open` chip（调用 store.openPalette）——由本模块渲染也可，样式与原型一致。
+- 标签过多时横向滚动，滚轮可横向滚动；不要挤压主区。
+- 关闭 active 标签后激活右邻，否则左邻；没有标签显示 EmptyState。
+
+## 3. 请求面板
+
+### 3.1 头部
+
+- 左侧：可编辑请求名（input，无边框，hover 显示底色）14px semibold；右侧面包屑 `Collection / Folder`（11px 三级文本）。
+- 右：保存状态（`Saved just now` / `Saving…` / `Unsaved` + 云/勾图标）、`···` 菜单（Duplicate? v1 不做；Delete request；Reveal? 无）。
+- 头部下方：URL 行。
+
+### 3.2 URL 行
+
+- Method 自定义下拉：GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS；触发器含状态色圆点 + mono 字重；菜单高度 34/项，键盘 ↑↓ Enter。
+- URL 输入：mono 12.5；`{{var}}` 以紫色背景高亮（覆盖层或 contenteditable；推荐用透明 textarea + 高亮层，需正确对齐、支持选中与光标）。
+  - 若引用的变量不存在或 disabled：下方/内联显示警告 `Unknown variable "x"`，不阻止发送。
+  - Enter 发送（非输入法组合中）。
+- 保存按钮（Cmd+S 也触发立即保存）与 Send 按钮：
+  - Send 渐变（accent1→accent2），文字深色，含纸飞机图标。
+  - loading 态：按钮变为 `Cancel`（红色调或描边）、内嵌 spinner；再次点击调用 cancel。
+  - 禁用条件：URL 为空（仍允许点击但 toast 提示）；发送中禁用重复发送。
+- 未保存状态：输入后 600ms 自动保存；显示 `Saving…` → `Saved`；失败 toast + 保持 dirty。
+
+### 3.3 子标签
+
+Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if auth.type!=none) / Docs。
+- 计数只计 enabled 且 key 非空。
+- 下划线使用共享指示器（Motion layoutId）。
+- 右侧按上下文显示：
+  - Params：`Add param` 按钮。
+  - Headers：`Add header`；`Bulk edit`? v1 不做。
+  - Body：类型 Segmented/Dropdown + `Format`（JSON 格式化）。
+  - Auth：类型选择。
+- 内容区高度自适应；请求面板整体高度由主控 split 控制（最小 260px）。
+
+### 3.4 EditableTable（共享组件使用）
+
+- 每行：启用 checkbox（自定义 14px）、key input、value input、行删除（hover）。
+- 末尾自动追加空行：输入后自动新增下一空行并聚焦？简化：底部 `+ Add` 按钮。自动空行可提升体验，实现为“最后一行始终空，输入时创建新行”需要谨慎；v1 使用底部 Add。
+- 支持 Tab 在单元格间移动、Enter 新增一行。
+- key/value 均为 mono 11.5；placeholder 分别 `Key` / `Value`。
+- 空状态：一行提示 “No params yet. Add one below.”（不阻止 Add）。
+
+### 3.5 Body
+
+- 类型：None / JSON / Text / XML / Form URL-encoded / Form Data / Binary。
+  - None：空状态文案。
+  - JSON/Text/XML：`CodeArea`（共享）with line numbers, syntax highlight (JSON only), wrap toggle, format button. JSON 非法时显示黄色警告条，不阻止发送。
+  - URL-encoded：EditableTable（key/value），Content-Type 由 wire builder 设置。
+  - Form Data：表格，每行可切换 text/file；file 行显示 Choose File 按钮（`@tauri-apps/plugin-dialog` open），显示文件名；调用 `send` 时 Rust 读取 path。
+  - Binary：Choose File 按钮 + 文件名 + 清除；无文件时禁用发送并提示。
+- 代码区滚动与行号同步；Tab 键插入两个空格（不逃逸焦点）。
+- Format：JSON 解析成功后 2 空格美化；失败 toast。
+
+### 3.6 Auth
+
+- 类型：None / Bearer / Basic / API Key。
+- Bearer：Token 密码输入 + 显示/隐藏。
+- Basic：Username / Password（密码可显示）。
+- API Key：Key / Value / Add to（Header/Query 下拉）。
+- 右侧简短说明文本（实际注入位置）。
+- 所有字段纳入自动保存。
+
+### 3.7 Docs（可选，v1 保留）
+
+- 纯文本 textarea，说明该请求。不做 Markdown 渲染。
+
+## 4. 环境解析与发送
+
+- 发送时调用 `buildWireRequest(request, env, config.request)`（`src/lib/wire.ts`，冻结）：
+  - 替换 URL / params / headers / body.raw / auth 字段中的 `{{var}}`。
+  - enabled params 合并进 URL。
+  - auth 注入。
+  - 未解析变量保留原文。
+- 调用 `store.sendRequest(request.id)`；store 负责 IPC、响应、历史、toast。
+- 请求记录在历史中的 URL 使用解析后的最终 URL。
+
+## 5. 交互细节
+
+- ⌘↵ 发送当前标签；⌘S 立即保存；⌘W 关闭当前标签；⌘T 新建。
+- 切换标签保留未保存输入与响应/加载状态（store 按 requestId 保存）。
+- 请求编辑不会因为切换工作空间丢失：store 在切换前 flush。
+- 删除当前请求由侧栏触发时，标签自动关闭。
+- 显示 `Ln/Col` 上报给状态栏（可选；通过 store.setCursor 或省略）。
+
+## 6. 空状态
+
+- 无标签：居中玻璃卡片，图标 + “Open a request or press ⌘T” + 新建按钮。
+- URL 未填：请求面板正常显示，Send 点击 toast “Enter a URL to send”.
+
+## 7. 验收
+
+- 打开 5 个请求标签，切换/关闭/重排/重启恢复正确。
+- 修改 URL/headers/body/auth 后 600ms 自动落盘，重启保留。
+- 各 body 类型发送结果正确（配合模块 02）。
+- 环境切换后 URL 解析即时更新；缺失变量有明确提示。
+- 发送中切换标签不中断，回来仍显示 loading / cancel。
+- 深/浅主题、5 套 accent 下可读且布局稳定。
+- 键盘操作、焦点环、aria-label 完整。

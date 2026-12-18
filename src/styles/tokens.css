@@ -1,0 +1,153 @@
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui,
+    sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+
+  --radius-xl: 22px;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --radius-xs: 6px;
+
+  --text: #f5f5fb;
+  --text-2: rgba(238, 238, 250, 0.74);
+  --text-3: rgba(238, 238, 250, 0.52);
+  --text-4: rgba(238, 238, 250, 0.36);
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --line-faint: rgba(255, 255, 255, 0.045);
+
+  --accent-1: #8b7bff;
+  --accent-2: #5fd8ff;
+  --accent-soft: rgba(139, 123, 255, 0.16);
+  --accent-faint: rgba(139, 123, 255, 0.09);
+  --accent-glow: rgba(139, 123, 255, 0.35);
+  --accent-2-soft: rgba(95, 216, 255, 0.14);
+  --accent-contrast: #0a0a14;
+
+  --glass-blur: 31px;
+  --glass-blur-soft: 20px;
+  --glass-sat: 1.44;
+  --glass-bg: rgba(20, 20, 35, 0.57);
+  --glass-bg-strong: rgba(26, 26, 46, 0.72);
+  --glass-highlight: rgba(255, 255, 255, 0.12);
+  --card-bg-top: rgba(25, 25, 43, 0.72);
+  --card-bg-bottom: rgba(11, 11, 21, 0.77);
+  --field-bg: rgba(3, 3, 10, 0.3);
+  --field-bg-strong: rgba(3, 3, 10, 0.45);
+
+  --success: #7ee7a8;
+  --success-bg: rgba(80, 230, 150, 0.11);
+  --success-line: rgba(80, 230, 150, 0.2);
+  --danger: #ff8fa3;
+  --danger-bg: rgba(255, 105, 125, 0.12);
+  --danger-line: rgba(255, 105, 125, 0.24);
+  --warning: #ffd47e;
+  --warning-bg: rgba(255, 200, 80, 0.12);
+  --info: #7fe6ff;
+  --info-bg: rgba(56, 217, 255, 0.11);
+
+  --method-get: #7fe6ff;
+  --method-post: #8ef0b0;
+  --method-put: #ffd47e;
+  --method-patch: #d7a8ff;
+  --method-delete: #ff9daa;
+  --method-other: #b7b7c8;
+  --method-get-bg: rgba(56, 217, 255, 0.11);
+  --method-post-bg: rgba(80, 230, 150, 0.12);
+  --method-put-bg: rgba(255, 200, 80, 0.12);
+  --method-patch-bg: rgba(190, 120, 255, 0.12);
+  --method-delete-bg: rgba(255, 105, 125, 0.12);
+  --method-other-bg: rgba(255, 255, 255, 0.06);
+
+  --syn-key: #a8b8ff;
+  --syn-str: #a8f0c8;
+  --syn-num: #ffd28f;
+  --syn-bool: #ffa8d4;
+  --syn-punc: #8686a3;
+  --syn-comment: rgba(238, 238, 250, 0.36);
+
+  --scroll-thumb: rgba(255, 255, 255, 0.14);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.24);
+  --selection: rgba(139, 123, 255, 0.36);
+  --shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.38);
+  --shadow-window: 0 60px 140px rgba(0, 0, 0, 0.68);
+  --backdrop-dim: rgba(4, 4, 10, 0.46);
+  --aurora-opacity: 0.6;
+
+  --sidebar-width: 286px;
+  --split: 0.46;
+  --traffic-space: 52px;
+}
+
+[data-theme='light'] {
+  --text: #14131e;
+  --text-2: rgba(20, 19, 29, 0.72);
+  --text-3: rgba(20, 19, 29, 0.54);
+  --text-4: rgba(20, 19, 29, 0.38);
+  --line: rgba(20, 18, 40, 0.1);
+  --line-strong: rgba(20, 18, 40, 0.16);
+  --line-faint: rgba(20, 18, 40, 0.055);
+
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --card-bg-top: rgba(255, 255, 255, 0.9);
+  --card-bg-bottom: rgba(255, 255, 255, 0.8);
+  --field-bg: rgba(255, 255, 255, 0.62);
+  --field-bg-strong: rgba(255, 255, 255, 0.8);
+
+  --success: #0c7f4e;
+  --success-bg: rgba(12, 150, 90, 0.11);
+  --success-line: rgba(12, 150, 90, 0.2);
+  --danger: #b02238;
+  --danger-bg: rgba(200, 40, 60, 0.1);
+  --danger-line: rgba(200, 40, 60, 0.22);
+  --warning: #9a6300;
+  --warning-bg: rgba(200, 140, 0, 0.12);
+  --info: #067b9c;
+  --info-bg: rgba(6, 140, 180, 0.1);
+
+  --method-get: #067b9c;
+  --method-post: #0c7f4e;
+  --method-put: #9a6300;
+  --method-patch: #7d3fc4;
+  --method-delete: #b02238;
+  --method-other: #5f5f72;
+  --method-get-bg: rgba(6, 140, 180, 0.1);
+  --method-post-bg: rgba(12, 150, 90, 0.11);
+  --method-put-bg: rgba(200, 140, 0, 0.12);
+  --method-patch-bg: rgba(140, 80, 210, 0.11);
+  --method-delete-bg: rgba(200, 40, 60, 0.1);
+  --method-other-bg: rgba(20, 20, 50, 0.05);
+
+  --syn-key: #5b47cf;
+  --syn-str: #0c7c58;
+  --syn-num: #a45f00;
+  --syn-bool: #b02a80;
+  --syn-punc: #7c7a94;
+  --syn-comment: rgba(20, 19, 29, 0.4);
+
+  --scroll-thumb: rgba(20, 20, 50, 0.16);
+  --scroll-thumb-hover: rgba(20, 20, 50, 0.28);
+  --selection: rgba(120, 95, 255, 0.22);
+  --shadow-panel: 0 24px 50px rgba(30, 30, 80, 0.13);
+  --shadow-window: 0 60px 140px rgba(30, 30, 80, 0.3);
+  --backdrop-dim: rgba(235, 235, 248, 0.46);
+  --aurora-opacity: 0.5;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line: rgba(255, 255, 255, 0.24);
+    --line-strong: rgba(255, 255, 255, 0.34);
+    --text-2: rgba(238, 238, 250, 0.86);
+    --text-3: rgba(238, 238, 250, 0.7);
+  }
+  [data-theme='light'] {
+    --line: rgba(20, 18, 40, 0.22);
+    --line-strong: rgba(20, 18, 40, 0.32);
+    --text-2: rgba(20, 19, 29, 0.84);
+    --text-3: rgba(20, 19, 29, 0.68);
+  }
+}

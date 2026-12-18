@@ -1,0 +1,574 @@
+{
+  "root": "/Users/qiqiang/.yame",
+  "config": {
+    "version": 1,
+    "activeWorkspaceId": "ws_playground",
+    "theme": {
+      "mode": "dark",
+      "accent": "aurora",
+      "glass": 72,
+      "aurora": true,
+      "motion": true
+    },
+    "request": {
+      "timeoutMs": 30000,
+      "followRedirects": true,
+      "maxRedirects": 10,
+      "verifyTls": true
+    },
+    "git": {
+      "autoCommit": true
+    },
+    "ui": {
+      "sidebarWidth": 286,
+      "split": 0.46,
+      "tabs": {
+        "ws_playground": {
+          "open": [
+            "req_create_customer",
+            "req_list_payments",
+            "req_health"
+          ],
+          "active": "req_create_customer"
+        }
+      },
+      "lastCollectionId": "col_acme"
+    }
+  },
+  "workspaces": [
+    {
+      "id": "ws_playground",
+      "name": "Playground",
+      "slug": "playground",
+      "createdAt": "2026-12-19T00:00:00Z",
+      "activeEnvironmentId": "env_default"
+    },
+    {
+      "id": "ws_sandbox",
+      "name": "Sandbox",
+      "slug": "sandbox",
+      "createdAt": "2026-12-18T20:00:00Z",
+      "activeEnvironmentId": "env_sandbox"
+    },
+    {
+      "id": "ws_prod",
+      "name": "Acme Prod",
+      "slug": "acme-prod",
+      "createdAt": "2026-12-17T09:00:00Z",
+      "activeEnvironmentId": "env_prod"
+    }
+  ],
+  "activeWorkspace": {
+    "workspace": {
+      "id": "ws_playground",
+      "name": "Playground",
+      "slug": "playground",
+      "createdAt": "2026-12-19T00:00:00Z",
+      "activeEnvironmentId": "env_default"
+    },
+    "tree": [
+      {
+        "type": "collection",
+        "id": "col_acme",
+        "name": "Acme Pay API",
+        "description": "Payments, customers and webhooks",
+        "order": 1,
+        "relPath": "collections/acme-pay",
+        "children": [
+          {
+            "type": "folder",
+            "id": "dir_customers",
+            "name": "Customers",
+            "order": 1,
+            "relPath": "collections/acme-pay/customers",
+            "children": [
+              {
+                "type": "request",
+                "id": "req_create_customer",
+                "name": "Create customer",
+                "method": "POST",
+                "url": "{{baseUrl}}/v1/customers",
+                "params": [],
+                "headers": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  }
+                ],
+                "body": {
+                  "type": "json",
+                  "raw": "{\n  \"email\": \"ada@example.com\",\n  \"name\": \"Ada Lovelace\",\n  \"metadata\": {\n    \"plan\": \"pro\",\n    \"seats\": 12\n  }\n}\n",
+                  "form": [],
+                  "filePath": null,
+                  "fileName": null
+                },
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{token}}",
+                  "username": "",
+                  "password": "",
+                  "key": "",
+                  "value": "",
+                  "addTo": "header"
+                },
+                "docs": "Creates a customer in Acme Pay.",
+                "order": 1,
+                "createdAt": "2026-12-19T00:00:00Z",
+                "updatedAt": "2026-12-19T00:18:00Z",
+                "relPath": "collections/acme-pay/customers/create-customer.req.yaml"
+              },
+              {
+                "type": "request",
+                "id": "req_list_customers",
+                "name": "List customers",
+                "method": "GET",
+                "url": "{{baseUrl}}/v1/customers",
+                "params": [
+                  {
+                    "key": "limit",
+                    "value": "20",
+                    "enabled": false,
+                    "description": null
+                  }
+                ],
+                "headers": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  }
+                ],
+                "body": {
+                  "type": "none",
+                  "raw": "",
+                  "form": [],
+                  "filePath": null,
+                  "fileName": null
+                },
+                "auth": {
+                  "type": "none",
+                  "token": "",
+                  "username": "",
+                  "password": "",
+                  "key": "",
+                  "value": "",
+                  "addTo": "header"
+                },
+                "docs": "",
+                "order": 2,
+                "createdAt": "2026-12-19T00:00:00Z",
+                "updatedAt": "2026-12-19T00:17:00Z",
+                "relPath": "collections/acme-pay/customers/list-customers.req.yaml"
+              },
+              {
+                "type": "request",
+                "id": "req_retrieve_customer",
+                "name": "Retrieve customer",
+                "method": "GET",
+                "url": "{{baseUrl}}/v1/customers/cus_N9x2kP",
+                "params": [],
+                "headers": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  }
+                ],
+                "body": {
+                  "type": "none",
+                  "raw": "",
+                  "form": [],
+                  "filePath": null,
+                  "fileName": null
+                },
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{token}}",
+                  "username": "",
+                  "password": "",
+                  "key": "",
+                  "value": "",
+                  "addTo": "header"
+                },
+                "docs": "",
+                "order": 3,
+                "createdAt": "2026-12-19T00:00:00Z",
+                "updatedAt": "2026-12-19T00:00:00Z",
+                "relPath": "collections/acme-pay/customers/retrieve-customer.req.yaml"
+              }
+            ]
+          },
+          {
+            "type": "folder",
+            "id": "dir_payments",
+            "name": "Payments",
+            "order": 2,
+            "relPath": "collections/acme-pay/payments",
+            "children": [
+              {
+                "type": "request",
+                "id": "req_list_payments",
+                "name": "List payments",
+                "method": "GET",
+                "url": "{{baseUrl}}/v1/payments",
+                "params": [],
+                "headers": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  }
+                ],
+                "body": {
+                  "type": "none",
+                  "raw": "",
+                  "form": [],
+                  "filePath": null,
+                  "fileName": null
+                },
+                "auth": {
+                  "type": "bearer",
+                  "token": "{{token}}",
+                  "username": "",
+                  "password": "",
+                  "key": "",
+                  "value": "",
+                  "addTo": "header"
+                },
+                "docs": "",
+                "order": 1,
+                "createdAt": "2026-12-19T00:00:00Z",
+                "updatedAt": "2026-12-19T00:15:00Z",
+                "relPath": "collections/acme-pay/payments/list-payments.req.yaml"
+              }
+            ]
+          },
+          {
+            "type": "folder",
+            "id": "dir_webhooks",
+            "name": "Webhooks",
+            "order": 3,
+            "relPath": "collections/acme-pay/webhooks",
+            "children": [
+              {
+                "type": "request",
+                "id": "req_webhook_delivery",
+                "name": "Webhook delivery",
+                "method": "POST",
+                "url": "{{baseUrl}}/v1/health",
+                "params": [],
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true,
+                    "description": null
+                  }
+                ],
+                "body": {
+                  "type": "json",
+                  "raw": "{\n  \"event\": \"customer.created\",\n  \"id\": \"evt_4f9a2c\"\n}\n",
+                  "form": [],
+                  "filePath": null,
+                  "fileName": null
+                },
+                "auth": {
+                  "type": "none",
+                  "token": "",
+                  "username": "",
+                  "password": "",
+                  "key": "",
+                  "value": "",
+                  "addTo": "header"
+                },
+                "docs": "",
+                "order": 1,
+                "createdAt": "2026-12-19T00:00:00Z",
+                "updatedAt": "2026-12-19T00:00:00Z",
+                "relPath": "collections/acme-pay/webhooks/deliver-webhook.req.yaml"
+              }
+            ]
+          },
+          {
+            "type": "request",
+            "id": "req_health",
+            "name": "Health check",
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/health",
+            "params": [],
+            "headers": [],
+            "body": {
+              "type": "none",
+              "raw": "",
+              "form": [],
+              "filePath": null,
+              "fileName": null
+            },
+            "auth": {
+              "type": "none",
+              "token": "",
+              "username": "",
+              "password": "",
+              "key": "",
+              "value": "",
+              "addTo": "header"
+            },
+            "docs": "",
+            "order": 4,
+            "createdAt": "2026-12-19T00:00:00Z",
+            "updatedAt": "2026-12-19T00:11:00Z",
+            "relPath": "collections/acme-pay/health-check.req.yaml"
+          }
+        ]
+      },
+      {
+        "type": "collection",
+        "id": "col_internal",
+        "name": "Internal tooling",
+        "description": "Feature flags and maintenance",
+        "order": 2,
+        "relPath": "collections/internal-tools",
+        "children": [
+          {
+            "type": "request",
+            "id": "req_feature_flags",
+            "name": "Feature flags",
+            "method": "GET",
+            "url": "{{baseUrl}}/v1/health?verbose=1",
+            "params": [],
+            "headers": [],
+            "body": {
+              "type": "none",
+              "raw": "",
+              "form": [],
+              "filePath": null,
+              "fileName": null
+            },
+            "auth": {
+              "type": "none",
+              "token": "",
+              "username": "",
+              "password": "",
+              "key": "",
+              "value": "",
+              "addTo": "header"
+            },
+            "docs": "",
+            "order": 1,
+            "createdAt": "2026-12-19T00:00:00Z",
+            "updatedAt": "2026-12-19T00:00:00Z",
+            "relPath": "collections/internal-tools/feature-flags.req.yaml"
+          }
+        ]
+      }
+    ],
+    "environments": [
+      {
+        "id": "env_default",
+        "name": "Default",
+        "order": 1,
+        "variables": [
+          {
+            "key": "baseUrl",
+            "value": "http://127.0.0.1:8787",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "token",
+            "value": "dev-secret",
+            "enabled": true,
+            "secret": true
+          },
+          {
+            "key": "workspaceId",
+            "value": "ws_demo",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "timeout",
+            "value": "30000",
+            "enabled": true,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/default.yaml"
+      },
+      {
+        "id": "env_staging",
+        "name": "Staging",
+        "order": 2,
+        "variables": [
+          {
+            "key": "baseUrl",
+            "value": "https://staging.acme.test",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "token",
+            "value": "dev-secret",
+            "enabled": true,
+            "secret": true
+          },
+          {
+            "key": "workspaceId",
+            "value": "ws_staging",
+            "enabled": true,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/staging.yaml"
+      }
+    ],
+    "history": [
+      {
+        "id": "hist_demo_1",
+        "at": "2026-12-18T18:14:37.328Z",
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/v1/customers",
+        "status": 201,
+        "timeMs": 182,
+        "size": 206,
+        "requestId": "req_create_customer",
+        "requestName": "Create customer",
+        "error": null
+      },
+      {
+        "id": "hist_demo_2",
+        "at": "2026-12-18T18:11:02.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/customers",
+        "status": 200,
+        "timeMs": 96,
+        "size": 440,
+        "requestId": "req_list_customers",
+        "requestName": "List customers",
+        "error": null
+      },
+      {
+        "id": "hist_demo_3",
+        "at": "2026-12-18T18:02:22.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/payments",
+        "status": 200,
+        "timeMs": 121,
+        "size": 880,
+        "requestId": "req_list_payments",
+        "requestName": "List payments",
+        "error": null
+      },
+      {
+        "id": "hist_demo_4",
+        "at": "2026-12-18T17:49:22.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/health",
+        "status": 200,
+        "timeMs": 18,
+        "size": 96,
+        "requestId": "req_health",
+        "requestName": "Health check",
+        "error": null
+      },
+      {
+        "id": "hist_demo_5",
+        "at": "2026-12-18T17:15:22.328Z",
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/v1/customers",
+        "status": 201,
+        "timeMs": 205,
+        "size": 206,
+        "requestId": "req_create_customer",
+        "requestName": "Create customer",
+        "error": null
+      },
+      {
+        "id": "hist_demo_6",
+        "at": "2026-12-18T16:15:22.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/customers/cus_missing",
+        "status": 404,
+        "timeMs": 74,
+        "size": 58,
+        "requestId": "req_retrieve_customer",
+        "requestName": "Retrieve customer",
+        "error": "404 Not Found"
+      },
+      {
+        "id": "hist_demo_7",
+        "at": "2026-12-17T18:15:22.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/payments",
+        "status": 200,
+        "timeMs": 118,
+        "size": 880,
+        "requestId": "req_list_payments",
+        "requestName": "List payments",
+        "error": null
+      },
+      {
+        "id": "hist_demo_8",
+        "at": "2026-12-16T18:15:22.328Z",
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/v1/health",
+        "status": 200,
+        "timeMs": 21,
+        "size": 96,
+        "requestId": "req_health",
+        "requestName": "Health check",
+        "error": null
+      }
+    ],
+    "dataDir": "/Users/qiqiang/.yame/workspaces/playground"
+  },
+  "platform": "macos",
+  "gitAvailable": true,
+  "gitStatus": {
+    "available": true,
+    "initialized": true,
+    "branch": "main",
+    "changes": [],
+    "clean": true,
+    "ahead": 0,
+    "behind": 0,
+    "lastCommit": {
+      "hash": "a1b2c3d",
+      "subject": "yame: update request \"Create customer\"",
+      "author": "Yame",
+      "date": "2 minutes ago"
+    },
+    "error": null
+  },
+  "gitLog": [
+    {
+      "hash": "a1b2c3d",
+      "subject": "yame: update request \"Create customer\"",
+      "author": "Yame",
+      "date": "2 minutes ago"
+    },
+    {
+      "hash": "e4f5a6b",
+      "subject": "yame: add Acme Pay API collection",
+      "author": "Yame",
+      "date": "18 minutes ago"
+    },
+    {
+      "hash": "c7d8e9f",
+      "subject": "chore: initialize Yame workspace",
+      "author": "Yame",
+      "date": "1 hour ago"
+    }
+  ]
+}

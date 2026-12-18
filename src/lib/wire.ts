@@ -1,0 +1,207 @@
+import type {
+  AuthConfig,
+  Environment,
+  EnvironmentVariable,
+  FormField,
+  KeyValue,
+  RequestDefaults,
+  RequestNode,
+  SendRequestInput,
+  WireBodyInput,
+} from '../types';
+
+const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
+
+export function enabledVariables(env: Environment | null | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!env) return map;
+  for (const variable of env.variables) {
+    if (!variable.enabled || !variable.key) continue;
+    map.set(variable.key, variable.value);
+  }
+  return map;
+}
+
+export function interpolate(
+  text: string,
+  variables: Map<string, string>,
+  missing: Set<string>,
+): string {
+  if (!text) return text;
+  return text.replace(VAR_RE, (match, name: string) => {
+    if (variables.has(name)) return variables.get(name) ?? '';
+    missing.add(name);
+    return match;
+  });
+}
+
+export function missingVariables(text: string, env: Environment | null): string[] {
+  if (!text) return [];
+  const variables = enabledVariables(env);
+  const missing = new Set<string>();
+  for (const match of text.matchAll(VAR_RE)) {
+    if (!variables.has(match[1])) missing.add(match[1]);
+  }
+  return [...missing];
+}
+
+function normalizeUrl(raw: string): string {
+  const url = raw.trim();
+  if (!url) throw new Error('Enter a URL to send');
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) return url;
+  if (url.startsWith('{{')) return url;
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/i.test(url)) return `http://${url}`;
+  return `https://${url}`;
+}
+
+function appendQuery(url: string, entries: { key: string; value: string }[]): string {
+  if (!entries.length) return url;
+  const hashIndex = url.indexOf('#');
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : '';
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const sep = base.includes('?') ? (base.endsWith('?') || base.endsWith('&') ? '' : '&') : '?';
+  const query = entries
+    .map(({ key, value }) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  return `${base}${sep}${query}${hash}`;
+}
+
+function utf8ToBase64(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function resolveKeyValues(
+  list: KeyValue[],
+  variables: Map<string, string>,
+  missing: Set<string>,
+): KeyValue[] {
+  return list.map((item) => ({
+    ...item,
+    key: interpolate(item.key, variables, missing),
+    value: interpolate(item.value, variables, missing),
+  }));
+}
+
+function resolveForm(
+  list: FormField[],
+  variables: Map<string, string>,
+  missing: Set<string>,
+): FormField[] {
+  return list.map((item) => ({
+    ...item,
+    key: interpolate(item.key, variables, missing),
+    value: interpolate(item.value, variables, missing),
+  }));
+}
+
+function resolveAuth(
+  auth: AuthConfig,
+  variables: Map<string, string>,
+  missing: Set<string>,
+): AuthConfig {
+  return {
+    ...auth,
+    token: interpolate(auth.token, variables, missing),
+    username: interpolate(auth.username, variables, missing),
+    password: interpolate(auth.password, variables, missing),
+    key: interpolate(auth.key, variables, missing),
+    value: interpolate(auth.value, variables, missing),
+  };
+}
+
+export interface BuiltWireRequest {
+  input: SendRequestInput;
+  finalUrl: string;
+  missing: string[];
+}
+
+export function buildWireRequest(
+  request: RequestNode,
+  env: Environment | null,
+  defaults: RequestDefaults,
+): BuiltWireRequest {
+  const variables = enabledVariables(env);
+  const missing = new Set<string>();
+
+  const url = interpolate(normalizeUrl(request.url), variables, missing);
+  const params = resolveKeyValues(request.params, variables, missing).filter(
+    (p) => p.enabled && p.key,
+  );
+  const headers = resolveKeyValues(request.headers, variables, missing).filter(
+    (h) => h.enabled && h.key.trim(),
+  );
+  const auth = resolveAuth(request.auth, variables, missing);
+
+  let finalUrl = appendQuery(
+    url,
+    params.map(({ key, value }) => ({ key, value })),
+  );
+
+  if (auth.type === 'bearer' && auth.token) {
+    headers.push({ key: 'Authorization', value: `Bearer ${auth.token}`, enabled: true });
+  } else if (auth.type === 'basic') {
+    headers.push({
+      key: 'Authorization',
+      value: `Basic ${utf8ToBase64(`${auth.username}:${auth.password}`)}`,
+      enabled: true,
+    });
+  } else if (auth.type === 'apiKey' && auth.key) {
+    if (auth.addTo === 'query') {
+      finalUrl = appendQuery(finalUrl, [{ key: auth.key, value: auth.value }]);
+    } else {
+      headers.push({ key: auth.key, value: auth.value, enabled: true });
+    }
+  }
+
+  const raw = interpolate(request.body.raw ?? '', variables, missing);
+  const form = resolveForm(request.body.form ?? [], variables, missing);
+  const body: WireBodyInput = {
+    kind: request.body.type,
+    raw,
+    form,
+    filePath: request.body.filePath,
+    fileName: request.body.fileName,
+  };
+
+  if (!/^https?:\/\//i.test(finalUrl)) {
+    throw new Error(finalUrl.startsWith('{{')
+      ? 'The base URL contains an unresolved environment variable'
+      : 'Only http:// and https:// URLs are supported');
+  }
+
+  return {
+    input: {
+      requestId: crypto.randomUUID(),
+      method: request.method.toUpperCase(),
+      url: finalUrl,
+      headers,
+      body,
+      timeoutMs: defaults.timeoutMs,
+      followRedirects: defaults.followRedirects,
+      maxRedirects: defaults.maxRedirects,
+      verifyTls: defaults.verifyTls,
+    },
+    finalUrl,
+    missing: [...missing],
+  };
+}
+
+export function templateWithEnvironment(text: string, env: Environment | null): string {
+  const variables = enabledVariables(env);
+  const missing = new Set<string>();
+  return interpolate(text, variables, missing);
+}
+
+export function previewEnvironmentValue(
+  env: Environment | null,
+  name: string,
+): string | null {
+  if (!env) return null;
+  const variable: EnvironmentVariable | undefined = env.variables.find(
+    (item) => item.key === name && item.enabled,
+  );
+  return variable ? variable.value : null;
+}

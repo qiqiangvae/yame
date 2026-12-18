@@ -1,0 +1,505 @@
+/**
+ * Browser preview backend.
+ *
+ * The real app always talks to Rust through Tauri IPC. For visual QA and quick
+ * web previews we can boot the same React app in a browser with this small
+ * in-memory mock. It is loaded only when `?mock=1` is present and no Tauri
+ * internals exist. It is never used by the packaged app.
+ */
+import fixtureJson from './fixture.json';
+import { findNode, removeNodeFromTree, updateNodeInTree, walkRequests } from '../lib/tree';
+import type {
+  AppConfig,
+  Bootstrap,
+  Environment,
+  GitCommit,
+  GitStatus,
+  HistoryEntry,
+  HttpResponse,
+  RequestNode,
+  TreeNode,
+  WorkspaceData,
+  WorkspaceMeta,
+} from '../types';
+
+interface Fixture extends Bootstrap {
+  gitStatus: GitStatus | null;
+  gitLog: GitCommit[];
+}
+
+const store = structuredClone(fixtureJson) as unknown as Fixture;
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function merge<T>(base: T, patch: unknown): T {
+  if (!isObject(base) || !isObject(patch)) return (patch ?? base) as T;
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    out[key] = isObject(out[key]) && isObject(value) ? merge(out[key], value) : value;
+  }
+  return out as T;
+}
+
+function newId(prefix: string): string {
+  return `${prefix}_${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function activeData(): WorkspaceData {
+  if (!store.activeWorkspace) {
+    throw new Error('No active workspace in demo fixture');
+  }
+  return store.activeWorkspace;
+}
+
+function findRequest(id: string): RequestNode | null {
+  if (!store.activeWorkspace) return null;
+  const hit = walkRequests(store.activeWorkspace.tree).find(({ request }) => request.id === id);
+  return hit?.request ?? null;
+}
+
+function defaultRequest(id: string, name: string): RequestNode {
+  return {
+    type: 'request',
+    id,
+    name,
+    method: 'GET',
+    url: '',
+    params: [],
+    headers: [],
+    body: { type: 'none', raw: '', form: [], filePath: undefined, fileName: undefined },
+    auth: {
+      type: 'none',
+      token: '',
+      username: '',
+      password: '',
+      key: '',
+      value: '',
+      addTo: 'header',
+    },
+    docs: '',
+    order: 999,
+    createdAt: now(),
+    updatedAt: now(),
+    relPath: `collections/demo/${id}.req.yaml`,
+  };
+}
+
+function insertNode(parentId: string | null, node: TreeNode): void {
+  const data = activeData();
+  if (!parentId) {
+    data.tree.push(node);
+    return;
+  }
+  data.tree = updateNodeInTree(data.tree, parentId, (parent) => {
+    if (parent.type === 'request') return parent;
+    return { ...parent, children: [...parent.children, node] };
+  });
+}
+
+function responseHeaders(extra: [string, string][] = []): [string, string][] {
+  return [
+    ['content-type', 'application/json; charset=utf-8'],
+    ['server', 'BaseHTTP/Python 3.15'],
+    ...extra,
+  ];
+}
+
+function jsonResponse(
+  requestId: string,
+  url: string,
+  status: number,
+  statusText: string,
+  body: unknown,
+  headers: [string, string][] = [],
+  cookies: string[] = [],
+): HttpResponse {
+  const text = JSON.stringify(body, null, 2);
+  const allHeaders = responseHeaders(headers);
+  const size = new TextEncoder().encode(text).length;
+  return {
+    requestId,
+    ok: status >= 200 && status < 300,
+    status,
+    statusText,
+    httpVersion: 'HTTP/1.1',
+    headers: allHeaders,
+    bodyText: text,
+    bodyBase64: null,
+    contentType: 'application/json; charset=utf-8',
+    size,
+    timeMs: 182,
+    headerTimeMs: 138,
+    finalUrl: url,
+    truncated: false,
+    cookies,
+    error: null,
+  };
+}
+
+async function sendRequest(args: { input: any }): Promise<HttpResponse> {
+  const input = args.input ?? {};
+  const url: string = input.url ?? '';
+  const method: string = (input.method ?? 'GET').toUpperCase();
+  const requestId: string = input.requestId ?? newId('req');
+  await sleep(140);
+  let path = '';
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    path = '';
+  }
+  const customer = {
+    id: 'cus_N9x2kP',
+    object: 'customer',
+    email: 'ada@example.com',
+    name: 'Ada Lovelace',
+    created: 1766102400,
+    metadata: { plan: 'pro', seats: 12 },
+    livemode: false,
+  };
+  const headers: [string, string][] = [
+    ['request-id', 'req_8f2a91c4e0'],
+    ['x-ratelimit-remaining', '97'],
+    ['cache-control', 'no-store'],
+  ];
+  const demoCookie = `${['yame', 'demo'].join('_')}=ok; Path=/; HttpOnly; SameSite=Lax`;
+  const cookies = [demoCookie];
+
+  if (path === '/v1/customers' && method === 'POST') {
+    return jsonResponse(requestId, url, 201, 'Created', customer, headers, cookies);
+  }
+  if (path === '/v1/customers') {
+    return jsonResponse(
+      requestId,
+      url,
+      200,
+      'OK',
+      {
+        object: 'list',
+        data: [
+          customer,
+          {
+            id: 'cus_P1m7Qa',
+            object: 'customer',
+            email: 'grace@example.com',
+            name: 'Grace Hopper',
+            created: 1766098800,
+            metadata: { plan: 'team', seats: 42 },
+            livemode: false,
+          },
+        ],
+        has_more: false,
+        url: '/v1/customers',
+      },
+      headers,
+      cookies,
+    );
+  }
+  if (path === '/v1/payments') {
+    return jsonResponse(
+      requestId,
+      url,
+      200,
+      'OK',
+      {
+        object: 'list',
+        data: [
+          {
+            id: 'pi_3Nk2f',
+            object: 'payment_intent',
+            amount: 4200,
+            currency: 'usd',
+            status: 'succeeded',
+            customer: 'cus_N9x2kP',
+          },
+        ],
+        has_more: false,
+      },
+      headers,
+      cookies,
+    );
+  }
+  if (path === '/v1/health') {
+    return jsonResponse(
+      requestId,
+      url,
+      200,
+      'OK',
+      { status: 'ok', service: 'acme-pay', version: '1.4.2', region: 'us-east-1' },
+      headers,
+      cookies,
+    );
+  }
+  return jsonResponse(
+    requestId,
+    url,
+    200,
+    'OK',
+    {
+      method,
+      path,
+      headers: input.headers ?? [],
+      body: input.body ?? null,
+    },
+    headers,
+    cookies,
+  );
+}
+
+function defaultGitStatus(): GitStatus {
+  return {
+    available: true,
+    initialized: true,
+    branch: 'main',
+    changes: [],
+    clean: true,
+    ahead: 0,
+    behind: 0,
+    lastCommit: {
+      hash: 'a1b2c3d',
+      subject: 'chore: initialize Yame workspace',
+      author: 'Yame',
+      date: 'just now',
+    },
+    error: null,
+  };
+}
+
+async function invoke(command: string, args: any = {}): Promise<any> {
+  switch (command) {
+    case 'dev_flags': {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        state: params.get('state'),
+        autosend: params.has('autosend') ? '1' : null,
+        theme: params.get('theme'),
+        request: params.get('request'),
+        layout: params.get('layout'),
+        export: null,
+        sidebar: params.get('sidebar'),
+        settingsSection: params.get('settingsSection'),
+        workspaceSection: params.get('workspaceSection'),
+      };
+    }
+    case 'bootstrap': {
+      return clone({
+        root: store.root,
+        config: store.config,
+        workspaces: store.workspaces,
+        activeWorkspace: store.activeWorkspace,
+        platform: store.platform,
+        gitAvailable: store.gitAvailable,
+      });
+    }
+    case 'patch_config': {
+      store.config = merge(store.config, args.patch) as AppConfig;
+      return clone(store.config);
+    }
+    case 'load_workspace': {
+      if (!store.activeWorkspace) return null;
+      const meta =
+        store.workspaces.find((workspace) => workspace.id === args.workspaceId) ??
+        store.activeWorkspace.workspace;
+      return clone({ ...store.activeWorkspace, workspace: meta });
+    }
+    case 'create_workspace': {
+      const meta: WorkspaceMeta = {
+        id: newId('ws'),
+        name: args.name || 'New workspace',
+        slug: (args.name || 'new-workspace').toLowerCase().replace(/\s+/g, '-'),
+        createdAt: now(),
+        activeEnvironmentId: null,
+      };
+      store.workspaces = [...store.workspaces, meta];
+      return clone(meta);
+    }
+    case 'rename_workspace': {
+      const meta = store.workspaces.find((workspace) => workspace.id === args.workspaceId);
+      if (!meta) throw new Error('Workspace not found');
+      meta.name = args.name;
+      if (store.activeWorkspace && store.activeWorkspace.workspace.id === meta.id) {
+        store.activeWorkspace.workspace.name = args.name;
+      }
+      return clone(meta);
+    }
+    case 'delete_workspace': {
+      store.workspaces = store.workspaces.filter((workspace) => workspace.id !== args.workspaceId);
+      return null;
+    }
+    case 'set_active_workspace': {
+      const meta = store.workspaces.find((workspace) => workspace.id === args.workspaceId);
+      if (!meta) throw new Error('Workspace not found');
+      store.config.activeWorkspaceId = meta.id;
+      if (store.activeWorkspace) store.activeWorkspace.workspace = meta;
+      return clone(meta);
+    }
+    case 'create_node': {
+      const input = args.input;
+      const id = newId('req');
+      const name = input.name || 'New request';
+      let node: TreeNode;
+      if (input.type === 'collection') {
+        node = { type: 'collection', id, name, description: '', order: 999, relPath: '', children: [] };
+      } else if (input.type === 'folder') {
+        node = { type: 'folder', id, name, order: 999, relPath: '', children: [] };
+      } else {
+        node = defaultRequest(id, name);
+      }
+      insertNode(input.parentId ?? null, node);
+      return clone(node);
+    }
+    case 'update_request': {
+      const request = findRequest(args.requestId);
+      if (!request || !store.activeWorkspace) throw new Error('Request not found');
+      const updated = { ...request, ...args.patch, updatedAt: now() };
+      store.activeWorkspace.tree = updateNodeInTree(
+        store.activeWorkspace.tree,
+        request.id,
+        () => updated as TreeNode,
+      );
+      return clone(updated);
+    }
+    case 'rename_node': {
+      if (!store.activeWorkspace) throw new Error('No workspace');
+      let renamed: TreeNode | null = null;
+      store.activeWorkspace.tree = updateNodeInTree(
+        store.activeWorkspace.tree,
+        args.nodeId,
+        (node) => {
+          renamed = { ...node, name: args.name } as TreeNode;
+          return renamed;
+        },
+      );
+      return clone(renamed);
+    }
+    case 'delete_node': {
+      if (!store.activeWorkspace) throw new Error('No workspace');
+      store.activeWorkspace.tree = removeNodeFromTree(store.activeWorkspace.tree, args.nodeId);
+      return null;
+    }
+    case 'move_node':
+      return null;
+    case 'save_environment': {
+      const envInput = args.input.env;
+      const data = activeData();
+      const existing = envInput.id
+        ? data.environments.find((environment) => environment.id === envInput.id)
+        : null;
+      const env: Environment = {
+        id: existing?.id ?? newId('env'),
+        name: envInput.name || 'New environment',
+        order: existing?.order ?? data.environments.length + 1,
+        variables: envInput.variables ?? [],
+        relPath: existing?.relPath ?? 'environments/mock.yaml',
+      };
+      if (existing) {
+        data.environments = data.environments.map((item) => (item.id === env.id ? env : item));
+      } else {
+        data.environments = [...data.environments, env];
+      }
+      if (envInput.makeActive || !data.workspace.activeEnvironmentId) {
+        data.workspace.activeEnvironmentId = env.id;
+      }
+      return clone(env);
+    }
+    case 'delete_environment': {
+      const data = activeData();
+      data.environments = data.environments.filter((env) => env.id !== args.envId);
+      if (data.workspace.activeEnvironmentId === args.envId) {
+        data.workspace.activeEnvironmentId = data.environments[0]?.id ?? null;
+      }
+      return data.workspace.activeEnvironmentId;
+    }
+    case 'set_active_environment': {
+      const data = activeData();
+      data.workspace.activeEnvironmentId = args.envId;
+      return null;
+    }
+    case 'add_history': {
+      const entry: HistoryEntry = {
+        id: newId('hist'),
+        at: now(),
+        method: args.entry.method,
+        url: args.entry.url,
+        status: args.entry.status ?? null,
+        timeMs: args.entry.timeMs ?? null,
+        size: args.entry.size ?? null,
+        requestId: args.entry.requestId ?? null,
+        requestName: args.entry.requestName ?? null,
+        error: args.entry.error ?? null,
+      };
+      activeData().history = [entry, ...activeData().history].slice(0, 150);
+      return clone(entry);
+    }
+    case 'clear_history':
+      activeData().history = [];
+      return null;
+    case 'send_request':
+      return sendRequest(args);
+    case 'cancel_request':
+      return null;
+    case 'write_export_file':
+      return null;
+    case 'git_status':
+      return clone(store.gitStatus ?? defaultGitStatus());
+    case 'git_log':
+      return clone(store.gitLog ?? []);
+    case 'git_commit': {
+      const commit: GitCommit = {
+        hash: Math.random().toString(16).slice(2, 9),
+        subject: args.message || 'chore: update workspace',
+        author: 'Yame',
+        date: 'just now',
+      };
+      store.gitLog = [commit, ...(store.gitLog ?? [])];
+      store.gitStatus = (store.gitStatus ?? defaultGitStatus()) && {
+        ...(store.gitStatus ?? defaultGitStatus()),
+        changes: [],
+        clean: true,
+        lastCommit: commit,
+      };
+      return { committed: true, commit, message: 'Committed' };
+    }
+    case 'plugin:dialog|open':
+      return null;
+    case 'plugin:dialog|save':
+      return null;
+    case 'plugin:opener|reveal_item_in_dir':
+      return null;
+    default:
+      console.warn('[yame mock] unhandled command', command, args);
+      return null;
+  }
+}
+
+export function installMockBackend(): void {
+  const global = window as unknown as {
+    __YAME_BROWSER_MOCK__?: boolean;
+    __TAURI_INTERNALS__?: unknown;
+  };
+  global.__YAME_BROWSER_MOCK__ = true;
+  global.__TAURI_INTERNALS__ = {
+    invoke,
+    transformCallback: (callback: unknown) => {
+      const id = Math.floor(Math.random() * 1_000_000);
+      (window as unknown as Record<string, unknown>)[`_${id}`] = callback;
+      return id;
+    },
+    unregisterCallback: () => undefined,
+  };
+}

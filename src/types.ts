@@ -1,0 +1,325 @@
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+
+export interface ThemeConfig {
+  mode: ThemeMode;
+  accent: Accent;
+  glass: number;
+  aurora: boolean;
+  motion: boolean;
+}
+
+export interface RequestDefaults {
+  timeoutMs: number;
+  followRedirects: boolean;
+  maxRedirects: number;
+  verifyTls: boolean;
+}
+
+export interface TabState {
+  open: string[];
+  active: string | null;
+}
+
+export interface UiConfig {
+  sidebarWidth: number;
+  split: number;
+  tabs: Record<string, TabState>;
+  lastCollectionId: string | null;
+}
+
+export interface AppConfig {
+  version: number;
+  activeWorkspaceId: string | null;
+  theme: ThemeConfig;
+  request: RequestDefaults;
+  git: { autoCommit: boolean };
+  ui: UiConfig;
+}
+
+export interface WorkspaceMeta {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  activeEnvironmentId: string | null;
+}
+
+export interface KeyValue {
+  key: string;
+  value: string;
+  enabled: boolean;
+  description?: string;
+}
+
+export type BodyType =
+  | 'none'
+  | 'json'
+  | 'text'
+  | 'xml'
+  | 'x-www-form-urlencoded'
+  | 'form-data'
+  | 'binary';
+
+export interface FormField extends KeyValue {
+  type: 'text' | 'file';
+  filePath?: string;
+  fileName?: string;
+}
+
+export interface RequestBody {
+  type: BodyType;
+  raw: string;
+  form: FormField[];
+  filePath?: string;
+  fileName?: string;
+}
+
+export type AuthType = 'none' | 'bearer' | 'basic' | 'apiKey';
+
+export interface AuthConfig {
+  type: AuthType;
+  token: string;
+  username: string;
+  password: string;
+  key: string;
+  value: string;
+  addTo: 'header' | 'query';
+}
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+export interface RequestNode {
+  type: 'request';
+  id: string;
+  name: string;
+  method: string;
+  url: string;
+  params: KeyValue[];
+  headers: KeyValue[];
+  body: RequestBody;
+  auth: AuthConfig;
+  docs: string;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+  relPath: string;
+}
+
+export type RequestPatch = Partial<
+  Pick<
+    RequestNode,
+    'name' | 'method' | 'url' | 'params' | 'headers' | 'body' | 'auth' | 'docs'
+  >
+>;
+
+export interface CollectionNode {
+  type: 'collection';
+  id: string;
+  name: string;
+  description: string;
+  order: number;
+  relPath: string;
+  children: TreeNode[];
+}
+
+export interface FolderNode {
+  type: 'folder';
+  id: string;
+  name: string;
+  order: number;
+  relPath: string;
+  children: TreeNode[];
+}
+
+export type TreeNode = CollectionNode | FolderNode | RequestNode;
+
+export interface EnvironmentVariable {
+  key: string;
+  value: string;
+  enabled: boolean;
+  secret: boolean;
+}
+
+export interface Environment {
+  id: string;
+  name: string;
+  order: number;
+  variables: EnvironmentVariable[];
+  relPath: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  at: string;
+  method: string;
+  url: string;
+  status: number | null;
+  timeMs: number | null;
+  size: number | null;
+  requestId: string | null;
+  requestName: string | null;
+  error: string | null;
+}
+
+export interface WorkspaceData {
+  workspace: WorkspaceMeta;
+  tree: TreeNode[];
+  environments: Environment[];
+  history: HistoryEntry[];
+  dataDir: string;
+}
+
+export interface Bootstrap {
+  root: string;
+  config: AppConfig;
+  workspaces: WorkspaceMeta[];
+  activeWorkspace: WorkspaceData | null;
+  platform: string;
+  gitAvailable: boolean;
+}
+
+export interface CreateNodeInput {
+  workspaceId: string;
+  parentId: string | null;
+  type: 'collection' | 'folder' | 'request';
+  name: string;
+}
+
+export interface MoveNodeInput {
+  workspaceId: string;
+  nodeId: string;
+  parentId: string | null;
+  index?: number;
+}
+
+export interface EnvironmentInput {
+  id?: string;
+  name: string;
+  variables: EnvironmentVariable[];
+  makeActive?: boolean;
+}
+
+export interface SaveEnvironmentInput {
+  workspaceId: string;
+  env: EnvironmentInput;
+}
+
+export interface HistoryInput {
+  method: string;
+  url: string;
+  status?: number | null;
+  timeMs?: number | null;
+  size?: number | null;
+  requestId?: string | null;
+  requestName?: string | null;
+  error?: string | null;
+}
+
+export interface WireBodyInput {
+  kind: BodyType;
+  raw?: string;
+  form: FormField[];
+  filePath?: string;
+  fileName?: string;
+}
+
+export interface SendRequestInput {
+  requestId: string;
+  method: string;
+  url: string;
+  headers: KeyValue[];
+  body: WireBodyInput;
+  timeoutMs: number;
+  followRedirects: boolean;
+  maxRedirects: number;
+  verifyTls: boolean;
+}
+
+export interface HttpError {
+  kind: 'network' | 'timeout' | 'cancelled' | 'invalid';
+  message: string;
+}
+
+export interface HttpResponse {
+  requestId: string;
+  ok: boolean;
+  status: number;
+  statusText: string;
+  httpVersion: string;
+  headers: [string, string][];
+  bodyText: string | null;
+  bodyBase64: string | null;
+  contentType: string | null;
+  size: number;
+  timeMs: number;
+  headerTimeMs: number;
+  finalUrl: string;
+  truncated: boolean;
+  cookies: string[];
+  error: HttpError | null;
+}
+
+export interface GitFileChange {
+  path: string;
+  status: string;
+  staged: boolean;
+}
+
+export interface GitCommit {
+  hash: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
+export interface GitStatus {
+  available: boolean;
+  initialized: boolean;
+  branch: string | null;
+  changes: GitFileChange[];
+  clean: boolean;
+  ahead: number;
+  behind: number;
+  lastCommit: GitCommit | null;
+  error: string | null;
+}
+
+export interface GitCommitResult {
+  committed: boolean;
+  commit: GitCommit | null;
+  message: string;
+}
+
+export type ResponseStatus = 'idle' | 'loading' | 'success' | 'error' | 'cancelled';
+
+export interface ResponseState {
+  status: ResponseStatus;
+  response?: HttpResponse;
+  startedAt?: number;
+}
+
+export interface ToastItem {
+  id: string;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+
+export interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  requireText?: string;
+}
+
+export type SidebarTab = 'collections' | 'history';
+export type SettingsSection =
+  | 'general'
+  | 'appearance'
+  | 'requests'
+  | 'git'
+  | 'shortcuts'
+  | 'about';
+export type WorkspaceSettingsSection = 'general' | 'environments' | 'git' | 'danger';
