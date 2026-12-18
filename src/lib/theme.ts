@@ -35,10 +35,10 @@ export function applyTheme(theme: ThemeConfig): void {
   const mode = resolvedMode(theme.mode);
   const accent = ACCENTS[theme.accent] ?? ACCENTS.aurora;
   const strength = Math.min(100, Math.max(0, theme.glass)) / 100;
-  // Desktop mode has no painted backdrop, so panels need to be thinner for
-  // the window vibrancy to read through. Ambient mode keeps the original,
-  // more opaque cards so the aurora doesn't overpower the interface.
-  const transparent = theme.background === 'transparent';
+  // Ambient mode keeps the original, more opaque cards so the aurora doesn't
+  // overpower the interface. Desktop and image backgrounds need thinner
+  // panels so the backdrop actually reads through the glass.
+  const thin = theme.background !== 'ambient';
 
   root.dataset.theme = mode;
   root.dataset.accent = theme.accent;
@@ -65,11 +65,11 @@ export function applyTheme(theme: ThemeConfig): void {
     root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.12)');
     root.style.setProperty(
       '--card-bg-top',
-      `rgba(25, 25, 43, ${(transparent ? 0.58 - strength * 0.18 : 0.86 - strength * 0.2).toFixed(3)})`,
+      `rgba(25, 25, 43, ${(thin ? 0.58 - strength * 0.18 : 0.86 - strength * 0.2).toFixed(3)})`,
     );
     root.style.setProperty(
       '--card-bg-bottom',
-      `rgba(11, 11, 21, ${(transparent ? 0.66 - strength * 0.16 : 0.9 - strength * 0.18).toFixed(3)})`,
+      `rgba(11, 11, 21, ${(thin ? 0.66 - strength * 0.16 : 0.9 - strength * 0.18).toFixed(3)})`,
     );
     root.style.setProperty('--field-bg', 'rgba(3, 3, 10, 0.3)');
     root.style.setProperty('--field-bg-strong', 'rgba(3, 3, 10, 0.45)');
@@ -79,11 +79,11 @@ export function applyTheme(theme: ThemeConfig): void {
     root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.9)');
     root.style.setProperty(
       '--card-bg-top',
-      `rgba(255, 255, 255, ${(transparent ? 0.76 - strength * 0.16 : 0.96 - strength * 0.12).toFixed(3)})`,
+      `rgba(255, 255, 255, ${(thin ? 0.76 - strength * 0.16 : 0.96 - strength * 0.12).toFixed(3)})`,
     );
     root.style.setProperty(
       '--card-bg-bottom',
-      `rgba(255, 255, 255, ${(transparent ? 0.72 - strength * 0.14 : 0.9 - strength * 0.14).toFixed(3)})`,
+      `rgba(255, 255, 255, ${(thin ? 0.72 - strength * 0.14 : 0.9 - strength * 0.14).toFixed(3)})`,
     );
     root.style.setProperty('--field-bg', 'rgba(255, 255, 255, 0.62)');
     root.style.setProperty('--field-bg-strong', 'rgba(255, 255, 255, 0.78)');

@@ -14,6 +14,9 @@ pub struct ThemeConfig {
     pub aurora: bool,
     pub motion: bool,
     pub background: String,
+    pub background_image: Option<String>,
+    pub background_scrim: u8,
+    pub background_blur: u8,
 }
 
 impl Default for ThemeConfig {
@@ -25,6 +28,9 @@ impl Default for ThemeConfig {
             aurora: true,
             motion: true,
             background: "ambient".into(),
+            background_image: None,
+            background_scrim: 35,
+            background_blur: 0,
         }
     }
 }
@@ -133,6 +139,9 @@ mod config_tests {
     fn legacy_config_without_background_uses_ambient() {
         let config: AppConfig = serde_json::from_str("{}").unwrap();
         assert_eq!(config.theme.background, "ambient");
+        assert_eq!(config.theme.background_image, None);
+        assert_eq!(config.theme.background_scrim, 35);
+        assert_eq!(config.theme.background_blur, 0);
     }
 }
 
