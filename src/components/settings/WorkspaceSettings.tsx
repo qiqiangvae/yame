@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
+  Copy,
   Droplet,
   Eye,
   EyeOff,
@@ -405,6 +406,7 @@ function EnvironmentsSection({
   const revisionRef = useRef(0);
   const savedRevisionRef = useRef(0);
   const activateOnCreateRef = useRef(false);
+  const duplicatingRef = useRef(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const startSave = useCallback(async (): Promise<Environment | null> => {
@@ -554,6 +556,45 @@ function EnvironmentsSection({
       nameInputRef.current?.focus();
       nameInputRef.current?.select();
     });
+  };
+
+  const duplicateEnvironment = async () => {
+    if (duplicatingRef.current) return;
+    duplicatingRef.current = true;
+    try {
+      await flush();
+      const source = draftRef.current;
+      if (!source) return;
+
+      const existing = useApp.getState().data?.environments ?? [];
+      const sourceName = source.name.trim() || t('wsettings.env.untitled');
+      const taken = new Set(existing.map((environment) => environment.name));
+      let name = t('wsettings.env.copyName', { name: sourceName });
+      for (let n = 2; taken.has(name); n += 1) {
+        name = t('wsettings.env.copyNameNumbered', { name: sourceName, n });
+      }
+
+      reportRef.current('saving');
+      const saved = await useApp.getState().saveEnvironment({
+        name,
+        variables: variablesOf(source.rows),
+        makeActive: false,
+      });
+      if (!saved) {
+        reportRef.current('saved');
+        return;
+      }
+      applyEnvironment(saved);
+      reportRef.current('saved');
+      useApp
+        .getState()
+        .toast(
+          'success',
+          t('toast.environmentDuplicated', { source: sourceName, name: saved.name }),
+        );
+    } finally {
+      duplicatingRef.current = false;
+    }
   };
 
   const removeEnvironment = async () => {
@@ -748,6 +789,18 @@ function EnvironmentsSection({
                 <span className="project-env-path" title={storedEnvironment?.relPath}>
                   {storedEnvironment?.relPath || t('wsettings.env.notSaved')}
                 </span>
+                <button
+                  type="button"
+                  className="project-env-duplicate"
+                  aria-label={t('wsettings.env.duplicateAria', {
+                    name: draft.name.trim() || t('wsettings.env.untitled'),
+                  })}
+                  title={t('wsettings.env.duplicate')}
+                  onClick={() => void duplicateEnvironment()}
+                >
+                  <Copy size={11} />
+                  {t('wsettings.env.duplicate')}
+                </button>
                 <IconButton
                   size="sm"
                   label={t('wsettings.env.delete')}

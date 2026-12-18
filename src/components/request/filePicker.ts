@@ -8,11 +8,15 @@ export interface PickedFile {
 }
 
 /** Open the native file picker and return the selected path. */
-export async function pickFile(title?: string): Promise<PickedFile | null> {
+export async function pickFile(
+  title?: string,
+  filters?: { name: string; extensions: string[] }[],
+): Promise<PickedFile | null> {
   const selected = await open({
     multiple: false,
     directory: false,
     title: title ?? t('kv.chooseFile'),
+    filters,
   });
   if (typeof selected !== 'string' || !selected) return null;
   return { path: selected, name: basename(selected) };

@@ -1,5 +1,10 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+/**
+ * `ambient` paints the aurora backdrop, `transparent` shows the desktop and
+ * `image` paints a user-chosen picture behind the workspace.
+ */
+export type BackgroundMode = 'ambient' | 'transparent' | 'image';
 /** `system` follows the OS language; the rest force a specific catalog. */
 export type LanguagePreference = 'system' | 'en' | 'zh';
 
@@ -9,6 +14,13 @@ export interface ThemeConfig {
   glass: number;
   aurora: boolean;
   motion: boolean;
+  background: BackgroundMode;
+  /** Path relative to `~/.yame`, e.g. `backgrounds/bg_ab12.png`. */
+  backgroundImage: string | null;
+  /** 0–100 dimming scrim over the image, for text contrast. */
+  backgroundScrim: number;
+  /** 0–24 px blur applied to the image. */
+  backgroundBlur: number;
 }
 
 export interface RequestDefaults {

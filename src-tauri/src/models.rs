@@ -13,6 +13,10 @@ pub struct ThemeConfig {
     pub glass: u8,
     pub aurora: bool,
     pub motion: bool,
+    pub background: String,
+    pub background_image: Option<String>,
+    pub background_scrim: u8,
+    pub background_blur: u8,
 }
 
 impl Default for ThemeConfig {
@@ -23,6 +27,10 @@ impl Default for ThemeConfig {
             glass: 72,
             aurora: true,
             motion: true,
+            background: "ambient".into(),
+            background_image: None,
+            background_scrim: 35,
+            background_blur: 0,
         }
     }
 }
@@ -125,6 +133,15 @@ mod config_tests {
     fn language_preference_is_deserialized() {
         let config: AppConfig = serde_json::from_str(r#"{"language":"zh"}"#).unwrap();
         assert_eq!(config.language, "zh");
+    }
+
+    #[test]
+    fn legacy_config_without_background_uses_ambient() {
+        let config: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.theme.background, "ambient");
+        assert_eq!(config.theme.background_image, None);
+        assert_eq!(config.theme.background_scrim, 35);
+        assert_eq!(config.theme.background_blur, 0);
     }
 }
 

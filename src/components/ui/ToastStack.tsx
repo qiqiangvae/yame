@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { useApp } from '../../store';
@@ -14,7 +15,7 @@ export function ToastStack() {
   const toasts = useApp((state) => state.toasts);
   const dismiss = useApp((state) => state.dismissToast);
 
-  return (
+  return createPortal(
     <div className="toast-stack" aria-live="polite">
       <AnimatePresence initial={false}>
         {toasts.map((toast) => {
@@ -43,6 +44,7 @@ export function ToastStack() {
           );
         })}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body,
   );
 }

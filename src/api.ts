@@ -24,6 +24,12 @@ export const api = {
   bootstrap: () => invoke<Bootstrap>('bootstrap'),
   patchConfig: (patch: unknown) => invoke<AppConfig>('patch_config', { patch }),
 
+  importBackground: (path: string) =>
+    invoke<string>('import_background', { path }),
+  readBackground: (rel: string) =>
+    invoke<ArrayBuffer>('read_background', { rel }),
+  removeBackground: (rel: string) => invoke<void>('remove_background', { rel }),
+
   loadWorkspace: (workspaceId: string) =>
     invoke<WorkspaceData>('load_workspace', { workspaceId }),
   createWorkspace: (name: string) => invoke<WorkspaceMeta>('create_workspace', { name }),

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Ambient } from './components/shell/Ambient';
+import { CustomBackground } from './components/shell/CustomBackground';
 import { StatusBar } from './components/shell/StatusBar';
 import { WorkspaceRail } from './components/sidebar/WorkspaceRail';
 import { Sidebar } from './components/sidebar/Sidebar';
@@ -319,7 +320,15 @@ export default function App() {
 
   return (
     <div className="app">
-      <Ambient />
+      {config.theme.background === 'ambient' ? (
+        <Ambient />
+      ) : config.theme.background === 'image' ? (
+        <CustomBackground
+          rel={config.theme.backgroundImage}
+          scrim={config.theme.backgroundScrim}
+          blur={config.theme.backgroundBlur}
+        />
+      ) : null}
       <div className="app-grid" style={gridStyle}>
         <WorkspaceRail />
         <Sidebar />

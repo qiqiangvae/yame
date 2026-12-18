@@ -8,7 +8,11 @@
       "accent": "aurora",
       "glass": 72,
       "aurora": true,
-      "motion": true
+      "motion": true,
+      "background": "ambient",
+      "backgroundImage": null,
+      "backgroundScrim": 35,
+      "backgroundBlur": 0
     },
     "request": {
       "timeoutMs": 30000,

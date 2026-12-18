@@ -518,6 +518,12 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       };
       return { committed: true, commit, message: 'Committed' };
     }
+    case 'import_background':
+      return 'backgrounds/mock.png';
+    case 'read_background':
+      throw new Error('Background images are unavailable in the browser preview');
+    case 'remove_background':
+      return null;
     case 'plugin:dialog|open':
       return null;
     case 'plugin:dialog|save':

@@ -211,6 +211,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::storage::bootstrap,
             commands::storage::patch_config,
+            commands::background::import_background,
+            commands::background::read_background,
+            commands::background::remove_background,
             commands::storage::load_workspace,
             commands::storage::create_workspace,
             commands::storage::rename_workspace,

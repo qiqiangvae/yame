@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Duplicate environment prototype</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --line: rgba(255,255,255,.085);
+    --accent-a: #8b7bff;
+    --accent-b: #5fd8ff;
+    --green: #7ee7a8;
+    --field: rgba(4,4,10,.26);
+    --shot-scale: 1;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#05050a}
+  body{font-family:var(--font-ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;color:var(--text)}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  ::selection{background:rgba(139,123,255,.35)}
+  .sprite{position:absolute;width:0;height:0;overflow:hidden}
+  .ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:
+    radial-gradient(1200px 800px at 18% 12%, #191932, transparent 60%),
+    radial-gradient(1000px 700px at 84% 88%, #1a1230, transparent 60%),
+    linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d);}
+  .desktop{width:1600px;height:1000px;flex:none;position:relative;display:flex;align-items:center;justify-content:center;transform:scale(var(--shot-scale));}
+  .desktop::before{content:"";position:absolute;inset:24px 90px;background:
+    radial-gradient(700px 420px at 30% 20%, rgba(120,96,255,.22), transparent 65%),
+    radial-gradient(700px 420px at 72% 78%, rgba(58,200,255,.14), transparent 65%),
+    radial-gradient(500px 360px at 66% 26%, rgba(255,110,200,.10), transparent 65%);
+    filter:blur(30px);border-radius:56px}
+
+  /* ---------- prototype chrome (outside the app window) ---------- */
+  .proto-bar{position:fixed;top:16px;right:18px;z-index:10;display:flex;align-items:center;gap:8px;
+    font-size:11px;color:rgba(238,238,250,.72)}
+  .proto-bar button{height:28px;padding:0 11px;border-radius:8px;display:flex;align-items:center;gap:6px;
+    background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);transition:background .16s}
+  .proto-bar button:hover{background:rgba(255,255,255,.13)}
+  .proto-bar .ico{width:12px;height:12px}
+  .proto-note{position:fixed;left:20px;bottom:16px;z-index:10;font-size:10.5px;line-height:1.55;color:rgba(238,238,250,.42)}
+  .proto-note b{color:rgba(238,238,250,.72);font-weight:600}
+
+  /* ---------- project sheet ---------- */
+  .project-sheet{position:relative;width:884px;height:604px;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(32,32,51,.94),rgba(15,15,27,.96));
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 60px 140px rgba(0,0,0,.68),0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.17);
+    -webkit-backdrop-filter:blur(50px) saturate(1.5);backdrop-filter:blur(50px) saturate(1.5);
+    animation:sheetIn .34s cubic-bezier(.2,.9,.28,1.1) both}
+  @keyframes sheetIn{from{opacity:0;transform:translateY(12px) scale(.984)}to{opacity:1;transform:none}}
+
+  .proj-head{height:72px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px 0 20px;border-bottom:1px solid rgba(255,255,255,.07)}
+  .ws-mark{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    color:#141428;background:linear-gradient(135deg,#b6a7ff,#7c8cff 48%,#63dcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 16px rgba(100,80,255,.28)}
+  .proj-head h1{margin:0;font-size:15px;font-weight:620;letter-spacing:-.005em}
+  .proj-head p{margin:2px 0 0;font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .proj-head p b{font-family:var(--font-mono);font-weight:400;color:var(--text-3)}
+  .proj-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .local-pill{height:24px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:7px;
+    font-size:9.5px;color:#8ce7ae;background:rgba(80,230,150,.1);box-shadow:inset 0 0 0 1px rgba(80,230,150,.15)}
+  .local-pill i{width:5px;height:5px;border-radius:50%;background:#7ee7a8;box-shadow:0 0 7px rgba(126,231,168,.8)}
+  .close-x{width:27px;height:27px;border-radius:7px;display:grid;place-items:center;color:var(--text-3);background:rgba(255,255,255,.045)}
+  .close-x:hover{background:rgba(255,255,255,.09);color:var(--text)}
+  .close-x .ico{width:13px;height:13px}
+
+  .proj-body{flex:1;min-height:0;display:grid;grid-template-columns:198px minmax(0,1fr)}
+  .proj-nav{padding:12px 10px;border-right:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.016);display:flex;flex-direction:column;gap:2px}
+  .proj-nav button{height:31px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:8px;font-size:12px;color:var(--text-2);text-align:left;transition:.16s}
+  .proj-nav button .ico{width:14px;height:14px;color:var(--text-3)}
+  .proj-nav button:hover{background:rgba(255,255,255,.05);color:var(--text)}
+  .proj-nav button.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.22),rgba(95,216,255,.06));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.07)}
+  .proj-nav button.on .ico{color:#c8c0ff}
+  .proj-nav button .n{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .proj-nav button.danger{color:#ff9daa;margin-top:14px}
+  .proj-nav button.danger .ico{color:#ff9daa}
+  .proj-nav .nav-foot{margin-top:auto;padding:8px 9px;font-size:9.5px;line-height:1.6;color:var(--text-3)}
+
+  .proj-content{padding:18px 22px 0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .proj-content h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.015em}
+  .proj-content .desc{margin:3px 0 13px;font-size:11.5px;color:var(--text-3)}
+  .proj-content .desc code{font-family:var(--font-mono);font-size:10.5px;color:#c2b9ff;background:rgba(139,123,255,.12);border-radius:4px;padding:1px 4px}
+
+  .env-top{display:flex;align-items:center;gap:7px;margin-bottom:10px;flex-wrap:wrap}
+  .env-tab{height:28px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+    background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045);transition:.16s}
+  .env-tab:hover{color:var(--text-2);background:rgba(255,255,255,.055)}
+  .env-tab.on{color:var(--text);background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.08)}
+  .env-tab span{font-family:var(--font-mono);font-size:8.5px;color:var(--text-3)}
+  .env-tab .fresh{opacity:0;transform:scale(.6);transition:.3s}
+  .env-tab.just-added .fresh{opacity:1;transform:none}
+  .env-tab.add{width:28px;padding:0;justify-content:center;font-size:15px;color:var(--text-3)}
+  .env-tab.add:hover{color:var(--text)}
+  .new-env{margin-left:auto;height:28px;padding:0 10px;border-radius:8px;font-size:10.5px;color:var(--text-2);
+    background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .new-env:hover{background:rgba(255,255,255,.08);color:var(--text)}
+
+  .env-card{border-radius:14px;overflow:hidden;background:rgba(0,0,0,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  .env-card-head{height:38px;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .env-card-head b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+  .active-pill{flex:none;height:18px;display:flex;align-items:center;gap:5px;padding:0 6px;border-radius:5px;
+    font-size:8.5px;color:#8ce7ae;background:rgba(80,230,150,.1);box-shadow:inset 0 0 0 1px rgba(80,230,150,.13)}
+  .active-pill i{width:4px;height:4px;border-radius:50%;background:#7ee7a8}
+  .env-card-head .path{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head-actions{flex:none;display:flex;align-items:center;gap:3px}
+  .head-btn{height:24px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:5px;font-size:10px;
+    color:var(--text-2);background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);transition:.16s}
+  .head-btn:hover{background:rgba(139,123,255,.16);color:var(--text);box-shadow:inset 0 0 0 1px rgba(139,123,255,.28)}
+  .head-btn .ico{width:11px;height:11px}
+  .head-btn.icon-only{width:24px;padding:0;justify-content:center;color:var(--text-3)}
+  .head-btn.icon-only:hover{background:rgba(255,110,130,.12);color:#ff9daa;box-shadow:inset 0 0 0 1px rgba(255,110,130,.2)}
+  .head-btn.pulse{animation:pulse .45s ease}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(139,123,255,.5)}100%{box-shadow:0 0 0 9px rgba(139,123,255,0)}}
+
+  .env-hrow,.env-row{display:grid;grid-template-columns:154px minmax(0,1fr) 52px 52px;align-items:center;gap:8px;padding:0 12px}
+  .env-hrow{height:23px;font-size:8.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3)}
+  .env-row{height:34px;border-top:1px solid rgba(255,255,255,.035)}
+  .env-row .key{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);display:flex;align-items:center;gap:5px}
+  .env-row .val{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .env-row .val.mask{letter-spacing:.12em;color:var(--text-3)}
+  .eye-btn{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);margin:0 auto}
+  .eye-btn:hover{background:rgba(255,255,255,.07);color:var(--text-2)}
+  .eye-btn .ico{width:13px;height:13px}
+  .mini-toggle{position:relative;width:27px;height:16px;border-radius:9px;background:rgba(255,255,255,.13);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);margin:0 auto;cursor:pointer}
+  .mini-toggle::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;
+    box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .18s}
+  .mini-toggle.on{background:linear-gradient(90deg,#8b7bff,#5fd8ff)}
+  .mini-toggle.on::after{transform:translateX(11px)}
+  .add-var{width:100%;height:31px;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:10.5px;color:var(--text-3);border-top:1px solid rgba(255,255,255,.04)}
+  .add-var:hover{background:rgba(255,255,255,.035);color:var(--text-2)}
+  .add-var .ico{width:11px;height:11px}
+
+  .env-callout{margin-top:10px;padding:8px 10px;border-radius:9px;display:flex;align-items:center;gap:7px;
+    background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045);font-size:9.8px;color:var(--text-3)}
+  .env-callout .ico{width:12px;height:12px;color:#a99dff}
+  .env-card-foot{margin-top:10px;display:flex;align-items:center;gap:8px;font-size:9.8px;color:var(--text-3);min-height:14px}
+  .env-card-foot .dot{width:3px;height:3px;border-radius:50%;background:var(--text-3);opacity:.6}
+
+  .proj-foot{height:54px;flex:none;display:flex;align-items:center;gap:7px;padding:0 18px;
+    border-top:1px solid rgba(255,255,255,.07);background:rgba(0,0,0,.10);font-size:10px;color:var(--text-3)}
+  .proj-foot .ok{color:#8ce7ae;display:flex;align-items:center;gap:4px}
+  .proj-foot .ok .ico{width:11px;height:11px}
+  .proj-foot .done{margin-left:auto;height:30px;padding:0 15px;border-radius:8px;font-size:11.5px;font-weight:650;color:#0a0a14;
+    background:linear-gradient(135deg,#b6a7ff,#8b7bff 45%,#65dcff);box-shadow:0 6px 16px rgba(118,92,255,.3),inset 0 1px 0 rgba(255,255,255,.4)}
+  .proj-foot .done:hover{transform:translateY(-1px)}
+
+  /* toast inside the sheet */
+  .toast-wrap{position:absolute;left:0;right:0;bottom:66px;display:flex;justify-content:center;pointer-events:none;z-index:5}
+  .toast{display:flex;align-items:center;gap:8px;max-width:420px;padding:9px 13px 9px 10px;border-radius:11px;
+    background:rgba(20,20,34,.92);border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 18px 42px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09);
+    -webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4);
+    font-size:11px;color:var(--text-2);opacity:0;transform:translateY(8px) scale(.98);transition:.24s}
+  .toast.show{opacity:1;transform:none}
+  .toast .badge{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;flex:none;
+    color:#c8c0ff;background:rgba(139,123,255,.18);box-shadow:inset 0 0 0 1px rgba(139,123,255,.24)}
+  .toast .badge .ico{width:12px;height:12px}
+  .toast b{color:var(--text);font-weight:600}
+
+  /* ---------- light theme ---------- */
+  .light .project-sheet{background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(245,245,252,.97));border-color:rgba(255,255,255,.92);
+    box-shadow:0 60px 140px rgba(30,30,80,.32),0 24px 60px rgba(30,30,80,.2),inset 0 1px 0 #fff;color:#171728}
+  .light .proj-head{border-bottom-color:rgba(20,18,40,.07)}
+  .light .proj-nav{background:rgba(20,20,50,.022);border-color:rgba(20,18,40,.06)}
+  .light .proj-nav button{color:rgba(30,30,60,.7)}
+  .light .proj-nav button:hover{background:rgba(20,20,50,.045);color:#171728}
+  .light .proj-nav button.on{color:#171728;background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.06))}
+  .light .proj-nav .nav-foot{color:rgba(30,30,60,.45)}
+  .light .proj-content h2{color:#171728}
+  .light .proj-content .desc,.light .proj-head p,.light .env-card-head .path,.light .env-hrow,
+  .light .env-callout,.light .env-card-foot,.light .proj-foot{color:rgba(30,30,60,.5)}
+  .light .proj-head h1{color:#171728}
+  .light .env-tab{color:rgba(30,30,60,.55);background:rgba(20,20,50,.035);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .light .env-tab:hover{color:#171728;background:rgba(20,20,50,.06)}
+  .light .env-tab.on{color:#171728;background:rgba(255,255,255,.9);box-shadow:0 1px 4px rgba(20,20,50,.06),inset 0 0 0 1px rgba(20,18,40,.05)}
+  .light .env-tab span{color:rgba(30,30,60,.4)}
+  .light .env-tab .fresh{color:#2f8f5b}
+  .light .env-tab.add{color:rgba(30,30,60,.45)}
+  .light .proj-nav button .n{color:rgba(30,30,60,.4)}
+  .light .proj-head p b{color:rgba(30,30,60,.42)}
+  .light .env-card-head .path{color:rgba(30,30,60,.42)}
+  .light .env-hrow{color:rgba(30,30,60,.4)}
+  .light .mini-toggle{background:rgba(20,20,50,.14)}
+  .light .mini-toggle.on{background:linear-gradient(90deg,#8b7bff,#5fd8ff)}
+  .light .new-env{color:rgba(30,30,60,.7);background:rgba(20,20,50,.045);box-shadow:inset 0 0 0 1px rgba(20,18,40,.06)}
+  .light .env-card{background:rgba(240,240,250,.5);box-shadow:inset 0 0 0 1px rgba(20,18,40,.055)}
+  .light .env-card-head{border-bottom-color:rgba(20,18,40,.05)}
+  .light .env-row{border-top-color:rgba(20,18,40,.045)}
+  .light .env-row .key,.light .env-row .val{color:rgba(30,30,60,.78)}
+  .light .env-row .val.mask{color:rgba(30,30,60,.4)}
+  .light .head-btn{color:rgba(30,30,60,.7);background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.06)}
+  .light .head-btn:hover{background:rgba(120,95,255,.12);color:#171728;box-shadow:inset 0 0 0 1px rgba(120,95,255,.25)}
+  .light .head-btn.icon-only{color:rgba(30,30,60,.45)}
+  .light .head-btn.icon-only:hover{background:rgba(255,110,130,.14);color:#d43d5c;box-shadow:inset 0 0 0 1px rgba(255,110,130,.22)}
+  .light .env-callout{background:rgba(20,20,50,.03);box-shadow:inset 0 0 0 1px rgba(20,18,40,.045)}
+  .light .proj-foot{background:rgba(20,20,50,.018);border-top-color:rgba(20,18,40,.06)}
+  .light .mini-toggle{background:rgba(20,20,50,.14)}
+  .light .close-x{background:rgba(20,20,50,.05);color:rgba(30,30,60,.55)}
+  .light .toast{background:rgba(255,255,255,.95);border-color:rgba(20,18,40,.1);color:rgba(30,30,60,.7);
+    box-shadow:0 18px 42px rgba(40,40,90,.22),inset 0 1px 0 #fff}
+  .light .toast b{color:#171728}
+  .light .toast .badge{color:#5a45c9;background:rgba(120,95,255,.12);box-shadow:inset 0 0 0 1px rgba(120,95,255,.18)}
+  .light .stage{background:
+    radial-gradient(1200px 800px at 18% 12%, #dcdcf4, transparent 60%),
+    radial-gradient(1000px 700px at 84% 88%, #e4dcf6, transparent 60%),
+    linear-gradient(150deg,#f4f4fb,#ececf6 55%,#f6f6fc)}
+  .light .proto-note{color:rgba(30,30,60,.42)}
+  .light .proto-note b{color:rgba(30,30,60,.68)}
+  .light .proto-bar button{color:rgba(30,30,60,.72);background:rgba(255,255,255,.7);box-shadow:inset 0 0 0 1px rgba(20,18,40,.08)}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 10.5A6 6 0 0 1 6 13.5C6 9.4 12 3 12 3z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M8 5h5a5 5 0 0 1 5 5v-1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A10.5 10.5 0 0 1 12 6c6.4 0 10 6 10 6a19 19 0 0 1-3.3 3.8M6.7 6.7C3.8 8.6 2 12 2 12s3.6 6 10 6c1.5 0 2.8-.3 4-.8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop">
+    <div class="project-sheet" id="sheet" role="dialog" aria-label="Workspace settings">
+      <header class="proj-head">
+        <div class="ws-mark">P</div>
+        <div>
+          <h1>Playground</h1>
+          <p>Workspace settings · <b>~/.yame/workspaces/playground</b></p>
+        </div>
+        <div class="right">
+          <span class="local-pill"><i></i>Local</span>
+          <button class="close-x" aria-label="Close workspace settings"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+      </header>
+
+      <div class="proj-body">
+        <nav class="proj-nav">
+          <button><svg class="ico"><use href="#i-sliders"/></svg>General</button>
+          <button class="on"><svg class="ico"><use href="#i-drop"/></svg>Environments<span class="n" id="navCount">2</span></button>
+          <button><svg class="ico"><use href="#i-git"/></svg>Version control</button>
+          <button class="danger"><svg class="ico"><use href="#i-trash"/></svg>Danger zone</button>
+          <div class="nav-foot">4 requests · 2 collections<br/>Created Dec 19, 2026</div>
+        </nav>
+
+        <section class="proj-content">
+          <h2>Environments</h2>
+          <p class="desc">Variables are substituted wherever you type <code>{{name}}</code>.</p>
+
+          <div class="env-top" id="envTabs"></div>
+
+          <div class="env-card" id="envCard">
+            <div class="env-card-head">
+              <b id="envName">Default</b>
+              <span class="active-pill" id="envActive"><i></i>Active</span>
+              <span class="path" id="envPath">environments/default.yaml</span>
+              <div class="head-actions">
+                <button class="head-btn" id="dupBtn" title="Duplicate this environment">
+                  <svg class="ico"><use href="#i-copy"/></svg>Duplicate
+                </button>
+                <button class="head-btn icon-only" id="delBtn" title="Delete environment" aria-label="Delete environment">
+                  <svg class="ico"><use href="#i-trash"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="env-table" id="envTable"></div>
+          </div>
+
+          <div class="env-card-foot" id="envMeta"></div>
+
+          <div class="env-callout">
+            <svg class="ico"><use href="#i-lock"/></svg>
+            Secret values are masked in the interface and stored as plain YAML on this Mac.
+          </div>
+        </section>
+      </div>
+
+      <footer class="proj-foot">
+        <span class="ok"><svg class="ico"><use href="#i-check"/></svg>All changes saved</span>
+        <span>·</span>
+        <span>Plain YAML · ready for Git</span>
+        <button class="done">Done</button>
+      </footer>
+
+      <div class="toast-wrap"><div class="toast" id="toast"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="proto-bar">
+  <button id="themeBtn"><svg class="ico"><use href="#i-moon"/></svg><span>Light</span></button>
+  <button id="resetBtn"><svg class="ico"><use href="#i-reset"/></svg>Reset</button>
+</div>
+<div class="proto-note">
+  <b>Prototype · Duplicate environment</b><br/>
+  Click <b>Duplicate</b> in the environment card header. The copy keeps every variable and secret flag.
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const icon = (name) => `<svg class="ico"><use href="#i-${name}"/></svg>`;
+
+  const initial = [
+    {
+      id: 'default',
+      name: 'Default',
+      path: 'environments/default.yaml',
+      vars: [
+        { key: 'baseUrl', value: 'https://jsonplaceholder.typicode.com', secret: false, enabled: true },
+        { key: 'token', value: 'sk_live_9f2c81ba7d', secret: true, enabled: true },
+        { key: 'workspaceId', value: 'ws_7f3a91', secret: false, enabled: true },
+        { key: 'timeout', value: '30000', secret: false, enabled: true },
+      ],
+    },
+    {
+      id: 'staging',
+      name: 'Staging',
+      path: 'environments/staging.yaml',
+      vars: [
+        { key: 'baseUrl', value: 'https://staging.api.example.dev', secret: false, enabled: true },
+        { key: 'token', value: 'sk_test_3ad9c07e11', secret: true, enabled: true },
+        { key: 'workspaceId', value: 'ws_stg_01', secret: false, enabled: true },
+      ],
+    },
+  ];
+
+  let environments = structuredClone(initial);
+  let activeId = 'default';
+  let selectedId = 'default';
+  const revealed = new Set();
+  let justAdded = null;
+  let toastTimer = null;
+  let idSeq = 1;
+
+  const tabsEl = document.getElementById('envTabs');
+  const tableEl = document.getElementById('envTable');
+  const nameEl = document.getElementById('envName');
+  const pathEl = document.getElementById('envPath');
+  const activeEl = document.getElementById('envActive');
+  const metaEl = document.getElementById('envMeta');
+  const navCount = document.getElementById('navCount');
+  const toastEl = document.getElementById('toast');
+  const dupBtn = document.getElementById('dupBtn');
+
+  const selected = () => environments.find((env) => env.id === selectedId);
+
+  function mask(value) {
+    return '•'.repeat(Math.min(18, Math.max(10, value.length)));
+  }
+
+  function render() {
+    const env = selected();
+    navCount.textContent = String(environments.length);
+
+    tabsEl.innerHTML =
+      environments.map((item) => `
+        <button class="env-tab ${item.id === selectedId ? 'on' : ''} ${item.id === justAdded ? 'just-added' : ''}"
+          data-id="${item.id}">
+          ${escapeHtml(item.name)}
+          <span>${item.vars.length} vars</span>
+          <span class="fresh" aria-hidden="true">${icon('check')}</span>
+        </button>`).join('') +
+      `<button class="env-tab add" id="addTab" aria-label="New environment">+</button>
+       <button class="new-env" id="newEnv">New environment</button>`;
+
+    if (!env) {
+      nameEl.textContent = 'No environment selected';
+      pathEl.textContent = '';
+      activeEl.style.display = 'none';
+      tableEl.innerHTML = '';
+      metaEl.textContent = '';
+      return;
+    }
+
+    nameEl.textContent = env.name;
+    pathEl.textContent = env.path;
+    activeEl.style.display = env.id === activeId ? '' : 'none';
+
+    tableEl.innerHTML = `
+      <div class="env-hrow">
+        <span>Variable</span><span>Value</span>
+        <span style="text-align:center">Secret</span><span style="text-align:center">On</span>
+      </div>
+      ${env.vars.map((row, index) => {
+        const revealKey = `${env.id}:${row.key}`;
+        const isRevealed = revealed.has(revealKey);
+        const value = row.secret && !isRevealed ? `<span class="mask">${mask(row.value)}</span>` : escapeHtml(row.value);
+        return `
+          <div class="env-row">
+            <span class="key">${escapeHtml(row.key)}</span>
+            <span class="val">${value}</span>
+            <span style="text-align:center">${row.secret
+              ? `<button class="eye-btn" data-eye="${index}" aria-label="${isRevealed ? 'Hide' : 'Reveal'} ${escapeHtml(row.key)}">${icon(isRevealed ? 'eye-off' : 'eye')}</button>`
+              : `<span style="opacity:.35">—</span>`}
+            </span>
+            <button class="mini-toggle ${row.enabled ? 'on' : ''}" data-toggle="${index}" aria-label="Enable ${escapeHtml(row.key)}"></button>
+          </div>`;
+      }).join('')}
+      <button class="add-var">${icon('plus')}Add variable</button>`;
+
+    const secretCount = env.vars.filter((row) => row.secret).length;
+    metaEl.innerHTML = `
+      <span>${env.vars.length} variables</span><span class="dot"></span>
+      <span>${secretCount ? `${secretCount} secret${secretCount > 1 ? 's' : ''}` : 'No secrets'}</span><span class="dot"></span>
+      <span>${env.id === activeId ? 'Used for every request' : 'Inactive'}</span>`;
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function uniqueCopyName(name) {
+    const base = `${name} copy`;
+    if (!environments.some((env) => env.name === base)) return base;
+    let n = 2;
+    while (environments.some((env) => env.name === `${base} ${n}`)) n += 1;
+    return `${base} ${n}`;
+  }
+
+  function slugify(name) {
+    const slug = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return slug || `environment-${idSeq}`;
+  }
+
+  function duplicateSelected() {
+    const source = selected();
+    if (!source) return;
+
+    const name = uniqueCopyName(source.name);
+    const copy = {
+      id: `copy-${Date.now()}-${idSeq++}`,
+      name,
+      path: `environments/${slugify(name)}.yaml`,
+      vars: structuredClone(source.vars),
+    };
+
+    const index = environments.findIndex((env) => env.id === source.id);
+    environments.splice(index + 1, 0, copy);
+    selectedId = copy.id;
+    justAdded = copy.id;
+
+    dupBtn.classList.remove('pulse');
+    void dupBtn.offsetWidth;
+    dupBtn.classList.add('pulse');
+
+    render();
+    showToast(`
+      <span class="badge">${icon('copy')}</span>
+      <span>Duplicated <b>${escapeHtml(source.name)}</b> → <b>${escapeHtml(copy.name)}</b></span>`);
+
+    setTimeout(() => { justAdded = null; render(); }, 1600);
+  }
+
+  function addEnvironment() {
+    const name = `New environment ${idSeq++}`;
+    const env = { id: `env-${Date.now()}`, name, path: `environments/${slugify(name)}.yaml`, vars: [] };
+    environments.push(env);
+    selectedId = env.id;
+    render();
+    showToast(`<span class="badge">${icon('plus')}</span><span>Created <b>${escapeHtml(name)}</b></span>`);
+  }
+
+  function showToast(html) {
+    toastEl.innerHTML = html;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  tabsEl.addEventListener('click', (event) => {
+    const tab = event.target.closest('.env-tab[data-id]');
+    if (tab) {
+      selectedId = tab.dataset.id;
+      render();
+      return;
+    }
+    if (event.target.closest('#addTab') || event.target.closest('#newEnv')) addEnvironment();
+  });
+
+  tableEl.addEventListener('click', (event) => {
+    const env = selected();
+    if (!env) return;
+    const eye = event.target.closest('[data-eye]');
+    if (eye) {
+      const row = env.vars[Number(eye.dataset.eye)];
+      const key = `${env.id}:${row.key}`;
+      revealed.has(key) ? revealed.delete(key) : revealed.add(key);
+      render();
+      return;
+    }
+    const toggle = event.target.closest('[data-toggle]');
+    if (toggle) {
+      const row = env.vars[Number(toggle.dataset.toggle)];
+      row.enabled = !row.enabled;
+      render();
+    }
+  });
+
+  dupBtn.addEventListener('click', duplicateSelected);
+
+  document.getElementById('delBtn').addEventListener('click', () => {
+    const env = selected();
+    if (!env) return;
+    if (environments.length === 1) {
+      showToast(`<span class="badge">${icon('lock')}</span><span>At least one environment is required</span>`);
+      return;
+    }
+    environments = environments.filter((item) => item.id !== env.id);
+    if (selectedId === env.id) selectedId = environments[0].id;
+    if (activeId === env.id) activeId = environments[0].id;
+    render();
+    showToast(`<span class="badge">${icon('trash')}</span><span>Deleted <b>${escapeHtml(env.name)}</b></span>`);
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    environments = structuredClone(initial);
+    activeId = 'default';
+    selectedId = 'default';
+    revealed.clear();
+    idSeq = 1;
+    render();
+  });
+
+  const themeBtn = document.getElementById('themeBtn');
+  function setLight(light) {
+    document.body.classList.toggle('light', light);
+    themeBtn.innerHTML = light ? `${icon('sun')}<span>Dark</span>` : `${icon('moon')}<span>Light</span>`;
+  }
+  setLight(params.get('screen') === 'light');
+  themeBtn.addEventListener('click', () => setLight(!document.body.classList.contains('light')));
+
+  function fitStage() {
+    if (params.get('shot') === '1') return;
+    const scale = Math.min(window.innerWidth / 1600, window.innerHeight / 1000, 1);
+    document.documentElement.style.setProperty('--shot-scale', String(scale));
+  }
+  fitStage();
+  window.addEventListener('resize', fitStage);
+
+  render();
+  if (params.get('demo') === 'duplicate') duplicateSelected();
+</script>
+</body>
+</html>
