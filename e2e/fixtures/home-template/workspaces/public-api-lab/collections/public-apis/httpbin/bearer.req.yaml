@@ -1,0 +1,25 @@
+---
+id: req_httpbin_bearer
+name: Bearer auth
+method: GET
+url: "{{httpbinBase}}/bearer"
+params: []
+headers: []
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: bearer
+  token: yame-qa-token
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: 'Auth tab injects Authorization: Bearer ….'
+order: 4
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

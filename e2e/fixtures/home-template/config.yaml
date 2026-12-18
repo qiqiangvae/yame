@@ -1,0 +1,25 @@
+version: 1
+activeWorkspaceId: ws_public_api_lab
+language: system
+theme:
+  mode: dark
+  accent: aurora
+  glass: 72
+  aurora: true
+  motion: true
+request:
+  timeoutMs: 20000
+  followRedirects: true
+  maxRedirects: 10
+  verifyTls: true
+git:
+  autoCommit: false
+ui:
+  sidebarWidth: 286
+  split: 0.46
+  lastCollectionId: col_public_apis
+  tabs:
+    ws_public_api_lab:
+      open:
+        - req_json_get
+      active: req_json_get

@@ -1,0 +1,25 @@
+---
+id: req_httpbin_redirect
+name: Redirect ×2
+method: GET
+url: "{{httpbinBase}}/redirect/2"
+params: []
+headers: []
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: Follows two redirects when Settings → Requests → Follow redirects is on.
+order: 6
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

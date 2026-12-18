@@ -1,0 +1,36 @@
+---
+id: req_json_create
+name: Create post
+method: POST
+url: "{{jsonBase}}/posts"
+params: []
+headers:
+- key: Accept
+  value: application/json
+  enabled: true
+- key: Content-Type
+  value: application/json
+  enabled: true
+body:
+  type: json
+  raw: |-
+    {
+      "title": "Yame QA",
+      "body": "created from the public API lab",
+      "userId": 1
+    }
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: Expected 201. JSON request body.
+order: 3
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

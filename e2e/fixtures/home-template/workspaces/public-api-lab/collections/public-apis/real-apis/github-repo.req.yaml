@@ -1,0 +1,28 @@
+---
+id: req_github_repo
+name: GitHub repository
+method: GET
+url: "{{githubBase}}/repos/tauri-apps/tauri"
+params: []
+headers:
+- key: Accept
+  value: application/vnd.github+json
+  enabled: true
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: Public GitHub API. Shows real rate-limit and cache headers.
+order: 1
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

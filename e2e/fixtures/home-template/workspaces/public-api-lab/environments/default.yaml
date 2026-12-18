@@ -1,0 +1,21 @@
+---
+id: env_public_api
+name: Default
+order: 1
+variables:
+- key: jsonBase
+  value: https://jsonplaceholder.typicode.com
+  enabled: true
+  secret: false
+- key: httpbinBase
+  value: https://httpbin.org
+  enabled: true
+  secret: false
+- key: openMeteoBase
+  value: https://api.open-meteo.com/v1/forecast
+  enabled: true
+  secret: false
+- key: githubBase
+  value: https://api.github.com
+  enabled: true
+  secret: false

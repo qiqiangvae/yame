@@ -1071,3 +1071,324 @@ mod tests {
         assert_eq!(response.final_url, "https://example.com");
     }
 }
+/* ------------------------------------------------------------------ */
+/* Public API QA matrix (network, opt-in)                              */
+/* ------------------------------------------------------------------ */
+
+#[cfg(test)]
+mod public_api_qa {
+    use super::execute;
+    use crate::models::{FormField, HttpResponse, KeyValue, SendRequestInput, WireBody};
+    use crate::state::AppState;
+    use base64::Engine as _;
+
+    fn header(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.into(),
+            value: value.into(),
+            enabled: true,
+            description: None,
+        }
+    }
+
+    fn input(method: &str, url: &str) -> SendRequestInput {
+        SendRequestInput {
+            request_id: format!("qa-{}-{}", method, url.len()),
+            method: method.into(),
+            url: url.into(),
+            headers: vec![],
+            body: WireBody {
+                kind: "none".into(),
+                raw: None,
+                form: vec![],
+                file_path: None,
+                file_name: None,
+            },
+            timeout_ms: 20_000,
+            follow_redirects: true,
+            max_redirects: 10,
+            verify_tls: true,
+        }
+    }
+
+    fn json_input(method: &str, url: &str, raw: &str) -> SendRequestInput {
+        let mut request = input(method, url);
+        request.body = WireBody {
+            kind: "json".into(),
+            raw: Some(raw.into()),
+            form: vec![],
+            file_path: None,
+            file_name: None,
+        };
+        request.headers.push(header("Content-Type", "application/json"));
+        request
+    }
+
+    async fn run(state: &AppState, name: &str, request: SendRequestInput) -> HttpResponse {
+        let response = execute(state, request).await;
+        let note = response
+            .error
+            .as_ref()
+            .map(|error| format!("{}: {}", error.kind, error.message))
+            .unwrap_or_else(|| response.http_version.clone());
+        println!(
+            "{:<30} {:>3}  {:>7}ms  {:>9}B  {}",
+            name, response.status, response.time_ms, response.size, note
+        );
+        response
+    }
+
+    fn check(failures: &mut Vec<String>, name: &str, condition: bool, detail: &str) {
+        if !condition {
+            failures.push(format!("{name}: {detail}"));
+        }
+    }
+
+    fn text(response: &HttpResponse) -> &str {
+        response.body_text.as_deref().unwrap_or_default()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "network access: runs the public API QA matrix"]
+    async fn public_api_matrix() {
+        let state = AppState::new();
+        let mut failures: Vec<String> = Vec::new();
+
+        // JSONPlaceholder: CRUD + query + 404 + a large response.
+        let response = run(
+            &state,
+            "JSONPlaceholder GET post",
+            input("GET", "https://jsonplaceholder.typicode.com/posts/1"),
+        )
+        .await;
+        check(&mut failures, "json get status", response.status == 200, "expected 200");
+        check(&mut failures, "json get body", text(&response).contains("\"id\": 1"), "missing id");
+        check(&mut failures, "json get http version", !response.http_version.is_empty(), "empty version");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder query list",
+            input("GET", "https://jsonplaceholder.typicode.com/comments?postId=1"),
+        )
+        .await;
+        check(&mut failures, "json query status", response.status == 200, "expected 200");
+        check(&mut failures, "json query body", text(&response).trim_start().starts_with('['), "expected array");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder POST",
+            json_input(
+                "POST",
+                "https://jsonplaceholder.typicode.com/posts",
+                "{\"title\":\"Yame QA\",\"body\":\"case\",\"userId\":1}",
+            ),
+        )
+        .await;
+        check(&mut failures, "json post status", response.status == 201, "expected 201");
+        check(&mut failures, "json post body", text(&response).contains("Yame QA"), "missing title");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder PUT",
+            json_input(
+                "PUT",
+                "https://jsonplaceholder.typicode.com/posts/1",
+                "{\"id\":1,\"title\":\"Updated\",\"body\":\"case\",\"userId\":1}",
+            ),
+        )
+        .await;
+        check(&mut failures, "json put status", response.status == 200, "expected 200");
+        check(&mut failures, "json put body", text(&response).contains("Updated"), "missing update");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder PATCH",
+            json_input(
+                "PATCH",
+                "https://jsonplaceholder.typicode.com/posts/1",
+                "{\"title\":\"Patched\"}",
+            ),
+        )
+        .await;
+        check(&mut failures, "json patch status", response.status == 200, "expected 200");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder DELETE",
+            input("DELETE", "https://jsonplaceholder.typicode.com/posts/1"),
+        )
+        .await;
+        check(&mut failures, "json delete status", response.status == 200, "expected 200");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder 404",
+            input("GET", "https://jsonplaceholder.typicode.com/posts/999999"),
+        )
+        .await;
+        check(&mut failures, "json 404 status", response.status == 404, "expected 404");
+        check(&mut failures, "json 404 no transport error", response.error.is_none(), "transport error");
+
+        let response = run(
+            &state,
+            "JSONPlaceholder large list",
+            input("GET", "https://jsonplaceholder.typicode.com/photos"),
+        )
+        .await;
+        check(&mut failures, "json large status", response.status == 200, "expected 200");
+        check(&mut failures, "json large size", response.size > 100_000, "response below 100 KB");
+        check(&mut failures, "json large not truncated", !response.truncated, "unexpected truncation");
+
+        // httpbin: headers, forms, auth, redirects, compression, binaries.
+        let mut query = input("GET", "https://httpbin.org/get?search=yame&limit=5");
+        query.headers.push(header("X-Yame-Test", "qa-matrix"));
+        let response = run(&state, "httpbin query + header", query).await;
+        check(&mut failures, "httpbin query status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin query args", text(&response).contains("\"search\": \"yame\""), "missing arg");
+        check(&mut failures, "httpbin query header", text(&response).contains("X-Yame-Test"), "missing header");
+
+        let mut form = input("POST", "https://httpbin.org/post");
+        form.body = WireBody {
+            kind: "x-www-form-urlencoded".into(),
+            raw: None,
+            form: vec![
+                FormField { key: "name".into(), value: "Ada".into(), enabled: true, field_type: "text".into(), file_path: None, file_name: None },
+                FormField { key: "role".into(), value: "engineer".into(), enabled: true, field_type: "text".into(), file_path: None, file_name: None },
+            ],
+            file_path: None,
+            file_name: None,
+        };
+        let response = run(&state, "httpbin urlencoded form", form).await;
+        check(&mut failures, "httpbin form status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin form value", text(&response).contains("\"name\": \"Ada\""), "missing form field");
+
+        let temp_dir = std::env::temp_dir().join(format!("yame-qa-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let file_path = temp_dir.join("yame-qa.txt");
+        std::fs::write(&file_path, b"Yame multipart QA").unwrap();
+        let mut multipart = input("POST", "https://httpbin.org/post");
+        multipart.body = WireBody {
+            kind: "form-data".into(),
+            raw: None,
+            form: vec![
+                FormField { key: "note".into(), value: "hello".into(), enabled: true, field_type: "text".into(), file_path: None, file_name: None },
+                FormField {
+                    key: "upload".into(),
+                    value: "".into(),
+                    enabled: true,
+                    field_type: "file".into(),
+                    file_path: Some(file_path.to_string_lossy().into_owned()),
+                    file_name: Some("yame-qa.txt".into()),
+                },
+            ],
+            file_path: None,
+            file_name: None,
+        };
+        let response = run(&state, "httpbin multipart file", multipart).await;
+        check(&mut failures, "httpbin multipart status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin multipart file", text(&response).contains("Yame multipart QA"), "missing file content");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        let mut bearer = input("GET", "https://httpbin.org/bearer");
+        bearer.headers.push(header("Authorization", "Bearer yame-qa-token"));
+        let response = run(&state, "httpbin bearer auth", bearer).await;
+        check(&mut failures, "httpbin bearer status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin bearer token", text(&response).contains("yame-qa-token"), "missing token");
+
+        let credentials = base64::engine::general_purpose::STANDARD.encode("ada:secret");
+        let mut basic = input("GET", "https://httpbin.org/basic-auth/ada/secret");
+        basic.headers.push(header("Authorization", &format!("Basic {credentials}")));
+        let response = run(&state, "httpbin basic auth", basic).await;
+        check(&mut failures, "httpbin basic status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin basic user", text(&response).contains("\"user\": \"ada\""), "missing user");
+
+        let response = run(
+            &state,
+            "httpbin redirect follow",
+            input("GET", "https://httpbin.org/redirect/2"),
+        )
+        .await;
+        check(&mut failures, "httpbin redirect status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin redirect final url", response.final_url.contains("/get"), "wrong final url");
+
+        let mut no_follow = input("GET", "https://httpbin.org/redirect/1");
+        no_follow.follow_redirects = false;
+        let response = run(&state, "httpbin redirect no-follow", no_follow).await;
+        check(&mut failures, "httpbin no-follow status", response.status == 302, "expected 302");
+        check(
+            &mut failures,
+            "httpbin no-follow location",
+            response.headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("location")),
+            "missing location header",
+        );
+
+        let response = run(&state, "httpbin gzip", input("GET", "https://httpbin.org/gzip")).await;
+        check(&mut failures, "httpbin gzip status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin gzip decoded", text(&response).contains("\"gzipped\": true"), "not decoded");
+
+        let response = run(&state, "httpbin deflate", input("GET", "https://httpbin.org/deflate")).await;
+        check(&mut failures, "httpbin deflate status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin deflate decoded", text(&response).contains("\"deflated\": true"), "not decoded");
+
+        let response = run(&state, "httpbin image", input("GET", "https://httpbin.org/image/png")).await;
+        check(&mut failures, "httpbin image status", response.status == 200, "expected 200");
+        check(
+            &mut failures,
+            "httpbin image content type",
+            response.content_type.as_deref().unwrap_or_default().starts_with("image/png"),
+            "not image/png",
+        );
+        check(&mut failures, "httpbin image base64", response.body_base64.is_some(), "missing base64 body");
+
+        let mut cookie = input("GET", "https://httpbin.org/cookies/set?session=yame&theme=dark");
+        cookie.follow_redirects = false;
+        let response = run(&state, "httpbin set-cookie", cookie).await;
+        check(&mut failures, "httpbin cookie status", response.status == 302, "expected 302");
+        check(
+            &mut failures,
+            "httpbin cookie capture",
+            response.cookies.iter().any(|value| value.contains("session=yame")),
+            "missing session cookie",
+        );
+
+        let response = run(&state, "httpbin utf8", input("GET", "https://httpbin.org/encoding/utf8")).await;
+        check(&mut failures, "httpbin utf8 status", response.status == 200, "expected 200");
+        check(&mut failures, "httpbin utf8 body", text(&response).contains("Unicode"), "missing Unicode content");
+
+        // Timeout, DNS failure, and two more real public APIs.
+        let mut timeout = input("GET", "https://httpbin.org/delay/3");
+        timeout.timeout_ms = 1_200;
+        let response = run(&state, "httpbin timeout", timeout).await;
+        check(&mut failures, "timeout kind", response.error.as_ref().map(|e| e.kind.as_str()) == Some("timeout"), "expected timeout");
+
+        let response = run(
+            &state,
+            "invalid host",
+            input("GET", "https://yame-qa-does-not-exist.invalid/resource"),
+        )
+        .await;
+        check(&mut failures, "invalid host network error", response.error.as_ref().map(|e| e.kind.as_str()) == Some("network"), "expected network error");
+
+        let mut github = input("GET", "https://api.github.com/repos/tauri-apps/tauri");
+        github.headers.push(header("Accept", "application/vnd.github+json"));
+        github.headers.push(header("User-Agent", "Yame-QA"));
+        let response = run(&state, "GitHub repository", github).await;
+        check(&mut failures, "github status", response.status == 200, "expected 200");
+        check(&mut failures, "github body", text(&response).contains("tauri-apps/tauri"), "missing repo");
+
+        let response = run(
+            &state,
+            "Open-Meteo forecast",
+            input(
+                "GET",
+                "https://api.open-meteo.com/v1/forecast?latitude=35.68&longitude=139.69&current=temperature_2m",
+            ),
+        )
+        .await;
+        check(&mut failures, "open-meteo status", response.status == 200, "expected 200");
+        check(&mut failures, "open-meteo body", text(&response).contains("temperature_2m"), "missing temperature");
+
+        println!("\n{} public API cases, {} failed", 24, failures.len());
+        assert!(failures.is_empty(), "public API failures:\n{}", failures.join("\n"));
+    }
+}

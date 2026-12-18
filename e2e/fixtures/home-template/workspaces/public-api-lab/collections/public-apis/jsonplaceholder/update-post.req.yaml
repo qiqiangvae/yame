@@ -1,0 +1,34 @@
+---
+id: req_json_put
+name: Update post (PUT)
+method: PUT
+url: "{{jsonBase}}/posts/1"
+params: []
+headers:
+- key: Content-Type
+  value: application/json
+  enabled: true
+body:
+  type: json
+  raw: |-
+    {
+      "id": 1,
+      "title": "Updated by Yame",
+      "body": "PUT case",
+      "userId": 1
+    }
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: Expected 200.
+order: 4
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

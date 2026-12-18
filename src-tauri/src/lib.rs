@@ -1,4 +1,6 @@
 mod commands;
+#[cfg(test)]
+mod e2e;
 mod git;
 mod http;
 mod models;

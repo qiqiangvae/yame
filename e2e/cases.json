@@ -1,0 +1,135 @@
+[
+  {
+    "id": "req_json_get",
+    "name": "JSONPlaceholder · Get post",
+    "expectStatus": 200,
+    "contains": "\"id\": 1"
+  },
+  {
+    "id": "req_json_comments",
+    "name": "JSONPlaceholder · Comments by post",
+    "expectStatus": 200,
+    "contains": "postId"
+  },
+  {
+    "id": "req_json_create",
+    "name": "JSONPlaceholder · Create post",
+    "expectStatus": 201,
+    "contains": "Yame QA"
+  },
+  {
+    "id": "req_json_put",
+    "name": "JSONPlaceholder · Update post",
+    "expectStatus": 200,
+    "contains": "Updated by Yame"
+  },
+  {
+    "id": "req_json_patch",
+    "name": "JSONPlaceholder · Patch post",
+    "expectStatus": 200,
+    "contains": "Patched by Yame"
+  },
+  {
+    "id": "req_json_delete",
+    "name": "JSONPlaceholder · Delete post",
+    "expectStatus": 200
+  },
+  {
+    "id": "req_json_404",
+    "name": "JSONPlaceholder · 404",
+    "expectStatus": 404
+  },
+  {
+    "id": "req_json_large",
+    "name": "JSONPlaceholder · Large list",
+    "expectStatus": 200,
+    "minSize": 100000
+  },
+  {
+    "id": "req_httpbin_get",
+    "name": "httpbin · Query + header",
+    "expectStatus": 200,
+    "contains": "\"search\": \"yame\""
+  },
+  {
+    "id": "req_httpbin_post_json",
+    "name": "httpbin · POST JSON",
+    "expectStatus": 200,
+    "contains": "\"hello\": \"yame\""
+  },
+  {
+    "id": "req_httpbin_form",
+    "name": "httpbin · URL-encoded form",
+    "expectStatus": 200,
+    "contains": "\"name\": \"Ada\""
+  },
+  {
+    "id": "req_httpbin_bearer",
+    "name": "httpbin · Bearer auth",
+    "expectStatus": 200,
+    "contains": "yame-qa-token"
+  },
+  {
+    "id": "req_httpbin_basic",
+    "name": "httpbin · Basic auth",
+    "expectStatus": 200,
+    "contains": "\"user\": \"ada\""
+  },
+  {
+    "id": "req_httpbin_redirect",
+    "name": "httpbin · Redirect followed",
+    "expectStatus": 200
+  },
+  {
+    "id": "req_httpbin_redirect",
+    "name": "httpbin · Redirect no-follow",
+    "expectStatus": 302,
+    "followRedirects": false
+  },
+  {
+    "id": "req_httpbin_gzip",
+    "name": "httpbin · Gzip",
+    "expectStatus": 200,
+    "contains": "\"gzipped\": true"
+  },
+  {
+    "id": "req_httpbin_image",
+    "name": "httpbin · Binary image",
+    "expectStatus": 200,
+    "contentTypePrefix": "image/png"
+  },
+  {
+    "id": "req_httpbin_418",
+    "name": "httpbin · Status 418",
+    "expectStatus": 418
+  },
+  {
+    "id": "req_httpbin_slow",
+    "name": "httpbin · Slow endpoint",
+    "expectStatus": 200
+  },
+  {
+    "id": "req_httpbin_slow",
+    "name": "httpbin · Timeout",
+    "expectErrorKind": "timeout",
+    "timeoutMs": 1200
+  },
+  {
+    "id": "req_github_repo",
+    "name": "GitHub · Repository",
+    "expectStatus": 200,
+    "contains": "tauri-apps/tauri"
+  },
+  {
+    "id": "req_open_meteo",
+    "name": "Open-Meteo · Forecast",
+    "expectStatus": 200,
+    "contains": "temperature_2m"
+  },
+  {
+    "id": "req_cat_fact",
+    "name": "Cat Fact Ninja · Random fact",
+    "expectStatus": 200,
+    "contains": "\"fact\""
+  }
+]

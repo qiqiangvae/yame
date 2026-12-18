@@ -1,0 +1,31 @@
+---
+id: req_httpbin_get
+name: Query + header echo
+method: GET
+url: "{{httpbinBase}}/get?search=yame&limit=5"
+params: []
+headers:
+- key: X-Yame-Test
+  value: qa-matrix
+  enabled: true
+- key: Accept
+  value: application/json
+  enabled: true
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+docs: Echoes query args and the custom X-Yame-Test header.
+order: 1
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'

@@ -1,0 +1,25 @@
+---
+id: req_httpbin_basic
+name: Basic auth
+method: GET
+url: "{{httpbinBase}}/basic-auth/ada/secret"
+params: []
+headers: []
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: basic
+  token: ''
+  username: ada
+  password: secret
+  key: ''
+  value: ''
+  addTo: header
+docs: Auth tab injects a Base64 Basic header.
+order: 5
+createdAt: '2026-12-18T21:26:28Z'
+updatedAt: '2026-12-18T21:26:28Z'
