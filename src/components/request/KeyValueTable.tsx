@@ -9,7 +9,6 @@ interface KeyValueTableProps<T extends KeyValue> {
   makeRow: () => T;
   noun: string;
   emptyLabel: string;
-  addVersion?: number;
   keyPlaceholder?: string;
   valuePlaceholder?: string;
 }
@@ -20,7 +19,6 @@ export function KeyValueTable<T extends KeyValue>({
   makeRow,
   noun,
   emptyLabel,
-  addVersion = 0,
   keyPlaceholder,
   valuePlaceholder,
 }: KeyValueTableProps<T>) {
@@ -29,7 +27,6 @@ export function KeyValueTable<T extends KeyValue>({
   const valueLabel = valuePlaceholder ?? t('kv.value');
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | null>(null);
-  const lastAddVersion = useRef(addVersion);
   const [focusTick, setFocusTick] = useState(0);
 
   const focusRow = (index: number) => {
@@ -49,14 +46,6 @@ export function KeyValueTable<T extends KeyValue>({
   const removeRow = (index: number) => {
     onChange(rows.filter((_, i) => i !== index));
   };
-
-  useEffect(() => {
-    if (addVersion === lastAddVersion.current) return;
-    lastAddVersion.current = addVersion;
-    addRow();
-    // addRow intentionally runs only when the parent requests a new row.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addVersion]);
 
   useEffect(() => {
     if (pendingFocus.current === null) return;

@@ -412,8 +412,6 @@ export const en = {
   'request.tab.auth': 'Auth',
   'request.tab.docs': 'Docs',
   'request.sections': 'Request sections',
-  'request.addParam': 'Add param',
-  'request.addHeader': 'Add header',
   'request.wrapOn': 'Disable word wrap',
   'request.wrapOff': 'Enable word wrap',
   'request.format': 'Format',

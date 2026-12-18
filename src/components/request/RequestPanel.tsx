@@ -79,8 +79,6 @@ export function RequestPanel() {
 
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
   const [wrap, setWrap] = useState(false);
-  const [paramAddVersion, setParamAddVersion] = useState(0);
-  const [headerAddVersion, setHeaderAddVersion] = useState(0);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -343,73 +341,6 @@ export function RequestPanel() {
         ))}
 
         <div className="request-subtabs-right">
-          {editorTab === 'params' ? (
-            <button
-              type="button"
-              className="request-ghost-btn"
-              onClick={() => setParamAddVersion((value) => value + 1)}
-            >
-              <Plus size={11} />
-              {t('request.addParam')}
-            </button>
-          ) : null}
-
-          {editorTab === 'headers' ? (
-            <button
-              type="button"
-              className="request-ghost-btn"
-              onClick={() => setHeaderAddVersion((value) => value + 1)}
-            >
-              <Plus size={11} />
-              {t('request.addHeader')}
-            </button>
-          ) : null}
-
-          {editorTab === 'body' ? (
-            <>
-              {isCodeBody ? (
-                <IconButton
-                  size="sm"
-                  active={wrap}
-                  label={wrap ? t('request.wrapOn') : t('request.wrapOff')}
-                  icon={<WrapText size={13} />}
-                  onClick={() => setWrap((value) => !value)}
-                />
-              ) : null}
-              {request.body.type === 'json' ? (
-                <button
-                  type="button"
-                  className="request-ghost-btn"
-                  onClick={formatBody}
-                  title={t('request.formatTitle')}
-                >
-                  <Wand2 size={11} />
-                  {t('request.format')}
-                </button>
-              ) : null}
-              <Dropdown
-                align="right"
-                width={208}
-                items={bodyTypeItems}
-                trigger={({ open, toggle }) => (
-                  <button
-                    type="button"
-                    className="request-type-btn"
-                    onClick={toggle}
-                    aria-haspopup="menu"
-                    aria-expanded={open}
-                    aria-label={t('request.bodyTypeAria', { type: bodyTypeLabel })}
-                    title={t('request.changeBodyType')}
-                  >
-                    <Braces size={11} />
-                    <span>{bodyTypeLabel}</span>
-                    <ChevronDown size={10} className="chev" />
-                  </button>
-                )}
-              />
-            </>
-          ) : null}
-
           {editorTab === 'auth' ? (
             <Dropdown
               align="right"
@@ -443,7 +374,6 @@ export function RequestPanel() {
             makeRow={() => ({ key: '', value: '', enabled: true })}
             noun={t('kv.noun.param')}
             emptyLabel={t('request.paramsEmpty')}
-            addVersion={paramAddVersion}
           />
         ) : null}
 
@@ -454,16 +384,61 @@ export function RequestPanel() {
             makeRow={() => ({ key: '', value: '', enabled: true })}
             noun={t('kv.noun.header')}
             emptyLabel={t('request.headersEmpty')}
-            addVersion={headerAddVersion}
           />
         ) : null}
 
         {editorTab === 'body' ? (
-          <BodyEditor
-            request={request}
-            wrap={wrap}
-            updateBody={(body) => patch({ body })}
-          />
+          <div className="body-panel">
+            <div className="body-toolbar">
+              <Dropdown
+                align="left"
+                width={208}
+                items={bodyTypeItems}
+                trigger={({ open, toggle }) => (
+                  <button
+                    type="button"
+                    className="request-type-btn"
+                    onClick={toggle}
+                    aria-haspopup="menu"
+                    aria-expanded={open}
+                    aria-label={t('request.bodyTypeAria', { type: bodyTypeLabel })}
+                    title={t('request.changeBodyType')}
+                  >
+                    <Braces size={11} />
+                    <span>{bodyTypeLabel}</span>
+                    <ChevronDown size={10} className="chev" />
+                  </button>
+                )}
+              />
+              <div className="body-toolbar-right">
+                {isCodeBody ? (
+                  <IconButton
+                    size="sm"
+                    active={wrap}
+                    label={wrap ? t('request.wrapOn') : t('request.wrapOff')}
+                    icon={<WrapText size={13} />}
+                    onClick={() => setWrap((value) => !value)}
+                  />
+                ) : null}
+                {request.body.type === 'json' ? (
+                  <button
+                    type="button"
+                    className="request-ghost-btn"
+                    onClick={formatBody}
+                    title={t('request.formatTitle')}
+                  >
+                    <Wand2 size={11} />
+                    {t('request.format')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <BodyEditor
+              request={request}
+              wrap={wrap}
+              updateBody={(body) => patch({ body })}
+            />
+          </div>
         ) : null}
 
         {editorTab === 'auth' ? (
