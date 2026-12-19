@@ -390,6 +390,8 @@ export const en = {
   /* Command palette                                                     */
   /* ------------------------------------------------------------------ */
   'tabbar.openRequests': 'Open requests',
+  'tabbar.closeOthers': 'Close others',
+  'tabbar.closeAll': 'Close all',
   'palette.actions': 'Actions',
   'palette.requests': 'Requests',
   'palette.workspaces': 'Workspaces',

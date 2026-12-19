@@ -361,6 +361,8 @@ export const zh: Record<MessageKey, string> = {
   'status.error': '错误',
 
   'tabbar.openRequests': '打开的请求',
+  'tabbar.closeOthers': '关闭其他',
+  'tabbar.closeAll': '关闭所有',
   'palette.actions': '操作',
   'palette.requests': '请求',
   'palette.workspaces': '工作区',
