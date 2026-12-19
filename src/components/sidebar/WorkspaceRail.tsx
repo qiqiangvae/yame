@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowDownToLine,
   ArrowRightLeft,
+  Check,
+  Loader2,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -29,6 +32,9 @@ export function WorkspaceRail() {
   const toggleTheme = useApp((state) => state.toggleTheme);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const toggleSidebar = useApp((state) => state.toggleSidebar);
+  const update = useApp((state) => state.update);
+  const downloadUpdate = useApp((state) => state.downloadUpdate);
+  const installUpdate = useApp((state) => state.installUpdate);
   const openSettings = useApp((state) => state.openSettings);
   const askConfirm = useApp((state) => state.askConfirm);
   const newWorkspaceOpen = useApp((state) => state.overlays.newWorkspace);
@@ -146,6 +152,34 @@ export function WorkspaceRail() {
         <div className="rail-divider" aria-hidden="true" />
         <div className="rail-spacer" data-tauri-drag-region="" aria-hidden="true" />
         <div className="rail-actions">
+          {update.phase === 'available' ||
+          update.phase === 'downloading' ||
+          update.phase === 'downloaded' ? (
+            <IconButton
+              className={`rail-btn rail-update ${update.phase === 'downloaded' ? 'ready' : ''}`}
+              label={t(
+                update.phase === 'downloaded'
+                  ? 'rail.updateReady'
+                  : update.phase === 'downloading'
+                    ? 'rail.updateDownloading'
+                    : 'rail.updateAvailable',
+                { version: update.info?.latestVersion ?? '' },
+              )}
+              icon={
+                update.phase === 'downloading' ? (
+                  <Loader2 className="rail-update-spin" size={16} />
+                ) : update.phase === 'downloaded' ? (
+                  <Check size={16} />
+                ) : (
+                  <ArrowDownToLine size={16} />
+                )
+              }
+              onClick={() => {
+                if (update.phase === 'downloaded') void installUpdate();
+                else if (update.phase === 'available') void downloadUpdate();
+              }}
+            />
+          ) : null}
           <IconButton
             className="rail-btn"
             label={t(sidebarCollapsed ? 'rail.expandSidebar' : 'rail.collapseSidebar')}

@@ -588,8 +588,44 @@ function GeneralSection() {
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const versionChanges = useApp((state) => state.versionChanges);
   const language = useApp((state) => state.config.language);
+  const autoDownload = useApp((state) => state.config.updates.autoDownload);
   const patchConfig = useApp((state) => state.patchConfig);
+  const update = useApp((state) => state.update);
+  const checkUpdate = useApp((state) => state.checkUpdate);
+  const downloadUpdate = useApp((state) => state.downloadUpdate);
+  const installUpdate = useApp((state) => state.installUpdate);
   const effectiveLocale = resolveLocale(language);
+  const updateVersion = update.info?.latestVersion ?? '';
+  const updateBusy = update.phase === 'checking' || update.phase === 'downloading';
+  const updateStatus =
+    update.phase === 'checking'
+      ? { label: t('settings.update.checking'), tone: '' }
+      : update.phase === 'downloading'
+        ? { label: t('settings.update.downloading'), tone: '' }
+        : update.phase === 'available'
+          ? {
+              label: t('settings.update.available', { version: updateVersion }),
+              tone: 'warn',
+            }
+          : update.phase === 'downloaded'
+            ? { label: t('settings.update.downloaded'), tone: 'success' }
+            : update.phase === 'error'
+              ? { label: t('settings.update.failed'), tone: 'danger' }
+              : { label: t('settings.update.upToDate'), tone: 'success' };
+  const updateAction =
+    update.phase === 'downloaded'
+      ? { label: t('settings.update.install'), run: () => void installUpdate() }
+      : update.phase === 'available'
+        ? { label: t('settings.update.download'), run: () => void downloadUpdate() }
+        : updateBusy
+          ? {
+              label:
+                update.phase === 'checking'
+                  ? t('settings.update.checking')
+                  : t('settings.update.downloading'),
+              run: () => {},
+            }
+          : { label: t('settings.update.check'), run: () => void checkUpdate(true) };
 
   const changeCount = versionChanges.reduce(
     (total, entity) => total + 1 + entity.cascade.length,
@@ -661,6 +697,45 @@ function GeneralSection() {
                 <Check size={10} />
                 {t('settings.alwaysOn')}
               </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.update.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.update.autoDownload')}</b>
+              <span>{t('settings.update.autoDownloadDesc')}</span>
+            </div>
+            <div className="settings-row-control">
+              <Switch
+                checked={autoDownload}
+                label={t('settings.update.autoDownload')}
+                onChange={(checked) => {
+                  patchConfig({ updates: { autoDownload: checked } });
+                  if (checked && update.phase === 'available') void downloadUpdate();
+                }}
+              />
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.update.current')}</b>
+              <span>Yame {update.info?.currentVersion ?? '0.1.0'}</span>
+            </div>
+            <div className="settings-row-control">
+              <span className={`pill ${updateStatus.tone}`}>{updateStatus.label}</span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={updateBusy}
+                onClick={updateAction.run}
+              >
+                {updateAction.label}
+              </button>
             </div>
           </div>
         </div>

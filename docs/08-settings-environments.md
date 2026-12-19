@@ -24,6 +24,14 @@
 - Default request timeout? 放到 Requests 页。
 - Git repository status 摘要（branch、clean/changes）+ 打开 Version control。
 
+### Updates
+- 检查：启动时与每 6 小时请求 GitHub Releases `latest`，与当前版本比较；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 时才视为可用。
+- 设置：本页提供 `自动下载更新`（`config.updates.autoDownload`，默认关闭）、当前版本、状态与手动按钮；按钮随状态切换为 `检查更新` / `下载更新` / `安装并重启`。
+- 下载：`update_download` 写入 `~/.yame/updates/<version>/`；已下载的安装包在下次启动时仍能被识别。
+- 入口：有新版本或安装包已下载时，rail 在收起 / 展开按钮上方显示更新按钮；可更新时点击下载，已下载时点击进入安装确认。
+- 安装：`update_install` 挂载 DMG，用 `ditto` 暂存新包并替换当前 `.app`，成功后 `update_restart` 重启；开发态、App Translocation 或只读位置无法替换时，回退为打开 DMG 让用户拖入 Applications。
+- 失败：后台检查失败静默；手动检查、下载或安装失败以 toast 提示。
+
 ### Appearance
 - Theme：System / Light / Dark 三张预览卡（选中 accent 描边 + check）。修改 `config.theme.mode`。
 - Accent：Aurora / Mint / Sunset / Rose / Ocean 圆形色板（含选中环）。

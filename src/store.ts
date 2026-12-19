@@ -47,6 +47,7 @@ import type {
   ThemeConfig,
   ToastItem,
   TreeNode,
+  UpdateStatus,
   WorkspaceData,
   VersionTab,
   WorkspaceMeta,
@@ -77,6 +78,7 @@ const defaultConfig: AppConfig = {
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
+  updates: { autoDownload: false },
   ui: {
     sidebarWidth: 286,
     sidebarCollapsed: false,
@@ -117,6 +119,8 @@ let gitRefreshQueued = false;
 let versionRefresh: Promise<void> | null = null;
 let versionRefreshId: string | null = null;
 let versionRefreshFull = false;
+let updateTimer: ReturnType<typeof setInterval> | null = null;
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export interface ConfirmState {
   options: ConfirmOptions;
@@ -163,6 +167,7 @@ export interface AppStoreState {
   /** Incremented when the sidebar `+` asks the tree to start a new collection. */
   newCollectionSignal: number;
   revealedSecrets: Record<string, boolean>;
+  update: UpdateStatus;
   toasts: ToastItem[];
   confirmState: ConfirmState | null;
   overlays: Overlays;
@@ -229,6 +234,10 @@ export interface AppStoreActions {
   refreshVersion: (full?: boolean) => Promise<void>;
   openVersionSnapshot: (snapshot: SnapshotInfo) => Promise<void>;
   closeVersionSnapshot: () => void;
+
+  checkUpdate: (manual?: boolean) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  installUpdate: () => Promise<void>;
 
   toast: (kind: ToastItem['kind'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -334,6 +343,7 @@ export const useApp = create<AppStore>((set, get) => ({
   searchQuery: '',
   newCollectionSignal: 0,
   revealedSecrets: {},
+  update: { phase: 'idle', info: null, error: null },
   toasts: [],
   confirmState: null,
   overlays: {
@@ -354,6 +364,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...boot.config,
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
+        updates: boot.config.updates ?? { autoDownload: false },
       };
       applyLanguage(config.language);
       applyTheme(config.theme);
@@ -388,6 +399,17 @@ export const useApp = create<AppStore>((set, get) => ({
       if (ws) indexBodySizes(ws.tree);
       if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
       void get().refreshGit();
+      const native =
+        typeof window !== 'undefined' &&
+        '__TAURI_INTERNALS__' in window &&
+        !(window as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
+      if (native && !updateTimer) {
+        updateTimer = setInterval(
+          () => void get().checkUpdate(false),
+          UPDATE_INTERVAL_MS,
+        );
+        void get().checkUpdate(false);
+      }
     } catch (error) {
       set({ ready: true, bootError: String(error) });
     }
@@ -1350,6 +1372,85 @@ export const useApp = create<AppStore>((set, get) => ({
       await get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.commitFailed', { error: String(error) }));
+    }
+  },
+
+  async checkUpdate(manual = false) {
+    const phase = get().update.phase;
+    if (phase === 'checking' || phase === 'downloading') return;
+    set((state) => ({ update: { ...state.update, phase: 'checking', error: null } }));
+    try {
+      const info = await api.updateCheck();
+      const downloaded = info.downloadedPath !== null;
+      set({
+        update: {
+          phase: downloaded ? 'downloaded' : info.available ? 'available' : 'idle',
+          info,
+          error: null,
+        },
+      });
+      if (manual && !info.available) get().toast('info', t('update.latest'));
+      if (info.available && !downloaded && get().config.updates.autoDownload) {
+        await get().downloadUpdate();
+      }
+    } catch (error) {
+      set((state) => {
+        const previous = state.update;
+        const phase = previous.info?.downloadedPath
+          ? 'downloaded'
+          : previous.info?.available
+            ? 'available'
+            : 'error';
+        return { update: { ...previous, phase, error: String(error) } };
+      });
+      if (manual) {
+        get().toast('error', t('update.checkFailed', { error: String(error) }));
+      }
+    }
+  },
+
+  async downloadUpdate() {
+    const { info, phase } = get().update;
+    if (phase === 'downloading' || !info?.available || info.downloadedPath) return;
+    const { latestVersion, assetName, assetUrl } = info;
+    if (!latestVersion || !assetName || !assetUrl) return;
+    set((state) => ({ update: { ...state.update, phase: 'downloading' } }));
+    try {
+      const path = await api.updateDownload(latestVersion, assetName, assetUrl);
+      set((state) => ({
+        update: {
+          phase: 'downloaded',
+          info: state.update.info ? { ...state.update.info, downloadedPath: path } : null,
+          error: null,
+        },
+      }));
+      get().toast('success', t('update.downloaded', { version: latestVersion }));
+    } catch (error) {
+      set((state) => ({ update: { ...state.update, phase: 'available', error: String(error) } }));
+      get().toast('error', t('update.downloadFailed', { error: String(error) }));
+    }
+  },
+
+  async installUpdate() {
+    const { info, phase } = get().update;
+    if (phase !== 'downloaded' || !info?.downloadedPath) return;
+    const version = info.latestVersion ?? '';
+    const ok = await get().askConfirm({
+      title: t('update.install.title', { version }),
+      message: t('update.install.message'),
+      confirmLabel: t('update.install.confirm'),
+    });
+    if (!ok) return;
+    try {
+      const result = await api.updateInstall(info.downloadedPath);
+      if (result.installed) {
+        get().toast('success', t('update.installing'));
+        setTimeout(() => void api.updateRestart(), 800);
+      } else {
+        get().toast('info', t('update.fallback'));
+      }
+    } catch (error) {
+      get().toast('error', t('update.installFailed', { error: String(error) }));
     }
   },
 
