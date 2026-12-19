@@ -238,7 +238,6 @@ export const zh: Record<MessageKey, string> = {
   'sidebar.view': '侧边栏视图',
   'sidebar.collections': '集合',
   'sidebar.history': '历史',
-  'sidebar.personalLocal': '个人 · 本地',
   'sidebar.noWorkspaceOpen': '未打开工作区',
   'sidebar.noWorkspace': '无工作区',
   'sidebar.noEnvironment': '无环境',
