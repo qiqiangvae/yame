@@ -1153,7 +1153,6 @@ export const useApp = create<AppStore>((set, get) => ({
 
   openVersionPanel(tab = 'changes') {
     set({ versionOpen: true, versionTab: tab, versionDetail: null });
-    void get().refreshVersion(true);
   },
 
   closeVersionPanel() {

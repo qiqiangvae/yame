@@ -6,7 +6,7 @@ use crate::state::AppState;
 use crate::version;
 use tauri::State;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_changes(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -14,7 +14,7 @@ pub fn version_changes(
     version::changes(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_sensitive(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -32,7 +32,7 @@ pub fn version_commit(
     version::commit(&state, &workspace_id, &message, force)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_snapshots(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -41,7 +41,7 @@ pub fn version_snapshots(
     version::snapshots(&state, &workspace_id, limit.unwrap_or(30) as usize)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_snapshot_detail(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -59,7 +59,7 @@ pub fn version_restore(
     version::restore(&state, &workspace_id, &hash)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_remote_status(state: State<'_, AppState>) -> Result<RemoteStatus, String> {
     Ok(version::remote_status(&state))
 }
