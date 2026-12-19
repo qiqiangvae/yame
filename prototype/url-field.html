@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 请求 URL 字段原型</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+    --stage-a: #fbfafd;
+    --stage-b: #f1f1f7;
+    --sheet: rgba(255,255,255,.72);
+    --sheet-line: rgba(20,18,40,.09);
+    --sheet-shadow: 0 30px 80px rgba(30,30,80,.14), 0 10px 30px rgba(30,30,80,.08);
+    --card: rgba(255,255,255,.55);
+    --card-line: rgba(20,18,40,.07);
+
+    --text: #14131e;
+    --text-2: rgba(20,19,29,.72);
+    --text-3: rgba(20,19,29,.54);
+    --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1);
+    --line-faint: rgba(20,18,40,.055);
+
+    --field-bg: rgba(255,255,255,.62);
+    --field-shadow: inset 0 1px 2px rgba(20,20,60,.03);
+
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-faint: rgba(139,123,255,.09);
+    --accent-contrast: #0a0a14;
+
+    --var-text: #4f3ab8;
+    --var-bg: rgba(120,95,255,.18);
+    --var-line: rgba(120,95,255,.3);
+    --seg-bg: rgba(120,95,255,.13);
+
+    --warn: #9a6300;
+    --warn-bg: rgba(200,140,0,.12);
+    --warn-line: rgba(200,140,0,.28);
+
+    --method-get: #067b9c;
+    --method-get-bg: rgba(6,140,180,.1);
+    --sel: rgba(120,95,255,.22);
+
+    --tag-bg: rgba(20,20,50,.05);
+    --tag-line: rgba(20,20,50,.08);
+  }
+  [data-theme='dark']{
+    --stage-a: #07070d;
+    --stage-b: #05050a;
+    --sheet: rgba(20,20,35,.6);
+    --sheet-line: rgba(255,255,255,.12);
+    --sheet-shadow: 0 60px 140px rgba(0,0,0,.68), 0 24px 60px rgba(0,0,0,.4);
+    --card: rgba(255,255,255,.028);
+    --card-line: rgba(255,255,255,.06);
+
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-faint: rgba(255,255,255,.045);
+
+    --field-bg: rgba(3,3,10,.3);
+    --field-shadow: inset 0 1px 3px rgba(0,0,0,.18);
+
+    --var-text: #d8d1ff;
+    --var-bg: rgba(139,123,255,.28);
+    --var-line: rgba(139,123,255,.4);
+    --seg-bg: rgba(139,123,255,.2);
+
+    --warn: #ffd47e;
+    --warn-bg: rgba(255,200,80,.2);
+    --warn-line: rgba(255,200,80,.4);
+
+    --method-get: #7fe6ff;
+    --method-get-bg: rgba(56,217,255,.11);
+    --sel: rgba(139,123,255,.36);
+
+    --tag-bg: rgba(255,255,255,.05);
+    --tag-line: rgba(255,255,255,.08);
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:var(--font-ui);
+    -webkit-font-smoothing:antialiased;
+    color:var(--text);
+    background:
+      radial-gradient(900px 520px at 16% 8%, rgba(139,123,255,.10), transparent 62%),
+      radial-gradient(760px 460px at 86% 92%, rgba(95,216,255,.08), transparent 62%),
+      linear-gradient(160deg,var(--stage-a),var(--stage-b));
+    min-height:100%;
+    display:flex;
+    justify-content:center;
+    padding:48px 24px 64px;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  ::selection{background:var(--sel)}
+
+  .proto-bar{position:fixed;top:16px;right:18px;display:flex;gap:8px;z-index:10}
+  .proto-bar button{
+    height:28px;padding:0 12px;border-radius:8px;font-size:11px;color:var(--text-2);
+    background:var(--card);box-shadow:inset 0 0 0 1px var(--card-line);
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);transition:background .16s;
+  }
+  .proto-bar button:hover{background:var(--tag-bg);color:var(--text)}
+
+  .sheet{
+    width:min(820px,100%);
+    align-self:flex-start;
+    border-radius:22px;
+    padding:24px 24px 28px;
+    background:var(--sheet);
+    border:1px solid var(--sheet-line);
+    box-shadow:var(--sheet-shadow);
+    -webkit-backdrop-filter:blur(28px) saturate(1.3);
+    backdrop-filter:blur(28px) saturate(1.3);
+  }
+  .sheet-head{margin:0 2px 20px}
+  .sheet-head h1{margin:0;font-size:17px;font-weight:640;letter-spacing:-.015em}
+  .sheet-head p{margin:5px 0 0;font-size:11.5px;line-height:1.6;color:var(--text-3)}
+  .sheet-head code{
+    font-family:var(--font-mono);font-size:10.5px;color:var(--var-text);
+    background:var(--var-bg);border-radius:4px;padding:1px 5px;
+  }
+
+  .option{margin-top:14px;padding:12px 12px 13px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--card-line)}
+  .option:first-of-type{margin-top:0}
+  .opt-head{display:flex;align-items:center;gap:8px;margin:0 2px 10px;min-width:0}
+  .tag{
+    flex:none;width:19px;height:19px;border-radius:6px;display:grid;place-items:center;
+    font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--text-2);
+    background:var(--tag-bg);box-shadow:inset 0 0 0 1px var(--tag-line);
+  }
+  .tag.on{color:var(--accent-contrast);background:linear-gradient(135deg,var(--accent-1),var(--accent-2));box-shadow:none}
+  .opt-head b{font-size:12px;font-weight:620;white-space:nowrap}
+  .opt-note{font-size:10.5px;line-height:1.5;color:var(--text-3);margin-left:2px;min-width:0}
+
+  .req-row{display:flex;align-items:center;gap:8px;min-width:0}
+
+  .method-select{
+    flex:none;height:38px;min-width:98px;display:flex;align-items:center;gap:8px;
+    padding:0 11px;border-radius:10px;font-family:var(--font-mono);font-size:11.5px;
+    font-weight:700;letter-spacing:.03em;color:var(--method-get);
+    background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.6));
+    box-shadow:inset 0 0 0 1px rgba(20,18,40,.07),0 5px 14px rgba(40,40,90,.06);
+  }
+  [data-theme='dark'] .method-select{
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.04));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .method-dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;flex:none}
+  .method-chev{margin-left:auto;color:var(--text-3);display:flex}
+
+  .url-field{
+    position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:9px;
+    height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--field-bg);box-shadow:var(--field-shadow);
+    font-family:var(--font-mono);font-size:12.5px;
+    transition:border-color .16s ease,box-shadow .16s ease;
+  }
+  .url-field:focus-within{
+    border-color:var(--accent-1);
+    box-shadow:var(--field-shadow),0 0 0 3px var(--accent-faint);
+  }
+  .url-lock{flex:none;color:var(--text-3);display:flex}
+  .url-text{position:relative;isolation:isolate;flex:1;min-width:0;height:100%}
+  .url-highlight{
+    position:absolute;z-index:1;inset:0 -3px;padding:0 3px;overflow:hidden;white-space:pre;
+    line-height:36px;color:var(--text);pointer-events:none;
+  }
+  .hl-inner{display:inline-block;white-space:pre;line-height:36px;will-change:transform}
+  .url-input{
+    position:absolute;z-index:2;inset:0;width:100%;height:100%;margin:0;padding:0;
+    border:0;border-radius:0;-webkit-appearance:none;appearance:none;
+    background:transparent;background-color:transparent;
+    color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--accent-2);
+    font-family:var(--font-mono);font-size:12.5px;outline:none;
+  }
+  .url-input::selection{background:var(--sel);-webkit-text-fill-color:transparent}
+  .url-input::placeholder{color:var(--text-3);-webkit-text-fill-color:var(--text-3);opacity:1}
+
+  /* A · 现状：padding + 负 margin 让胶囊右侧被后随字符压平 */
+  .pill-current{
+    color:var(--var-text);background:var(--var-bg);border-radius:4px;
+    padding:1px 3px;margin:0 -3px;
+    box-shadow:inset 0 0 0 1px var(--var-line),0 0 9px rgba(139,123,255,.16);
+  }
+  /* B / C 聚焦态：投影向外扩，字形位置不变，两端保持圆角 */
+  .pill{
+    color:var(--var-text);border-radius:4px;
+    background:var(--var-bg);
+    box-shadow:0 0 0 3px var(--var-bg),inset 0 0 0 1px var(--var-line);
+  }
+  .pill.unknown,.pill-current.unknown{
+    color:var(--warn);background:var(--warn-bg);
+    box-shadow:0 0 0 3px var(--warn-bg),inset 0 0 0 1px var(--warn-line);
+  }
+  /* C 失焦态：解析后的变量贡献段，轻量标记，不带胶囊边框 */
+  .seg{
+    color:inherit;border-radius:4px;
+    background:var(--seg-bg);
+    box-shadow:0 0 0 2px var(--seg-bg);
+  }
+
+  .send-btn{
+    flex:none;height:38px;padding:0 19px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    font-size:12.5px;font-weight:650;letter-spacing:.01em;color:var(--accent-contrast);
+    background:linear-gradient(135deg,var(--accent-1) 0%,var(--accent-2) 100%);
+    box-shadow:0 8px 22px rgba(139,123,255,.35),inset 0 1px 0 rgba(255,255,255,.45);
+  }
+
+  .under-row{display:flex;align-items:center;gap:8px;margin:9px 2px 0 106px;min-width:0}
+  .state{
+    flex:none;display:flex;align-items:center;gap:6px;height:20px;padding:0 8px;border-radius:6px;
+    font-size:9.5px;letter-spacing:.02em;color:var(--text-3);
+    background:var(--tag-bg);box-shadow:inset 0 0 0 1px var(--tag-line);
+    transition:color .16s,background .16s;
+  }
+  .state i{width:5px;height:5px;border-radius:50%;background:var(--text-4);transition:background .16s}
+  .state.focused{color:var(--var-text);background:var(--var-bg);box-shadow:inset 0 0 0 1px var(--var-line)}
+  .state.focused i{background:var(--var-text)}
+  .under-note{font-size:10px;line-height:1.5;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .mini{display:flex;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-faint)}
+  .mini-label{flex:none;width:92px;font-size:10px;line-height:1.45;color:var(--text-3);text-align:right}
+  .mini .url-field{height:32px;font-size:11.5px}
+  .mini .url-highlight,.mini .hl-inner{line-height:30px}
+  .mini .url-input{font-size:11.5px}
+
+  .legend{display:flex;gap:16px;margin:12px 2px 0;font-size:10px;color:var(--text-3)}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .legend .l-var{background:var(--var-bg);box-shadow:inset 0 0 0 1px var(--var-line)}
+  .legend .l-seg{background:var(--seg-bg)}
+  .legend .l-warn{background:var(--warn-bg);box-shadow:inset 0 0 0 1px var(--warn-line)}
+  .foot-note{margin:14px 2px 0;font-size:10px;line-height:1.6;color:var(--text-3)}
+  .foot-note code{font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);background:var(--tag-bg);border-radius:4px;padding:1px 4px}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button id="theme-btn" type="button">深色</button>
+</div>
+
+<main class="sheet">
+  <header class="sheet-head">
+    <h1>请求 URL 字段 · 高亮与解析值</h1>
+    <p>环境变量 <code>baseUrl = https://api.yame.dev</code>。点击 C 组的输入框可在“解析值 / 模板”之间切换。</p>
+  </header>
+
+  <section class="option">
+    <div class="opt-head">
+      <span class="tag">A</span><b>现状</b>
+      <span class="opt-note">锁图标恒亮（http 地址也一样）；胶囊右侧被后面的 `/` 压成直角</span>
+    </div>
+    <div class="req-row">
+      <button class="method-select" type="button">
+        <span class="method-dot"></span><span>GET</span>
+        <span class="method-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </button>
+      <div class="url-field">
+        <span class="url-lock"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+        <div class="url-text">
+          <div class="url-highlight"><span class="hl-inner" data-static="pill-current" data-raw="{{baseUrl}}/kun/file/upload"></span></div>
+          <input class="url-input" spellcheck="false" aria-label="URL">
+        </div>
+      </div>
+      <button class="send-btn" type="button">Send</button>
+    </div>
+  </section>
+
+  <section class="option">
+    <div class="opt-head">
+      <span class="tag on">B</span><b>去锁 + 修圆角</b>
+      <span class="opt-note">胶囊改用外扩投影，字形位置不变，两端都是圆角；不再显示锁</span>
+    </div>
+    <div class="req-row">
+      <button class="method-select" type="button">
+        <span class="method-dot"></span><span>GET</span>
+        <span class="method-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </button>
+      <div class="url-field">
+        <div class="url-text">
+          <div class="url-highlight"><span class="hl-inner" data-static="pill" data-raw="{{baseUrl}}/kun/file/upload"></span></div>
+          <input class="url-input" spellcheck="false" aria-label="URL">
+        </div>
+      </div>
+      <button class="send-btn" type="button">Send</button>
+    </div>
+  </section>
+
+  <section class="option">
+    <div class="opt-head">
+      <span class="tag on">C</span><b>失焦显示解析值</b>
+      <span class="opt-note">解析后的变量贡献段用浅色标出；聚焦时自动切回模板编辑，点击位置按变量段换算回模板下标</span>
+    </div>
+    <div class="req-row">
+      <button class="method-select" type="button">
+        <span class="method-dot"></span><span>GET</span>
+        <span class="method-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      </button>
+      <div class="url-field" id="resolved-field" data-raw="{{baseUrl}}/kun/file/upload" data-mode="resolved">
+        <div class="url-text">
+          <div class="url-highlight"><span class="hl-inner"></span></div>
+          <input class="url-input" spellcheck="false" aria-label="URL">
+        </div>
+      </div>
+      <button class="send-btn" type="button">Send</button>
+    </div>
+    <div class="under-row">
+      <span class="state" id="resolved-state"><i></i><span>失焦态 · 解析值</span></span>
+      <span class="under-note">点一下地址栏：显示模板；点外面：回到解析值</span>
+    </div>
+
+    <div class="mini">
+      <span class="mini-label">变量未定义</span>
+      <div class="url-field">
+        <div class="url-text">
+          <div class="url-highlight"><span class="hl-inner" data-static="pill" data-raw="{{apiBase}}/kun/file/upload"></span></div>
+          <input class="url-input" spellcheck="false" aria-label="URL">
+        </div>
+      </div>
+    </div>
+    <div class="mini">
+      <span class="mini-label">http 地址</span>
+      <div class="url-field">
+        <div class="url-text">
+          <div class="url-highlight"><span class="hl-inner" data-static="pill" data-raw="{{localBase}}/health"></span></div>
+          <input class="url-input" spellcheck="false" aria-label="URL">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend">
+    <span><i class="l-var"></i>环境变量</span>
+    <span><i class="l-seg"></i>解析后的变量贡献段</span>
+    <span><i class="l-warn"></i>未定义变量</span>
+  </div>
+
+  <p class="foot-note">A → B 只动 <code>UrlField</code> 的几行样式；C 需要在同一组件里加“解析态 / 编辑态”切换与点击位置换算，改动仍局限在该组件内。</p>
+</main>
+
+<script>
+  const ENV = {
+    baseUrl: 'https://api.yame.dev',
+    localBase: 'http://10.0.0.8:8080',
+  };
+
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function build(raw, resolved, pillClass = 'pill') {
+    const re = /\{\{\s*([\w.-]+)\s*\}\}/g;
+    let html = '';
+    let plain = '';
+    let last = 0;
+    let match;
+    while ((match = re.exec(raw))) {
+      const before = raw.slice(last, match.index);
+      html += esc(before);
+      plain += before;
+      const name = match[1];
+      const known = Object.prototype.hasOwnProperty.call(ENV, name);
+      if (resolved && known) {
+        html += `<span class="seg">${esc(ENV[name])}</span>`;
+        plain += ENV[name];
+      } else {
+        html += `<span class="${pillClass}${known ? '' : ' unknown'}">${esc(match[0])}</span>`;
+        plain += match[0];
+      }
+      last = re.lastIndex;
+    }
+    const tail = raw.slice(last);
+    html += esc(tail);
+    plain += tail;
+    return { html: html || '\u200b', plain };
+  }
+
+  function sync(field) {
+    const input = field.querySelector('.url-input');
+    const inner = field.querySelector('.hl-inner');
+    inner.style.transform = `translateX(${-input.scrollLeft}px)`;
+  }
+
+  function paint(field, pillClass) {
+    const raw = field.dataset.raw;
+    const resolved = field.dataset.mode === 'resolved';
+    const { html, plain } = build(raw, resolved, pillClass);
+    field.querySelector('.hl-inner').innerHTML = html;
+    const input = field.querySelector('.url-input');
+    input.value = plain;
+    sync(field);
+  }
+
+  document.querySelectorAll('.url-field').forEach((field) => {
+    const inner = field.querySelector('.hl-inner');
+    const staticPill = inner.dataset.static;
+    if (staticPill) {
+      field.dataset.mode = 'raw';
+      field.dataset.raw = inner.dataset.raw;
+      paint(field, staticPill);
+      return;
+    }
+
+    const input = field.querySelector('.url-input');
+    const stateEl = document.getElementById('resolved-state');
+    paint(field);
+
+    input.addEventListener('focus', () => {
+      field.dataset.mode = 'raw';
+      paint(field);
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+      stateEl.classList.add('focused');
+      stateEl.lastElementChild.textContent = '聚焦态 · 模板';
+    });
+    input.addEventListener('blur', () => {
+      field.dataset.mode = 'resolved';
+      paint(field);
+      stateEl.classList.remove('focused');
+      stateEl.lastElementChild.textContent = '失焦态 · 解析值';
+    });
+    input.addEventListener('input', () => {
+      field.dataset.raw = input.value;
+      field.querySelector('.hl-inner').innerHTML = build(input.value, false).html;
+      sync(field);
+    });
+  });
+
+  // 点击输入框内边距区域也能聚焦
+  document.querySelectorAll('.url-field').forEach((field) => {
+    field.addEventListener('click', () => {
+      const input = field.querySelector('.url-input');
+      if (document.activeElement !== input) input.focus();
+    });
+  });
+
+  document.querySelectorAll('.url-input').forEach((input) => {
+    input.addEventListener('scroll', () => sync(input.closest('.url-field')));
+  });
+
+  const themeBtn = document.getElementById('theme-btn');
+  themeBtn.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    themeBtn.textContent = dark ? '深色' : '浅色';
+  });
+</script>
+</body>
+</html>

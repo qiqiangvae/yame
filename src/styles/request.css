@@ -446,7 +446,6 @@
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 9px;
   min-width: 0;
   height: 38px;
   padding: 0 12px;
@@ -473,11 +472,6 @@
   box-shadow: inset 0 1px 2px rgba(20, 20, 60, 0.03), 0 0 0 3px var(--accent-faint);
 }
 
-.url-lock {
-  flex: none;
-  color: var(--text-3);
-}
-
 .url-text {
   position: relative;
   isolation: isolate;
@@ -489,7 +483,10 @@
 .url-highlight {
   position: absolute;
   z-index: 1;
-  inset: 0;
+  /* The extra 3px on each side keeps the pill's spread shadow from being
+     clipped at the edges; the padding puts the text back in place. */
+  inset: 0 -3px;
+  padding: 0 3px;
   overflow: hidden;
   white-space: pre;
   line-height: 36px;
@@ -504,33 +501,51 @@
   will-change: transform;
 }
 
-/* Horizontal padding is offset by an equal negative margin so the coloured
-   pill stays aligned with the transparent input's glyphs and caret. */
+/* Padding would shift the glyphs away from the transparent input's caret, so
+   the pill's breathing room comes from a spread shadow instead. */
 .url-var {
   color: #d8d1ff;
   background: rgba(139, 123, 255, 0.28);
   border-radius: 4px;
-  padding: 1px 3px;
-  margin: 0 -3px;
-  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.4), 0 0 9px rgba(139, 123, 255, 0.16);
+  box-shadow:
+    0 0 0 3px rgba(139, 123, 255, 0.28),
+    inset 0 0 0 1px rgba(139, 123, 255, 0.4);
 }
 
 .url-var.unknown {
   color: var(--warning);
   background: rgba(255, 200, 80, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.4);
+  box-shadow:
+    0 0 0 3px rgba(255, 200, 80, 0.2),
+    inset 0 0 0 1px rgba(255, 200, 80, 0.4);
+}
+
+/* Resolved value of a known variable while the field is not being edited. */
+.url-var-resolved {
+  border-radius: 4px;
+  background: rgba(139, 123, 255, 0.2);
+  box-shadow: 0 0 0 2px rgba(139, 123, 255, 0.2);
 }
 
 [data-theme='light'] .url-var {
   color: #4f3ab8;
   background: rgba(120, 95, 255, 0.18);
-  box-shadow: inset 0 0 0 1px rgba(120, 95, 255, 0.3);
+  box-shadow:
+    0 0 0 3px rgba(120, 95, 255, 0.18),
+    inset 0 0 0 1px rgba(120, 95, 255, 0.3);
 }
 
 [data-theme='light'] .url-var.unknown {
   color: var(--warning);
   background: rgba(200, 140, 0, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(200, 140, 0, 0.28);
+  box-shadow:
+    0 0 0 3px rgba(200, 140, 0, 0.14),
+    inset 0 0 0 1px rgba(200, 140, 0, 0.28);
+}
+
+[data-theme='light'] .url-var-resolved {
+  background: rgba(120, 95, 255, 0.13);
+  box-shadow: 0 0 0 2px rgba(120, 95, 255, 0.13);
 }
 
 .url-input {
