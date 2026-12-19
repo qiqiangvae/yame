@@ -72,6 +72,8 @@ pub struct UpdateConfig {
 pub struct TabState {
     pub open: Vec<String>,
     pub active: Option<String>,
+    /// Tab currently shown as a preview; null once it is kept.
+    pub preview: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

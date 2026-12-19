@@ -147,6 +147,8 @@ export interface AppStoreState {
   data: WorkspaceData | null;
   tabs: string[];
   activeTabId: string | null;
+  /** Single-click preview tab; replaced in place by the next preview open. */
+  previewTabId: string | null;
   dirty: Record<string, boolean>;
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
@@ -201,7 +203,8 @@ export interface AppStoreActions {
   saveRequestNow: (id: string) => Promise<void>;
   flushSaves: () => Promise<void>;
 
-  openRequest: (id: string) => void;
+  openRequest: (id: string, pinned?: boolean) => void;
+  promoteTab: (id: string) => void;
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
   closeAllTabs: () => void;
@@ -324,6 +327,7 @@ export const useApp = create<AppStore>((set, get) => ({
   data: null,
   tabs: [],
   activeTabId: null,
+  previewTabId: null,
   dirty: {},
   saving: {},
   sending: {},
@@ -371,11 +375,13 @@ export const useApp = create<AppStore>((set, get) => ({
       const ws = boot.activeWorkspace;
       let tabs: string[] = [];
       let active: string | null = null;
+      let preview: string | null = null;
       if (ws) {
         const saved = config.ui.tabs[ws.workspace.id];
         const ids = allRequestIds(ws.tree);
         tabs = (saved?.open ?? []).filter((id) => ids.has(id));
         active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
+        preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
         if (!saved && !tabs.length) {
           const first = firstRequest(ws.tree);
           if (first) {
@@ -395,6 +401,7 @@ export const useApp = create<AppStore>((set, get) => ({
         data: ws,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
       });
       if (ws) indexBodySizes(ws.tree);
       if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
@@ -442,10 +449,14 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   persistTabs() {
-    const { data, tabs, activeTabId } = get();
+    const { data, tabs, activeTabId, previewTabId } = get();
     if (!data) return;
     get().patchConfig({
-      ui: { tabs: { [data.workspace.id]: { open: tabs, active: activeTabId } } },
+      ui: {
+        tabs: {
+          [data.workspace.id]: { open: tabs, active: activeTabId, preview: previewTabId },
+        },
+      },
     });
   },
 
@@ -460,6 +471,7 @@ export const useApp = create<AppStore>((set, get) => ({
       const tabs = (saved?.open ?? []).filter((rid) => ids.has(rid));
       let active =
         saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
+      const preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
       if (!saved && !tabs.length) {
         const first = firstRequest(data.tree);
         if (first) {
@@ -471,6 +483,7 @@ export const useApp = create<AppStore>((set, get) => ({
         data,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
         workspaces: state.workspaces.map((w) => (w.id === data.workspace.id ? data.workspace : w)),
         config: { ...state.config, activeWorkspaceId: id },
         searchQuery: '',
@@ -522,7 +535,7 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ workspaces: remaining });
       if (activeId === id) {
         if (remaining[0]) await get().switchWorkspace(remaining[0].id);
-        else set({ data: null, tabs: [], activeTabId: null });
+        else set({ data: null, tabs: [], activeTabId: null, previewTabId: null });
       }
       get().toast('success', t('toast.workspaceDeleted'));
       queueGitRefresh(get);
@@ -539,6 +552,8 @@ export const useApp = create<AppStore>((set, get) => ({
       const ids = allRequestIds(data.tree);
       let tabs = get().tabs.filter((id) => ids.has(id));
       let active = get().activeTabId;
+      const previewTabId = get().previewTabId;
+      const preview = previewTabId && tabs.includes(previewTabId) ? previewTabId : null;
       if (active && !tabs.includes(active)) active = tabs[0] ?? null;
       if (autoOpen && !tabs.length) {
         const first = firstRequest(data.tree);
@@ -551,6 +566,7 @@ export const useApp = create<AppStore>((set, get) => ({
         data,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? data.workspace : w,
         ),
@@ -581,7 +597,7 @@ export const useApp = create<AppStore>((set, get) => ({
       });
       await get().reloadWorkspace();
       if (parentId) get().patchConfig({ ui: { lastCollectionId: parentId } });
-      if (node.type === 'request') get().openRequest(node.id);
+      if (node.type === 'request') get().openRequest(node.id, true);
       queueGitRefresh(get);
       return node;
     } catch (error) {
@@ -669,6 +685,9 @@ export const useApp = create<AppStore>((set, get) => ({
         dirty: { ...state.dirty, [id]: true },
       };
     });
+    // Editing a preview means the user wants to keep it; don't let the next
+    // single click replace the tab and lose sight of their edits.
+    if (get().previewTabId === id) get().promoteTab(id);
     editVersions.set(id, (editVersions.get(id) ?? 0) + 1);
     if (patch.body) bodySizes.set(id, patch.body.raw?.length ?? 0);
     // Very large bodies are expensive to serialise and write; save them less
@@ -735,38 +754,77 @@ export const useApp = create<AppStore>((set, get) => ({
     await Promise.all(ids.map((id) => get().saveRequestNow(id)));
   },
 
-  openRequest(id) {
+  openRequest(id, pinned = false) {
     const state = get();
     if (!state.data || !findRequest(state.data.tree, id)) return;
-    set((current) => ({
-      tabs: current.tabs.includes(id) ? current.tabs : [...current.tabs, id],
+    const isOpen = state.tabs.includes(id);
+    // Opening the current preview a second time keeps it for good.
+    if (isOpen && state.previewTabId === id) {
+      get().promoteTab(id);
+      return;
+    }
+    if (isOpen || pinned) {
+      set((current) => ({
+        tabs: current.tabs.includes(id) ? current.tabs : [...current.tabs, id],
+        activeTabId: id,
+      }));
+    } else if (state.previewTabId && state.tabs.includes(state.previewTabId)) {
+      // Reuse the preview slot so browsing never grows the tab row.
+      set((current) => ({
+        tabs: current.tabs.map((tabId) => (tabId === current.previewTabId ? id : tabId)),
+        previewTabId: id,
+        activeTabId: id,
+      }));
+    } else {
+      set((current) => ({
+        tabs: [...current.tabs, id],
+        previewTabId: id,
+        activeTabId: id,
+      }));
+    }
+    get().persistTabs();
+  },
+
+  promoteTab(id) {
+    const state = get();
+    if (!state.tabs.includes(id)) return;
+    set({
       activeTabId: id,
-    }));
+      previewTabId: state.previewTabId === id ? null : state.previewTabId,
+    });
     get().persistTabs();
   },
 
   closeTab(id) {
-    const { tabs, activeTabId } = get();
+    const { tabs, activeTabId, previewTabId } = get();
     const index = tabs.indexOf(id);
     if (index < 0) return;
     const next = tabs.filter((tabId) => tabId !== id);
     let active = activeTabId;
     if (active === id) active = next[Math.min(index, next.length - 1)] ?? null;
-    set({ tabs: next, activeTabId: active });
+    set({
+      tabs: next,
+      activeTabId: active,
+      previewTabId: previewTabId === id ? null : previewTabId,
+    });
     get().persistTabs();
   },
 
   closeOtherTabs(id) {
-    const { tabs, activeTabId } = get();
+    const { tabs, activeTabId, previewTabId } = get();
     if (!tabs.includes(id)) return;
     if (tabs.length === 1 && activeTabId === id) return;
-    set({ tabs: [id], activeTabId: id });
+    set({
+      tabs: [id],
+      activeTabId: id,
+      previewTabId: previewTabId === id ? previewTabId : null,
+    });
     get().persistTabs();
   },
 
   closeAllTabs() {
     if (!get().tabs.length) return;
-    set({ tabs: [], activeTabId: null });
+    set({ tabs: [], activeTabId: null, previewTabId: null });
     get().persistTabs();
   },
 
@@ -805,6 +863,7 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     const request = findRequest(data.tree, id);
     if (!request || state.sending[id]) return;
+    if (state.previewTabId === id) get().promoteTab(id);
     const environment = activeEnvironmentOf(state);
     const workspaceId = data.workspace.id;
     const lifecycleStart = performance.now();

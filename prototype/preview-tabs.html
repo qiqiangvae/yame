@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 预览标签</title>
+<style>
+  * { box-sizing: border-box; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+  .head b { color: #17171d; font-weight: 600; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); flex: none; }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 248px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --glass-highlight: rgba(255, 255, 255, .12);
+    --accent-2: #5fd8ff;
+    --success: #7ee7a8;
+    --method-get: #7fe6ff; --method-get-bg: rgba(56, 217, 255, .11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80, 230, 150, .12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255, 200, 80, .12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255, 105, 125, .12);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --method-get: #067b9c; --method-get-bg: rgba(6, 140, 180, .1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12, 150, 90, .11);
+    --method-put: #9a6300; --method-put-bg: rgba(200, 140, 0, .12);
+    --method-delete: #b02238; --method-delete-bg: rgba(200, 40, 60, .1);
+  }
+
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .34), rgba(43, 35, 96, .18));
+    border-right: 1px solid rgba(255, 255, 255, .1); }
+  .window[data-theme="light"] .sidebar {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .28));
+    border-right-color: rgba(20, 18, 40, .08); }
+  .ws { display: flex; align-items: center; gap: 9px; padding: 18px 14px 12px; }
+  .ws-ava { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #1c1740;
+    background: linear-gradient(145deg, #cdc2ff, #8f7bff); }
+  .ws-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ws-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .group { padding: 12px 18px 5px; font-size: 9.5px; font-weight: 650; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--text-4); }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; margin: 0 8px; padding: 0 8px;
+    border-radius: 7px; color: var(--text-2); font-size: 12px; cursor: default; user-select: none; }
+  .row:hover { background: rgba(255, 255, 255, .05); }
+  .row.on { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .row.on.preview-row { background: rgba(255, 255, 255, .05); }
+  .window[data-theme="light"] .row:hover { background: rgba(20, 20, 50, .04); }
+  .window[data-theme="light"] .row.on { background: rgba(20, 20, 50, .06); }
+  .row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------------- main ---------------- */
+  .main { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column; }
+
+  .tabbar { position: relative; height: 52px; flex: none; display: flex; align-items: center; gap: 6px;
+    padding-right: 12px; }
+  .tabbar-tabs { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0;
+    margin: -12px 0; padding: 12px 0 12px 12px; overflow-x: auto; scrollbar-width: none; }
+  .tabbar-tabs::-webkit-scrollbar { height: 0; }
+  .tab { position: relative; flex: none; display: flex; align-items: center; gap: 8px;
+    height: 34px; max-width: 220px; padding: 0 8px 0 11px; border-radius: 11px;
+    border: 1px solid transparent; color: var(--text-2); font-size: 12.5px; user-select: none;
+    transition: background .18s, color .18s, box-shadow .18s, border-color .18s; cursor: default; }
+  .tab:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+  .tab.active { color: var(--text);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .105), rgba(255, 255, 255, .042));
+    border-color: rgba(255, 255, 255, .1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 8px 22px rgba(0, 0, 0, .22); }
+  .window[data-theme="light"] .tab:hover { background: rgba(20, 20, 50, .045); }
+  .window[data-theme="light"] .tab.active {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .6));
+    border-color: rgba(255, 255, 255, .95); box-shadow: 0 8px 22px rgba(40, 40, 90, .1), inset 0 1px 0 #fff; }
+  .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 预览标签：仅标题斜体 */
+  .tab.preview .tab-name { font-style: italic; }
+  .tab-close { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
+    color: var(--text-3); opacity: 0; transition: opacity .16s, background .16s, color .16s; font-size: 13px; line-height: 1; }
+  .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
+  .tab-close:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+  .window[data-theme="light"] .tab-close:hover { background: rgba(20, 20, 50, .08); }
+  .tab-add { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    color: var(--text-3); flex: none; font-size: 16px; }
+  .tab-add:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .spacer { flex: 1; min-width: 10px; }
+  .reset { height: 26px; padding: 0 10px; border-radius: 8px; font-size: 10.5px; color: var(--text-3);
+    background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055); }
+  .reset:hover { color: var(--text); }
+
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 28px; padding: 1px 2px; border-radius: 4px; font-family: var(--font-mono);
+    font-size: 7.5px; font-weight: 700; letter-spacing: .03em; line-height: 1.35; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .method-badge.put { color: var(--method-put); background: var(--method-put-bg); }
+  .method-badge.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+
+  .request { padding: 8px 14px 0; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .url-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px; flex: none; }
+  .url-method { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    color: var(--method-get); background: var(--method-get-bg); }
+  .url-field { flex: 1; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 11px;
+    border-radius: 9px; color: var(--text-2); font-size: 11.5px; border: 0; outline: none;
+    background: rgba(3, 3, 10, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+    font-family: var(--font-mono); }
+  .window[data-theme="light"] .url-field { background: rgba(255, 255, 255, .62); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .url-field:focus { box-shadow: inset 0 0 0 1px rgba(95, 216, 255, .7); }
+  .url-send { height: 30px; padding: 0 16px; border-radius: 8px; font-size: 11px; font-weight: 600;
+    color: #2a2150; background: linear-gradient(180deg, #9ff0ff, #5fd8ff); flex: none; }
+  .url-send:active { transform: translateY(1px); }
+  .panes { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; padding: 4px 0 12px; }
+  .pane { border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07); overflow: hidden;
+    background: rgba(255, 255, 255, .025); padding: 11px 14px; color: var(--text-3); font-size: 11px;
+    display: flex; flex-direction: column; min-height: 0; }
+  .window[data-theme="light"] .pane { border-color: rgba(20, 18, 40, .07); background: rgba(255, 255, 255, .4); }
+  .pane-label { font-size: 9.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--text-4); margin-bottom: 9px; flex: none; }
+  .pane textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent;
+    color: var(--text-2); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.7; }
+  .pane pre { margin: 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.7;
+    color: var(--text-2); overflow: auto; white-space: pre-wrap; }
+  .empty-response { margin: auto 0; text-align: center; font-size: 10.5px; color: var(--text-4); }
+
+  .log { flex: none; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 20px;
+    border-top: 1px solid var(--line); font-size: 10.5px; color: var(--text-3); }
+  .log .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2);
+    box-shadow: 0 0 6px rgba(95, 216, 255, .8); flex: none; }
+  .log b { color: var(--text); font-weight: 600; }
+
+  .note { max-width: 1020px; margin: 12px auto 0; font-size: 11px; line-height: 1.7; color: #7b7b88; }
+  .note code { font-family: var(--font-mono); font-size: 10px; background: rgba(20, 20, 50, .06);
+    border-radius: 4px; padding: 1px 5px; color: #4b4b58; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>预览标签</h1>
+      <p>单击条目 = <b>预览</b>，标题斜体；再点一次（或双击）转正。编辑内容、发送请求也会自动转正。<br>同一时间只有一个预览标签，下一次单击会原地顶替它。</p>
+    </div>
+    <div class="seg">
+      <button class="on" data-theme-btn="dark">深色</button>
+      <button data-theme-btn="light">浅色</button>
+    </div>
+  </div>
+
+  <div class="window" data-theme="dark" id="win">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="sidebar">
+      <div class="ws">
+        <div class="ws-ava">P</div>
+        <div>
+          <div class="ws-name">porbeagle</div>
+          <div class="ws-sub">Users API</div>
+        </div>
+      </div>
+      <div class="group">Collection</div>
+      <div id="rows"></div>
+    </aside>
+
+    <section class="main">
+      <div class="tabbar">
+        <div class="tabbar-tabs" id="tabs" role="tablist"></div>
+        <button class="tab-add" title="新建请求" id="addTab">+</button>
+        <div class="spacer"></div>
+        <button class="reset" id="reset">重置演示</button>
+      </div>
+
+      <div class="request">
+        <div class="url-row">
+          <div class="url-method" id="method">GET</div>
+          <input class="url-field" id="url" spellcheck="false" />
+          <button class="url-send" id="send">发送</button>
+        </div>
+        <div class="panes">
+          <div class="pane">
+            <div class="pane-label">Body</div>
+            <textarea id="body" spellcheck="false"></textarea>
+          </div>
+          <div class="pane">
+            <div class="pane-label">Response</div>
+            <pre id="response"></pre>
+            <div class="empty-response" id="responseEmpty">发送请求后在这里查看响应</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="log"><span class="dot"></span><span id="logText">已就绪：试试点侧边栏里的请求。</span></div>
+    </section>
+  </div>
+
+  <div class="note">
+    预览状态只影响标签的标题字形；拖动排序、右键菜单等对标签本身的操作不会转正。
+    预览标签会随标签列表一起持久化，重启后仍显示为斜体。初始固定标签：<code>Health check</code>。
+  </div>
+
+<script>
+  const REQUESTS = [
+    { id: 'health',  method: 'GET',    name: 'Health check', path: 'https://api.yame.dev/health' },
+    { id: 'list',    method: 'GET',    name: 'List users',   path: 'https://api.yame.dev/users?page=1' },
+    { id: 'create',  method: 'POST',   name: 'Create user',  path: 'https://api.yame.dev/users' },
+    { id: 'detail',  method: 'GET',    name: 'Get user',     path: 'https://api.yame.dev/users/42' },
+    { id: 'update',  method: 'PUT',    name: 'Update user',  path: 'https://api.yame.dev/users/42' },
+    { id: 'remove',  method: 'DELETE', name: 'Delete user',  path: 'https://api.yame.dev/users/42' },
+  ];
+  const byId = (id) => REQUESTS.find((r) => r.id === id);
+
+  let tabs, activeId, previewId, values, response;
+
+  function reset() {
+    tabs = [{ id: 'health', preview: false }];
+    activeId = 'health';
+    previewId = null;
+    values = {};
+    response = null;
+    log('已重置：只有一个固定的标签 Health check。');
+    render();
+  }
+
+  function tabOf(id) { return tabs.find((t) => t.id === id); }
+
+  /* 单击：预览 / 再次单击同一项 → 转正 */
+  function clickRequest(id) {
+    if (id === previewId) { promote(id); return; }
+    const existing = tabOf(id);
+    if (existing) {
+      if (existing.preview) { promote(id); return; }
+      activeId = id;
+      log(`切换到已固定的 <b>${byId(id).name}</b>。`);
+      render();
+      return;
+    }
+    const request = byId(id);
+    if (previewId) {
+      const index = tabs.findIndex((t) => t.id === previewId);
+      tabs[index] = { id, preview: true };
+      previewId = id;
+      activeId = id;
+      log(`<b>${request.name}</b> 原地顶替上一个预览标签，标签数量不变。`);
+    } else {
+      tabs.push({ id, preview: true });
+      previewId = id;
+      activeId = id;
+      log(`<b>${request.name}</b> 以预览方式打开（斜体），不会再叠加标签。`);
+    }
+    render();
+  }
+
+  /* 双击：直接转正 */
+  function openPinned(id) {
+    const existing = tabOf(id);
+    if (existing) { promote(id); return; }
+    tabs.push({ id, preview: false });
+    activeId = id;
+    log(`双击 <b>${byId(id).name}</b>，直接作为正式标签打开。`);
+    render();
+  }
+
+  function promote(id) {
+    const tab = tabOf(id);
+    if (!tab) return;
+    if (!tab.preview && activeId === id) {
+      activeId = id;
+      render();
+      return;
+    }
+    const wasPreview = tab.preview;
+    tab.preview = false;
+    if (previewId === id) previewId = null;
+    activeId = id;
+    log(wasPreview
+      ? `<b>${byId(id).name}</b> 转为正式标签，不再被下一次预览顶替。`
+      : `激活 <b>${byId(id).name}</b>。`);
+    render();
+  }
+
+  function closeTab(id) {
+    const index = tabs.findIndex((t) => t.id === id);
+    if (index < 0) return;
+    tabs = tabs.filter((t) => t.id !== id);
+    if (previewId === id) previewId = null;
+    if (activeId === id) {
+      const next = tabs[Math.min(index, tabs.length - 1)];
+      activeId = next ? next.id : null;
+    }
+    log(`关闭标签 <b>${byId(id).name}</b>。`);
+    render();
+  }
+
+  /* 编辑 / 发送：预览标签自动转正 */
+  function pinIfPreview(source) {
+    const tab = tabOf(activeId);
+    if (!tab || !tab.preview) return;
+    tab.preview = false;
+    previewId = null;
+    log(`${source}，预览标签 <b>${byId(activeId).name}</b> 自动转为正式标签。`);
+  }
+
+  function editValues(which, value) {
+    if (!activeId) return;
+    values[activeId] = { ...(values[activeId] || {}), [which]: value };
+    pinIfPreview('编辑了请求内容');
+    renderTabs();
+  }
+
+  function send() {
+    if (!activeId) return;
+    pinIfPreview('发送了请求');
+    response = { id: activeId, json: JSON.stringify({ ok: true, request: byId(activeId).name, items: 3 }, null, 2) };
+    log(`发送 <b>${byId(activeId).name}</b>，响应已返回。`);
+    render();
+  }
+
+  function log(html) {
+    document.getElementById('logText').innerHTML = html;
+  }
+
+  function renderTabs() {
+    const el = document.getElementById('tabs');
+    el.innerHTML = tabs.map((tab) => {
+      const request = byId(tab.id);
+      return `<div class="tab${tab.id === activeId ? ' active' : ''}${tab.preview ? ' preview' : ''}" role="tab" data-id="${tab.id}">
+        <span class="method-badge ${request.method.toLowerCase()}">${request.method}</span>
+        <span class="tab-name" title="${request.name}">${request.name}</span>
+        <button class="tab-close" data-close="${tab.id}" title="关闭">×</button>
+      </div>`;
+    }).join('');
+  }
+
+  function renderEditor() {
+    const tab = activeId ? tabOf(activeId) : null;
+    const request = tab ? byId(tab.id) : null;
+    const method = document.getElementById('method');
+    const url = document.getElementById('url');
+    const body = document.getElementById('body');
+    method.textContent = request ? request.method : '—';
+    method.className = 'url-method ' + (request ? request.method.toLowerCase() : 'get');
+    url.value = request ? (values[request.id]?.url ?? request.path) : '';
+    url.disabled = !request;
+    body.value = request ? (values[request.id]?.body ?? '') : '';
+    body.disabled = !request;
+    document.getElementById('send').disabled = !request;
+    const pre = document.getElementById('response');
+    const empty = document.getElementById('responseEmpty');
+    if (response && response.id === activeId) {
+      pre.textContent = response.json;
+      empty.style.display = 'none';
+    } else {
+      pre.textContent = '';
+      empty.style.display = '';
+    }
+  }
+
+  function renderRows() {
+    const el = document.getElementById('rows');
+    el.innerHTML = REQUESTS.map((r) => {
+      const on = r.id === activeId;
+      const preview = r.id === previewId;
+      return `<div class="row${on ? ' on' : ''}${on && preview ? ' preview-row' : ''}" data-id="${r.id}">
+        <span class="method-badge ${r.method.toLowerCase()}">${r.method}</span>
+        <span class="row-name">${r.name}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function render() {
+    renderRows();
+    renderTabs();
+    renderEditor();
+  }
+
+  document.getElementById('rows').addEventListener('click', (event) => {
+    const row = event.target.closest('.row');
+    if (row) clickRequest(row.dataset.id);
+  });
+  document.getElementById('rows').addEventListener('dblclick', (event) => {
+    const row = event.target.closest('.row');
+    if (row) openPinned(row.dataset.id);
+  });
+
+  document.getElementById('tabs').addEventListener('click', (event) => {
+    const close = event.target.closest('[data-close]');
+    if (close) { closeTab(close.dataset.close); return; }
+    const tab = event.target.closest('.tab');
+    if (!tab) return;
+    const id = tab.dataset.id;
+    // 点击预览标签本身 = 二次点击，转正
+    if (tabOf(id)?.preview || id === previewId) promote(id);
+    else { activeId = id; render(); }
+  });
+
+  document.getElementById('url').addEventListener('input', (event) => {
+    editValues('url', event.target.value);
+  });
+  document.getElementById('body').addEventListener('input', (event) => {
+    editValues('body', event.target.value);
+  });
+  document.getElementById('send').addEventListener('click', send);
+  document.getElementById('reset').addEventListener('click', reset);
+
+  document.getElementById('addTab').addEventListener('click', () => {
+    const id = 'draft-' + Date.now();
+    // 新建的请求直接是正式标签（这里用一个临时草稿模拟）
+    tabs.push({ id: 'create', preview: false });
+    activeId = 'create';
+    log('新建请求：直接作为正式标签打开。');
+    render();
+  });
+
+  document.querySelectorAll('[data-theme-btn]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('on', b === button));
+      document.getElementById('win').dataset.theme = button.dataset.themeBtn;
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { /* 占位：证明页面可交互 */ }
+  });
+
+  reset();
+</script>
+</body>
+</html>

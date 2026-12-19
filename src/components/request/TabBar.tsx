@@ -26,8 +26,10 @@ export function TabBar() {
   const tree = useApp((state) => state.data?.tree);
   const tabs = useApp((state) => state.tabs);
   const activeTabId = useApp((state) => state.activeTabId);
+  const previewTabId = useApp((state) => state.previewTabId);
   const dirty = useApp((state) => state.dirty);
   const setActiveTab = useApp((state) => state.setActiveTab);
+  const promoteTab = useApp((state) => state.promoteTab);
   const closeTab = useApp((state) => state.closeTab);
   const closeOtherTabs = useApp((state) => state.closeOtherTabs);
   const closeAllTabs = useApp((state) => state.closeAllTabs);
@@ -154,7 +156,8 @@ export function TabBar() {
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, id: string) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      setActiveTab(id);
+      // Same as clicking the tab: activating a preview keeps it.
+      promoteTab(id);
       return;
     }
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -244,12 +247,13 @@ export function TabBar() {
               className={[
                 'tab',
                 active ? 'active' : '',
+                previewTabId === id ? 'preview' : '',
                 dragId === id ? 'dragging' : '',
                 target ? (target.after ? 'drop-after' : 'drop-before') : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
-              onClick={() => setActiveTab(id)}
+              onClick={() => promoteTab(id)}
               onContextMenu={(event) => openTabMenu(event, id)}
               onAuxClick={(event) => {
                 if (event.button !== 1) return;
