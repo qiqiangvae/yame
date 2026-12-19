@@ -528,10 +528,6 @@
   color: var(--text-3);
 }
 
-.sidebar-search .kbd {
-  flex: none;
-}
-
 .sidebar-search-clear {
   width: 20px;
   height: 20px;

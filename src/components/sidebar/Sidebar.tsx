@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { Dropdown, IconButton, Kbd, type DropdownItem } from '../ui';
+import { Dropdown, IconButton, type DropdownItem } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
@@ -402,9 +402,7 @@ export function Sidebar() {
                   searchRef.current?.focus();
                 }}
               />
-            ) : (
-              <Kbd>⌘K</Kbd>
-            )}
+            ) : null}
           </div>
 
           <div className="sidebar-tabs-row">
