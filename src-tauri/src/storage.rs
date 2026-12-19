@@ -25,7 +25,7 @@ use crate::models::*;
 use crate::state::AppState;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1155,26 +1155,37 @@ fn save_environment_inner(
     fs::create_dir_all(&env_dir)
         .map_err(|e| format!("Failed to create environments directory: {e}"))?;
 
-    let scanned = scan_environment_files(ws_dir)?;
+    let mut scanned = scan_environment_files(ws_dir)?;
     let requested_id = input.env.id.as_deref().filter(|id| !id.is_empty());
-    let (mut file, old_path) = match requested_id {
-        Some(id) => {
-            let (path, file) = scanned
-                .iter()
-                .find(|(_, file)| file.id == id)
-                .ok_or_else(|| format!("Environment not found: {id}"))?;
-            (file.clone(), Some(path.clone()))
-        }
-        None => (
-            EnvironmentFile {
-                id: new_id("env_"),
-                name: String::new(),
-                order: scanned.iter().map(|(_, file)| file.order).max().unwrap_or(0) + 1,
-                variables: Vec::new(),
-            },
-            None,
-        ),
-    };
+    let (mut file, old_path, previous_keys): (EnvironmentFile, Option<PathBuf>, BTreeSet<String>) =
+        match requested_id {
+            Some(id) => {
+                let index = scanned
+                    .iter()
+                    .position(|(_, file)| file.id == id)
+                    .ok_or_else(|| format!("Environment not found: {id}"))?;
+                let (path, existing) = &scanned[index];
+                (
+                    existing.clone(),
+                    Some(path.clone()),
+                    existing
+                        .variables
+                        .iter()
+                        .map(|variable| variable.key.clone())
+                        .collect(),
+                )
+            }
+            None => (
+                EnvironmentFile {
+                    id: new_id("env_"),
+                    name: String::new(),
+                    order: scanned.iter().map(|(_, file)| file.order).max().unwrap_or(0) + 1,
+                    variables: Vec::new(),
+                },
+                None,
+                BTreeSet::new(),
+            ),
+        };
 
     let fallback = if file.name.trim().is_empty() {
         "New environment".to_string()
@@ -1183,10 +1194,13 @@ fn save_environment_inner(
     };
     file.name = normalize_name(&input.env.name, &fallback);
 
-    let (stored_variables, secret_values) = split_variables(input.env.variables);
+    let mut variables = input.env.variables;
+    let mut secrets = read_secrets(ws_dir)?;
+    sync_secret_flags(&mut scanned, &mut secrets, &file.id, &mut variables, &previous_keys)?;
+
+    let (stored_variables, secret_values) = split_variables(variables);
     file.variables = stored_variables;
 
-    let mut secrets = read_secrets(ws_dir)?;
     if secret_values.is_empty() {
         secrets.remove(&file.id);
     } else {
@@ -1254,12 +1268,17 @@ fn set_environment_variables_inner(
     env_id: &str,
     updates: Vec<EnvironmentVariableUpdate>,
 ) -> Result<Environment, String> {
-    let scanned = scan_environment_files(ws_dir)?;
-    let (path, mut file) = scanned
+    let mut scanned = scan_environment_files(ws_dir)?;
+    let index = scanned
         .iter()
-        .find(|(_, file)| file.id == env_id)
-        .cloned()
+        .position(|(_, file)| file.id == env_id)
         .ok_or_else(|| format!("Environment not found: {env_id}"))?;
+    let (path, mut file) = scanned[index].clone();
+    let previous_keys: BTreeSet<String> = file
+        .variables
+        .iter()
+        .map(|variable| variable.key.clone())
+        .collect();
 
     let mut secrets = read_secrets(ws_dir)?;
     let existing_secrets = secrets.get(env_id).cloned().unwrap_or_default();
@@ -1311,10 +1330,11 @@ fn set_environment_variables_inner(
         );
     }
 
-    let variables: Vec<EnvironmentVariable> = order
+    let mut variables: Vec<EnvironmentVariable> = order
         .into_iter()
         .filter_map(|key| values.remove(&key))
         .collect();
+    sync_secret_flags(&mut scanned, &mut secrets, env_id, &mut variables, &previous_keys)?;
     let (stored_variables, secret_values) = split_variables(variables);
     file.variables = stored_variables;
 
@@ -1486,6 +1506,72 @@ fn read_secrets(ws_dir: &Path) -> Result<SecretStore, String> {
 
 fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
     write_yaml(&ws_dir.join(".secrets.yaml"), secrets)
+}
+
+/// Secret is a property of the variable key rather than of one environment:
+/// once a key is secret anywhere, every environment that defines it keeps its
+/// value in `.secrets.yaml`. `variables` belongs to `env_id` and is
+/// authoritative for keys that already existed there; a key added for the
+/// first time inherits the flag when another environment marks it secret.
+fn sync_secret_flags(
+    files: &mut [(PathBuf, EnvironmentFile)],
+    secrets: &mut SecretStore,
+    env_id: &str,
+    variables: &mut [EnvironmentVariable],
+    previous_keys: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut desired: BTreeMap<String, bool> = BTreeMap::new();
+    for variable in variables.iter() {
+        let secret = variable.secret
+            || (!previous_keys.contains(&variable.key)
+                && files.iter().any(|(_, file)| {
+                    file.id != env_id
+                        && file
+                            .variables
+                            .iter()
+                            .any(|other| other.key == variable.key && other.secret)
+                }));
+        desired.insert(variable.key.clone(), secret);
+    }
+    for variable in variables.iter_mut() {
+        if let Some(secret) = desired.get(&variable.key) {
+            variable.secret = *secret;
+        }
+    }
+
+    for (path, file) in files.iter_mut() {
+        if file.id == env_id {
+            continue;
+        }
+        let mut changed = false;
+        for variable in &mut file.variables {
+            let Some(secret) = desired.get(&variable.key).copied() else {
+                continue;
+            };
+            if variable.secret == secret {
+                continue;
+            }
+            if secret {
+                let value = std::mem::take(&mut variable.value);
+                secrets
+                    .entry(file.id.clone())
+                    .or_default()
+                    .insert(variable.key.clone(), value);
+            } else {
+                variable.value = secrets
+                    .get_mut(&file.id)
+                    .and_then(|values| values.remove(&variable.key))
+                    .unwrap_or_default();
+            }
+            variable.secret = secret;
+            changed = true;
+        }
+        if changed {
+            write_yaml(path, file)?;
+        }
+    }
+    secrets.retain(|_, values| !values.is_empty());
+    Ok(())
 }
 
 /// Empty the inline value of every secret variable and collect the real
@@ -2801,6 +2887,220 @@ mod tests {
         assert!(!env_yaml.contains("s3cret-value"));
         assert!(secrets_yaml.contains("s3cret-value"));
         assert!(env_yaml.contains("visible"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn secret_keys_are_shared_across_environments() {
+        let state = test_state("env-secret-sync");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+
+        let staging = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: "https://staging.example.com".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "staging-token".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                    ],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let save_default = |secret: bool| {
+            save_environment(
+                &state,
+                SaveEnvironmentInput {
+                    workspace_id: ws_id.clone(),
+                    env: EnvironmentInput {
+                        id: Some(default_env.id.clone()),
+                        name: "Default".into(),
+                        variables: vec![
+                            EnvironmentVariable {
+                                key: "baseUrl".into(),
+                                value: DEFAULT_BASE_URL.into(),
+                                enabled: true,
+                                secret: false,
+                            },
+                            EnvironmentVariable {
+                                key: "token".into(),
+                                value: "prod-token".into(),
+                                enabled: true,
+                                secret,
+                            },
+                        ],
+                        make_active: false,
+                    },
+                },
+            )
+            .unwrap()
+        };
+
+        save_default(true);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        for environment in &loaded.environments {
+            let token = environment
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap();
+            assert!(token.secret, "{} should mark token secret", environment.name);
+        }
+        let default = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == default_env.id)
+            .unwrap();
+        let staging = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == staging.id)
+            .unwrap();
+        assert_eq!(
+            default
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap()
+                .value,
+            "prod-token"
+        );
+        assert_eq!(
+            staging
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap()
+                .value,
+            "staging-token"
+        );
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        let secrets_yaml =
+            fs::read_to_string(state.root.join("workspaces/playground/.secrets.yaml")).unwrap();
+        assert!(!staging_yaml.contains("staging-token"));
+        assert!(secrets_yaml.contains("staging-token"));
+        assert!(secrets_yaml.contains("prod-token"));
+
+        save_default(false);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let staging = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == staging.id)
+            .unwrap();
+        let token = staging
+            .variables
+            .iter()
+            .find(|variable| variable.key == "token")
+            .unwrap();
+        assert!(!token.secret);
+        assert_eq!(token.value, "staging-token");
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        assert!(staging_yaml.contains("staging-token"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn new_environment_inherits_secret_flag_for_known_key() {
+        let state = test_state("env-secret-inherit");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+
+        save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: Some(default_env.id.clone()),
+                    name: "Default".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: DEFAULT_BASE_URL.into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "prod-token".into(),
+                            enabled: true,
+                            secret: true,
+                        },
+                    ],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let staging = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![EnvironmentVariable {
+                        key: "token".into(),
+                        value: "staging-token".into(),
+                        enabled: true,
+                        secret: false,
+                    }],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let token = staging
+            .variables
+            .iter()
+            .find(|variable| variable.key == "token")
+            .unwrap();
+        assert!(token.secret);
+        assert_eq!(token.value, "staging-token");
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        assert!(!staging_yaml.contains("staging-token"));
 
         fs::remove_dir_all(&state.root).unwrap();
     }

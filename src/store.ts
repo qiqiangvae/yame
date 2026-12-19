@@ -807,24 +807,13 @@ export const useApp = create<AppStore>((set, get) => ({
       if (!updates.length) return;
       const envId = environment?.id ?? data.workspace.activeEnvironmentId;
       if (!envId) throw new Error(t('hooks.noActiveEnvironment'));
-      const saved = await api.setEnvironmentVariables({
+      await api.setEnvironmentVariables({
         workspaceId,
         envId,
         updates,
       });
-      set((current) =>
-        current.data
-          ? {
-              data: {
-                ...current.data,
-                environments: current.data.environments.map((item) =>
-                  item.id === saved.id ? saved : item,
-                ),
-              },
-            }
-          : current,
-      );
-      queueGitRefresh(get);
+      // Secret flags propagate to other environments, so reload them all.
+      await get().reloadWorkspace();
     };
 
     const runtime: HookRuntime = {

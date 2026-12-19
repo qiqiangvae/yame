@@ -31,6 +31,7 @@
 1. 切换 Default / Staging，URL `{{baseUrl}}` 解析变化；发送使用新值。
 2. 修改请求后 600ms 写盘；强制退出重启，内容保留。
 3. secret 变量：UI 掩码；`environments/*.yaml` 不含值；`.secrets.yaml` 含值；Git 不跟踪。
+4. 在任一环境把 key 标记 secret，其他环境同名 key 同步变为 secret 且值移出 YAML；取消标记后各环境恢复各自明文值。
 
 ### 标签 / 工作空间
 1. 打开 5 个标签，拖拽重排，关闭，重启恢复。

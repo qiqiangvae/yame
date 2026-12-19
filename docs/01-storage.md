@@ -103,8 +103,10 @@ variables:
 ```
 
 - `secret: true` 的值写入 `<ws>/.secrets.yaml`，环境 YAML 中 `value` 恒为空字符串。
+- secret 是变量 key 的属性，不是单个环境的属性：任一环境把 key 标记为 secret，其余含该 key 的环境同步标记，并把各自的值移入 `.secrets.yaml`；取消标记同样反向同步，值写回环境 YAML。环境间只同步标记，不覆盖各自的值。
+- 保存环境时，已存在的 key 以提交的 `secret` 为准；在某个环境新增、而其他环境已标记为 secret 的 key，自动继承 secret 标记。由 `save_environment` 与 `set_environment_variables` 统一归一。
 - 读取环境时按 `envId + key` 从 `.secrets.yaml` 合并真实值返回前端；前端负责掩码。
-- 删除变量时同时删除对应 secret。
+- 删除变量时同时删除对应 secret；其他环境中的同名 key 不受影响。
 - `.secrets.yaml` 必须已在 `.gitignore` 中；初始化时写入，缺失时补写。
 
 ### history.yaml
@@ -162,7 +164,7 @@ clear_history(workspace_id: String) -> ()
   - 禁止把 folder 移入自身或后代；禁止 request 作为 parent；
   - 移动后重写源/目标目录的 `order`（按当前顺序，被移动项放到末尾）。
   - v1 只要求“移入目录 + 放到末尾”，前端拖拽排序在同类内由 `order` 重排；接受 index 参数但允许忽略精确序号。
-- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 workspace.yaml；返回完整 Environment（含 secret 真实值）。
+- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 workspace.yaml；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
 - `delete_environment`：删除文件与 secret；若为 active，自动选下一个；返回新的 activeEnvironmentId。
 - `add_history`：prepend，截断 150。
 - 所有命令不得 panic；IO / YAML 错误转为中文或英文的可读错误字符串。
@@ -181,6 +183,7 @@ clear_history(workspace_id: String) -> ()
 - 冷启动生成完整目录；二次启动不重复 seed。
 - 创建 / 重命名 / 删除 / 移动后，磁盘与返回树一致；同名冲突自动编号。
 - 环境 secret 不出现在环境 YAML，`.secrets.yaml` 被 gitignore。
+- secret 标记跨环境一致：任一环境标记后所有含该 key 的环境都隐藏值，取消后恢复明文。
 - 用 `YAME_HOME=/tmp/yame-test` 可以完整跑通。
 - 单元测试：slug / unique name / 深合并 / secret 拆分 / 树排序 / 移动防环。
 - `cargo check` 无 warning（允许 dead_code 已在主控标注）。
