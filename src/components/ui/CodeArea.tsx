@@ -232,6 +232,21 @@ export function CodeArea({
   }, [readOnly]);
 
   useEffect(() => {
+    // WebKit holds back selectionchange/select events while the mouse is held down,
+    // so drive the overlay from pointer movement during a drag.
+    const onMove = (event: MouseEvent) => {
+      if (event.buttons === 1) syncSelection();
+    };
+    const onUp = () => syncSelection();
+    document.addEventListener('mousemove', onMove, { passive: true });
+    document.addEventListener('mouseup', onUp, { passive: true });
+    return () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+  }, []);
+
+  useEffect(() => {
     window.addEventListener('blur', clearSelection);
     window.addEventListener('focus', syncSelection);
     return () => {
