@@ -72,6 +72,7 @@ pub struct TabState {
 #[serde(rename_all = "camelCase", default)]
 pub struct UiConfig {
     pub sidebar_width: u32,
+    pub sidebar_collapsed: bool,
     pub split: f64,
     pub tabs: HashMap<String, TabState>,
     pub last_collection_id: Option<String>,
@@ -81,6 +82,7 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             sidebar_width: 286,
+            sidebar_collapsed: false,
             split: 0.46,
             tabs: HashMap::new(),
             last_collection_id: None,

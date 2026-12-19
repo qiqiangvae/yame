@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Settings,
@@ -116,6 +118,8 @@ export function WorkspaceRail() {
   const renameWorkspace = useApp((state) => state.renameWorkspace);
   const deleteWorkspace = useApp((state) => state.deleteWorkspace);
   const toggleTheme = useApp((state) => state.toggleTheme);
+  const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
+  const toggleSidebar = useApp((state) => state.toggleSidebar);
   const openSettings = useApp((state) => state.openSettings);
   const askConfirm = useApp((state) => state.askConfirm);
   const newWorkspaceOpen = useApp((state) => state.overlays.newWorkspace);
@@ -233,6 +237,18 @@ export function WorkspaceRail() {
         <div className="rail-divider" aria-hidden="true" />
         <div className="rail-spacer" data-tauri-drag-region="" aria-hidden="true" />
         <div className="rail-actions">
+          <IconButton
+            className="rail-btn"
+            label={t(sidebarCollapsed ? 'rail.expandSidebar' : 'rail.collapseSidebar')}
+            title={t(sidebarCollapsed ? 'rail.expandSidebar' : 'rail.collapseSidebar')}
+            icon={
+              sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />
+            }
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="app-sidebar"
+            active={sidebarCollapsed}
+            onClick={toggleSidebar}
+          />
           <IconButton
             className="rail-btn"
             label={t('rail.toggleAppearance')}

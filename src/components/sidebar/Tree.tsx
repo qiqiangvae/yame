@@ -20,14 +20,13 @@ import {
   Layers,
   MoreHorizontal,
   Pencil,
-  Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { countRequests, findNode, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
-import { EmptyState, IconButton, MethodBadge } from '../ui';
+import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { useT } from '../../i18n';
 
@@ -255,6 +254,16 @@ export function Tree({ active = true }: { active?: boolean }) {
     if (parentId) setNodeOpen(parentId, true);
     setEditing({ id: node.id, draft: node.name });
   };
+
+  // The sidebar `+` sits next to the tabs; it asks the tree to start a new
+  // collection here, where the inline editing state lives.
+  const newCollectionSignal = useApp((state) => state.newCollectionSignal);
+  const seenCollectionSignal = useRef(newCollectionSignal);
+  useEffect(() => {
+    if (newCollectionSignal === seenCollectionSignal.current) return;
+    seenCollectionSignal.current = newCollectionSignal;
+    void beginCreate(null, 'collection');
+  }, [newCollectionSignal]);
 
   const startRename = (node: TreeNode) => {
     setMenu(null);
@@ -754,18 +763,6 @@ export function Tree({ active = true }: { active?: boolean }) {
           </div>
         ) : (
           <div className="tree" role="tree" aria-label={t('tree.collections')}>
-            <div className="tree-label">
-              <span>{t('tree.collections')}</span>
-              <span className="tree-count">{collections.length}</span>
-              <IconButton
-                size="sm"
-                className="tree-label-add"
-                label={t('tree.empty.newCollection')}
-                title={t('tree.empty.newCollection')}
-                icon={<Plus size={12} />}
-                onClick={() => void beginCreate(null, 'collection')}
-              />
-            </div>
             {collections.map((node, index) => renderContainer(node, 0, index))}
           </div>
         )}

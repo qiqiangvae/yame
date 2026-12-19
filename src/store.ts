@@ -69,7 +69,7 @@ const defaultConfig: AppConfig = {
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
-  ui: { sidebarWidth: 286, split: 0.46, tabs: {}, lastCollectionId: null },
+  ui: { sidebarWidth: 286, sidebarCollapsed: false, split: 0.46, tabs: {}, lastCollectionId: null },
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -131,6 +131,8 @@ export interface AppStoreState {
   gitLog: GitCommit[];
   sidebarMode: SidebarTab;
   searchQuery: string;
+  /** Incremented when the sidebar `+` asks the tree to start a new collection. */
+  newCollectionSignal: number;
   revealedSecrets: Record<string, boolean>;
   toasts: ToastItem[];
   confirmState: ConfirmState | null;
@@ -194,6 +196,8 @@ export interface AppStoreActions {
 
   setSidebarMode: (mode: SidebarTab) => void;
   setSearchQuery: (query: string) => void;
+  toggleSidebar: () => void;
+  requestNewCollection: () => void;
   setCursor: (cursor: { line: number; column: number } | null) => void;
   setDragNode: (id: string | null) => void;
 
@@ -269,6 +273,7 @@ export const useApp = create<AppStore>((set, get) => ({
   gitLog: [],
   sidebarMode: 'collections',
   searchQuery: '',
+  newCollectionSignal: 0,
   revealedSecrets: {},
   toasts: [],
   confirmState: null,
@@ -1136,6 +1141,16 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSidebarMode(mode) {
     set({ sidebarMode: mode, searchQuery: '' });
+  },
+
+  toggleSidebar() {
+    get().patchConfig({
+      ui: { sidebarCollapsed: !get().config.ui.sidebarCollapsed },
+    });
+  },
+
+  requestNewCollection() {
+    set((state) => ({ newCollectionSignal: state.newCollectionSignal + 1 }));
   },
 
   setSearchQuery(query) {

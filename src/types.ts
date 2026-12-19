@@ -37,6 +37,8 @@ export interface TabState {
 
 export interface UiConfig {
   sidebarWidth: number;
+  /** When true the collection sidebar collapses to the workspace rail. */
+  sidebarCollapsed: boolean;
   split: number;
   tabs: Record<string, TabState>;
   lastCollectionId: string | null;

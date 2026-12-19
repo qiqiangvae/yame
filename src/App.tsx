@@ -107,6 +107,9 @@ export default function App() {
       } else if (mod && key === 'w') {
         event.preventDefault();
         if (active) state.closeTab(active);
+      } else if (mod && key === 'b') {
+        event.preventDefault();
+        state.toggleSidebar();
       } else if (mod && event.shiftKey && key === 'l') {
         event.preventDefault();
         state.toggleTheme();
@@ -329,7 +332,10 @@ export default function App() {
           blur={config.theme.backgroundBlur}
         />
       ) : null}
-      <div className="app-grid" style={gridStyle}>
+      <div
+        className={`app-grid ${config.ui.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+        style={gridStyle}
+      >
         <WorkspaceRail />
         <Sidebar />
         <main className="workspace-main">

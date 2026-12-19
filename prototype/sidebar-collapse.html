@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 侧边栏收起 / 展开</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 18px 0 4px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: transparent; color: var(--foreground, #171717);
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; color: var(--muted-foreground, #8a8a96); }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 868px; height: 560px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 68px 286px minmax(0, 1fr);
+    border-radius: 16px; color: #f4f2ff;
+    background: linear-gradient(158deg, #4b3fa0 0%, #443894 52%, #5749b6 100%);
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, .34),
+      0 0 0 1px rgba(255, 255, 255, .14),
+      inset 0 1px 0 rgba(255, 255, 255, .18);
+    transition: grid-template-columns .32s cubic-bezier(.22, .8, .24, 1);
+  }
+  .window.collapsed { grid-template-columns: 68px 0px minmax(0, 1fr); }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(320px 240px at 12% -2%, rgba(170, 150, 255, .62), transparent 62%),
+      radial-gradient(420px 360px at 88% 12%, rgba(96, 78, 220, .50), transparent 66%),
+      radial-gradient(460px 380px at 58% 108%, rgba(130, 100, 255, .38), transparent 66%),
+      radial-gradient(280px 220px at 92% 92%, rgba(255, 130, 210, .14), transparent 70%);
+  }
+
+  .tl { position: absolute; top: 14px; left: 14px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding-top: 70px; min-height: 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .15);
+    box-shadow: inset -1px 0 0 rgba(0, 0, 0, .12);
+  }
+  .ava {
+    position: relative; width: 32px; height: 32px; flex: none; border-radius: 10px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 6px 14px rgba(0, 0, 0, .2);
+  }
+  .ava.mint { background: linear-gradient(145deg, #9af2cd, #3fd3a0); }
+  .bar { position: absolute; left: -14px; top: 50%; transform: translateY(-50%); width: 3px; height: 18px;
+    border-radius: 3px; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .addsq { width: 32px; height: 32px; flex: none; border-radius: 10px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .58); }
+  .rail .sp { flex: 1; }
+  .rail-btns { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .rbtn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    color: rgba(255, 255, 255, .55); transition: background .16s, color .16s; }
+  .rbtn:hover { background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .92); }
+  .collapsed .toggle-btn { background: rgba(139, 123, 255, .20); color: #fff; }
+  .rail-ava { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px;
+    font-weight: 650; color: #191333; background: linear-gradient(140deg, #e0d8ff, #a9e9ff); }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar {
+    position: relative; z-index: 2; min-width: 0; overflow: hidden;
+    border-right: 1px solid rgba(255, 255, 255, .10);
+    background: linear-gradient(180deg, rgba(60, 49, 126, .30), rgba(43, 35, 96, .16));
+  }
+  .sidebar-inner {
+    width: 286px; height: 100%; display: flex; flex-direction: column;
+    padding: 40px 16px 12px;
+    transition: opacity .16s ease, transform .32s cubic-bezier(.22, .8, .24, 1);
+  }
+  .collapsed .sidebar-inner { opacity: 0; transform: translateX(-10px); }
+
+  .wsrow { display: flex; align-items: center; gap: 9px; height: 40px; margin: 0 -6px; padding: 0 6px; border-radius: 9px; }
+  .mark { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, #cfc4ff, #9de9ff);
+    box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(110, 80, 255, .30); }
+  .wname { min-width: 0; line-height: 1.15; }
+  .wname b { display: block; font-size: 13px; font-weight: 650; letter-spacing: .005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wname span { display: block; font-size: 10.5px; color: rgba(255, 255, 255, .52); margin-top: 2px; font-weight: 450; }
+  .wsrow > .chev { margin-left: auto; margin-right: 8px; color: rgba(255, 255, 255, .52); }
+  .morebtn { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
+
+  .search { display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 9px;
+    background: rgba(14, 11, 40, .26); border: 1px solid rgba(255, 255, 255, .09);
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, .16); color: rgba(255, 255, 255, .55); font-size: 12px;
+    margin-top: 12px; height: 30px; }
+  .search .kbd { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 9.5px;
+    padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .58); }
+
+  .tabsrow { margin-top: 12px; display: flex; align-items: center; gap: 8px; }
+  .seg { flex: 1; height: 28px; display: flex; padding: 2px; border-radius: 8px;
+    background: rgba(18, 14, 48, .30); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .04); }
+  .seg button { flex: 1; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    gap: 6px; font-size: 11.5px; font-weight: 550; color: rgba(255, 255, 255, .62); }
+  .seg button.on { color: #fff; font-weight: 600; background: rgba(203, 193, 255, .34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .10), 0 2px 6px rgba(0, 0, 0, .18); }
+  .pill { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 9px; padding: 1px 4px;
+    border-radius: 5px; background: rgba(255, 255, 255, .16); color: rgba(255, 255, 255, .88); }
+  .addbtn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    color: rgba(255, 255, 255, .62); background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+
+  .tree { flex: 1; min-height: 0; overflow: hidden; position: relative; margin-top: 10px;
+    mask-image: linear-gradient(180deg, transparent 0, #000 8px, #000 calc(100% - 22px), transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 8px, #000 calc(100% - 22px), transparent 100%); }
+  .tnode { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px; border-radius: 7px;
+    font-size: 12.5px; color: rgba(255, 255, 255, .84); white-space: nowrap; }
+  .tnode .chev { width: 11px; height: 11px; color: rgba(255, 255, 255, .48); stroke-width: 2; }
+  .tnode .tico { color: rgba(255, 255, 255, .55); }
+  .tnode .name { overflow: hidden; text-overflow: ellipsis; }
+  .tnode .meta { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 9.5px; color: rgba(255, 255, 255, .45); }
+  .tnode.col { height: 30px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+  .tnode.fold { padding-left: 22px; color: rgba(255, 255, 255, .86); }
+  .tnode.req { height: 27px; padding-left: 36px; font-size: 12px; color: rgba(255, 255, 255, .74); }
+  .tnode.on { color: #fff; background: linear-gradient(90deg, rgba(139, 123, 255, .30), rgba(95, 216, 255, .05) 78%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .method { width: 30px; flex: none; text-align: center; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 7.5px; font-weight: 700; letter-spacing: .04em; padding: 2px 0; border-radius: 4px; }
+  .get { color: #7fe6ff; background: rgba(56, 217, 255, .13); }
+  .post { color: #8ef0b0; background: rgba(80, 230, 150, .14); }
+  .put { color: #ffd47e; background: rgba(255, 200, 80, .14); }
+
+  .foot { flex: none; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .env { height: 32px; border-radius: 9px; display: flex; align-items: center; gap: 7px; padding: 0 9px;
+    font-size: 11.5px; color: rgba(255, 255, 255, .78);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .035));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .075), inset 0 1px 0 rgba(255, 255, 255, .10); }
+  .env b { font-weight: 600; }
+  .env .vars { font-size: 10px; color: rgba(255, 255, 255, .48); }
+  .env .dot { width: 5px; height: 5px; border-radius: 50%; background: #7ee7a8; margin-left: auto; }
+  .git { display: flex; align-items: center; gap: 6px; padding: 0 9px; height: 18px;
+    font-size: 10px; color: rgba(255, 255, 255, .44); }
+  .git .ok { color: rgba(126, 231, 168, .85); }
+
+  /* ---------------- content ---------------- */
+  .content { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(16, 12, 40, .16), rgba(9, 7, 26, .28));
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, .04); }
+  .ctabs { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; flex: none;
+    border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .ctab { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border-radius: 7px;
+    font-size: 12px; color: rgba(255, 255, 255, .82);
+    background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .ctab .x { margin-left: 3px; color: rgba(255, 255, 255, .38); font-size: 13px; line-height: 1; }
+  .ctab-add { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+    color: rgba(255, 255, 255, .5); }
+  .ctab .mini { width: 26px; font-size: 7px; }
+
+  .reqbar { display: flex; align-items: center; gap: 10px; margin: 14px 16px 0; padding: 10px;
+    border-radius: 10px; background: rgba(10, 8, 30, .32); border: 1px solid rgba(255, 255, 255, .08);
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, .12); }
+  .method.lg { width: 38px; font-size: 8.5px; padding: 4px 0; }
+  .url { flex: 1; min-width: 0; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11.5px;
+    color: rgba(255, 255, 255, .80); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .send { height: 28px; padding: 0 12px; border-radius: 7px; font-size: 11.5px; font-weight: 650; color: #16112e;
+    background: linear-gradient(135deg, #b9a9ff, #7fe6ff);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 4px 12px rgba(110, 80, 255, .22);
+    display: flex; align-items: center; gap: 6px; }
+  .send .kbd { font-size: 9px; opacity: .55; font-weight: 500; }
+
+  .resp { flex: 1; min-height: 0; margin: 12px 16px 16px; display: flex; flex-direction: column;
+    border-radius: 11px; background: rgba(8, 6, 24, .32); border: 1px solid rgba(255, 255, 255, .07);
+    overflow: hidden; }
+  .resp-head { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; flex: none;
+    border-bottom: 1px solid rgba(255, 255, 255, .06); font-size: 11px; color: rgba(255, 255, 255, .58); }
+  .resp-head .ok { color: #8ef0b0; font-weight: 600; }
+  .resp-head .right { margin-left: auto; display: flex; gap: 12px; }
+  .resp-head .tabb { color: #fff; font-weight: 600; }
+  .resp-body { flex: 1; margin: 0; padding: 12px 14px; overflow: hidden; white-space: pre;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.65;
+    color: rgba(255, 255, 255, .70); }
+  .k { color: #a8b8ff; } .s { color: #a8f0c8; } .n { color: #ffd28f; } .b { color: #ffa8d4; }
+  .p { color: rgba(255, 255, 255, .36); }
+
+  .hint { margin: 12px 0 0; font-size: 11.5px; color: var(--muted-foreground, #8a8a96);
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .hint kbd { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px;
+    padding: 1px 5px; border-radius: 4px; background: var(--secondary, #efefef); color: var(--foreground, #444); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13.5A8.5 8.5 0 1 1 10.5 3 6.7 6.7 0 0 0 21 13.5Z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V10a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.2 6 10.4A6 6 0 0 1 6 13.4C6 9.2 12 3 12 3Z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="9" r="2.4"/><path d="M6 8.4v7.2M18 11.4c0 3-3 3.2-6 3.2"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="3.5"/><path d="M8.5 3.5v17"/><path d="m15.5 9-3 3 3 3"/></symbol>
+  <symbol id="i-sidebar-open" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="3.5"/><path d="M8.5 3.5v17"/><path d="m12.5 9 3 3-3 3"/></symbol>
+</svg>
+
+<div class="head">
+  <h1>侧边栏收起 / 展开 · 交互演示</h1>
+  <p>点击 rail 底部的面板图标，或按 ⌘B</p>
+</div>
+
+<div class="window" id="app">
+  <div class="bg"></div>
+  <div class="tl" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+  <aside class="rail">
+    <div class="ava">P<span class="bar"></span></div>
+    <div class="ava mint">P</div>
+    <div class="addsq"><svg class="ico" style="width:14px;height:14px"><use href="#i-plus"/></svg></div>
+    <div class="sp"></div>
+    <div class="rail-btns">
+      <button class="rbtn toggle-btn" id="collapseBtn" title="收起侧边栏" aria-label="收起侧边栏" aria-pressed="false">
+        <svg class="ico" style="width:16px;height:16px"><use id="collapseIcon" href="#i-sidebar"/></svg>
+      </button>
+      <button class="rbtn" title="切换主题"><svg class="ico" style="width:15px;height:15px"><use href="#i-moon"/></svg></button>
+      <button class="rbtn" title="设置"><svg class="ico" style="width:15px;height:15px"><use href="#i-gear"/></svg></button>
+    </div>
+    <div class="rail-ava">Q</div>
+  </aside>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+      <div class="wsrow">
+        <div class="mark">P</div>
+        <div class="wname"><b>Public API Lab</b><span>个人 · 本地</span></div>
+        <svg class="ico chev" style="width:11px;height:11px"><use href="#i-down"/></svg>
+        <div class="morebtn"><svg class="ico" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
+      </div>
+
+      <div class="search">
+        <svg class="ico" style="width:13px;height:13px"><use href="#i-search"/></svg>
+        <span>搜索请求</span>
+        <span class="kbd">⌘K</span>
+      </div>
+
+      <div class="tabsrow">
+        <div class="seg">
+          <button class="on">集合<span class="pill">1</span></button>
+          <button>历史</button>
+        </div>
+        <button class="addbtn"><svg class="ico" style="width:13px;height:13px"><use href="#i-plus"/></svg></button>
+      </div>
+
+      <div class="tree">
+        <div class="tnode col">
+          <svg class="ico chev"><use href="#i-down"/></svg>
+          <svg class="ico tico" style="color:#b3a7ff"><use href="#i-layers"/></svg>
+          <span class="name">Public API Lab</span>
+          <span class="meta">21</span>
+        </div>
+        <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Auth</span><span class="meta">4</span></div>
+        <div class="tnode req"><span class="method post">POST</span><span class="name">Login</span></div>
+        <div class="tnode req on"><span class="method get">GET</span><span class="name">Current user</span></div>
+        <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Payments</span><span class="meta">2</span></div>
+        <div class="tnode req"><span class="method post">POST</span><span class="name">Create charge</span></div>
+        <div class="tnode req"><span class="method get">GET</span><span class="name">List charges</span></div>
+        <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Webhooks</span><span class="meta">2</span></div>
+        <div class="tnode req"><span class="method put">PUT</span><span class="name">Update endpoint</span></div>
+      </div>
+
+      <div class="foot">
+        <div class="env"><svg class="ico" style="width:13px;height:13px;color:#b3a7ff"><use href="#i-drop"/></svg><b>Default</b><span class="vars">4 vars</span><span class="dot"></span></div>
+        <div class="git"><svg class="ico" style="width:12px;height:12px"><use href="#i-git"/></svg><b style="font-weight:600">main</b><span>·</span><span class="ok">clean</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="content">
+    <div class="ctabs">
+      <div class="ctab">
+        <span class="method get mini">GET</span>
+        <span>List customers</span>
+        <span class="x">×</span>
+      </div>
+      <button class="ctab-add"><svg class="ico" style="width:13px;height:13px"><use href="#i-plus"/></svg></button>
+    </div>
+
+    <div class="reqbar">
+      <span class="method get lg">GET</span>
+      <span class="url">https://api.example.com/v1/customers</span>
+      <button class="send">发送<span class="kbd">⌘↵</span></button>
+    </div>
+
+    <div class="resp">
+      <div class="resp-head">
+        <span class="ok">● 200 OK</span>
+        <span>245 ms</span>
+        <span>1.2 KB</span>
+        <span class="right">
+          <span class="tabb">Body</span>
+          <span>Headers</span>
+        </span>
+      </div>
+      <pre class="resp-body"><span class="p">{</span>
+  <span class="k">"data"</span><span class="p">:</span> <span class="p">[</span>
+    <span class="p">{</span> <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_7f3a91"</span><span class="p">,</span> <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span> <span class="p">},</span>
+    <span class="p">{</span> <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_2b8c04"</span><span class="p">,</span> <span class="k">"name"</span><span class="p">:</span> <span class="s">"Grace Hopper"</span> <span class="p">}</span>
+  <span class="p">],</span>
+  <span class="k">"has_more"</span><span class="p">:</span> <span class="b">false</span><span class="p">,</span>
+  <span class="k">"total"</span><span class="p">:</span> <span class="n">2</span>
+<span class="p">}</span></pre>
+    </div>
+  </section>
+</div>
+
+<p class="hint">
+  <span>点击左下角的</span>
+  <svg class="ico" style="width:14px;height:14px"><use href="#i-sidebar"/></svg>
+  <span>收起侧边栏，内容区会平滑展开；再点一次或按</span>
+  <kbd>⌘B</kbd>
+  <span>恢复。</span>
+</p>
+
+<script>
+  (() => {
+    const app = document.getElementById('app');
+    const btn = document.getElementById('collapseBtn');
+    const icon = document.getElementById('collapseIcon');
+
+    function setCollapsed(collapsed) {
+      app.classList.toggle('collapsed', collapsed);
+      btn.setAttribute('aria-pressed', String(collapsed));
+      const label = collapsed ? '展开侧边栏' : '收起侧边栏';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      icon.setAttribute('href', collapsed ? '#i-sidebar-open' : '#i-sidebar');
+    }
+
+    btn.addEventListener('click', () => setCollapsed(!app.classList.contains('collapsed')));
+
+    window.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        setCollapsed(!app.classList.contains('collapsed'));
+      }
+    });
+  })();
+</script>
+
+</body>
+</html>
