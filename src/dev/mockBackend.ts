@@ -537,7 +537,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         format: 'Apifox',
         project: 'Kun-AI',
         folders: 15,
-        requests: 41,
+        requests: 290,
         environments: 13,
       };
     case 'plugin:dialog|save':

@@ -12,7 +12,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
 - **Collections** — collections, nested folders, drag-and-drop, search, context menus.
-- **Import** — Apifox, Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
+- **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.

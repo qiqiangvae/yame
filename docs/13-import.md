@@ -42,6 +42,7 @@
 ### 4.1 Apifox
 
 - 集合名：`info.name`；`apiCollection` 根节点视为虚拟根，其 `items` 作为集合内容。
+- 用例：每个接口的 `api.cases` 也导入为同目录下的请求，紧跟接口定义之后，命名为 `<接口名> - <用例名>`。用例优先使用自己的 `path` / 参数 / `requestBody` / 认证，缺失时回退接口定义；文件字段保留用例中的本地路径。
 - 服务：`projectSetting.servers`。默认服务 → `{{baseUrl}}`；其他服务 → `{{baseUrl_<服务名>}}`（非法字符转 `_`）。API 未指定 `serverId` 时继承最近的目录。
 - 环境：每个 Apifox 环境建同名环境；写入 `baseUrl`、各服务 `baseUrls`、环境变量。`{{SECRET_*}}` 占位按原文本保留。
 - 参数：`parameters.query` → Params（`enable: false` 保留为禁用项）；`parameters.header` → Headers；`parameters.path` 用示例/默认值替换 `{name}` 与 `:name`；Cookie 忽略。
@@ -78,7 +79,7 @@
 
 ## 6. 验收
 
-- 真实 Apifox 项目（41 请求 / 15 目录 / 13 环境）导入后树、URL 变量、鉴权、Body、环境均正确。
+- 真实 Apifox 项目（41 个接口定义 + 249 个用例 = 290 请求 / 15 目录 / 13 环境）导入后树、URL 变量、鉴权、Body、环境均正确。
 - Postman / OpenAPI / Swagger 样例可被识别并生成对应的集合与环境。
 - 无效文件返回可读错误，工作区不新增任何节点。
 - `cargo test --lib importer::` 覆盖格式识别、三种转换与真实写盘。

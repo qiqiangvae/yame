@@ -70,13 +70,19 @@ fn walk_items(
 ) {
     for item in items.into_iter().flatten() {
         if item.get("api").is_some() {
-            out.push(ImportedNode::Request(request(
-                item,
-                context,
+            let definition = request(item, context, servers, common_headers, definitions);
+            let api = item.get("api").unwrap_or(&Value::Null);
+            let api_context = context.enter(api);
+            let cases = case_requests(
+                &definition,
+                api,
+                &api_context,
                 servers,
                 common_headers,
                 definitions,
-            )));
+            );
+            out.push(ImportedNode::Request(definition));
+            out.extend(cases.into_iter().map(ImportedNode::Request));
             continue;
         }
         let child_context = context.enter(item);
@@ -163,15 +169,7 @@ fn request(
     let mut params = key_values(parameters.get("query"), false);
     params.retain(|param| !param.key.is_empty());
     let mut headers = key_values(parameters.get("header"), false);
-    for common in common_headers {
-        if !headers
-            .iter()
-            .any(|header| header.key.eq_ignore_ascii_case(&common.key))
-        {
-            headers.push(common.clone());
-        }
-    }
-    headers.retain(|header| !header.key.is_empty());
+    append_common_headers(&mut headers, common_headers);
 
     ImportedRequest {
         name,
@@ -185,12 +183,248 @@ fn request(
     }
 }
 
+/// Apifox stores interface cases under `api.cases`. Each case is imported as a
+/// sibling request in the same folder, named after its parent API.
+fn case_requests(
+    definition: &ImportedRequest,
+    api: &Value,
+    context: &Context,
+    servers: &Servers,
+    common_headers: &[KeyValue],
+    definitions: &Value,
+) -> Vec<ImportedRequest> {
+    let api_path = text(api.get("path"));
+    let api_body = api.get("requestBody");
+    api.get("cases")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, case)| {
+            if !case.is_object() {
+                return None;
+            }
+            Some(case_request(
+                definition,
+                &api_path,
+                api_body,
+                case,
+                index,
+                context,
+                servers,
+                common_headers,
+                definitions,
+            ))
+        })
+        .collect()
+}
+
+fn case_request(
+    definition: &ImportedRequest,
+    api_path: &str,
+    api_body: Option<&Value>,
+    case: &Value,
+    index: usize,
+    context: &Context,
+    servers: &Servers,
+    common_headers: &[KeyValue],
+    definitions: &Value,
+) -> ImportedRequest {
+    let parameters = case.get("parameters").unwrap_or(&Value::Null);
+    let path = {
+        let path = text(case.get("path"));
+        if path.trim().is_empty() {
+            api_path.to_string()
+        } else {
+            path
+        }
+    };
+    let mut url = servers.url_for(&context.server_ref, &path);
+    for parameter in parameters
+        .get("path")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let key = parameter_key(parameter);
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(value) = parameter_value(parameter) {
+            url = url
+                .replace(&format!("{{{key}}}"), &value)
+                .replace(&format!(":{key}"), &value);
+        }
+    }
+
+    let params = match parameters.get("query") {
+        Some(_) => key_values(parameters.get("query"), false),
+        None => definition.params.clone(),
+    };
+    let mut headers = match parameters.get("header") {
+        Some(_) => key_values(parameters.get("header"), false),
+        None => definition.headers.clone(),
+    };
+    append_common_headers(&mut headers, common_headers);
+
+    ImportedRequest {
+        name: case_name(definition, case, index),
+        method: definition.method.clone(),
+        url,
+        params,
+        headers,
+        body: case_body(api_body, case.get("requestBody"), definitions)
+            .unwrap_or_else(|| definition.body.clone()),
+        auth: auth_from(case.get("auth")).unwrap_or_else(|| context.auth.clone()),
+        docs: definition.docs.clone(),
+    }
+}
+
+fn case_name(definition: &ImportedRequest, case: &Value, index: usize) -> String {
+    let name = text(case.get("name"));
+    let name = if name.trim().is_empty() {
+        format!("Case {}", index + 1)
+    } else {
+        name.trim().to_string()
+    };
+    format!("{} - {}", definition.name, name)
+}
+
+fn append_common_headers(headers: &mut Vec<KeyValue>, common_headers: &[KeyValue]) {
+    for common in common_headers {
+        if !headers
+            .iter()
+            .any(|header| header.key.eq_ignore_ascii_case(&common.key))
+        {
+            headers.push(common.clone());
+        }
+    }
+    headers.retain(|header| !header.key.is_empty());
+}
+
+/// Build a case body: JSON cases keep their raw `data`; form cases reuse the
+/// API field definitions to tell text fields from file fields.
+fn case_body(
+    api_body: Option<&Value>,
+    case_body: Option<&Value>,
+    definitions: &Value,
+) -> Option<RequestBody> {
+    let case_body = case_body?;
+    let content_type = {
+        let content_type = text(case_body.get("type"));
+        if content_type.is_empty() {
+            api_body.map(|body| text(body.get("type"))).unwrap_or_default()
+        } else {
+            content_type
+        }
+    };
+    let data = text(case_body.get("data"));
+    let parameters = case_body.get("parameters");
+    match content_type.as_str() {
+        "application/json" | "application/ld+json" => Some(plain_body(
+            "json",
+            if data.trim().is_empty() {
+                api_body
+                    .map(|body| request_body(Some(body), definitions).raw)
+                    .unwrap_or_default()
+            } else {
+                data
+            },
+        )),
+        "multipart/form-data" => Some(form_body(
+            "form-data",
+            case_form_fields(parameters, api_body, true),
+        )),
+        "application/x-www-form-urlencoded" => Some(form_body(
+            "x-www-form-urlencoded",
+            case_form_fields(parameters, api_body, false),
+        )),
+        "application/xml" | "text/xml" => Some(plain_body("xml", data)),
+        other if other.starts_with("text/") => Some(plain_body("text", data)),
+        _ => None,
+    }
+}
+
+struct BodyFieldKind {
+    id: String,
+    name: String,
+    is_file: bool,
+}
+
+fn body_field_kinds(api_body: Option<&Value>) -> Vec<BodyFieldKind> {
+    api_body
+        .and_then(|body| body.get("parameters"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|parameter| BodyFieldKind {
+            id: text(parameter.get("id")),
+            name: text(parameter.get("name")),
+            is_file: text(parameter.get("type")) == "file"
+                || parameter
+                    .get("schema")
+                    .and_then(|schema| schema.get("format"))
+                    .and_then(Value::as_str)
+                    == Some("binary"),
+        })
+        .collect()
+}
+
+fn case_form_fields(
+    parameters: Option<&Value>,
+    api_body: Option<&Value>,
+    allow_files: bool,
+) -> Vec<FormField> {
+    let kinds = body_field_kinds(api_body);
+    parameters
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|parameter| {
+            let key = parameter_key(parameter);
+            if key.is_empty() {
+                return None;
+            }
+            let related_id = text(parameter.get("relatedId"));
+            let related_name = text(parameter.get("relatedName"));
+            let kind = kinds.iter().find(|kind| {
+                (!related_id.is_empty() && kind.id == related_id)
+                    || (!related_name.is_empty() && kind.name == related_name)
+                    || kind.name == key
+            });
+            let is_file = allow_files && kind.map(|kind| kind.is_file).unwrap_or(false);
+            let (value, file_path, file_name) = if is_file {
+                let source = parameter_value(parameter).unwrap_or_default();
+                let source = source
+                    .strip_prefix("file://")
+                    .unwrap_or(&source)
+                    .to_string();
+                let name = source.rsplit('/').next().map(str::to_string);
+                (String::new(), Some(source), name)
+            } else {
+                (parameter_value(parameter).unwrap_or_default(), None, None)
+            };
+            Some(FormField {
+                key,
+                value,
+                enabled: parameter
+                    .get("enable")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                field_type: if is_file { "file" } else { "text" }.into(),
+                file_path,
+                file_name,
+            })
+        })
+        .collect()
+}
+
 fn key_values(list: Option<&Value>, skip_disabled: bool) -> Vec<KeyValue> {
     list.and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|item| {
-            let key = text(item.get("name"));
+            let key = parameter_key(item);
             if key.is_empty() {
                 return None;
             }
@@ -208,8 +442,17 @@ fn key_values(list: Option<&Value>, skip_disabled: bool) -> Vec<KeyValue> {
         .collect()
 }
 
+fn parameter_key(item: &Value) -> String {
+    let name = text(item.get("name"));
+    if name.is_empty() {
+        text(item.get("relatedName"))
+    } else {
+        name
+    }
+}
+
 fn parameter_value(item: &Value) -> Option<String> {
-    for key in ["example", "defaultValue"] {
+    for key in ["value", "example", "defaultValue"] {
         if let Some(value) = item.get(key) {
             if !value.is_null() {
                 return Some(text(Some(value)));

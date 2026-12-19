@@ -30,7 +30,7 @@ pub enum ImportedNode {
     Request(ImportedRequest),
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ImportedRequest {
     pub name: String,
     pub method: String,
@@ -595,6 +595,16 @@ mod tests {
                                 "examples": [{ "value": "{\"a\":1}" }],
                                 "jsonSchema": { "type": "object" }
                             },
+                            "cases": [{
+                                "name": "案例",
+                                "path": null,
+                                "parameters": {
+                                    "query": [{ "name": "q", "value": "case-q", "enable": true }],
+                                    "header": [{ "relatedName": "X-Common", "value": "case-v", "enable": true }]
+                                },
+                                "requestBody": { "data": "{\"a\":2}", "parameters": [] },
+                                "auth": {}
+                            }],
                             "description": "Run it"
                         }
                     }]
@@ -624,4 +634,3 @@ mod tests {
         assert_eq!(request.docs, "Run it");
     }
 }
-
