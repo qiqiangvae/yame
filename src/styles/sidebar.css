@@ -295,7 +295,9 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  overflow: hidden;
+  /* The resizer sits in the gutter between the sidebar and the content cards;
+     clipping is handled by .sidebar-clip. */
+  overflow: visible;
   background: linear-gradient(180deg, rgba(22, 22, 38, 0.44), rgba(12, 12, 22, 0.26));
   border-right: 1px solid var(--line);
   box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.12);
@@ -1316,9 +1318,10 @@
 .sidebar-resizer {
   position: absolute;
   top: 0;
-  right: 0;
+  /* Spans the 14px gutter to the content cards so the line sits in its middle. */
+  right: -15px;
   bottom: 0;
-  width: 6px;
+  width: 15px;
   z-index: 12;
   cursor: col-resize;
   touch-action: none;
@@ -1358,6 +1361,12 @@ body.sidebar-resizing * {
   cursor: col-resize !important;
   user-select: none !important;
   -webkit-user-select: none !important;
+}
+
+/* The grid transition is for collapse/expand; during a drag it makes the
+   column chase the cursor instead of following it. */
+body.sidebar-resizing .app-grid {
+  transition: none;
 }
 
 /* --------------------------------------------------------------------------

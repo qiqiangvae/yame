@@ -168,18 +168,26 @@ code,
 
 .split-handle::after {
   content: '';
-  width: 42px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--line-strong);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent-1) 18%,
+    var(--accent-2) 82%,
+    transparent
+  );
   opacity: 0;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: opacity 0.15s ease;
 }
 
 .split-handle:hover::after,
 .split-handle.dragging::after {
-  opacity: 1;
-  background: var(--accent-1);
+  opacity: 0.9;
 }
 
 .ambient {
