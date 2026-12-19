@@ -126,6 +126,7 @@ export function CodeArea({
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef(0);
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
@@ -145,36 +146,69 @@ export function CodeArea({
       pre.scrollLeft = left;
     }
     if (gutter) gutter.scrollTop = top;
-    syncSelection();
+    scheduleSelection();
   };
 
   // WebKit paints a textarea's own selection above the line box when line-height exceeds
   // the font's natural height, so mirror the selection on an overlay positioned from Range rects.
   const syncSelection = () => {
-    const textarea = textareaRef.current;
-    const pre = preRef.current;
     const overlay = overlayRef.current;
-    if (!overlay) return;
-    overlay.replaceChildren();
-    if (!pre) return;
-    overlay.style.transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
-    const range = readOnly ? documentRange(pre) : textareaRange(textarea, pre);
-    if (!range) return;
+    const pre = preRef.current;
+    if (!overlay || !pre) return;
+    const transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
+    const range = readOnly ? documentRange(pre) : textareaRange(textareaRef.current, pre);
+    if (!range) {
+      if (overlay.childElementCount) overlay.replaceChildren();
+      if (overlay.style.transform !== transform) overlay.style.transform = transform;
+      return;
+    }
     const box = pre.getBoundingClientRect();
     const originX = box.left - pre.scrollLeft;
     const originY = box.top - pre.scrollTop;
     const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
+    const blocks: [number, number, number, number][] = [];
     for (const rect of range.getClientRects()) {
       if (rect.bottom < box.top || rect.top > box.bottom) continue;
       const height = Number.isFinite(lineHeight) ? lineHeight : rect.height;
-      const block = document.createElement('div');
-      block.className = 'code-selection-rect';
-      block.style.left = `${rect.left - originX}px`;
-      block.style.top = `${rect.top - (height - rect.height) / 2 - originY}px`;
-      block.style.width = `${rect.width}px`;
-      block.style.height = `${height}px`;
-      overlay.append(block);
+      blocks.push([
+        rect.left - originX,
+        rect.top - (height - rect.height) / 2 - originY,
+        rect.width,
+        height,
+      ]);
     }
+    overlay.style.transform = transform;
+    const children = overlay.children;
+    for (let index = 0; index < blocks.length; index += 1) {
+      const [left, top, width, height] = blocks[index];
+      let block = children[index] as HTMLDivElement | undefined;
+      if (!block) {
+        block = document.createElement('div');
+        block.className = 'code-selection-rect';
+        overlay.append(block);
+      }
+      block.style.left = `${left}px`;
+      block.style.top = `${top}px`;
+      block.style.width = `${width}px`;
+      block.style.height = `${height}px`;
+    }
+    while (overlay.childElementCount > blocks.length) overlay.lastElementChild?.remove();
+  };
+
+  const scheduleSelection = () => {
+    if (frameRef.current) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      syncSelection();
+    });
+  };
+
+  const clearSelection = () => {
+    if (frameRef.current) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
+    }
+    overlayRef.current?.replaceChildren();
   };
 
   useEffect(() => {
@@ -183,18 +217,18 @@ export function CodeArea({
 
   useEffect(() => {
     if (!readOnly) return;
-    document.addEventListener('selectionchange', syncSelection);
-    return () => document.removeEventListener('selectionchange', syncSelection);
+    document.addEventListener('selectionchange', scheduleSelection);
+    return () => document.removeEventListener('selectionchange', scheduleSelection);
   }, [readOnly]);
 
   useEffect(() => {
-    const clear = () => overlayRef.current?.replaceChildren();
-    window.addEventListener('blur', clear);
-    window.addEventListener('focus', syncSelection);
+    window.addEventListener('blur', clearSelection);
+    window.addEventListener('focus', scheduleSelection);
     return () => {
-      window.removeEventListener('blur', clear);
-      window.removeEventListener('focus', syncSelection);
-      clear();
+      window.removeEventListener('blur', clearSelection);
+      window.removeEventListener('focus', scheduleSelection);
+      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      overlayRef.current?.replaceChildren();
     };
   }, []);
 
@@ -202,11 +236,12 @@ export function CodeArea({
     onChange?.(next);
     requestAnimationFrame(() => {
       const textarea = textareaRef.current;
-      if (textarea) {
+      if (!textarea) return;
+      if (onCursorChange) {
         const cursor = cursorOf(next, textarea.selectionStart);
-        onCursorChange?.(cursor.line, cursor.column);
-        syncSelection();
+        onCursorChange(cursor.line, cursor.column);
       }
+      syncSelection();
     });
   };
 
@@ -227,9 +262,11 @@ export function CodeArea({
   const handleSelect = () => {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    const cursor = cursorOf(value, textarea.selectionStart);
-    onCursorChange?.(cursor.line, cursor.column);
-    syncSelection();
+    if (onCursorChange) {
+      const cursor = cursorOf(value, textarea.selectionStart);
+      onCursorChange(cursor.line, cursor.column);
+    }
+    scheduleSelection();
   };
 
   return (
@@ -267,8 +304,8 @@ export function CodeArea({
             onSelect={handleSelect}
             onClick={handleSelect}
             onKeyUp={handleSelect}
-            onFocus={syncSelection}
-            onBlur={() => overlayRef.current?.replaceChildren()}
+            onFocus={scheduleSelection}
+            onBlur={clearSelection}
             onScroll={syncScroll}
             spellCheck={false}
             autoCapitalize="off"
