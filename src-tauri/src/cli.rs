@@ -5,12 +5,13 @@
 //! are display-name paths such as `Collection/Folder/Request`; a bare name is
 //! accepted when it is unique in the workspace.
 
+use crate::models::*;
+use crate::state::AppState;
+use crate::wire::{self, WireOverrides};
+use crate::{git, http, importer, storage, update};
 use serde::Serialize;
 use std::io::Read;
-use yame_lib::models::*;
-use yame_lib::state::AppState;
-use yame_lib::wire::{self, WireOverrides};
-use yame_lib::{git, http, importer, storage, update};
+use std::path::Path;
 
 const HELP: &str = "\
 yame-cli — operate a Yame data directory
@@ -69,16 +70,38 @@ enum Parsed {
     Version,
 }
 
-fn main() {
+/// True when the app binary is called as the CLI: either through a `yame-cli`
+/// symlink or with a leading `--cli`.
+pub fn is_cli_invocation() -> bool {
+    let via_name = std::env::args_os()
+        .next()
+        .and_then(|arg| {
+            Path::new(&arg)
+                .file_name()
+                .map(|name| name.to_string_lossy() == "yame-cli")
+        })
+        .unwrap_or(false);
+    via_name || std::env::args().nth(1).as_deref() == Some("--cli")
+}
+
+pub fn run_cli() {
     if let Err(error) = run() {
         eprintln!("error: {error}");
         std::process::exit(1);
     }
 }
 
+fn cli_args() -> Vec<String> {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--cli") {
+        args.remove(0);
+    }
+    args
+}
+
 #[tokio::main]
 async fn run() -> Result<(), String> {
-    let parsed = parse(std::env::args().skip(1).collect())?;
+    let parsed = parse(cli_args())?;
     let (globals, command, mut args) = match parsed {
         Parsed::Help => {
             print!("{HELP}");

@@ -17,7 +17,7 @@ checkout, use `npm run cli:install` instead.
 YAME=yame-cli
 ```
 
-For a throwaway dev build, use `src-tauri/target/debug/yame-cli` directly.
+For a throwaway dev build, use `src-tauri/target/debug/yame --cli` directly.
 The full design is in `docs/14-cli.md` in the Yame repo.
 
 `--home DIR` overrides the data root. `--workspace NAME` selects a workspace

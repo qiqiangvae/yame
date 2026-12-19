@@ -49,10 +49,11 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 
 `yame-cli` reads and writes the same `~/.yame` tree for scripts and agents:
 requests, environments, import, Git and update checks. Install it together with
-the agent skill from **Settings → Agent**; the CLI is linked into
-`~/.local/bin` and the skill is written to the directory you choose (default
-`~/agents/skills`). The app watches the data directory and reloads after CLI
-writes, unless a request still has unsaved edits.
+the agent skill from **Settings → Agent**; a small launcher is written to
+`~/.local/bin/yame-cli` and the skill goes to the directory you choose (default
+`~/agents/skills`). The app binary doubles as the CLI, so there is no second
+binary. The app watches the data directory and reloads after CLI writes, unless
+a request still has unsaved edits.
 
 ```bash
 yame-cli --help
@@ -60,8 +61,8 @@ yame-cli ls
 yame-cli run "Collection/Request"
 ```
 
-For a repo checkout, `npm run cli:install` builds and links the CLI without the
-app. The skill source is `skills/yame-cli`; the design is in
+For a repo checkout, `npm run cli:install` builds the app binary and writes the
+same launcher. The skill source is `skills/yame-cli`; the design is in
 [docs/14-cli.md](docs/14-cli.md).
 
 ### Browser preview (design QA)

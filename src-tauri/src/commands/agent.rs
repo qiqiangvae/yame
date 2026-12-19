@@ -1,6 +1,5 @@
 use crate::agent::{self, AgentStatus, CliStatus, SkillStatus};
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
 
 #[tauri::command(async)]
 pub fn agent_status(skills_dir: String) -> Result<AgentStatus, String> {
@@ -8,8 +7,8 @@ pub fn agent_status(skills_dir: String) -> Result<AgentStatus, String> {
 }
 
 #[tauri::command(async)]
-pub fn install_cli(app: AppHandle) -> Result<CliStatus, String> {
-    agent::install_cli(&cli_source(&app)?)
+pub fn install_cli() -> Result<CliStatus, String> {
+    agent::install_cli(&cli_source()?)
 }
 
 #[tauri::command(async)]
@@ -27,21 +26,12 @@ pub fn uninstall_skill(skills_dir: String) -> Result<SkillStatus, String> {
     agent::uninstall_skill(&skills_dir)
 }
 
-fn cli_source(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Ok(dir) = app.path().resource_dir() {
-        let candidate = dir.join("resources").join("yame-cli");
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
+/// The app binary doubles as the CLI, so the symlink points at this process.
+fn cli_source() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Could not locate Yame: {e}"))?;
+    if exe.is_file() {
+        Ok(exe)
+    } else {
+        Err("Could not locate the Yame executable".into())
     }
-    // Dev builds run from target/<profile>/; the CLI is a sibling binary.
-    if let Some(candidate) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|parent| parent.join("yame-cli")))
-    {
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
-    }
-    Err("The bundled yame-cli is missing; rebuild the app".into())
 }

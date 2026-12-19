@@ -1,17 +1,18 @@
 mod agent;
+pub mod cli;
 mod commands;
 #[cfg(test)]
 mod e2e;
-pub mod git;
-pub mod http;
-pub mod importer;
-pub mod models;
-pub mod state;
-pub mod storage;
-pub mod update;
+mod git;
+mod http;
+mod importer;
+mod models;
+mod state;
+mod storage;
+mod update;
 mod version;
 mod watcher;
-pub mod wire;
+mod wire;
 
 use state::AppState;
 use tauri::menu::{MenuBuilder, SubmenuBuilder};

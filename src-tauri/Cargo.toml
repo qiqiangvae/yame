@@ -1,7 +1,6 @@
 [package]
 name = "yame"
 version = "0.1.0"
-default-run = "yame"
 description = "Yame — a local-first, liquid-glass REST workspace"
 authors = ["Yame"]
 license = "MIT"

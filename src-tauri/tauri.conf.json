@@ -55,7 +55,6 @@
     "category": "DeveloperTool",
     "shortDescription": "A local-first, liquid-glass REST workspace",
     "longDescription": "Yame is a calm, local-first REST client with collections, environments, history and Git-backed YAML storage.",
-    "resources": ["resources/"],
     "macOS": {
       "minimumSystemVersion": "12.0"
     }
