@@ -190,17 +190,24 @@ export function CodeArea({
     const originX = box.left - pre.scrollLeft;
     const originY = box.top - pre.scrollTop;
     const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
-    const blocks: [number, number, number, number][] = [];
+    // WebKit returns duplicate and overlapping rects for a single run of selected text,
+    // so collapse each line into one band; painting them separately darkens the overlaps.
+    const rows = new Map<number, [number, number, number, number]>();
     for (const rect of range.getClientRects()) {
       if (rect.bottom < box.top || rect.top > box.bottom) continue;
       const height = Number.isFinite(lineHeight) ? lineHeight : rect.height;
-      blocks.push([
-        rect.left - originX,
-        rect.top - (height - rect.height) / 2 - originY,
-        rect.width,
-        height,
-      ]);
+      const left = rect.left - originX;
+      const top = rect.top - (height - rect.height) / 2 - originY;
+      const row = rows.get(Math.round(top));
+      if (row) {
+        const right = Math.max(row[0] + row[2], left + rect.width);
+        row[0] = Math.min(row[0], left);
+        row[2] = right - row[0];
+      } else {
+        rows.set(Math.round(top), [left, top, rect.width, height]);
+      }
     }
+    const blocks = [...rows.values()];
     overlay.style.transform = transform;
     const children = overlay.children;
     for (let index = 0; index < blocks.length; index += 1) {
