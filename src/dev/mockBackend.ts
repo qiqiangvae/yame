@@ -525,7 +525,21 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     case 'remove_background':
       return null;
     case 'plugin:dialog|open':
-      return null;
+      return args?.options?.filters ? '/Users/demo/Kun-AI.apifox.json' : null;
+    case 'version_changes':
+      return [];
+    case 'version_sensitive':
+      return [];
+    case 'version_snapshots':
+      return [];
+    case 'import_project':
+      return {
+        format: 'Apifox',
+        project: 'Kun-AI',
+        folders: 15,
+        requests: 290,
+        environments: 13,
+      };
     case 'plugin:dialog|save':
       return null;
     case 'plugin:opener|reveal_item_in_dir':

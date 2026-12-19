@@ -812,6 +812,114 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
     }
 }
 
+/// One node of an imported tree. Requests carry their content inline so the
+/// whole import can be written with a single tree scan.
+pub struct ImportBatchNode {
+    pub name: String,
+    pub request: Option<ImportBatchRequest>,
+    pub children: Vec<ImportBatchNode>,
+}
+
+pub struct ImportBatchRequest {
+    pub method: String,
+    pub url: String,
+    pub params: Vec<KeyValue>,
+    pub headers: Vec<KeyValue>,
+    pub body: RequestBody,
+    pub auth: AuthConfig,
+    pub docs: String,
+}
+
+pub fn import_batch(
+    state: &AppState,
+    workspace_id: &str,
+    collection_name: &str,
+    nodes: &[ImportBatchNode],
+) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        import_batch_inner(&ws_dir, collection_name, nodes)?;
+    }
+    schedule(state, format!("Import collection {collection_name}"));
+    Ok(())
+}
+
+fn import_batch_inner(
+    ws_dir: &Path,
+    collection_name: &str,
+    nodes: &[ImportBatchNode],
+) -> Result<(), String> {
+    let tree = scan_collections(ws_dir)?;
+    let collections_dir = ws_dir.join("collections");
+    fs::create_dir_all(&collections_dir)
+        .map_err(|e| format!("Failed to create collections directory: {e}"))?;
+    let name = normalize_name(collection_name, "Imported collection");
+    let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
+    fs::create_dir_all(&path).map_err(|e| format!("Failed to create collection: {e}"))?;
+    let now = now_iso();
+    let file = CollectionFile {
+        id: new_id("col_"),
+        name,
+        description: String::new(),
+        order: tree.iter().map(node_order).max().unwrap_or(0) + 1,
+        created_at: now.clone(),
+    };
+    write_yaml(&path.join("collection.yaml"), &file)?;
+    write_import_nodes(&path, nodes, &now)
+}
+
+fn write_import_nodes(
+    parent_dir: &Path,
+    nodes: &[ImportBatchNode],
+    now: &str,
+) -> Result<(), String> {
+    for (index, node) in nodes.iter().enumerate() {
+        let order = index as i64 + 1;
+        match &node.request {
+            Some(request) => {
+                let name = normalize_name(&node.name, "Imported request");
+                let path =
+                    unique_path_except(parent_dir, &slugify(&name), REQUEST_SUFFIX, None);
+                let file = normalize_request(RequestFile {
+                    id: new_id("req_"),
+                    name,
+                    method: request.method.clone(),
+                    url: request.url.clone(),
+                    params: request.params.clone(),
+                    headers: request.headers.clone(),
+                    body: request.body.clone(),
+                    auth: request.auth.clone(),
+                    docs: request.docs.clone(),
+                    hooks: Vec::new(),
+                    disabled_global_hook_ids: Vec::new(),
+                    order,
+                    created_at: now.to_string(),
+                    updated_at: now.to_string(),
+                });
+                write_yaml(&path, &file)?;
+            }
+            None => {
+                let name = normalize_name(&node.name, "Imported folder");
+                let path = unique_path_except(parent_dir, &slugify(&name), "", None);
+                fs::create_dir_all(&path)
+                    .map_err(|e| format!("Failed to create folder: {e}"))?;
+                write_yaml(
+                    &path.join("folder.yaml"),
+                    &FolderFile {
+                        id: new_id("dir_"),
+                        name,
+                        order,
+                        created_at: now.to_string(),
+                    },
+                )?;
+                write_import_nodes(&path, &node.children, now)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn update_request(
     state: &AppState,
     workspace_id: &str,
