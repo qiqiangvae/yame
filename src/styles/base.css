@@ -127,6 +127,7 @@ code,
 
 .panes {
   --split: 0.46;
+  --split-gap: 10px;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -136,7 +137,7 @@ code,
 
 .pane-request {
   display: flex;
-  flex: 0 0 calc((100% - 14px) * var(--split));
+  flex: 0 0 calc((100% - var(--split-gap)) * var(--split));
   min-height: 230px;
   min-width: 0;
 }
@@ -157,8 +158,8 @@ code,
 
 .split-handle {
   position: relative;
-  height: 14px;
-  flex: 0 0 14px;
+  height: var(--split-gap);
+  flex: 0 0 var(--split-gap);
   cursor: row-resize;
   display: flex;
   align-items: center;
