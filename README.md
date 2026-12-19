@@ -83,6 +83,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 - `npm run build` — TypeScript + Vite production build.
 - `cd src-tauri && cargo test --lib` — 46 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
+- `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
 - `cargo check` — clean, no warnings.
 - The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
   Playground workspace, initialized Git, made an initial commit, and sent a real
