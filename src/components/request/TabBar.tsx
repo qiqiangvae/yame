@@ -5,11 +5,13 @@ import {
   useState,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react';
 import { Command, Plus, X } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { Kbd, MethodBadge } from '../ui';
+import { ContextMenu, type ContextMenuItem, type ContextMenuState } from '../sidebar/ContextMenu';
 import { requestNameFocus } from './events';
 import { useT } from '../../i18n';
 
@@ -26,12 +28,15 @@ export function TabBar() {
   const dirty = useApp((state) => state.dirty);
   const setActiveTab = useApp((state) => state.setActiveTab);
   const closeTab = useApp((state) => state.closeTab);
+  const closeOtherTabs = useApp((state) => state.closeOtherTabs);
+  const closeAllTabs = useApp((state) => state.closeAllTabs);
   const reorderTabs = useApp((state) => state.reorderTabs);
   const newRequest = useApp((state) => state.newRequest);
   const openPalette = useApp((state) => state.openPalette);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [overflow, setOverflow] = useState({ left: false, right: false });
   const scrollRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
@@ -149,6 +154,35 @@ export function TabBar() {
     window.requestAnimationFrame(() => tabRefs.current.get(nextId)?.focus());
   };
 
+  const openTabMenu = (event: MouseEvent<HTMLDivElement>, id: string) => {
+    event.preventDefault();
+    setActiveTab(id);
+    const items: ContextMenuItem[] = [
+      {
+        id: 'close',
+        label: t('common.close'),
+        icon: <X size={14} />,
+        hint: '⌘W',
+        onSelect: () => closeTab(id),
+      },
+      {
+        id: 'close-others',
+        label: t('tabbar.closeOthers'),
+        icon: <X size={14} />,
+        separator: true,
+        disabled: tabs.length <= 1,
+        onSelect: () => closeOtherTabs(id),
+      },
+      {
+        id: 'close-all',
+        label: t('tabbar.closeAll'),
+        icon: <X size={14} />,
+        onSelect: closeAllTabs,
+      },
+    ];
+    setMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
   return (
     <div className="tabbar" data-tauri-drag-region>
       <div
@@ -202,6 +236,7 @@ export function TabBar() {
                 .filter(Boolean)
                 .join(' ')}
               onClick={() => setActiveTab(id)}
+              onContextMenu={(event) => openTabMenu(event, id)}
               onAuxClick={(event) => {
                 if (event.button !== 1) return;
                 event.preventDefault();
@@ -271,6 +306,7 @@ export function TabBar() {
         <span>{t('shortcut.palette')}</span>
         <Kbd>⌘K</Kbd>
       </button>
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

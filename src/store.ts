@@ -183,6 +183,8 @@ export interface AppStoreActions {
 
   openRequest: (id: string) => void;
   closeTab: (id: string) => void;
+  closeOtherTabs: (id: string) => void;
+  closeAllTabs: () => void;
   setActiveTab: (id: string) => void;
   reorderTabs: (ids: string[]) => void;
   newRequest: () => Promise<void>;
@@ -692,6 +694,20 @@ export const useApp = create<AppStore>((set, get) => ({
     let active = activeTabId;
     if (active === id) active = next[Math.min(index, next.length - 1)] ?? null;
     set({ tabs: next, activeTabId: active });
+    get().persistTabs();
+  },
+
+  closeOtherTabs(id) {
+    const { tabs, activeTabId } = get();
+    if (!tabs.includes(id)) return;
+    if (tabs.length === 1 && activeTabId === id) return;
+    set({ tabs: [id], activeTabId: id });
+    get().persistTabs();
+  },
+
+  closeAllTabs() {
+    if (!get().tabs.length) return;
+    set({ tabs: [], activeTabId: null });
     get().persistTabs();
   },
 
