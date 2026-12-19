@@ -649,7 +649,8 @@
   background: var(--selection);
   -webkit-text-fill-color: transparent;
 }
-.code-area.custom-selection .code-input::selection {
+.code-area.custom-selection .code-input::selection,
+.code-area.custom-selection .code-pre::selection {
   background: transparent;
 }
 .code-selection {
