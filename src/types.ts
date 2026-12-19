@@ -35,6 +35,8 @@ export interface RequestDefaults {
 export interface TabState {
   open: string[];
   active: string | null;
+  /** The tab that is only previewed and will be replaced by the next single click. */
+  preview: string | null;
 }
 
 export interface UiConfig {
