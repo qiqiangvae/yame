@@ -658,6 +658,8 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+  contain: layout paint style;
+  will-change: transform;
 }
 .code-selection-rect {
   position: absolute;
