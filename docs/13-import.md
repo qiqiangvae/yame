@@ -23,8 +23,9 @@
 3. 按内容识别格式（顺序）：`$schema.app == "apifox"` 或存在 `apiCollection` → Apifox；`info.schema` 含 `getpostman.com` 或 `info._postman_id` → Postman；存在 `openapi` → OpenAPI 3；`swagger == "2.0"` → Swagger 2.0；其余报错。
 4. 转换器把整个文件解析成统一的中间树（集合名 + 目录/请求 + 环境），全部完成后才开始写盘。解析失败不产生任何数据。
 5. 写盘：`storage::import_batch` 只扫描一次工作区树，批量创建集合、目录与请求；环境走 `storage::save_environment`。
-6. 若工作区原本没有 active environment，导入的第一个环境自动设为 active。
-7. 返回 `ImportSummary { format, project, folders, requests, environments }`；前端刷新工作区并在分区内展示汇总。
+6. 同名环境复用原环境，不重复创建：导入文件的变量覆盖普通变量，用户已填的 secret 值保留，导入文件里没有的变量也保留。
+7. 若工作区原本没有 active environment，导入的第一个环境自动设为 active。
+8. 返回 `ImportSummary { format, project, folders, requests, environments }`；前端刷新工作区并在分区内展示汇总。
 
 同名集合/目录/环境由 storage 的唯一路径规则自动加数字后缀，不覆盖已有数据。
 

@@ -742,8 +742,23 @@ fn environments(document: &Value, servers: &Servers) -> Vec<ImportedEnvironment>
         .into_iter()
         .flatten()
         .map(|environment| {
+            let explicit: Vec<(String, String)> = environment
+                .get("variables")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|variable| {
+                    (
+                        text(variable.get("name")),
+                        text(variable.get("value")),
+                    )
+                })
+                .filter(|(key, _)| !key.is_empty())
+                .collect();
             let mut variables: Vec<(String, String)> = Vec::new();
-            variables.push(("baseUrl".into(), text(environment.get("baseUrl"))));
+            if !explicit.iter().any(|(key, _)| key == "baseUrl") {
+                variables.push(("baseUrl".into(), text(environment.get("baseUrl"))));
+            }
             if let Some(base_urls) = environment.get("baseUrls").and_then(Value::as_object) {
                 for entry in &servers.entries {
                     if entry.variable == "baseUrl" || entry.env_key.is_empty() {
@@ -758,17 +773,11 @@ fn environments(document: &Value, servers: &Servers) -> Vec<ImportedEnvironment>
                     }
                 }
             }
-            for variable in environment
-                .get("variables")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let key = text(variable.get("name"));
-                if key.is_empty() || variables.iter().any(|(existing, _)| existing == &key) {
+            for (key, value) in explicit {
+                if variables.iter().any(|(existing, _)| existing == &key) {
                     continue;
                 }
-                variables.push((key, text(variable.get("value"))));
+                variables.push((key, value));
             }
             ImportedEnvironment {
                 name: non_empty(
