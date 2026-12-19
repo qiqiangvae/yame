@@ -15,7 +15,7 @@ auth:
   type: basic
   token: ''
   username: ada
-  password: secret
+  password: mock-password
   key: ''
   value: ''
   addTo: header

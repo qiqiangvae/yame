@@ -1724,7 +1724,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/create-refund.req.yaml",
-            "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: super-secret-token\n",
+            "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: mock-bearer-token\n",
         );
         fs::remove_dir_all(root.join("workspaces/test/collections/legacy")).unwrap();
 
