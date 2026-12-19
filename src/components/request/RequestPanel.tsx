@@ -207,7 +207,7 @@ export function RequestPanel() {
           <input
             ref={nameRef}
             className="request-name-input"
-            style={{ width: `${Math.min(Math.max(request.name.length + 1, 7), 40)}ch` }}
+            style={{ width: `${Math.min(Math.max(request.name.length + 1, 16), 40)}ch` }}
             value={request.name}
             onChange={(event) => patch({ name: event.target.value })}
             placeholder={t('request.namePlaceholder')}
