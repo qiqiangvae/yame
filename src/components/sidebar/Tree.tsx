@@ -42,7 +42,7 @@ interface EditingState {
   draft: string;
 }
 
-const EMPTY_COLLAPSED = new Set<string>();
+const EMPTY_IDS: string[] = [];
 
 function findAncestorIds(
   tree: TreeNode[],
@@ -154,23 +154,22 @@ export function Tree({ active = true }: { active?: boolean }) {
   const dragNodeId = useApp((state) => state.dragNodeId);
   const setDragNode = useApp((state) => state.setDragNode);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
+  const treeExpanded = useApp((state) => state.config.ui.treeExpanded);
+  const patchConfig = useApp((state) => state.patchConfig);
 
   const workspaceId = data?.workspace.id ?? '';
   const tree = data?.tree;
   const hasTree = Boolean(tree);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Track collapsed ids (not expanded ids) so every container is expanded by
-  // default, including containers that arrive after the workspace loads.
-  const [collapsedByWorkspace, setCollapsedByWorkspace] = useState<
-    Record<string, Set<string>>
-  >({});
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
 
-  const collapsed = collapsedByWorkspace[workspaceId] ?? EMPTY_COLLAPSED;
+  // Containers start collapsed; only ids the user has opened are persisted.
+  const expandedIds = treeExpanded?.[workspaceId] ?? EMPTY_IDS;
+  const expanded = useMemo(() => new Set(expandedIds), [expandedIds]);
 
   const query = searchQuery.trim();
   const searchMode = query.length > 0;
@@ -189,27 +188,23 @@ export function Tree({ active = true }: { active?: boolean }) {
   const setNodeOpen = useCallback(
     (id: string, open: boolean) => {
       if (!workspaceId) return;
-      setCollapsedByWorkspace((previous) => {
-        const base = previous[workspaceId] ?? EMPTY_COLLAPSED;
-        const isCollapsed = base.has(id);
-        if (open === !isCollapsed) return previous;
-        const next = new Set(base);
-        if (open) next.delete(id);
-        else next.add(id);
-        return { ...previous, [workspaceId]: next };
-      });
+      const current =
+        useApp.getState().config.ui.treeExpanded?.[workspaceId] ?? EMPTY_IDS;
+      if (open === current.includes(id)) return;
+      const next = open ? [...current, id] : current.filter((item) => item !== id);
+      patchConfig({ ui: { treeExpanded: { [workspaceId]: next } } });
     },
-    [workspaceId],
+    [workspaceId, patchConfig],
   );
 
-  // Expansion state is component memory, scoped per workspace.
+  // Persisted expansion state is per workspace; only transient UI resets.
   useEffect(() => {
     setEditing(null);
     setMenu(null);
     setDropTargetId(null);
   }, [workspaceId]);
 
-  // Close transient UI when the pane is hidden, but keep collapse state alive.
+  // Close transient UI when the pane is hidden, but keep expansion state alive.
   useEffect(() => {
     if (active) return;
     setEditing(null);
@@ -218,21 +213,25 @@ export function Tree({ active = true }: { active?: boolean }) {
   }, [active]);
 
   // Reveal the active request when it is opened from a tab, search, history,
-  // or the palette. Ancestors are removed from the collapsed set.
+  // or the palette. The initial load keeps the saved (default collapsed) state.
+  const revealReady = useRef<string | null>(null);
   useEffect(() => {
-    if (!workspaceId || !activeTabId) return;
-    const current = useApp.getState().data;
-    if (!current || current.workspace.id !== workspaceId) return;
-    const ancestors = findAncestorIds(current.tree, activeTabId);
+    if (!workspaceId) return;
+    if (revealReady.current !== workspaceId) {
+      revealReady.current = workspaceId;
+      return;
+    }
+    if (!activeTabId) return;
+    const current = useApp.getState();
+    const data = current.data;
+    if (!data || data.workspace.id !== workspaceId) return;
+    const ancestors = findAncestorIds(data.tree, activeTabId);
     if (!ancestors || ancestors.length === 0) return;
-    setCollapsedByWorkspace((previous) => {
-      const base = previous[workspaceId];
-      if (!base || ancestors.every((id) => !base.has(id))) return previous;
-      const next = new Set(base);
-      for (const id of ancestors) next.delete(id);
-      return { ...previous, [workspaceId]: next };
-    });
-  }, [activeTabId, workspaceId]);
+    const open = current.config.ui.treeExpanded?.[workspaceId] ?? EMPTY_IDS;
+    if (ancestors.every((id) => open.includes(id))) return;
+    const next = [...open, ...ancestors.filter((id) => !open.includes(id))];
+    patchConfig({ ui: { treeExpanded: { [workspaceId]: next } } });
+  }, [activeTabId, workspaceId, patchConfig]);
 
   // Keep the active row visible after expanding and scrolling the list.
   useEffect(() => {
@@ -243,7 +242,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       row?.scrollIntoView({ block: 'nearest' });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTabId, workspaceId, searchMode, collapsedByWorkspace, hasTree]);
+  }, [activeTabId, workspaceId, searchMode, expandedIds, hasTree]);
 
   const beginCreate = async (
     parentId: string | null,
@@ -505,7 +504,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   );
 
   const renderContainer = (node: ContainerNode, depth: number, colorIndex = 0) => {
-    const open = !collapsed.has(node.id);
+    const open = expanded.has(node.id);
     const isEditing = editing?.id === node.id;
     const isDropTarget = dropTargetId === node.id && canDropOn(node);
     return (

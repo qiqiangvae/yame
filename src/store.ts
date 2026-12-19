@@ -75,7 +75,14 @@ const defaultConfig: AppConfig = {
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
-  ui: { sidebarWidth: 286, sidebarCollapsed: false, split: 0.46, tabs: {}, lastCollectionId: null },
+  ui: {
+    sidebarWidth: 286,
+    sidebarCollapsed: false,
+    split: 0.46,
+    tabs: {},
+    treeExpanded: {},
+    lastCollectionId: null,
+  },
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
