@@ -126,7 +126,6 @@ export function CodeArea({
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef(0);
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
@@ -146,7 +145,7 @@ export function CodeArea({
       pre.scrollLeft = left;
     }
     if (gutter) gutter.scrollTop = top;
-    scheduleSelection();
+    syncSelection();
   };
 
   // WebKit paints a textarea's own selection above the line box when line-height exceeds
@@ -195,21 +194,7 @@ export function CodeArea({
     while (overlay.childElementCount > blocks.length) overlay.lastElementChild?.remove();
   };
 
-  const scheduleSelection = () => {
-    if (frameRef.current) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = 0;
-      syncSelection();
-    });
-  };
-
-  const clearSelection = () => {
-    if (frameRef.current) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = 0;
-    }
-    overlayRef.current?.replaceChildren();
-  };
+  const clearSelection = () => overlayRef.current?.replaceChildren();
 
   useEffect(() => {
     syncScroll();
@@ -217,17 +202,16 @@ export function CodeArea({
 
   useEffect(() => {
     if (!readOnly) return;
-    document.addEventListener('selectionchange', scheduleSelection);
-    return () => document.removeEventListener('selectionchange', scheduleSelection);
+    document.addEventListener('selectionchange', syncSelection);
+    return () => document.removeEventListener('selectionchange', syncSelection);
   }, [readOnly]);
 
   useEffect(() => {
     window.addEventListener('blur', clearSelection);
-    window.addEventListener('focus', scheduleSelection);
+    window.addEventListener('focus', syncSelection);
     return () => {
       window.removeEventListener('blur', clearSelection);
-      window.removeEventListener('focus', scheduleSelection);
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      window.removeEventListener('focus', syncSelection);
       overlayRef.current?.replaceChildren();
     };
   }, []);
@@ -266,7 +250,7 @@ export function CodeArea({
       const cursor = cursorOf(value, textarea.selectionStart);
       onCursorChange(cursor.line, cursor.column);
     }
-    scheduleSelection();
+    syncSelection();
   };
 
   return (
@@ -304,7 +288,7 @@ export function CodeArea({
             onSelect={handleSelect}
             onClick={handleSelect}
             onKeyUp={handleSelect}
-            onFocus={scheduleSelection}
+            onFocus={syncSelection}
             onBlur={clearSelection}
             onScroll={syncScroll}
             spellCheck={false}
