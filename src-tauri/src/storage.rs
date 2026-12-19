@@ -854,7 +854,11 @@ fn import_batch_inner(
     let collections_dir = ws_dir.join("collections");
     fs::create_dir_all(&collections_dir)
         .map_err(|e| format!("Failed to create collections directory: {e}"))?;
-    let name = normalize_name(collection_name, "Imported collection");
+    let mut used_names: Vec<String> = tree.iter().map(|node| node_name(node).to_string()).collect();
+    let name = unique_display_name(
+        &normalize_name(collection_name, "Imported collection"),
+        &mut used_names,
+    );
     let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
     fs::create_dir_all(&path).map_err(|e| format!("Failed to create collection: {e}"))?;
     let now = now_iso();
@@ -874,11 +878,15 @@ fn write_import_nodes(
     nodes: &[ImportBatchNode],
     now: &str,
 ) -> Result<(), String> {
+    let mut used_names: Vec<String> = Vec::new();
     for (index, node) in nodes.iter().enumerate() {
         let order = index as i64 + 1;
         match &node.request {
             Some(request) => {
-                let name = normalize_name(&node.name, "Imported request");
+                let name = unique_display_name(
+                    &normalize_name(&node.name, "Imported request"),
+                    &mut used_names,
+                );
                 let path =
                     unique_path_except(parent_dir, &slugify(&name), REQUEST_SUFFIX, None);
                 let file = normalize_request(RequestFile {
@@ -900,7 +908,10 @@ fn write_import_nodes(
                 write_yaml(&path, &file)?;
             }
             None => {
-                let name = normalize_name(&node.name, "Imported folder");
+                let name = unique_display_name(
+                    &normalize_name(&node.name, "Imported folder"),
+                    &mut used_names,
+                );
                 let path = unique_path_except(parent_dir, &slugify(&name), "", None);
                 fs::create_dir_all(&path)
                     .map_err(|e| format!("Failed to create folder: {e}"))?;
@@ -2115,6 +2126,22 @@ fn slugify(name: &str) -> String {
         "untitled".into()
     } else {
         truncated.to_string()
+    }
+}
+
+fn unique_display_name(base: &str, used: &mut Vec<String>) -> String {
+    if !used.iter().any(|name| name == base) {
+        used.push(base.to_string());
+        return base.to_string();
+    }
+    let mut counter = 2;
+    loop {
+        let candidate = format!("{base}-{counter}");
+        if !used.iter().any(|name| name == &candidate) {
+            used.push(candidate.clone());
+            return candidate;
+        }
+        counter += 1;
     }
 }
 
