@@ -68,6 +68,26 @@ function highlightJson(value: string): ReactNode {
   return nodes;
 }
 
+function rangeAcross(pre: Node, start: number, end: number): Range | null {
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let offset = 0;
+  let started = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = node.textContent?.length ?? 0;
+    if (!started && start <= offset + length) {
+      range.setStart(node, start - offset);
+      started = true;
+    }
+    if (started && end <= offset + length) {
+      range.setEnd(node, end - offset);
+      return range;
+    }
+    offset += length;
+  }
+  return null;
+}
+
 function cursorOf(value: string, position: number) {
   const before = value.slice(0, position);
   const line = before.split('\n').length;
@@ -91,6 +111,7 @@ export function CodeArea({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
@@ -110,11 +131,54 @@ export function CodeArea({
       pre.scrollLeft = left;
     }
     if (gutter) gutter.scrollTop = top;
+    syncSelection();
+  };
+
+  // WebKit paints a textarea's own selection above the line box when line-height exceeds
+  // the font's natural height, so mirror the selection on an overlay positioned from Range rects.
+  const syncSelection = () => {
+    const textarea = textareaRef.current;
+    const pre = preRef.current;
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    overlay.replaceChildren();
+    if (!textarea || !pre) return;
+    overlay.style.transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
+    const { selectionStart: start, selectionEnd: end } = textarea;
+    if (start === end || document.activeElement !== textarea) return;
+    const range = rangeAcross(pre, start, end);
+    if (!range) return;
+    const box = pre.getBoundingClientRect();
+    const originX = box.left - pre.scrollLeft;
+    const originY = box.top - pre.scrollTop;
+    const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
+    for (const rect of range.getClientRects()) {
+      if (rect.bottom < box.top || rect.top > box.bottom) continue;
+      const height = Number.isFinite(lineHeight) ? lineHeight : rect.height;
+      const block = document.createElement('div');
+      block.className = 'code-selection-rect';
+      block.style.left = `${rect.left - originX}px`;
+      block.style.top = `${rect.top - (height - rect.height) / 2 - originY}px`;
+      block.style.width = `${rect.width}px`;
+      block.style.height = `${height}px`;
+      overlay.append(block);
+    }
   };
 
   useEffect(() => {
     syncScroll();
   }, [value, wrap]);
+
+  useEffect(() => {
+    const clear = () => overlayRef.current?.replaceChildren();
+    window.addEventListener('blur', clear);
+    window.addEventListener('focus', syncSelection);
+    return () => {
+      window.removeEventListener('blur', clear);
+      window.removeEventListener('focus', syncSelection);
+      clear();
+    };
+  }, []);
 
   const handleChange = (next: string) => {
     onChange?.(next);
@@ -123,6 +187,7 @@ export function CodeArea({
       if (textarea) {
         const cursor = cursorOf(next, textarea.selectionStart);
         onCursorChange?.(cursor.line, cursor.column);
+        syncSelection();
       }
     });
   };
@@ -146,11 +211,12 @@ export function CodeArea({
     if (!textarea) return;
     const cursor = cursorOf(value, textarea.selectionStart);
     onCursorChange?.(cursor.line, cursor.column);
+    syncSelection();
   };
 
   return (
     <div
-      className={`code-area ${wrap ? 'wrap' : ''} ${showGutter ? '' : 'no-gutter'} ${readOnly ? 'readonly' : ''} ${className}`}
+      className={`code-area ${wrap ? 'wrap' : ''} ${showGutter ? '' : 'no-gutter'} ${readOnly ? 'readonly' : ''} ${readOnly ? '' : 'custom-selection'} ${className}`}
       style={style}
     >
       {showGutter ? (
@@ -163,6 +229,7 @@ export function CodeArea({
         </div>
       ) : null}
       <div className="code-scroll">
+        {!readOnly ? <div className="code-selection" ref={overlayRef} aria-hidden="true" /> : null}
         <pre
           ref={preRef}
           className={`code-pre ${readOnly ? 'is-readonly' : ''}`}
@@ -182,6 +249,8 @@ export function CodeArea({
             onSelect={handleSelect}
             onClick={handleSelect}
             onKeyUp={handleSelect}
+            onFocus={syncSelection}
+            onBlur={() => overlayRef.current?.replaceChildren()}
             onScroll={syncScroll}
             spellCheck={false}
             autoCapitalize="off"

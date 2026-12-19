@@ -649,6 +649,19 @@
   background: var(--selection);
   -webkit-text-fill-color: transparent;
 }
+.code-area.custom-selection .code-input::selection {
+  background: transparent;
+}
+.code-selection {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.code-selection-rect {
+  position: absolute;
+  background: var(--selection);
+}
 .code-placeholder {
   position: absolute;
   top: 11px;
