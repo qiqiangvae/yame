@@ -249,8 +249,6 @@ export function Sidebar() {
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
-  const openVersionPanel = useApp((state) => state.openVersionPanel);
-  const versionChanges = useApp((state) => state.versionChanges);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const requestNewCollection = useApp((state) => state.requestNewCollection);
   const clearHistory = useApp((state) => state.clearHistory);
@@ -262,10 +260,6 @@ export function Sidebar() {
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
-  const versionCount = versionChanges.reduce(
-    (total, entity) => total + 1 + entity.cascade.length,
-    0,
-  );
   const collectionCount = data
     ? data.tree.filter((node) => node.type === 'collection').length
     : 0;
@@ -346,21 +340,6 @@ export function Sidebar() {
                 </button>
               )}
             />
-            <button
-              type="button"
-              className="sidebar-version-btn"
-              aria-label={t('version.title')}
-              title={t('version.title')}
-              disabled={!data}
-              onClick={() => openVersionPanel('changes')}
-            >
-              <History size={14} />
-              {versionCount > 0 ? (
-                <span className="sidebar-version-badge">
-                  {versionCount > 9 ? '9+' : versionCount}
-                </span>
-              ) : null}
-            </button>
             <IconButton
               className="sidebar-settings-btn"
               label={t('sidebar.workspaceSettings')}
