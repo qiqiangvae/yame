@@ -22,7 +22,7 @@ pub fn version_sensitive(
     version::sensitive_findings(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_commit(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -50,7 +50,7 @@ pub fn version_snapshot_detail(
     version::snapshot_detail(&state, &workspace_id, &hash)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_restore(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -64,7 +64,7 @@ pub fn version_remote_status(state: State<'_, AppState>) -> Result<RemoteStatus,
     Ok(version::remote_status(&state))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_set_remote(
     state: State<'_, AppState>,
     url: String,
@@ -72,7 +72,7 @@ pub fn version_set_remote(
     version::set_remote(&state, &url)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_update_preview(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -80,7 +80,7 @@ pub fn version_update_preview(
     version::update_preview(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_apply_update(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -89,7 +89,7 @@ pub fn version_apply_update(
     version::apply_update(&state, &workspace_id, resolutions)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn version_push(state: State<'_, AppState>, force: bool) -> Result<PushOutcome, String> {
     version::push(&state, force)
 }

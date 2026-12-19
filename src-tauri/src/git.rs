@@ -16,6 +16,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::Ordering;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Entries that must always be present in the repository `.gitignore`.
@@ -70,12 +71,17 @@ fn is_repo(root: &Path) -> bool {
     root.join(".git").exists()
 }
 
-fn git_available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+/// Git availability never changes while the app runs, and this used to spawn
+/// `git --version` on every status/log call.
+pub(crate) fn git_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        Command::new("git")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    })
 }
 
 fn run_git(root: &Path, args: &[&str]) -> Result<Output, String> {

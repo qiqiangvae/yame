@@ -135,7 +135,7 @@ rename_workspace(workspace_id: String, name: String) -> WorkspaceMeta
 delete_workspace(workspace_id: String) -> ()
 set_active_workspace(workspace_id: String) -> WorkspaceMeta
 create_node(input: CreateNodeInput) -> TreeNode
-update_request(workspace_id: String, request_id: String, patch: RequestPatch) -> RequestNode
+update_request(workspace_id: String, request_id: String, rel_path: Option<String>, patch: RequestPatch) -> RequestNode
 rename_node(workspace_id: String, node_id: String, name: String) -> TreeNode
 delete_node(workspace_id: String, node_id: String) -> ()
 move_node(input: MoveNodeInput) -> ()
@@ -156,7 +156,7 @@ clear_history(workspace_id: String) -> ()
   - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。
   - 名称 trim；空名回退 `New collection/folder/request`。
   - 返回新节点（含 children: []）。
-- `update_request`：只允许 patch 请求字段；自动填 `updatedAt`；`name` 变化时安全重命名文件；ID / createdAt 不可变。
+- `update_request`：只允许 patch 请求字段；自动填 `updatedAt`；`name` 变化时安全重命名文件；ID / createdAt 不可变。前端传入保存时的 `relPath` 作为定位提示：仍指向同一 ID 的请求文件时直接更新该文件，不再扫描整个工作区；提示失效时才回退到全量扫描。
 - `rename_node`：collection/folder 需重命名目录并更新 meta；request 走 update。
 - `delete_node`：collection/folder 递归删除；request 删文件。
 - `move_node`：

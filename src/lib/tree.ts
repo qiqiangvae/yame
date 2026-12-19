@@ -76,12 +76,22 @@ export function updateNodeInTree(
   id: string,
   updater: (node: TreeNode) => TreeNode,
 ): TreeNode[] {
-  return tree.map((node) => {
-    if (node.id === id) return updater(node);
+  let changed = false;
+  const next = tree.map((node) => {
+    if (node.id === id) {
+      const updated = updater(node);
+      if (updated !== node) changed = true;
+      return updated;
+    }
     if (node.type === 'request') return node;
     const children = updateNodeInTree(node.children, id, updater);
-    return children === node.children ? node : ({ ...node, children } as FolderNode | CollectionNode);
+    if (children === node.children) return node;
+    changed = true;
+    return { ...node, children } as FolderNode | CollectionNode;
   });
+  // Returning the original array keeps untouched branches referentially stable
+  // (one keystroke should not clone the whole tree).
+  return changed ? next : tree;
 }
 
 export function removeNodeFromTree(tree: TreeNode[], id: string): TreeNode[] {

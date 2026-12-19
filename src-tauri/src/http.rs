@@ -18,7 +18,7 @@ use std::{
     fs,
     io::Write,
     path::Path,
-    sync::MutexGuard,
+    sync::{Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio_util::sync::CancellationToken;
@@ -281,16 +281,16 @@ pub async fn execute(state: &AppState, input: SendRequestInput) -> HttpResponse 
     let token = CancellationToken::new();
     {
         let mut cancels = lock_cancels(state);
-        if let Some(previous) = cancels.insert(input.request_id.clone(), token.clone()) {
+        if let Some(previous) = cancels.insert(request_id.clone(), token.clone()) {
             previous.cancel();
         }
     }
 
-    let result = run_request(&input, token).await;
+    let result = run_request(input, token).await;
 
     {
         let mut cancels = lock_cancels(state);
-        cancels.remove(&input.request_id);
+        cancels.remove(&request_id);
     }
 
     match result {
@@ -300,10 +300,17 @@ pub async fn execute(state: &AppState, input: SendRequestInput) -> HttpResponse 
 }
 
 async fn run_request(
-    input: &SendRequestInput,
+    input: SendRequestInput,
     token: CancellationToken,
 ) -> Result<RawResponse, HttpError> {
-    let prepared = prepare(input)?;
+    // Reading uploaded files and encoding bodies is blocking I/O; keep it off
+    // the async runtime workers.
+    let prepared = tauri::async_runtime::spawn_blocking(move || prepare(&input))
+        .await
+        .map_err(|error| HttpError {
+            kind: "network".into(),
+            message: format!("Could not prepare request: {error}"),
+        })??;
 
     // A cancel may have arrived while the body/file was being prepared.
     if token.is_cancelled() {
@@ -314,6 +321,44 @@ async fn run_request(
         _ = token.cancelled() => Err(cancelled_error()),
         result = send(prepared) => result,
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ClientKey {
+    follow_redirects: bool,
+    max_redirects: u32,
+    verify_tls: bool,
+}
+
+/// Clients are expensive to build (native root certificates, TLS setup) and
+/// their connection pools are what make repeated API calls fast, so reuse one
+/// per transport configuration. Timeout stays per-request.
+fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
+    static CLIENTS: OnceLock<Mutex<HashMap<ClientKey, reqwest::Client>>> = OnceLock::new();
+    let clients = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut clients = match clients.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if let Some(client) = clients.get(&key) {
+        return Ok(client.clone());
+    }
+
+    let redirect_policy = if key.follow_redirects {
+        Policy::limited(key.max_redirects as usize)
+    } else {
+        Policy::none()
+    };
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(!key.verify_tls)
+        .redirect(redirect_policy)
+        .build()
+        .map_err(|error| HttpError {
+            kind: "network".into(),
+            message: format!("Could not initialize HTTP client: {error}"),
+        })?;
+    clients.insert(key, client.clone());
+    Ok(client)
 }
 
 async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
@@ -329,25 +374,15 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         verify_tls,
     } = prepared;
 
-    let redirect_policy = if follow_redirects {
-        Policy::limited(max_redirects as usize)
-    } else {
-        Policy::none()
-    };
-
-    let client = reqwest::Client::builder()
-        .timeout(timeout)
-        .danger_accept_invalid_certs(!verify_tls)
-        .redirect(redirect_policy)
-        .build()
-        .map_err(|error| HttpError {
-            kind: "network".into(),
-            message: format!("Could not initialize HTTP client: {error}"),
-        })?;
+    let client = client_for(ClientKey {
+        follow_redirects,
+        max_redirects,
+        verify_tls,
+    })?;
 
     let started = Instant::now();
 
-    let mut builder = client.request(method, url).headers(headers);
+    let mut builder = client.request(method, url).headers(headers).timeout(timeout);
     builder = match body {
         PreparedBody::None => builder,
         PreparedBody::Bytes(bytes) => builder.body(bytes),
@@ -385,7 +420,11 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         .get(CONTENT_TYPE)
         .map(header_value_string);
 
-    let mut body_bytes = Vec::new();
+    let capacity = response
+        .content_length()
+        .map(|length| length.min(MAX_BODY_BYTES as u64) as usize)
+        .unwrap_or(0);
+    let mut body_bytes = Vec::with_capacity(capacity);
     let mut size: u64 = 0;
     let mut truncated = false;
 
