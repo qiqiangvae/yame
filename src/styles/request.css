@@ -136,6 +136,11 @@
   white-space: nowrap;
 }
 
+/* A preview tab is replaced by the next single click; italics set it apart. */
+.tabbar .tab.preview .tab-name {
+  font-style: italic;
+}
+
 .tabbar .tab-dirty {
   flex: none;
   width: 5px;
