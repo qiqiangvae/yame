@@ -1,5 +1,17 @@
 # 模块 03 · Git 版本管理
 
+> **当前实现（2026-12）**：本模块已按「手动快照」模型重做，以下旧描述中关于自动提交的部分不再生效。
+>
+> - 关闭了 2 秒自动提交；写入磁盘仍会自动保存，但不会自动生成快照。
+> - 快照提交按工作区路径范围执行（`git add/commit -- workspaces/<slug>`），不再全仓提交。
+> - 变更、历史、恢复都按工作区过滤；恢复只替换该工作区的已跟踪文件，保留 `.secrets.yaml`、`history.yaml`。
+> - 敏感值检测在保存快照前执行：命中时返回告警，用户可强制保存。
+> - 推送是仓库级操作；仓库包含多个工作区时，前端先列出工作区清单并确认。
+> - 获取更新执行仓库级合并（fetch + merge），冲突按实体让用户选择保留本地 / 使用远端 / 合并。
+> - `.gitignore` 增加 `**/history.yaml` 与 `/config.yaml`。
+>
+> 新的实现主要位于 `src-tauri/src/version.rs` 与 `src/components/version/`。
+
 **Owner**：Rust 子 agent C
 **文件**：`src-tauri/src/git.rs`、`src-tauri/src/commands/git.rs`
 **依赖**：`models.rs`、`state.rs`、storage 的根路径（冻结接口）

@@ -14,6 +14,8 @@ import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
+  ChangeEntity,
+  CommitOutcome,
   ConfirmOptions,
   Environment,
   EnvironmentInput,
@@ -24,12 +26,16 @@ import type {
   RequestNode,
   RequestPatch,
   ResponseState,
+  RemoteStatus,
+  SensitiveFinding,
   SettingsSection,
   SidebarTab,
+  SnapshotInfo,
   ThemeConfig,
   ToastItem,
   TreeNode,
   WorkspaceData,
+  VersionTab,
   WorkspaceMeta,
   WorkspaceSettingsSection,
 } from './types';
@@ -104,6 +110,14 @@ export interface AppStoreState {
   responses: Record<string, ResponseState>;
   gitStatus: GitStatus | null;
   gitLog: GitCommit[];
+  versionOpen: boolean;
+  versionTab: VersionTab;
+  versionChanges: ChangeEntity[];
+  versionFindings: SensitiveFinding[];
+  versionSnapshots: SnapshotInfo[];
+  versionRemote: RemoteStatus | null;
+  versionLoading: boolean;
+  versionDetail: { hash: string; entities: ChangeEntity[] } | null;
   sidebarMode: SidebarTab;
   searchQuery: string;
   revealedSecrets: Record<string, boolean>;
@@ -160,6 +174,12 @@ export interface AppStoreActions {
 
   refreshGit: () => Promise<void>;
   commitGit: (message: string) => Promise<void>;
+  openVersionPanel: (tab?: VersionTab) => void;
+  closeVersionPanel: () => void;
+  setVersionTab: (tab: VersionTab) => void;
+  refreshVersion: (full?: boolean) => Promise<void>;
+  openVersionSnapshot: (snapshot: SnapshotInfo) => Promise<void>;
+  closeVersionSnapshot: () => void;
 
   toast: (kind: ToastItem['kind'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -240,6 +260,14 @@ export const useApp = create<AppStore>((set, get) => ({
   responses: {},
   gitStatus: null,
   gitLog: [],
+  versionOpen: false,
+  versionTab: 'changes',
+  versionChanges: [],
+  versionFindings: [],
+  versionSnapshots: [],
+  versionRemote: null,
+  versionLoading: false,
+  versionDetail: null,
   sidebarMode: 'collections',
   searchQuery: '',
   revealedSecrets: {},
@@ -435,6 +463,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ),
       }));
       get().persistTabs();
+      void get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
     }
@@ -495,8 +524,21 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     const node = findNode(data.tree, id);
     if (!node) return;
+    const affected = collectRequestIds(node).filter((requestId) =>
+      get().tabs.includes(requestId),
+    );
+    if (affected.length) {
+      const ok = await get().askConfirm({
+        title: t('version.deleteTabsTitle', { name: node.name }),
+        message: t('version.deleteTabsMessage', { count: affected.length }),
+        confirmLabel: t('version.deleteAndCloseTabs'),
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       await api.deleteNode(data.workspace.id, id);
+      for (const requestId of affected) get().closeTab(requestId);
       await get().reloadWorkspace();
       const lastCollection = get().config.ui.lastCollectionId;
       if (lastCollection && !findNode(get().data?.tree ?? [], lastCollection)) {
@@ -873,9 +915,66 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const [status, log] = await Promise.all([api.gitStatus(), api.gitLog(20)]);
       set({ gitStatus: status, gitLog: log, gitAvailable: status.available });
+      const workspaceId = get().data?.workspace.id;
+      if (workspaceId) {
+        const changes = await api.versionChanges(workspaceId);
+        set({ versionChanges: changes });
+      }
     } catch (error) {
       console.warn('[yame] git status unavailable', error);
     }
+  },
+
+  openVersionPanel(tab = 'changes') {
+    set({ versionOpen: true, versionTab: tab, versionDetail: null });
+    void get().refreshVersion(true);
+  },
+
+  closeVersionPanel() {
+    set({ versionOpen: false, versionDetail: null });
+  },
+
+  setVersionTab(tab) {
+    set({ versionTab: tab, versionDetail: null });
+  },
+
+  async refreshVersion(full = false) {
+    const workspaceId = get().data?.workspace.id;
+    if (!workspaceId) return;
+    set({ versionLoading: true });
+    try {
+      const [changes, remote] = await Promise.all([
+        api.versionChanges(workspaceId),
+        api.versionRemoteStatus(),
+      ]);
+      set({ versionChanges: changes, versionRemote: remote });
+      if (full) {
+        const [findings, snapshots] = await Promise.all([
+          api.versionSensitive(workspaceId),
+          api.versionSnapshots(workspaceId, 50),
+        ]);
+        set({ versionFindings: findings, versionSnapshots: snapshots });
+      }
+    } catch (error) {
+      console.warn('[yame] version refresh failed', error);
+    } finally {
+      set({ versionLoading: false });
+    }
+  },
+
+  async openVersionSnapshot(snapshot) {
+    const workspaceId = get().data?.workspace.id;
+    if (!workspaceId) return;
+    try {
+      const entities = await api.versionSnapshotDetail(workspaceId, snapshot.hash);
+      set({ versionDetail: { hash: snapshot.hash, entities } });
+    } catch (error) {
+      get().toast('error', t('version.detailFailed', { error: String(error) }));
+    }
+  },
+
+  closeVersionSnapshot() {
+    set({ versionDetail: null });
   },
 
   async commitGit(message) {

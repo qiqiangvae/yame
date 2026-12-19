@@ -326,3 +326,108 @@ export type SettingsSection =
   | 'shortcuts'
   | 'about';
 export type WorkspaceSettingsSection = 'general' | 'environments' | 'git' | 'danger';
+
+/* ------------------------------------------------------------------ */
+/* version history                                                     */
+/* ------------------------------------------------------------------ */
+
+export type ChangeLevel = 'request' | 'collection' | 'project';
+export type ChangeKind = 'add' | 'mod' | 'del' | 'ren';
+
+export interface ChangeEntity {
+  id: string;
+  level: ChangeLevel;
+  kind: ChangeKind;
+  name: string;
+  collection: string | null;
+  method: string | null;
+  detail: string | null;
+  cascade: ChangeEntity[];
+}
+
+export interface SensitiveFinding {
+  id: string;
+  level: ChangeLevel;
+  name: string;
+  collection: string | null;
+  requestId: string | null;
+  field: string;
+  code:
+    | 'auth-token'
+    | 'auth-password'
+    | 'auth-apikey'
+    | 'header-token'
+    | 'unmarked-secret';
+}
+
+export interface SnapshotInfo {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
+export interface CommitOutcome {
+  committed: boolean;
+  commit: GitCommit | null;
+  blocked: boolean;
+  findings: SensitiveFinding[];
+  message: string;
+}
+
+export interface RestoreOutcome {
+  restored: boolean;
+  commit: GitCommit | null;
+  message: string;
+}
+
+export interface RemoteStatus {
+  configured: boolean;
+  remote: string | null;
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  error: string | null;
+}
+
+export interface ConflictEntity {
+  id: string;
+  workspace: string | null;
+  level: ChangeLevel;
+  name: string;
+  collection: string | null;
+  method: string | null;
+  local: string;
+  remote: string;
+}
+
+export interface UpdatePreview {
+  available: number;
+  upstream: string | null;
+  workspaces: string[];
+  entities: ChangeEntity[];
+  conflicts: ConflictEntity[];
+  error: string | null;
+}
+
+export interface UpdateResolution {
+  id: string;
+  choice: 'mine' | 'theirs' | 'merge';
+}
+
+export interface UpdateOutcome {
+  updated: boolean;
+  commit: GitCommit | null;
+  message: string;
+}
+
+export interface PushOutcome {
+  pushed: boolean;
+  needsConfirmation: boolean;
+  workspaces: string[];
+  message: string;
+}
+
+export type VersionTab = 'changes' | 'history' | 'sensitive';

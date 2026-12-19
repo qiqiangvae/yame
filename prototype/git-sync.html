@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame · 版本历史 · 交互原型</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--background, #fff);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; }
+  ::selection { background: rgba(139, 123, 255, .35); }
+
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ================================================================
+     mock window
+     ================================================================ */
+  .yame {
+    --y-text: #f5f5fb;
+    --y-text-2: rgba(238, 238, 250, .74);
+    --y-text-3: rgba(238, 238, 250, .50);
+    --y-text-4: rgba(238, 238, 250, .34);
+    --y-line: rgba(255, 255, 255, .085);
+    --y-line-strong: rgba(255, 255, 255, .14);
+    --y-line-faint: rgba(255, 255, 255, .045);
+    --y-violet: #8b7bff;
+    --y-cyan: #5fd8ff;
+    --y-green: #7ee7a8;
+    --y-green-bg: rgba(80, 230, 150, .12);
+    --y-green-line: rgba(80, 230, 150, .22);
+    --y-amber: #ffd47e;
+    --y-amber-bg: rgba(255, 200, 80, .12);
+    --y-amber-line: rgba(255, 200, 80, .24);
+    --y-red: #ff8fa3;
+    --y-red-bg: rgba(255, 105, 125, .12);
+    --y-red-line: rgba(255, 105, 125, .24);
+    --y-blue: #7fe6ff;
+    --y-blue-bg: rgba(56, 217, 255, .11);
+
+    position: relative;
+    width: 100%;
+    height: 722px;
+    display: grid;
+    grid-template-columns: 64px 248px minmax(0, 1fr) 540px;
+    border-radius: 22px;
+    overflow: hidden;
+    background: #08080f;
+    color: var(--y-text);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .12),
+      inset 0 1px 0 rgba(255, 255, 255, .14);
+    isolation: isolate;
+  }
+  .rail, .side, .main, .drawer { position: relative; z-index: 2; }
+  .ambient {
+    position: absolute; inset: 0; z-index: 0; overflow: hidden;
+    background:
+      radial-gradient(900px 640px at 4% 0%, rgba(120, 88, 255, .34), transparent 62%),
+      radial-gradient(800px 560px at 96% 8%, rgba(45, 205, 255, .18), transparent 62%),
+      radial-gradient(760px 660px at 58% 108%, rgba(255, 96, 190, .14), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+  }
+  .blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; }
+  .b1 { width: 520px; height: 520px; left: -150px; top: -180px; background: radial-gradient(circle, rgba(124, 92, 255, .85), transparent 65%); }
+  .b2 { width: 460px; height: 460px; right: -100px; top: 0; background: radial-gradient(circle, rgba(56, 217, 255, .5), transparent 65%); }
+  .b3 { width: 520px; height: 520px; left: 40%; bottom: -280px; background: radial-gradient(circle, rgba(255, 92, 190, .38), transparent 65%); }
+
+  .traffic { position: absolute; top: 16px; left: 15px; display: flex; gap: 8px; z-index: 5; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
+  .traffic .r { background: #ff5f57; } .traffic .y { background: #febc2e; } .traffic .g { background: #28c840; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 50px 0 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .024));
+    border-right: 1px solid var(--y-line);
+  }
+  .ws {
+    position: relative; width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 650;
+    color: rgba(255, 255, 255, .88);
+    background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  }
+  .ws[data-c="violet"] { background: linear-gradient(145deg, rgba(139, 123, 255, .92), rgba(99, 72, 220, .78)); }
+  .ws[data-c="mint"] { background: linear-gradient(145deg, rgba(62, 230, 176, .78), rgba(20, 160, 150, .62)); }
+  .ws[data-c="amber"] { background: linear-gradient(145deg, rgba(255, 196, 110, .82), rgba(210, 120, 50, .62)); }
+  .ws.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 0 1.5px rgba(255, 255, 255, .26); }
+  .ws.active::before {
+    content: ""; position: absolute; left: -13px; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 18px; border-radius: 3px;
+    background: linear-gradient(180deg, var(--y-cyan), var(--y-violet));
+  }
+  .ws.add { color: var(--y-text-3); font-size: 19px; font-weight: 300; background: transparent; box-shadow: inset 0 0 0 1px var(--y-line); }
+  .rail-spacer { flex: 1; }
+  .rail-btn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--y-text-3); }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 700; color: #171428;
+    background: linear-gradient(140deg, #d5ccff, #9fe8ff);
+  }
+
+  /* ---------------- sidebar ---------------- */
+  .side {
+    display: flex; flex-direction: column; min-height: 0;
+    padding: 46px 12px 12px;
+    background: linear-gradient(180deg, rgba(22, 22, 38, .42), rgba(12, 12, 22, .24));
+    border-right: 1px solid var(--y-line);
+  }
+  .side-head { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 6px; }
+  .side-mark { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #17132c; background: linear-gradient(145deg, #cfc4ff, #9de9ff); }
+  .side-name { min-width: 0; line-height: 1.15; }
+  .side-name b { display: block; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-name span { display: block; font-size: 10px; color: var(--y-text-3); margin-top: 2px; }
+  .side-head .chev { color: var(--y-text-3); width: 13px; height: 13px; flex: none; }
+  .side-vc { position: relative; margin-left: auto; width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; color: var(--y-text-3); flex: none; transition: background .16s, color .16s; }
+  .side-vc:hover { background: rgba(255, 255, 255, .08); color: var(--y-text); }
+  .side-vc .ico { width: 14px; height: 14px; }
+  .side-vc .vc-badge { position: absolute; top: -4px; right: -5px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; display: grid; place-items: center; font-size: 8.5px; font-weight: 750; color: #21180a; background: var(--y-amber); box-shadow: 0 0 0 2px rgba(10, 10, 18, .92); }
+  .search {
+    margin-top: 10px; height: 32px; border-radius: 9px; display: flex; align-items: center; gap: 7px;
+    padding: 0 9px; background: rgba(4, 4, 10, .3); border: 1px solid rgba(255, 255, 255, .07);
+    color: var(--y-text-3); font-size: 11.5px;
+  }
+  .search .kbd { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 9.5px; padding: 2px 5px; border-radius: 4px; background: rgba(255, 255, 255, .055); }
+  .segmented { margin-top: 9px; display: flex; height: 28px; padding: 2.5px; border-radius: 8px; background: rgba(0, 0, 0, .18); }
+  .segmented button { flex: 1; border-radius: 6px; font-size: 11px; font-weight: 550; color: var(--y-text-3); }
+  .segmented button.on { color: var(--y-text); background: rgba(255, 255, 255, .08); }
+  .tree { margin-top: 10px; flex: 1; min-height: 0; overflow: hidden; }
+  .tree-label { display: flex; align-items: center; padding: 0 8px; height: 22px; font-size: 9.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--y-text-3); }
+  .tree-label span { margin-left: auto; font-family: monospace; }
+  .node { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px; border-radius: 7px; font-size: 12px; color: var(--y-text-2); white-space: nowrap; }
+  .node.req { padding-left: 22px; }
+  .node.active { background: rgba(139, 123, 255, .16); color: var(--y-text); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .24); }
+  .node .chev { width: 10px; height: 10px; color: var(--y-text-3); transform: rotate(90deg); }
+  .node .name { overflow: hidden; text-overflow: ellipsis; }
+  .node .meta { margin-left: auto; font-size: 9.5px; font-family: monospace; color: var(--y-text-3); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--y-violet); box-shadow: 0 0 8px rgba(139, 123, 255, .7); }
+  .method { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 8.5px; font-weight: 700; letter-spacing: .02em; padding: 2px 4px; border-radius: 4px; flex: none; }
+  .method.get { color: #7fe6ff; background: rgba(56, 217, 255, .11); }
+  .method.post { color: #8ef0b0; background: rgba(80, 230, 150, .12); }
+  .method.del { color: #ff9daa; background: rgba(255, 105, 125, .12); }
+
+  /* ---------------- main request mock ---------------- */
+  .main { padding: 50px 24px 24px; min-width: 0; overflow: hidden; }
+  .req-tabs { display: flex; align-items: center; gap: 4px; height: 32px; }
+  .req-tab { padding: 0 10px; height: 26px; border-radius: 7px; font-size: 11.5px; color: var(--y-text-3); display: flex; align-items: center; }
+  .req-tab.on { color: var(--y-text); background: rgba(255, 255, 255, .06); }
+  .req-line { margin-top: 20px; display: flex; align-items: center; gap: 10px; }
+  .req-line .method { font-size: 11px; padding: 5px 8px; }
+  .req-url { flex: 1; height: 38px; border-radius: 10px; display: flex; align-items: center; padding: 0 12px; background: rgba(4, 4, 10, .34); border: 1px solid rgba(255, 255, 255, .075); font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--y-text-2); overflow: hidden; white-space: nowrap; }
+  .req-url em { color: var(--y-cyan); font-style: normal; }
+  .send { height: 38px; padding: 0 16px; border-radius: 10px; background: linear-gradient(135deg, #8b7bff, #5fd8ff); color: #0a0a14; font-size: 12px; font-weight: 700; }
+  .req-del { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--y-text-3); background: rgba(255, 255, 255, .04); border: 1px solid var(--y-line); transition: .16s; flex: none; }
+  .req-del:hover { color: var(--y-red); background: var(--y-red-bg); border-color: var(--y-red-line); }
+  .req-del .ico { width: 15px; height: 15px; }
+  .req-sub { margin-top: 18px; display: flex; gap: 16px; border-bottom: 1px solid var(--y-line); padding-bottom: 9px; }
+  .req-sub span { font-size: 11.5px; color: var(--y-text-3); }
+  .req-sub span.on { color: var(--y-text); }
+  .req-sub span.on::after { content: ""; display: block; height: 2px; margin-top: 9px; border-radius: 2px; background: linear-gradient(90deg, var(--y-violet), var(--y-cyan)); }
+  .req-panel { margin-top: 14px; border-radius: 12px; border: 1px solid var(--y-line); background: rgba(10, 10, 18, .42); overflow: hidden; }
+  .req-row { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr); align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--y-line-faint); font-size: 11.5px; }
+  .req-row:last-child { border-bottom: 0; }
+  .req-row .on-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--y-green); opacity: .8; }
+  .req-row .k { color: var(--y-text-2); }
+  .req-row .v { color: var(--y-text-3); font-family: "SF Mono", ui-monospace, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .req-hint { margin-top: 18px; font-size: 10.5px; color: var(--y-text-4); line-height: 1.6; }
+
+  /* ================================================================
+     drawer
+     ================================================================ */
+  .drawer {
+    display: flex; flex-direction: column; min-height: 0;
+    background: linear-gradient(180deg, rgba(18, 18, 30, .90), rgba(9, 9, 17, .94));
+    border-left: 1px solid var(--y-line-strong);
+    box-shadow: -30px 0 80px rgba(0, 0, 0, .34);
+    -webkit-backdrop-filter: blur(26px) saturate(1.4);
+    backdrop-filter: blur(26px) saturate(1.4);
+  }
+  .drawer.flash { animation: drawerFlash .95s ease-out; }
+  @keyframes drawerFlash {
+    0% { box-shadow: -30px 0 80px rgba(0, 0, 0, .34), inset 0 0 0 0 rgba(139, 123, 255, 0); }
+    30% { box-shadow: -30px 0 80px rgba(0, 0, 0, .34), inset 0 0 0 2px rgba(139, 123, 255, .5); }
+    100% { box-shadow: -30px 0 80px rgba(0, 0, 0, .34), inset 0 0 0 0 rgba(139, 123, 255, 0); }
+  }
+  .d-head { padding: 18px 20px 0; }
+  .d-title-row { display: flex; align-items: center; gap: 11px; }
+  .d-icon {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    color: #d9d2ff; background: linear-gradient(145deg, rgba(139, 123, 255, .28), rgba(95, 216, 255, .14));
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .3);
+  }
+  .d-icon .ico { width: 17px; height: 17px; }
+  .d-title { min-width: 0; line-height: 1.2; }
+  .d-title b { display: block; font-size: 14.5px; font-weight: 650; letter-spacing: .01em; }
+  .d-title span { display: block; margin-top: 3px; font-size: 11px; color: var(--y-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { margin-left: auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--y-text-3); }
+  .icon-btn:hover { background: rgba(255, 255, 255, .07); color: var(--y-text); }
+
+  .d-status { display: flex; align-items: center; gap: 9px; padding: 14px 20px 0; flex-wrap: wrap; }
+  .state-pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 10.5px; font-weight: 650; letter-spacing: .01em; }
+  .state-pill .ico { width: 11px; height: 11px; }
+  .state-pill.ok { color: var(--y-green); background: var(--y-green-bg); box-shadow: inset 0 0 0 1px var(--y-green-line); }
+  .state-pill.warn { color: var(--y-amber); background: var(--y-amber-bg); box-shadow: inset 0 0 0 1px var(--y-amber-line); }
+  .state-pill.busy { color: var(--y-blue); background: var(--y-blue-bg); box-shadow: inset 0 0 0 1px rgba(56, 217, 255, .22); }
+  .state-sub { font-size: 10.5px; color: var(--y-text-3); }
+  .d-status .btn { margin-left: auto; }
+  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .head-actions .btn { margin-left: 0; }
+  .btn.icon-only { width: 31px; padding: 0; }
+  .btn-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 5px; display: grid; place-items: center; font-size: 8.5px; font-weight: 750; color: #0a0a14; background: rgba(10, 10, 20, .18); }
+
+  .d-tabs { display: flex; gap: 2px; padding: 14px 20px 0; border-bottom: 1px solid var(--y-line); }
+  .d-tab { position: relative; height: 33px; padding: 0 11px; border-radius: 8px 8px 0 0; font-size: 11.5px; font-weight: 550; color: var(--y-text-3); display: flex; align-items: center; gap: 5px; }
+  .d-tab:hover { color: var(--y-text-2); }
+  .d-tab.on { color: var(--y-text); }
+  .d-tab.on::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--y-violet), var(--y-cyan)); }
+  .d-tab .count { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 5px; display: grid; place-items: center; font-size: 9px; font-weight: 700; color: var(--y-text-2); background: rgba(255, 255, 255, .08); }
+  .d-tab .count.hot { color: #17132c; background: var(--y-amber); }
+
+  .d-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 22px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent; }
+  .d-body::-webkit-scrollbar { width: 9px; }
+  .d-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 9px; border: 3px solid transparent; background-clip: content-box; }
+
+  .d-foot { padding: 12px 20px 16px; border-top: 1px solid var(--y-line); background: rgba(8, 8, 14, .5); }
+  .d-foot:empty { display: none; }
+
+  /* buttons */
+  .btn {
+    height: 31px; padding: 0 12px; border-radius: 9px; border: 1px solid transparent;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; font-weight: 620; transition: .16s;
+  }
+  .btn .ico { width: 13px; height: 13px; }
+  .btn.primary { color: #0a0a14; background: linear-gradient(135deg, #8b7bff, #5fd8ff); box-shadow: 0 6px 18px rgba(110, 90, 255, .28); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { color: var(--y-text-2); background: rgba(255, 255, 255, .055); border-color: var(--y-line); }
+  .btn.ghost:hover { color: var(--y-text); background: rgba(255, 255, 255, .09); }
+  .btn.danger { color: #2a0b10; background: linear-gradient(135deg, #ff9daa, #ff6f86); box-shadow: 0 6px 18px rgba(255, 105, 125, .24); }
+  .btn.small { height: 25px; padding: 0 9px; font-size: 10.5px; border-radius: 7px; }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.6px solid rgba(10, 10, 20, .3); border-top-color: #0a0a14; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* changes */
+  .save-note {
+    display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px;
+    background: rgba(255, 255, 255, .028); border: 1px solid var(--y-line-faint);
+    font-size: 10px; line-height: 1.5; color: var(--y-text-3); margin-bottom: 14px;
+  }
+  .save-note .ico { width: 13px; height: 13px; color: var(--y-green); margin-top: 1px; }
+  .save-note b { color: var(--y-text-2); font-weight: 620; }
+
+  .entity-group { border-radius: 13px; border: 1px solid var(--y-line); background: rgba(255, 255, 255, .022); margin-bottom: 10px; overflow: hidden; }
+  .entity-group-head { display: flex; align-items: center; gap: 7px; padding: 9px 12px; border-bottom: 1px solid var(--y-line-faint); font-size: 10px; font-weight: 650; letter-spacing: .06em; color: var(--y-text-3); }
+  .entity-group-head .level-count { margin-left: auto; font-family: monospace; font-size: 9.5px; letter-spacing: 0; }
+  .group-tag { font-size: 9px; padding: 1px 5px; border-radius: 4px; color: var(--y-text-3); background: rgba(255, 255, 255, .06); }
+  .entity-row { display: flex; align-items: center; gap: 9px; padding: 9px 12px; font-size: 11.5px; color: var(--y-text-2); }
+  .entity-row + .entity-row { border-top: 1px solid var(--y-line-faint); }
+  .entity-row.cascade-row { position: relative; padding-left: 40px; }
+  .entity-row.cascade-row::before { content: ""; position: absolute; left: 27px; top: 0; bottom: 0; width: 1px; background: var(--y-line); }
+  .entity-row.cascade-row .entity-name { font-weight: 500; color: var(--y-text-2); }
+  .entity-row.cascade-row .entity-context { color: var(--y-text-4); }
+  .entity-icon { width: 18px; height: 18px; display: grid; place-items: center; color: var(--y-text-3); flex: none; }
+  .entity-icon .ico { width: 13px; height: 13px; }
+  .entity-name { font-weight: 560; color: var(--y-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entity-context { margin-left: auto; font-size: 9.5px; color: var(--y-text-3); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .change-kind { width: 16px; text-align: center; font-family: monospace; font-size: 10px; font-weight: 700; flex: none; }
+  .change-kind.mod { color: var(--y-amber); }
+  .change-kind.add { color: var(--y-green); }
+  .change-kind.ren { color: var(--y-blue); }
+  .change-kind.del { color: var(--y-red); }
+  .method.other { color: var(--y-text-3); background: rgba(255, 255, 255, .06); }
+  .detail-level { display: flex; align-items: center; gap: 6px; margin: 16px 0 6px; font-size: 9.5px; font-weight: 650; letter-spacing: .06em; color: var(--y-text-3); }
+  .detail-level span { margin-left: auto; font-family: monospace; }
+
+  .empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 54px 20px; color: var(--y-text-3);
+  }
+  .empty .ring { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: var(--y-green); background: var(--y-green-bg); box-shadow: inset 0 0 0 1px var(--y-green-line); margin-bottom: 14px; }
+  .empty .ring .ico { width: 23px; height: 23px; }
+  .empty b { color: var(--y-text); font-size: 13px; font-weight: 620; }
+  .empty p { margin: 6px 0 0; font-size: 11px; line-height: 1.6; max-width: 300px; }
+
+  /* history */
+  .day-label { font-size: 9.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--y-text-3); margin: 18px 0 8px; padding-left: 4px; }
+  .day-label:first-child { margin-top: 0; }
+  .snap { display: flex; gap: 10px; padding: 9px 8px; border-radius: 10px; cursor: pointer; transition: background .15s; }
+  .snap:hover { background: rgba(255, 255, 255, .045); }
+  .snap-avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; }
+  .snap-avatar.me { color: #17132c; background: linear-gradient(140deg, #d5ccff, #9fe8ff); }
+    .snap-main { min-width: 0; flex: 1; }
+  .snap-subject { font-size: 12px; color: var(--y-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snap-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 9.5px; color: var(--y-text-3); }
+  .snap-meta .ws-chip { padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .06); }
+  .snap-chev { color: var(--y-text-4); display: grid; place-items: center; }
+  .snap-chev .ico { width: 13px; height: 13px; }
+
+  .snap-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .snap-detail-head .btn { margin-left: auto; }
+  .snap-title { font-size: 13.5px; font-weight: 650; line-height: 1.35; }
+  .snap-by { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 10.5px; color: var(--y-text-3); }
+  .snap-note { margin: 14px 0; padding: 10px 12px; border-radius: 9px; background: rgba(255, 255, 255, .035); border: 1px solid var(--y-line-faint); font-size: 11px; color: var(--y-text-2); line-height: 1.55; }
+  .file-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .025); border: 1px solid var(--y-line-faint); margin-bottom: 6px; font-size: 10.5px; }
+  .file-row .ico { color: var(--y-text-3); width: 13px; height: 13px; }
+  .file-row code { font-family: "SF Mono", ui-monospace, Menlo, monospace; color: var(--y-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row .stat { margin-left: auto; font-family: monospace; color: var(--y-text-3); flex: none; }
+  .restore-bar { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--y-line); display: flex; align-items: center; gap: 9px; }
+  .restore-bar span { font-size: 10px; color: var(--y-text-3); line-height: 1.45; }
+
+  /* team */
+  .section-title { display: flex; align-items: center; gap: 7px; margin: 20px 0 9px; font-size: 9.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--y-text-3); }
+  .section-title span { margin-left: auto; font-family: monospace; letter-spacing: 0; }
+
+  .callout { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; padding: 10px 11px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--y-line-faint); font-size: 10px; line-height: 1.55; color: var(--y-text-3); }
+  .callout .ico { width: 14px; height: 14px; color: var(--y-green); margin-top: 1px; }
+  .callout button { color: var(--y-cyan); font-size: 10px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .callout b { color: var(--y-text-2); font-weight: 600; }
+
+  /* secrets */
+  .banner { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 11px; margin-bottom: 14px; background: var(--y-amber-bg); border: 1px solid var(--y-amber-line); }
+  .banner .ico { color: var(--y-amber); width: 17px; height: 17px; }
+  .banner-main b { display: block; font-size: 11.5px; font-weight: 650; color: var(--y-text); }
+  .banner-main span { display: block; margin-top: 2px; font-size: 10px; color: var(--y-text-3); }
+  .banner .btn { margin-left: auto; }
+  .finding { display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border-radius: 10px; background: var(--y-amber-bg); border: 1px solid var(--y-amber-line); margin-bottom: 7px; }
+  .finding-icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #2a1c05; background: var(--y-amber); flex: none; margin-top: 1px; }
+  .finding-main { min-width: 0; flex: 1; line-height: 1.35; }
+  .finding-main b { display: block; font-size: 11px; font-weight: 620; color: var(--y-text); }
+  .finding-main span { display: block; margin-top: 2px; font-size: 9.5px; color: var(--y-text-3); }
+  .finding .btn { flex: none; }
+
+  /* composer */
+  .composer-row { display: flex; gap: 8px; }
+  .composer { flex: 1; height: 32px; padding: 0 11px; border-radius: 9px; background: rgba(4, 4, 10, .34); border: 1px solid var(--y-line); color: var(--y-text); font-size: 11.5px; }
+  .composer::placeholder { color: var(--y-text-4); }
+  .composer:focus { outline: none; border-color: rgba(139, 123, 255, .5); }
+  .foot-note { margin-top: 8px; font-size: 9.5px; color: var(--y-text-4); }
+
+  /* onboarding */
+  .onboard { padding: 30px 8px; text-align: center; }
+  .onboard .big-icon { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 20px; display: grid; place-items: center; color: #d9d2ff; background: linear-gradient(150deg, rgba(139, 123, 255, .3), rgba(95, 216, 255, .12)); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .3), 0 16px 40px rgba(110, 80, 255, .18); }
+  .onboard .big-icon .ico { width: 30px; height: 30px; }
+  .onboard h3 { margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -.01em; }
+  .onboard p { margin: 8px auto 0; max-width: 320px; font-size: 11.5px; line-height: 1.65; color: var(--y-text-3); }
+  .benefits { margin: 22px auto 0; max-width: 330px; display: flex; flex-direction: column; gap: 9px; text-align: left; }
+  .benefit { display: flex; align-items: flex-start; gap: 9px; font-size: 11px; color: var(--y-text-2); line-height: 1.5; }
+  .benefit .ico { width: 15px; height: 15px; color: var(--y-green); margin-top: 1px; }
+  .onboard-actions { margin-top: 24px; display: flex; gap: 8px; justify-content: center; }
+  .onboard-actions .btn { height: 34px; padding: 0 16px; }
+  .onboard-note { margin-top: 16px; font-size: 9.5px; color: var(--y-text-4); display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .onboard-note .ico { width: 11px; height: 11px; }
+
+  /* toast */
+  .toast {
+    position: absolute; left: 50%; bottom: 22px; transform: translate(-50%, 14px);
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-radius: 10px; font-size: 11.5px; color: var(--y-text);
+    background: rgba(24, 24, 40, .94); border: 1px solid var(--y-line-strong);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+    opacity: 0; pointer-events: none; transition: .22s; z-index: 20; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast .ico { color: var(--y-green); width: 14px; height: 14px; }
+
+  /* modal */
+  .overlay {
+    position: absolute; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(4, 4, 10, .52); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  .overlay.show { display: flex; }
+  .sheet {
+    width: 100%; max-width: 400px; border-radius: 18px; padding: 20px;
+    background: linear-gradient(180deg, rgba(30, 30, 48, .98), rgba(16, 16, 27, .98));
+    border: 1px solid var(--y-line-strong);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .1);
+    animation: sheetIn .18s ease-out;
+  }
+  @keyframes sheetIn { from { transform: translateY(8px) scale(.98); opacity: .6; } }
+  .sheet h4 { margin: 0; font-size: 14px; font-weight: 650; }
+  .sheet .sheet-sub { margin: 7px 0 0; font-size: 11px; line-height: 1.6; color: var(--y-text-3); }
+  .sheet .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .sheet .input { width: 100%; height: 34px; margin-top: 14px; padding: 0 10px; border-radius: 9px; background: rgba(4, 4, 10, .4); border: 1px solid var(--y-line); color: var(--y-text); font-size: 12px; }
+  .sheet .input:focus { outline: none; border-color: rgba(139, 123, 255, .55); }
+  
+  .choice { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 11px; margin-top: 8px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--y-line); transition: .15s; }
+  .choice:hover { background: rgba(139, 123, 255, .1); border-color: rgba(139, 123, 255, .35); }
+  .choice .choice-dot { width: 15px; height: 15px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--y-text-4); flex: none; }
+  .choice.recommended .choice-dot { border-color: var(--y-violet); box-shadow: inset 0 0 0 3px rgba(139, 123, 255, .35); }
+  .choice b { display: block; font-size: 11.5px; font-weight: 620; }
+  .choice span { display: block; margin-top: 2px; font-size: 10px; color: var(--y-text-3); line-height: 1.45; }
+  .choice .rec { margin-left: auto; font-size: 8.5px; padding: 2px 5px; border-radius: 4px; color: var(--y-cyan); background: var(--y-blue-bg); flex: none; }
+  .conflict-box { margin-top: 12px; padding: 11px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--y-line); }
+  .conflict-title { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 620; }
+  .conflict-ws { margin-left: auto; font-size: 9px; color: var(--y-text-3); font-weight: 500; }
+  .conflict-row { display: flex; gap: 8px; margin-top: 8px; font-size: 10.5px; line-height: 1.45; }
+  .conflict-row b { width: 30px; flex: none; color: var(--y-text-3); font-weight: 600; }
+  .conflict-row span { color: var(--y-text-2); }
+
+  /* ================================================================
+     prototype scenario bar (chat theme)
+     ================================================================ */
+  .scenarios {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    margin-top: 12px; padding: 0;
+    font-size: 12px; color: var(--muted-foreground, #6b7280);
+  }
+  .scenarios .label { margin-right: 2px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+  .scenarios button {
+    height: 28px; padding: 0 10px; border-radius: 7px;
+    color: var(--foreground, #171717);
+    background: var(--secondary, #f3f4f6);
+    border: 1px solid var(--border, #e5e7eb);
+    font-size: 11.5px;
+  }
+  .scenarios button:hover { border-color: var(--ring, #9ca3af); }
+  .scenarios button.on { color: var(--primary-foreground, #fff); background: var(--primary, #171717); border-color: var(--primary, #171717); }
+
+  @media (max-width: 1150px) {
+    .yame { grid-template-columns: 58px minmax(0, 1fr); height: 760px; }
+    .side, .main { display: none; }
+    .rail { grid-column: 1; }
+    .drawer { grid-column: 2; }
+  }
+  @media (max-width: 660px) {
+    .yame { grid-template-columns: minmax(0, 1fr); height: 780px; }
+    .rail { display: none; }
+    .drawer { grid-column: 1; }
+    .d-head { padding: 16px 16px 0; }
+    .d-status { padding: 12px 16px 0; }
+    .d-tabs { padding: 12px 12px 0; }
+    .d-body { padding: 14px 16px 18px; }
+    .d-foot { padding: 10px 16px 14px; }
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.7-6.4"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.5"/><path d="m10.8 12.2 7.7-7.7"/><path d="m15 5.5 2.5 2.5"/><path d="m17.5 3 3 3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6"/><path d="M18 14.2c2 .8 3 2.6 3 4.8"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="m6 7 1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17 18Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.7-6.4"/><path d="M3 4v5h5"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+</svg>
+
+<div class="yame" id="app">
+  <div class="ambient"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+  <div class="traffic"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+  <aside class="rail">
+    <div class="ws active" data-c="violet">A</div>
+    <div class="ws" data-c="mint">P</div>
+    <div class="ws" data-c="amber">S</div>
+    <div class="ws add">+</div>
+    <div class="rail-spacer"></div>
+    <div class="rail-btn"><svg class="ico"><use href="#i-key"/></svg></div>
+    <div class="avatar">我</div>
+  </aside>
+
+  <aside class="side">
+    <div class="side-head">
+      <div class="side-mark">A</div>
+      <div class="side-name"><b>Acme APIs</b><span id="sideSub">本机 · 自动保存</span></div>
+      <button class="side-vc" id="sideVc" data-act="open-history" title="版本历史">
+        <svg class="ico"><use href="#i-history"/></svg>
+        <span class="vc-badge" id="vcBadge">7</span>
+      </button>
+      <svg class="ico chev"><use href="#i-chevron"/></svg>
+    </div>
+    <div class="search"><svg class="ico" style="width:12px;height:12px"><use href="#i-chevron"/></svg>搜索请求…<span class="kbd">⌘K</span></div>
+    <div class="segmented"><button class="on">集合</button><button>历史</button></div>
+    <div class="tree">
+      <div class="tree-label">集合 <span>3</span></div>
+      <div class="node"><svg class="ico chev"><use href="#i-chevron"/></svg><span class="dot"></span><span class="name">Billing</span><span class="meta">4</span></div>
+      <div class="node req active"><span class="method get">GET</span><span class="name">Get invoices</span></div>
+      <div class="node req"><span class="method post">POST</span><span class="name">Create refund</span></div>
+      <div class="node req"><span class="method get">GET</span><span class="name">List customers</span></div>
+      <div class="node"><svg class="ico chev"><use href="#i-chevron"/></svg><span class="dot" style="background:#5fd8ff;box-shadow:0 0 8px rgba(95,216,255,.7)"></span><span class="name">Auth</span><span class="meta">2</span></div>
+      <div class="node"><svg class="ico chev"><use href="#i-chevron"/></svg><span class="dot" style="background:#7ee7a8;box-shadow:0 0 8px rgba(126,231,168,.7)"></span><span class="name">Webhooks</span><span class="meta">2</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="req-tabs">
+      <div class="req-tab on">Get invoices</div>
+      <div class="req-tab">Create refund</div>
+      <div class="req-tab">+</div>
+    </div>
+    <div class="req-line">
+      <span class="method get">GET</span>
+      <div class="req-url"><em>{{baseUrl}}</em>/v1/invoices?limit=20</div>
+      <button class="send">Send</button>
+      <button class="req-del" data-act="delete-request" title="删除接口">
+        <svg class="ico"><use href="#i-trash"/></svg>
+      </button>
+    </div>
+    <div class="req-sub"><span class="on">Params</span><span>Headers</span><span>Body</span><span>Auth</span></div>
+    <div class="req-panel">
+      <div class="req-row"><span class="on-dot"></span><span class="k">limit</span><span class="v">20</span></div>
+      <div class="req-row"><span class="on-dot"></span><span class="k">status</span><span class="v">paid</span></div>
+      <div class="req-row"><span class="on-dot" style="opacity:.3"></span><span class="k">cursor</span><span class="v">—</span></div>
+    </div>
+    <div class="req-hint">环境变量由本机解析；标记为敏感的变量只保存在这台 Mac 上。</div>
+  </main>
+
+  <section class="drawer">
+    <header class="d-head" id="dHead"></header>
+    <div class="d-status" id="dStatus"></div>
+    <nav class="d-tabs" id="dTabs"></nav>
+    <div class="d-body" id="dBody"></div>
+    <footer class="d-foot" id="dFoot"></footer>
+  </section>
+
+  <div class="toast" id="toast"></div>
+  <div class="overlay" id="overlay"></div>
+</div>
+
+<div class="scenarios" id="scenarios">
+  <span class="label">原型场景</span>
+  <button data-scenario="onboard">首次开启</button>
+  <button data-scenario="all" class="on">接口 / 集合 / 项目</button>
+  <button data-scenario="deletes">删除变更</button>
+  <button data-scenario="update">获取更新</button>
+  <button data-scenario="conflict">更新冲突</button>
+  <button data-scenario="history">历史与恢复</button>
+  <button data-scenario="secrets">敏感值检测</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var el = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s); };
+
+  var emptyChanges = function () {
+    return { requests: [], collections: [], project: [] };
+  };
+
+  var baseChanges = function () {
+    return {
+      requests: [
+        { kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET' },
+        { kind: 'add', name: 'Create refund', collection: 'Billing', method: 'POST' },
+        { kind: 'add', name: 'Verify signature', collection: 'Webhooks', method: 'POST' },
+        { kind: 'del', name: 'Delete invoice', collection: 'Billing', method: 'DELETE' }
+      ],
+      collections: [
+        { kind: 'mod', name: 'Billing', detail: '集合说明' },
+        {
+          kind: 'del', name: 'Legacy', detail: '含 2 个接口',
+          cascade: [
+            { kind: 'del', name: 'Delete customer', method: 'DELETE' },
+            { kind: 'del', name: 'List legacy orders', method: 'GET' }
+          ]
+        }
+      ],
+      project: [
+        { kind: 'mod', name: 'Production 环境', detail: '地址与 2 个变量' }
+      ]
+    };
+  };
+
+  var baseHistory = function () {
+    return [
+      {
+        id: 'h1', summary: '新增退款接口与示例数据',
+        author: '我', initials: '我', cls: 'me', time: '今天 14:32', day: '今天',
+        note: '给前端联调用，示例数据可以直接复制。',
+        entities: [
+          { level: 'request', kind: 'add', name: 'Create refund', collection: 'Billing', method: 'POST' },
+          { level: 'project', kind: 'mod', name: 'Production 环境', detail: '地址' }
+        ]
+      },
+      {
+        id: 'h2', summary: '更新生产环境地址',
+        author: '我', initials: '我', cls: 'me', time: '今天 11:06', day: '今天',
+        note: '',
+        entities: [
+          { level: 'project', kind: 'mod', name: 'Production 环境', detail: 'baseUrl' }
+        ]
+      },
+      {
+        id: 'h3', summary: '重命名发票列表接口',
+        author: '我', initials: '我', cls: 'me', time: '昨天 18:40', day: '更早',
+        note: '',
+        entities: [
+          { level: 'request', kind: 'ren', name: 'Get invoices', collection: 'Billing', method: 'GET', detail: '原 List invoices' }
+        ]
+      },
+      {
+        id: 'h4', summary: '补充 webhook 签名说明',
+        author: '我', initials: '我', cls: 'me', time: '昨天 09:15', day: '更早',
+        note: '',
+        entities: [
+          { level: 'request', kind: 'mod', name: 'Verify signature', collection: 'Webhooks', method: 'POST' },
+          { level: 'collection', kind: 'mod', name: 'Webhooks', detail: '集合说明' }
+        ]
+      },
+      {
+        id: 'h5', summary: '初始化项目',
+        author: '我', initials: '我', cls: 'me', time: '12 月 17 日', day: '更早',
+        note: '',
+        entities: [
+          { level: 'collection', kind: 'add', name: 'Billing' },
+          { level: 'request', kind: 'add', name: 'Get invoices', collection: 'Billing', method: 'GET' }
+        ]
+      },
+      {
+        id: 'h6', summary: '清理旧版接口',
+        author: '我', initials: '我', cls: 'me', time: '12 月 15 日', day: '更早',
+        note: '确认迁移完成后删除。',
+        entities: [
+          {
+            level: 'collection', kind: 'del', name: 'Legacy', detail: '含 2 个接口',
+            cascade: [
+              { kind: 'del', name: 'Delete customer', method: 'DELETE' },
+              { kind: 'del', name: 'List legacy orders', method: 'GET' }
+            ]
+          }
+        ]
+      }
+    ];
+  };
+
+  var baseFindings = function () {
+    return [
+      {
+        id: 'f1', level: 'request', name: 'Get invoices', collection: 'Billing',
+        field: 'Authorization 头', reason: '值看起来像 Bearer Token'
+      },
+      {
+        id: 'f2', level: 'project', name: 'Production 环境',
+        field: '变量 STRIPE_KEY', reason: '值非空，但未标记为敏感值'
+      }
+    ];
+  };
+
+  var REPO_WORKSPACES = ['billing-api', 'auth-api', 'webhooks-api'];
+
+  var REMOTE_ENTITIES = [
+    { level: 'request', kind: 'add', name: 'Create subscription', collection: 'Billing', method: 'POST' },
+    { level: 'request', kind: 'add', name: 'List subscriptions', collection: 'Billing', method: 'GET' },
+    { level: 'collection', kind: 'add', name: 'Subscriptions' }
+  ];
+
+  var REMOTE_CONFLICT_ENTITIES = [
+    { level: 'request', kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET' },
+    { level: 'request', kind: 'add', name: 'Create subscription', collection: 'Billing', method: 'POST' },
+    { level: 'collection', kind: 'add', name: 'Subscriptions' }
+  ];
+
+  var baseRemote = function () {
+    return { available: 0, entities: REMOTE_ENTITIES, conflict: false };
+  };
+
+  var S = {
+    screen: null,
+    tab: 'changes',
+    changes: baseChanges(),
+    history: baseHistory(),
+    findings: baseFindings(),
+    remote: baseRemote(),
+    viewSnapshot: null,
+    scenario: 'all'
+  };
+
+  function totalChanges() {
+    var n = 0;
+    ['requests', 'collections', 'project'].forEach(function (k) {
+      (S.changes[k] || []).forEach(function (e) {
+        n += 1 + ((e.cascade && e.cascade.length) || 0);
+      });
+    });
+    return n;
+  }
+  function findingsCount() {
+    return S.findings.length;
+  }
+
+  /* ---------------- header ---------------- */
+  function renderHeader() {
+    var badge = el('vcBadge');
+    if (badge) {
+      var changeCount = totalChanges();
+      badge.textContent = changeCount > 9 ? '9+' : String(changeCount);
+      badge.style.display = (changeCount && S.screen !== 'onboard') ? 'grid' : 'none';
+    }
+    var sideSub = el('sideSub');
+    if (sideSub) sideSub.textContent = S.screen === 'onboard' ? '本机 · 未开启' : '本机 · 自动保存';
+    if (S.screen === 'onboard') {
+      el('dHead').innerHTML =
+        '<div class="d-title-row">' +
+          '<div class="d-icon"><svg class="ico"><use href="#i-history"/></svg></div>' +
+          '<div class="d-title"><b>版本历史</b><span>Acme APIs</span></div>' +
+          '<button class="icon-btn" data-act="close"><svg class="ico"><use href="#i-close"/></svg></button>' +
+        '</div>';
+      el('dStatus').innerHTML = '';
+      el('dTabs').style.display = 'none';
+      return;
+    }
+    el('dTabs').style.display = '';
+
+    el('dHead').innerHTML =
+      '<div class="d-title-row">' +
+        '<div class="d-icon"><svg class="ico"><use href="#i-history"/></svg></div>' +
+        '<div class="d-title"><b>版本历史</b><span>Acme APIs · 保存在这台 Mac</span></div>' +
+        '<button class="icon-btn" data-act="close"><svg class="ico"><use href="#i-close"/></svg></button>' +
+      '</div>';
+
+    var n = totalChanges();
+    var pill = n
+      ? '<span class="state-pill warn"><svg class="ico"><use href="#i-history"/></svg>' + n + ' 项更改待快照</span>'
+      : '<span class="state-pill ok"><svg class="ico"><use href="#i-check"/></svg>没有待保存的更改</span>';
+    var sub = '编辑已自动保存到磁盘' + (S.remote.available ? ' · 远端有新快照' : '');
+    var action = '<div class="head-actions">' +
+      (S.remote.available
+        ? '<button class="btn primary" data-act="update"><svg class="ico"><use href="#i-download"/></svg>获取更新<span class="btn-badge">' + S.remote.available + '</span></button>' +
+          '<button class="btn ghost" data-act="push"><svg class="ico"><use href="#i-upload"/></svg>备份</button>'
+        : '<button class="btn primary" data-act="push"><svg class="ico"><use href="#i-upload"/></svg>备份</button>') +
+      '<button class="btn ghost icon-only" data-act="open-folder" title="打开数据文件夹"><svg class="ico"><use href="#i-folder"/></svg></button>' +
+    '</div>';
+    el('dStatus').innerHTML = pill + '<span class="state-sub">' + sub + '</span>' + action;
+  }
+
+  /* ---------------- tabs ---------------- */
+  function renderTabs() {
+    if (S.screen === 'onboard') { el('dTabs').innerHTML = ''; return; }
+    var tabs = [
+      { id: 'changes', label: '更改', count: totalChanges() || null, hot: false },
+      { id: 'history', label: '历史', count: null, hot: false },
+      { id: 'secrets', label: '敏感值检测', count: findingsCount() || null, hot: findingsCount() > 0 }
+    ];
+    el('dTabs').innerHTML = tabs.map(function (t) {
+      return '<button class="d-tab' + (S.tab === t.id ? ' on' : '') + '" data-act="tab" data-tab="' + t.id + '">' +
+        t.label + (t.count ? '<span class="count' + (t.hot ? ' hot' : '') + '">' + t.count + '</span>' : '') +
+      '</button>';
+    }).join('');
+  }
+
+  /* ---------------- body ---------------- */
+  function renderBody() {
+    var body = el('dBody');
+    if (S.screen === 'onboard') { body.innerHTML = onboardHtml(); return; }
+    if (S.tab === 'changes') body.innerHTML = changesHtml();
+    else if (S.tab === 'history') body.innerHTML = S.viewSnapshot ? snapshotDetailHtml(S.viewSnapshot) : historyHtml();
+    else body.innerHTML = secretsHtml();
+    body.scrollTop = 0;
+  }
+
+  function renderFoot() {
+    var foot = el('dFoot');
+    if (S.screen === 'onboard' || S.tab !== 'changes' || !totalChanges()) { foot.innerHTML = ''; return; }
+    foot.innerHTML =
+      '<div class="composer-row">' +
+        '<input class="composer" id="commitMsg" placeholder="给这次保存写个说明（可选）" spellcheck="false" />' +
+        '<button class="btn primary" data-act="save-snapshot">保存快照</button>' +
+      '</div>' +
+      '<div class="foot-note">这次保存会包含当前项目的 ' + totalChanges() + ' 项变更。</div>';
+  }
+
+  function onboardHtml() {
+    return '<div class="onboard">' +
+      '<div class="big-icon"><svg class="ico"><use href="#i-history"/></svg></div>' +
+      '<h3>在重要节点留下版本</h3>' +
+      '<p>Yame 会自动保存你的编辑；手动保存快照，就能随时回到这个版本。快照可以写在说明里，方便以后辨认。</p>' +
+      '<div class="benefits">' +
+        '<div class="benefit"><svg class="ico"><use href="#i-check-circle"/></svg><span><b>编辑自动保存</b> · 关闭窗口也不会丢失修改。</span></div>' +
+        '<div class="benefit"><svg class="ico"><use href="#i-check-circle"/></svg><span><b>手动留下快照</b> · 在重要节点保存一个可恢复的版本。</span></div>' +
+        '<div class="benefit"><svg class="ico"><use href="#i-check-circle"/></svg><span><b>敏感值单独保存</b> · 密钥和 Token 不会出现在快照里。</span></div>' +
+      '</div>' +
+      '<div class="onboard-actions">' +
+        '<button class="btn primary" data-act="enable">开启版本历史</button>' +
+        '<button class="btn ghost" data-act="dismiss">以后再说</button>' +
+      '</div>' +
+      '<div class="onboard-note"><svg class="ico"><use href="#i-lock"/></svg>所有内容都保存在这台 Mac 上。</div>' +
+    '</div>';
+  }
+
+  var LEVELS = [
+    { key: 'requests', level: 'request', label: '接口' },
+    { key: 'collections', level: 'collection', label: '集合' },
+    { key: 'project', level: 'project', label: '项目' }
+  ];
+
+  function kindLetter(kind) {
+    return kind === 'add' ? '增' : kind === 'ren' ? '移' : kind === 'del' ? '删' : '改';
+  }
+  function methodClass(method) {
+    method = (method || '').toUpperCase();
+    if (method === 'GET') return 'get';
+    if (method === 'POST') return 'post';
+    if (method === 'DELETE') return 'del';
+    return 'other';
+  }
+  function entityIcon(e) {
+    if (e.level === 'request') {
+      return '<span class="method ' + methodClass(e.method) + '">' + esc(e.method || 'REQ') + '</span>';
+    }
+    var icon = e.level === 'collection' ? 'folder' : 'layers';
+    return '<span class="entity-icon"><svg class="ico"><use href="#i-' + icon + '"/></svg></span>';
+  }
+  function entityRow(e) {
+    var ctx = e.level === 'request'
+      ? e.collection
+      : (e.level === 'collection' ? e.detail : (e.detail || '项目设置'));
+    var out = '<div class="entity-row">' +
+      '<span class="change-kind ' + (e.kind || 'mod') + '">' + kindLetter(e.kind) + '</span>' +
+      entityIcon(e) +
+      '<span class="entity-name">' + esc(e.name) + '</span>' +
+      (ctx ? '<span class="entity-context">' + esc(ctx) + '</span>' : '') +
+    '</div>';
+    (e.cascade || []).forEach(function (c) {
+      out += '<div class="entity-row cascade-row">' +
+        '<span class="change-kind ' + (c.kind || 'del') + '">' + kindLetter(c.kind || 'del') + '</span>' +
+        '<span class="method ' + methodClass(c.method) + '">' + esc(c.method || 'REQ') + '</span>' +
+        '<span class="entity-name">' + esc(c.name) + '</span>' +
+        '<span class="entity-context">随集合删除</span>' +
+      '</div>';
+    });
+    return out;
+  }
+  function entityCounts(entities) {
+    var counts = { request: 0, collection: 0, project: 0 };
+    entities.forEach(function (e) {
+      counts[e.level] = (counts[e.level] || 0) + 1;
+      (e.cascade || []).forEach(function () { counts.request += 1; });
+    });
+    var parts = [];
+    if (counts.request) parts.push(counts.request + ' 个接口');
+    if (counts.collection) parts.push(counts.collection + ' 个集合');
+    if (counts.project) parts.push(counts.project + ' 个项目设置');
+    return parts.join(' · ');
+  }
+  function groupEntities(entities) {
+    var labels = { request: '接口', collection: '集合', project: '项目' };
+    var out = '';
+    ['request', 'collection', 'project'].forEach(function (level) {
+      var items = entities.filter(function (e) { return e.level === level; });
+      if (!items.length) return;
+      out += '<div class="detail-level">' + labels[level] + ' <span>' + items.length + '</span></div>';
+      out += items.map(entityRow).join('');
+    });
+    return out;
+  }
+
+  function changesHtml() {
+    var total = totalChanges();
+    if (!total) {
+      return '<div class="empty">' +
+        '<div class="ring"><svg class="ico"><use href="#i-check-circle"/></svg></div>' +
+        '<b>没有待快照的更改</b><p>编辑已经自动保存到磁盘。下次修改接口或集合时会出现在这里。</p>' +
+      '</div>';
+    }
+    var out = '<div class="save-note">' +
+      '<svg class="ico"><use href="#i-check-circle"/></svg>' +
+      '<span><b>编辑已自动保存到磁盘。</b> 保存快照后才会进入版本历史。</span>' +
+    '</div>';
+
+    LEVELS.forEach(function (l) {
+      var list = S.changes[l.key] || [];
+      if (!list.length) return;
+      out += '<div class="entity-group">' +
+        '<div class="entity-group-head"><span>' + l.label + '</span><span class="level-count">' + list.length + '</span></div>' +
+        list.map(function (e) {
+          e.level = l.level;
+          return entityRow(e);
+        }).join('') +
+      '</div>';
+    });
+    return out;
+  }
+
+  function historyHtml() {
+    var out = '', lastDay = '';
+    S.history.forEach(function (h) {
+      var day = h.day || '更早';
+      if (day !== lastDay) {
+        out += '<div class="day-label">' + esc(day) + '</div>';
+        lastDay = day;
+      }
+      out += '<div class="snap" data-act="snapshot" data-id="' + h.id + '">' +
+        '<div class="snap-avatar ' + (h.cls || 'me') + '">' + esc(h.initials || h.author.slice(0, 1)) + '</div>' +
+        '<div class="snap-main">' +
+          '<div class="snap-subject">' + esc(h.summary) + '</div>' +
+          '<div class="snap-meta"><span>' + esc(entityCounts(h.entities)) + '</span><span>·</span><span>' + esc(h.author) + '</span><span>·</span><span>' + esc(h.time) + '</span></div>' +
+        '</div>' +
+        '<div class="snap-chev"><svg class="ico"><use href="#i-chevron"/></svg></div>' +
+      '</div>';
+    });
+    return out || '<div class="empty"><b>还没有快照</b><p>保存一次更改后，记录会出现在这里。</p></div>';
+  }
+
+  function snapshotDetailHtml(h) {
+    return '<div class="snap-detail-head">' +
+      '<button class="icon-btn" style="margin-left:0" data-act="back"><svg class="ico"><use href="#i-back"/></svg></button>' +
+      '<span class="group-tag">Acme APIs</span>' +
+      '<button class="btn ghost small" data-act="restore" data-id="' + h.id + '"><svg class="ico"><use href="#i-restore"/></svg>恢复到此版本</button>' +
+    '</div>' +
+    '<div class="snap-title">' + esc(h.summary) + '</div>' +
+    '<div class="snap-by"><div class="snap-avatar ' + (h.cls || 'me') + '" style="width:20px;height:20px;font-size:8.5px">' + esc(h.initials || h.author.slice(0, 1)) + '</div>' +
+      esc(h.author) + ' · ' + esc(h.time) + '</div>' +
+    (h.note ? '<div class="snap-note">' + esc(h.note) + '</div>' : '') +
+    '<div class="section-title">包含的变更 <span>' + h.entities.length + '</span></div>' +
+    groupEntities(h.entities) +
+    '<div class="callout"><svg class="ico"><use href="#i-shield"/></svg><span>恢复只作用于当前项目，不影响其他工作区，也不会动你的敏感值。恢复前会自动保存当前状态。</span></div>';
+  }
+
+  function secretsHtml() {
+    var list = S.findings;
+    if (!list.length) {
+      return '<div class="empty">' +
+        '<div class="ring"><svg class="ico"><use href="#i-check-circle"/></svg></div>' +
+        '<b>没有发现敏感值风险</b><p>即将保存的快照里没有检测到 Token、密钥或未标记的敏感变量。</p>' +
+      '</div>' +
+      '<div class="callout"><svg class="ico"><use href="#i-shield"/></svg><span>这里只做检测。敏感值的填写与管理在「项目设置 → 环境变量」里。</span></div>';
+    }
+    var out = '<div class="banner"><svg class="ico"><use href="#i-key"/></svg>' +
+      '<div class="banner-main"><b>发现 ' + list.length + ' 处可能被提交的敏感值</b><span>保存快照时会提示，仍然可以继续。标记为敏感值后，值会移出快照，只保存在这台 Mac 上。</span></div>' +
+    '</div>';
+    list.forEach(function (f) {
+      var ctx = f.collection ? (f.level === 'request' ? f.collection : '') : '项目设置';
+      out += '<div class="finding">' +
+        '<div class="finding-icon">!</div>' +
+        '<div class="finding-main">' +
+          '<b>' + esc(f.name) + ' · ' + esc(f.field) + '</b>' +
+          '<span>' + esc(ctx ? ctx + ' · ' : '') + esc(f.reason) + '</span>' +
+        '</div>' +
+        '<button class="btn ghost small" data-act="go-env">去设置</button>' +
+      '</div>';
+    });
+    out += '<div class="callout"><svg class="ico"><use href="#i-shield"/></svg>' +
+      '<span>这里只做检测。敏感值的填写与管理在「项目设置 → 环境变量」里；被标记的值不会进入任何快照。</span></div>';
+    return out;
+  }
+
+  /* ---------------- render orchestrator ---------------- */
+  function render() {
+    renderHeader();
+    renderTabs();
+    renderBody();
+    renderFoot();
+    markScenario(S.scenario);
+  }
+
+  function markScenario(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-scenario') === name);
+    });
+  }
+
+  /* ---------------- toast ---------------- */
+  var toastTimer = null;
+  function flashDrawer() {
+    var drawer = document.querySelector('.drawer');
+    if (!drawer) return;
+    drawer.classList.remove('flash');
+    void drawer.offsetWidth;
+    drawer.classList.add('flash');
+    setTimeout(function () { drawer.classList.remove('flash'); }, 980);
+  }
+
+  function toast(text) {
+    var t = el('toast');
+    t.innerHTML = '<svg class="ico"><use href="#i-check"/></svg>' + esc(text);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  }
+
+  /* ---------------- modal ---------------- */
+  function showModal(html) {
+    el('overlay').innerHTML = '<div class="sheet">' + html + '</div>';
+    el('overlay').classList.add('show');
+  }
+  function hideModal() {
+    el('overlay').classList.remove('show');
+    el('overlay').innerHTML = '';
+  }
+
+  function restoreModal(id) {
+    var h = S.history.filter(function (x) { return x.id === id; })[0];
+    if (!h) return;
+    showModal(
+      '<h4>恢复到「' + esc(h.summary) + '」？</h4>' +
+      '<p class="sheet-sub">恢复只会影响当前项目，其他工作区不受影响。恢复前会自动保存当前状态，并生成一个新快照，随时可以再回来。</p>' +
+      '<div class="sheet-actions">' +
+        '<button class="btn ghost" data-act="modal-close">取消</button>' +
+        '<button class="btn primary" data-act="restore-confirm" data-id="' + esc(id) + '"><svg class="ico"><use href="#i-restore"/></svg>恢复</button>' +
+      '</div>'
+    );
+  }
+
+  function deleteRequestModal() {
+    showModal(
+      '<h4>删除接口「Get invoices」？</h4>' +
+      '<p class="sheet-sub">这个接口正在 1 个标签页中打开。删除后会立即关闭该标签页，并把这次删除记录到版本历史。</p>' +
+      '<div class="sheet-actions">' +
+        '<button class="btn ghost" data-act="modal-close">取消</button>' +
+        '<button class="btn danger" data-act="delete-request-confirm">删除并关闭标签页</button>' +
+      '</div>'
+    );
+  }
+
+  /* ---------------- remote update ---------------- */
+  function openUpdate() {
+    if (!S.remote.available) { toast('已经是最新状态'); return; }
+    if (S.remote.conflict) { conflictUpdateModal(); return; }
+    updatePreviewModal();
+  }
+
+  function updatePreviewModal() {
+    showModal(
+      '<h4>获取远端更新</h4>' +
+      '<p class="sheet-sub">远端有 ' + S.remote.available + ' 个新快照。本地未保存的更改会先留一个快照，再应用这些变更。</p>' +
+      groupEntities(S.remote.entities) +
+      '<div class="sheet-actions">' +
+        '<button class="btn ghost" data-act="modal-close">取消</button>' +
+        '<button class="btn primary" data-act="update-confirm">获取更新</button>' +
+      '</div>'
+    );
+  }
+
+  function conflictUpdateModal() {
+    showModal(
+      '<h4>有 1 项需要确认</h4>' +
+      '<p class="sheet-sub">「Get invoices」在本地和远端都被修改了。选择一种处理方式，其余更新会自动应用。</p>' +
+      '<div class="conflict-box">' +
+        '<div class="conflict-title"><span class="method get">GET</span>Get invoices<span class="conflict-ws">Billing</span></div>' +
+        '<div class="conflict-row"><b>本地</b><span>修改了查询参数 status</span></div>' +
+        '<div class="conflict-row"><b>远端</b><span>新增查询参数 limit</span></div>' +
+      '</div>' +
+      '<button class="choice recommended" data-act="resolve-update" data-choice="merge"><span class="choice-dot"></span><span style="flex:1"><b>合并双方修改</b><span>保留两边的内容，之后再手动调整。</span></span><span class="rec">推荐</span></button>' +
+      '<button class="choice" data-act="resolve-update" data-choice="mine"><span class="choice-dot"></span><span style="flex:1"><b>保留我的版本</b><span>本地这次修改优先，跳过远端的这一项。</span></span></button>' +
+      '<button class="choice" data-act="resolve-update" data-choice="theirs"><span class="choice-dot"></span><span style="flex:1"><b>使用远端的版本</b><span>放弃本地对 Get invoices 的修改。</span></span></button>' +
+      '<div class="sheet-actions"><button class="btn ghost" data-act="modal-close">稍后处理</button></div>'
+    );
+  }
+
+  function applyRemoteUpdate(choice) {
+    hideModal();
+    var applied = S.remote.entities;
+    var summary = '获取远端更新';
+    if (choice === 'mine') {
+      applied = S.remote.entities.filter(function (e) { return e.name !== 'Get invoices'; });
+      summary = '获取远端更新 · 保留本地 Get invoices';
+    } else if (choice === 'theirs') {
+      summary = '获取远端更新 · 使用远端 Get invoices';
+    } else if (choice === 'merge') {
+      summary = '获取远端更新 · 已合并 1 项冲突';
+    }
+    if (choice === 'theirs' || choice === 'merge') {
+      S.changes.requests = (S.changes.requests || []).filter(function (e) {
+        return !(e.name === 'Get invoices' && e.collection === 'Billing');
+      });
+    }
+    S.history.unshift({
+      id: 'h' + Date.now() + Math.random().toString(16).slice(2, 6),
+      summary: summary,
+      author: '远端', initials: '远', cls: 'me', time: '刚刚', day: '今天', note: '',
+      entities: applied
+    });
+    var count = S.remote.available;
+    S.remote.available = 0;
+    S.remote.conflict = false;
+    toast(choice ? '更新完成 · 冲突已处理' : '更新完成 · 收到 ' + count + ' 个新快照');
+    render();
+  }
+
+  /* ---------------- backup ---------------- */
+  function pushBackup() {
+    if (REPO_WORKSPACES.length > 1) {
+      showModal(
+        '<h4>备份会把整个仓库上传</h4>' +
+        '<p class="sheet-sub">这个仓库包含 ' + REPO_WORKSPACES.length + ' 个工作区：' + REPO_WORKSPACES.join('、') + '。备份会把它们全部上传到同一个远端，无法只上传其中一个。</p>' +
+        '<div class="sheet-actions">' +
+          '<button class="btn primary" data-act="modal-close">取消</button>' +
+          '<button class="btn ghost" data-act="push-confirm">仍然备份</button>' +
+        '</div>'
+      );
+    } else {
+      doBackup();
+    }
+  }
+
+  function doBackup() {
+    hideModal();
+    toast('已备份到远端 · ' + REPO_WORKSPACES.length + ' 个工作区');
+  }
+
+  /* ---------------- save ---------------- */
+  function collectEntities() {
+    var all = [];
+    LEVELS.forEach(function (l) {
+      (S.changes[l.key] || []).forEach(function (e) {
+        all.push({ level: l.level, kind: e.kind, name: e.name, collection: e.collection, method: e.method, detail: e.detail });
+      });
+    });
+    return all;
+  }
+
+  function sensitiveBlockModal(count) {
+    showModal(
+      '<h4>有 ' + count + ' 处敏感值可能会被提交</h4>' +
+      '<p class="sheet-sub">标记为敏感值后，这些值会移出快照，只保存在这台 Mac 上。你也可以仍然保存这次快照。</p>' +
+      '<div class="sheet-actions">' +
+        '<button class="btn primary" data-act="go-env">去环境变量设置</button>' +
+        '<button class="btn ghost" data-act="save-anyway">仍然保存</button>' +
+      '</div>'
+    );
+  }
+
+  function saveSnapshot(force) {
+    if (!force && S.findings.length) {
+      sensitiveBlockModal(S.findings.length);
+      return;
+    }
+    var all = collectEntities();
+    if (!all.length) return;
+    var msgEl = el('commitMsg');
+    var msg = msgEl ? msgEl.value.trim() : '';
+    S.history.unshift({
+      id: 'h' + Date.now() + Math.random().toString(16).slice(2, 6),
+      summary: msg || ('更新 ' + entityCounts(all)),
+      author: '我', initials: '我', cls: 'me', time: '刚刚', day: '今天', note: '',
+      entities: all
+    });
+    S.changes = emptyChanges();
+    toast('已保存快照');
+    render();
+  }
+
+  /* ---------------- scenarios ---------------- */
+  function scenario(name) {
+    S.scenario = name;
+    S.screen = null;
+    S.viewSnapshot = null;
+    S.tab = 'changes';
+    S.history = baseHistory();
+    S.findings = baseFindings();
+    S.remote = baseRemote();
+    if (name === 'onboard') {
+      S.screen = 'onboard';
+    } else if (name === 'all') {
+      S.changes = baseChanges();
+    } else if (name === 'project') {
+      S.changes = emptyChanges();
+      S.changes.project = baseChanges().project;
+    } else if (name === 'deletes') {
+      var all = baseChanges();
+      S.changes = emptyChanges();
+      S.changes.requests = all.requests.filter(function (e) { return e.kind === 'del'; });
+      S.changes.collections = all.collections.filter(function (e) { return e.kind === 'del'; });
+    } else if (name === 'update') {
+      S.changes = baseChanges();
+      S.remote.available = 3;
+    } else if (name === 'conflict') {
+      S.changes = baseChanges();
+      S.remote.available = 3;
+      S.remote.entities = REMOTE_CONFLICT_ENTITIES;
+      S.remote.conflict = true;
+    } else if (name === 'history') {
+      S.changes = baseChanges();
+      S.tab = 'history';
+    } else if (name === 'secrets') {
+      S.changes = baseChanges();
+      S.tab = 'secrets';
+    }
+    render();
+    if (name === 'update') updatePreviewModal();
+    if (name === 'conflict') conflictUpdateModal();
+  }
+
+  /* ---------------- events ---------------- */
+  document.addEventListener('click', function (e) {
+    var target = e.target.closest('[data-act]');
+    if (!target) {
+      if (e.target === el('overlay')) hideModal();
+      return;
+    }
+    var act = target.getAttribute('data-act');
+
+    if (act === 'tab') {
+      S.tab = target.getAttribute('data-tab');
+      S.viewSnapshot = null;
+      render();
+    } else if (act === 'close') {
+      S.tab = 'changes';
+      toast('原型：这里会关闭面板');
+      render();
+    } else if (act === 'save-snapshot') {
+      saveSnapshot(false);
+    } else if (act === 'save-anyway') {
+      hideModal();
+      saveSnapshot(true);
+    } else if (act === 'update') {
+      openUpdate();
+    } else if (act === 'update-confirm') {
+      applyRemoteUpdate(null);
+    } else if (act === 'resolve-update') {
+      applyRemoteUpdate(target.getAttribute('data-choice'));
+    } else if (act === 'push') {
+      pushBackup();
+    } else if (act === 'push-confirm') {
+      doBackup();
+    } else if (act === 'snapshot') {
+      S.viewSnapshot = S.history.filter(function (h) { return h.id === target.getAttribute('data-id'); })[0] || null;
+      renderBody();
+    } else if (act === 'back') {
+      S.viewSnapshot = null;
+      renderBody();
+    } else if (act === 'restore') {
+      restoreModal(target.getAttribute('data-id'));
+    } else if (act === 'restore-confirm') {
+      var id = target.getAttribute('data-id');
+      var h = S.history.filter(function (x) { return x.id === id; })[0];
+      hideModal();
+      S.viewSnapshot = null;
+      S.tab = 'changes';
+      toast('已恢复 · 当前状态已自动保存');
+      render();
+    } else if (act === 'delete-request') {
+      deleteRequestModal();
+    } else if (act === 'delete-request-confirm') {
+      S.changes.requests = (S.changes.requests || []).filter(function (e) {
+        return !(e.name === 'Get invoices' && e.collection === 'Billing');
+      });
+      S.changes.requests.push({ kind: 'del', name: 'Get invoices', collection: 'Billing', method: 'GET' });
+      S.screen = null;
+      S.tab = 'changes';
+      S.viewSnapshot = null;
+      hideModal();
+      toast('已删除 Get invoices · 已关闭 1 个标签页');
+      render();
+    } else if (act === 'open-history') {
+      if (S.screen !== 'onboard') {
+        S.tab = 'changes';
+        S.viewSnapshot = null;
+        render();
+      }
+      flashDrawer();
+    } else if (act === 'open-folder') {
+      toast('原型：将在 Finder 中打开数据文件夹');
+    } else if (act === 'dismiss') {
+      toast('可以随时在设置里开启');
+    } else if (act === 'enable') {
+      S.screen = null;
+      S.changes = baseChanges();
+      toast('版本历史已开启 · 已保存首个快照');
+      render();
+    } else if (act === 'go-env') {
+      hideModal();
+      toast('原型：打开 项目设置 → 环境变量');
+    } else if (act === 'modal-close') {
+      hideModal();
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
+    b.addEventListener('click', function () { scenario(b.getAttribute('data-scenario')); });
+  });
+
+  /* ---------------- boot ---------------- */
+  var hash = (location.hash || '').replace(/^#/, '');
+  if (hash === 'delete') {
+    render();
+    deleteRequestModal();
+  } else if (hash === 'push') {
+    render();
+    pushBackup();
+  } else if (hash === 'saveguard') {
+    render();
+    sensitiveBlockModal(S.findings.length);
+  } else if (hash === 'snap') {
+    scenario('history');
+    S.viewSnapshot = S.history[0];
+    renderBody();
+  } else if (hash) {
+    scenario(hash);
+  } else {
+    render();
+  }
+})();
+</script>
+</body>
+</html>

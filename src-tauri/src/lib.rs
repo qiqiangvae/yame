@@ -6,6 +6,7 @@ mod http;
 mod models;
 mod state;
 mod storage;
+mod version;
 
 use state::AppState;
 use tauri::menu::{MenuBuilder, SubmenuBuilder};
@@ -232,6 +233,17 @@ pub fn run() {
             commands::git::git_status,
             commands::git::git_log,
             commands::git::git_commit,
+            commands::version::version_changes,
+            commands::version::version_sensitive,
+            commands::version::version_commit,
+            commands::version::version_snapshots,
+            commands::version::version_snapshot_detail,
+            commands::version::version_restore,
+            commands::version::version_remote_status,
+            commands::version::version_set_remote,
+            commands::version::version_update_preview,
+            commands::version::version_apply_update,
+            commands::version::version_push,
             dev_flags,
         ])
         .run(tauri::generate_context!())

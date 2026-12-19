@@ -8,7 +8,7 @@ import {
   ChevronDown,
   CircleOff,
   Droplet,
-  GitBranch,
+  History,
   MoreHorizontal,
   Plus,
   Search,
@@ -31,7 +31,8 @@ function SidebarFooter() {
   const data = useApp((state) => state.data);
   const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
-  const gitStatus = useApp((state) => state.gitStatus);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
+  const versionChanges = useApp((state) => state.versionChanges);
 
   const environments = data?.environments ?? [];
   const activeEnvironment =
@@ -56,11 +57,11 @@ function SidebarFooter() {
           type="button"
           className="git-chip"
           disabled
-          aria-label={t('sidebar.vcsUnavailable')}
+          aria-label={t('version.title')}
           title={t('sidebar.noWorkspaceOpen')}
         >
-          <GitBranch size={12} aria-hidden="true" />
-          <b>main</b>
+          <History size={12} aria-hidden="true" />
+          <b>{t('version.title')}</b>
           <span className="git-sep" aria-hidden="true">
             ·
           </span>
@@ -110,22 +111,10 @@ function SidebarFooter() {
   const envLabel = activeEnvironment?.name ?? t('sidebar.noEnvironment');
   const envVariableCount = activeEnvironment?.variables.length ?? 0;
 
-  let gitLabel = t('sidebar.checking');
-  let gitTone = 'muted';
-  if (gitStatus) {
-    if (!gitStatus.available) {
-      gitLabel = t('sidebar.gitOff');
-    } else if (!gitStatus.initialized) {
-      gitLabel = t('sidebar.notInitialized');
-    } else if (gitStatus.clean) {
-      gitLabel = t('sidebar.clean');
-      gitTone = 'ok';
-    } else {
-      gitLabel = t('common.changes', { count: gitStatus.changes.length });
-      gitTone = 'warn';
-    }
-  }
-  const gitBranch = gitStatus?.branch ?? 'main';
+  const versionCount = versionChanges.reduce(
+    (total, entity) => total + 1 + entity.cascade.length,
+    0,
+  );
 
   return (
     <footer className="sidebar-foot">
@@ -163,18 +152,20 @@ function SidebarFooter() {
       <button
         type="button"
         className="git-chip"
-        onClick={() => openWorkspaceSettings('git')}
-        aria-label={t('sidebar.vcsAria', { branch: gitBranch, state: gitLabel })}
-        title={t('sidebar.openVcs')}
+        onClick={() => openVersionPanel('changes')}
+        aria-label={t('version.title')}
+        title={t('version.title')}
       >
-        <GitBranch size={12} aria-hidden="true" />
-        <b>{gitBranch}</b>
+        <History size={12} aria-hidden="true" />
+        <b>{t('version.title')}</b>
         <span className="git-sep" aria-hidden="true">
           ·
         </span>
-        <span className={`git-state ${gitTone}`}>
+        <span className={`git-state ${versionCount ? 'warn' : 'ok'}`}>
           <span className="git-dot" aria-hidden="true" />
-          {gitLabel}
+          {versionCount
+            ? t('version.statusChanges', { count: versionCount })
+            : t('version.statusClean')}
         </span>
       </button>
     </footer>
@@ -257,12 +248,18 @@ export function Sidebar() {
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
+  const versionChanges = useApp((state) => state.versionChanges);
 
   const searchRef = useRef<HTMLInputElement>(null);
 
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
+  const versionCount = versionChanges.reduce(
+    (total, entity) => total + 1 + entity.cascade.length,
+    0,
+  );
 
   const workspaceItems: DropdownItem[] = workspaces.map((workspace, index) => ({
     id: workspace.id,
@@ -313,6 +310,21 @@ export function Sidebar() {
             </button>
           )}
         />
+        <button
+          type="button"
+          className="sidebar-version-btn"
+          aria-label={t('version.title')}
+          title={t('version.title')}
+          disabled={!data}
+          onClick={() => openVersionPanel('changes')}
+        >
+          <History size={14} />
+          {versionCount > 0 ? (
+            <span className="sidebar-version-badge">
+              {versionCount > 9 ? '9+' : versionCount}
+            </span>
+          ) : null}
+        </button>
         <IconButton
           className="sidebar-settings-btn"
           label={t('sidebar.workspaceSettings')}

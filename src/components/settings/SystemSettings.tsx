@@ -361,23 +361,16 @@ function GeneralSection() {
   const t = useT();
   const root = useApp((state) => state.root);
   const data = useApp((state) => state.data);
-  const gitStatus = useApp((state) => state.gitStatus);
-  const gitAvailable = useApp((state) => state.gitAvailable);
-  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
+  const versionChanges = useApp((state) => state.versionChanges);
   const language = useApp((state) => state.config.language);
   const patchConfig = useApp((state) => state.patchConfig);
   const effectiveLocale = resolveLocale(language);
 
-  const available = gitStatus?.available ?? gitAvailable;
-  const branch = gitStatus?.branch ?? '—';
-  const stateText = gitStatus
-    ? !gitStatus.initialized
-      ? t('settings.repoNotInit')
-      : gitStatus.clean
-        ? t('settings.worktreeClean')
-        : t('common.changes', { count: gitStatus.changes.length })
-    : t('settings.checkingRepo');
-  const lastCommit = gitStatus?.lastCommit;
+  const changeCount = versionChanges.reduce(
+    (total, entity) => total + 1 + entity.cascade.length,
+    0,
+  );
 
   const languageChoices: { id: LanguagePreference; label: string }[] = [
     { id: 'system', label: t('settings.language.system') },
@@ -468,36 +461,23 @@ function GeneralSection() {
       </section>
 
       <section className="settings-section">
-        <h2>{t('settings.gitRepo.heading')}</h2>
-        <div className="settings-status-grid">
-          <div className="settings-stat">
-            <span>{t('settings.branch')}</span>
-            <b>{available ? branch : t('common.unavailable')}</b>
-          </div>
-          <div className="settings-stat">
-            <span>{t('settings.status')}</span>
-            <b>{available ? stateText : t('settings.gitNotAvailable')}</b>
-          </div>
-        </div>
+        <h2>{t('version.title')}</h2>
         <div className="settings-subcard">
           <div className="settings-subcard-text">
-            <b>{t('settings.versionControl')}</b>
+            <b>{t('version.title')}</b>
             <span>
-              {lastCommit
-                ? t('settings.lastCommit', {
-                    hash: shortHash(lastCommit.hash),
-                    subject: lastCommit.subject,
-                  })
-                : t('settings.noCommits')}
+              {changeCount
+                ? t('version.statusChanges', { count: changeCount })
+                : t('version.statusClean')}
             </span>
           </div>
           <button
             type="button"
             className="btn btn-ghost"
             disabled={!data}
-            onClick={() => openWorkspaceSettings('git')}
+            onClick={() => openVersionPanel('changes')}
           >
-            {t('settings.versionControl')}
+            {t('version.title')}
             <ChevronRight size={12} />
           </button>
         </div>
@@ -643,124 +623,106 @@ function RequestsSection() {
 function GitSection() {
   const t = useT();
   const root = useApp((state) => state.root);
-  const gitStatus = useApp((state) => state.gitStatus);
-  const gitAvailable = useApp((state) => state.gitAvailable);
-  const autoCommit = useApp((state) => state.config.git.autoCommit);
-  const patchConfig = useApp((state) => state.patchConfig);
-  const refreshGit = useApp((state) => state.refreshGit);
+  const data = useApp((state) => state.data);
+  const versionChanges = useApp((state) => state.versionChanges);
+  const versionSnapshots = useApp((state) => state.versionSnapshots);
+  const versionRemote = useApp((state) => state.versionRemote);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
 
-  const available = gitStatus?.available ?? gitAvailable;
-  const lastCommit = gitStatus?.lastCommit;
+  const changeCount = versionChanges.reduce(
+    (total, entity) => total + 1 + entity.cascade.length,
+    0,
+  );
+  const remoteLabel = versionRemote?.configured
+    ? versionRemote.upstream ?? versionRemote.remote ?? t('version.setRemoteTitle')
+    : t('version.noRemote');
 
   return (
     <div className="settings-section-view">
-      <h1>{t('settings.git.title')}</h1>
-      <p className="settings-sub">{t('settings.git.sub')}</p>
+      <h1>{t('version.title')}</h1>
+      <p className="settings-sub">{t('version.saveNote')}</p>
 
       <section className="settings-section">
-        <h2>{t('settings.automation.heading')}</h2>
+        <h2>{t('version.title')}</h2>
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>{t('settings.autoCommit')}</b>
-              <span>{t('settings.autoCommitDesc')}</span>
+              <b>
+                {changeCount
+                  ? t('version.statusChanges', { count: changeCount })
+                  : t('version.statusClean')}
+              </b>
+              <span>{t('version.saveNote')}</span>
             </div>
-            <Switch
-              checked={autoCommit}
-              onChange={(value) => patchConfig({ git: { autoCommit: value } })}
-              label={t('settings.autoCommitLabel')}
-            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!data}
+              onClick={() => openVersionPanel('changes')}
+            >
+              {t('version.title')}
+            </button>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('version.tabHistory')}</b>
+              <span>
+                {versionSnapshots.length
+                  ? t('version.snapshotsCount', { count: versionSnapshots.length })
+                  : t('version.historyEmpty')}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!data}
+              onClick={() => openVersionPanel('history')}
+            >
+              {t('version.tabHistory')}
+            </button>
           </div>
         </div>
       </section>
 
       <section className="settings-section">
-        <div className="settings-section-head">
-          <h2>{t('settings.repository.heading')}</h2>
-          <div className="settings-inline-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => void refreshGit()}>
-              <RefreshCw size={12} />
-              {t('common.refresh')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
-            >
-              <FolderOpen size={12} />
-              {t('settings.revealDataFolder')}
-            </button>
+        <h2>{t('version.setRemoteTitle')}</h2>
+        <div className="settings-subcard">
+          <div className="settings-subcard-text">
+            <b>{remoteLabel}</b>
+            <span>{t('version.setRemoteDesc')}</span>
           </div>
-        </div>
-
-        {!available ? (
-          <div className="settings-notice">
-            <Info size={14} />
-            <div>
-              <b>{t('settings.gitNotAvailable')}</b>
-              <span>{t('settings.installGit')}</span>
-            </div>
-          </div>
-        ) : gitStatus && !gitStatus.initialized ? (
-          <div className="settings-notice">
-            <GitBranch size={14} />
-            <div>
-              <b>{t('settings.repoNotInit')}</b>
-              <span>{t('settings.repoNotInitDesc')}</span>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="settings-status-grid">
-          <div className="settings-stat">
-            <span>{t('settings.branch')}</span>
-            <b>{available ? (gitStatus?.branch ?? '—') : '—'}</b>
-          </div>
-          <div className="settings-stat">
-            <span>{t('settings.status')}</span>
-            <b>
-              {available
-                ? gitStatus
-                  ? gitStatus.clean
-                    ? t('wsettings.vc.clean')
-                    : t('common.changes', { count: gitStatus.changes.length })
-                  : t('common.checking')
-                : t('common.unavailable')}
-            </b>
-          </div>
-          <div className="settings-stat">
-            <span>{t('settings.aheadBehind')}</span>
-            <b>
-              {gitStatus ? `${gitStatus.ahead} / ${gitStatus.behind}` : '—'}
-            </b>
-          </div>
-          <div className="settings-stat">
-            <span>{t('settings.lastCommitLabel')}</span>
-            <b title={lastCommit?.subject}>
-              {lastCommit ? shortHash(lastCommit.hash) : t('settings.noCommitsYet')}
-            </b>
-          </div>
-        </div>
-
-        {lastCommit ? (
-          <div className="settings-subcard">
-            <div className="settings-subcard-text">
-              <b>{lastCommit.subject}</b>
-              <span>
-                {lastCommit.author} · {formatDate(lastCommit.date)}
-              </span>
-            </div>
-            <GitCommitHorizontal size={15} />
-          </div>
-        ) : null}
-
-        <div className="settings-notice subtle">
-          <Lock size={13} />
-          <span>
-            {t('settings.secretsIgnored')} <code>.gitignore</code>.
-          </span>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={!data}
+            onClick={() => openVersionPanel('changes')}
+          >
+            {t('version.title')}
+          </button>
         </div>
       </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.dataFolder.heading')}</h2>
+        <div className="settings-path-card">
+          <FolderOpen size={14} />
+          <code className="settings-path" title={root || '~/.yame'}>
+            {root || '~/.yame'}
+          </code>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
+          >
+            {t('settings.revealFinder')}
+          </button>
+        </div>
+      </section>
+
+      <div className="settings-notice subtle">
+        <Lock size={13} />
+        <span>{t('version.sensitiveCallout')}</span>
+      </div>
     </div>
   );
 }

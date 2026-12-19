@@ -454,3 +454,124 @@ pub struct GitCommitResult {
     pub commit: Option<GitCommit>,
     pub message: String,
 }
+
+/* ------------------------------------------------------------------ */
+/* version history                                                     */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChangeEntity {
+    pub id: String,
+    /// request | collection | project
+    pub level: String,
+    /// add | mod | del | ren
+    pub kind: String,
+    pub name: String,
+    pub collection: Option<String>,
+    pub method: Option<String>,
+    pub detail: Option<String>,
+    pub cascade: Vec<ChangeEntity>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SensitiveFinding {
+    pub id: String,
+    pub level: String,
+    pub name: String,
+    pub collection: Option<String>,
+    pub request_id: Option<String>,
+    pub field: String,
+    /// auth-token | auth-password | auth-apikey | header-token | unmarked-secret
+    pub code: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SnapshotInfo {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub author: String,
+    pub date: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CommitOutcome {
+    pub committed: bool,
+    pub commit: Option<GitCommit>,
+    pub blocked: bool,
+    pub findings: Vec<SensitiveFinding>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RestoreOutcome {
+    pub restored: bool,
+    pub commit: Option<GitCommit>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteStatus {
+    pub configured: bool,
+    pub remote: Option<String>,
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConflictEntity {
+    pub id: String,
+    pub workspace: Option<String>,
+    pub level: String,
+    pub name: String,
+    pub collection: Option<String>,
+    pub method: Option<String>,
+    pub local: String,
+    pub remote: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdatePreview {
+    pub available: u32,
+    pub upstream: Option<String>,
+    pub workspaces: Vec<String>,
+    pub entities: Vec<ChangeEntity>,
+    pub conflicts: Vec<ConflictEntity>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateResolution {
+    pub id: String,
+    /// mine | theirs | merge
+    pub choice: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdateOutcome {
+    pub updated: bool,
+    pub commit: Option<GitCommit>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PushOutcome {
+    pub pushed: bool,
+    pub needs_confirmation: bool,
+    pub workspaces: Vec<String>,
+    pub message: String,
+}

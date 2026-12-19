@@ -10,6 +10,7 @@ import './styles/request.css';
 import './styles/response.css';
 import './styles/settings.css';
 import './styles/overlays.css';
+import './styles/version.css';
 
 function showFatal(title: string, detail: string) {
   const root = document.getElementById('root');

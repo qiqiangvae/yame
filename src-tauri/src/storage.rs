@@ -67,7 +67,7 @@ fn ensure_layout(state: &AppState) -> Result<(), String> {
 }
 
 fn ensure_gitignore(root: &Path) -> Result<(), String> {
-    const ENTRIES: [&str; 3] = ["**/.secrets.yaml", "*.tmp", ".DS_Store"];
+    const ENTRIES: [&str; 5] = ["**/.secrets.yaml", "**/history.yaml", "/config.yaml", "*.tmp", ".DS_Store"];
     let path = root.join(".gitignore");
     let existing = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -345,9 +345,9 @@ pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceD
 }
 
 #[derive(Clone)]
-struct WorkspaceRecord {
-    dir: PathBuf,
-    file: WorkspaceFile,
+pub(crate) struct WorkspaceRecord {
+    pub(crate) dir: PathBuf,
+    pub(crate) file: WorkspaceFile,
 }
 
 impl WorkspaceRecord {
@@ -369,7 +369,7 @@ fn workspace_meta(dir: &Path, file: &WorkspaceFile) -> WorkspaceMeta {
     }
 }
 
-fn list_workspaces(root: &Path) -> Result<Vec<WorkspaceRecord>, String> {
+pub(crate) fn list_workspaces(root: &Path) -> Result<Vec<WorkspaceRecord>, String> {
     let workspaces_root = root.join("workspaces");
     let mut records = Vec::new();
     if !workspaces_root.exists() {
@@ -413,7 +413,7 @@ fn find_workspace(state: &AppState, id: &str) -> Result<Option<WorkspaceRecord>,
         .find(|record| record.file.id == id))
 }
 
-fn workspace_dir(state: &AppState, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn workspace_dir(state: &AppState, id: &str) -> Result<PathBuf, String> {
     find_workspace(state, id)?
         .map(|record| record.dir)
         .ok_or_else(|| format!("Workspace not found: {id}"))
@@ -1563,12 +1563,12 @@ fn write_history(ws_dir: &Path, history: &[HistoryEntry]) -> Result<(), String> 
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct WorkspaceFile {
-    id: String,
-    name: String,
-    created_at: String,
-    order: i64,
-    active_environment_id: Option<String>,
+pub(crate) struct WorkspaceFile {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) created_at: String,
+    pub(crate) order: i64,
+    pub(crate) active_environment_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1902,14 +1902,9 @@ fn lock_fs(state: &AppState) -> Result<MutexGuard<'_, ()>, String> {
         .map_err(|_| "Storage is busy; please retry".to_string())
 }
 
-fn schedule(state: &AppState, summary: impl Into<String>) {
-    let auto_commit = state.config().git.auto_commit;
-    crate::git::schedule_auto_commit(
-        state.root.clone(),
-        state.git.clone(),
-        auto_commit,
-        summary.into(),
-    );
+fn schedule(_state: &AppState, _summary: impl Into<String>) {
+    // Version history is manual: storage writes never create snapshots on
+    // their own. The user explicitly saves a snapshot from the version panel.
 }
 
 const README_CONTENT: &str = "\

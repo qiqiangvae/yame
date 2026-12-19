@@ -9,6 +9,7 @@ import { ResponsePanel } from './components/response/ResponsePanel';
 import { CommandPalette } from './components/palette/CommandPalette';
 import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
+import { VersionPanel } from './components/version/VersionPanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
 import { api } from './api';
@@ -243,6 +244,16 @@ export default function App() {
             );
           else if (flags.state === 'workspace-git')
             current.openWorkspaceSettings('git');
+          else if (flags.state === 'version') current.openVersionPanel('changes');
+          else if (flags.state === 'version-history') current.openVersionPanel('history');
+          else if (flags.state === 'version-sensitive') current.openVersionPanel('sensitive');
+          else if (flags.state === 'version-detail') {
+            current.openVersionPanel('history');
+            window.setTimeout(() => {
+              const snapshot = useApp.getState().versionSnapshots[0];
+              if (snapshot) void useApp.getState().openVersionSnapshot(snapshot);
+            }, 1600);
+          }
           else if (flags.state === 'palette') current.openPalette();
         }, 420);
       } catch {
@@ -347,6 +358,7 @@ export default function App() {
       <CommandPalette />
       <SystemSettings />
       <WorkspaceSettings />
+      <VersionPanel />
       <ToastStack />
       <ConfirmDialog />
     </div>

@@ -7,6 +7,16 @@ import type {
   GitCommit,
   GitCommitResult,
   GitStatus,
+  ChangeEntity,
+  CommitOutcome,
+  PushOutcome,
+  RemoteStatus,
+  RestoreOutcome,
+  SensitiveFinding,
+  SnapshotInfo,
+  UpdateOutcome,
+  UpdatePreview,
+  UpdateResolution,
   HistoryEntry,
   HistoryInput,
   HttpResponse,
@@ -62,4 +72,25 @@ export const api = {
   gitStatus: () => invoke<GitStatus>('git_status'),
   gitLog: (limit = 30) => invoke<GitCommit[]>('git_log', { limit }),
   gitCommit: (message: string) => invoke<GitCommitResult>('git_commit', { message }),
+
+  versionChanges: (workspaceId: string) =>
+    invoke<ChangeEntity[]>('version_changes', { workspaceId }),
+  versionSensitive: (workspaceId: string) =>
+    invoke<SensitiveFinding[]>('version_sensitive', { workspaceId }),
+  versionCommit: (workspaceId: string, message: string, force: boolean) =>
+    invoke<CommitOutcome>('version_commit', { workspaceId, message, force }),
+  versionSnapshots: (workspaceId: string, limit = 30) =>
+    invoke<SnapshotInfo[]>('version_snapshots', { workspaceId, limit }),
+  versionSnapshotDetail: (workspaceId: string, hash: string) =>
+    invoke<ChangeEntity[]>('version_snapshot_detail', { workspaceId, hash }),
+  versionRestore: (workspaceId: string, hash: string) =>
+    invoke<RestoreOutcome>('version_restore', { workspaceId, hash }),
+  versionRemoteStatus: () => invoke<RemoteStatus>('version_remote_status'),
+  versionSetRemote: (url: string) =>
+    invoke<RemoteStatus>('version_set_remote', { url }),
+  versionUpdatePreview: (workspaceId: string) =>
+    invoke<UpdatePreview>('version_update_preview', { workspaceId }),
+  versionApplyUpdate: (workspaceId: string, resolutions: UpdateResolution[]) =>
+    invoke<UpdateOutcome>('version_apply_update', { workspaceId, resolutions }),
+  versionPush: (force: boolean) => invoke<PushOutcome>('version_push', { force }),
 };

@@ -973,38 +973,8 @@ function changeTone(status: string): string {
 
 function VersionControlSection() {
   const t = useT();
-  const root = useApp((state) => state.root);
-  const gitStatus = useApp((state) => state.gitStatus);
-  const gitLog = useApp((state) => state.gitLog);
-  const gitAvailable = useApp((state) => state.gitAvailable);
-  const autoCommit = useApp((state) => state.config.git.autoCommit);
-  const patchConfig = useApp((state) => state.patchConfig);
-  const refreshGit = useApp((state) => state.refreshGit);
-  const commitGit = useApp((state) => state.commitGit);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const available = gitStatus?.available ?? gitAvailable;
-  const initialized = Boolean(gitStatus?.initialized);
-  const changes = gitStatus?.changes ?? [];
-  const clean = gitStatus?.clean ?? true;
-  const lastCommit = gitStatus?.lastCommit;
-  const commits = gitLog.slice(0, 8);
-
-  const onRefresh = async () => {
-    setBusy(true);
-    await refreshGit();
-    setBusy(false);
-  };
-
-  const onCommit = async () => {
-    const trimmed = message.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    await commitGit(trimmed);
-    setBusy(false);
-    setMessage('');
-  };
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
+  const closeWorkspaceSettings = useApp((state) => state.closeWorkspaceSettings);
 
   return (
     <div className="project-section-view">
@@ -1013,162 +983,33 @@ function VersionControlSection() {
           <h2>{t('wsettings.vc.title')}</h2>
           <p className="project-desc">{t('wsettings.vc.desc')}</p>
         </div>
-        <div className="project-inline-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => void onRefresh()}>
-            <RefreshCw size={12} className={busy ? 'project-spin' : undefined} />
-            {t('common.refresh')}
-          </button>
+      </div>
+
+      <div className="project-card">
+        <div className="project-card-head">
+          <span>{t('version.title')}</span>
+        </div>
+        <div className="project-row">
+          <div className="project-row-text">
+            <b>{t('version.title')}</b>
+            <span>{t('version.saveNote')}</span>
+          </div>
           <button
             type="button"
-            className="btn btn-ghost"
-            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
+            className="btn btn-primary"
+            onClick={() => {
+              closeWorkspaceSettings();
+              openVersionPanel('changes');
+            }}
           >
-            <FolderOpen size={12} />
-            {t('wsettings.vc.openFolder')}
+            {t('version.title')}
           </button>
         </div>
-      </div>
-
-      {!available ? (
-        <div className="project-notice">
-          <Info size={14} />
-          <div>
-            <b>{t('wsettings.vc.gitUnavailable')}</b>
-            <span>{t('wsettings.vc.installGit')}</span>
-          </div>
-        </div>
-      ) : !initialized ? (
-        <div className="project-notice">
-          <GitBranch size={14} />
-          <div>
-            <b>{t('wsettings.vc.noRepo')}</b>
-            <span>{t('wsettings.vc.noRepoDesc')}</span>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="project-vc-overview">
-        <span className="project-branch-pill">
-          <GitBranch size={12} />
-          {gitStatus?.branch ?? '—'}
-        </span>
-        <span className={`project-status-chip ${clean ? 'clean' : 'dirty'}`}>
-          <i />
-          {gitStatus
-            ? clean
-              ? t('wsettings.vc.clean')
-              : t('common.changes', { count: changes.length })
-            : t('wsettings.vc.checking')}
-        </span>
-        {gitStatus && (gitStatus.ahead > 0 || gitStatus.behind > 0) ? (
-          <span className="project-status-chip neutral">
-            {gitStatus.ahead > 0 ? `↑ ${gitStatus.ahead}` : ''}
-            {gitStatus.ahead > 0 && gitStatus.behind > 0 ? ' ' : ''}
-            {gitStatus.behind > 0 ? `↓ ${gitStatus.behind}` : ''}
-          </span>
-        ) : null}
-        {lastCommit ? (
-          <span className="project-last-commit" title={lastCommit.subject}>
-            <Check size={11} />
-            {shortHash(lastCommit.hash)} · {relativeTime(lastCommit.date)}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="project-row">
-        <div className="project-row-text">
-          <b>{t('wsettings.vc.autoCommit')}</b>
-          <span>{t('wsettings.vc.autoCommitDesc')}</span>
-        </div>
-        <Switch
-          checked={autoCommit}
-          onChange={(value) => patchConfig({ git: { autoCommit: value } })}
-          label={t('wsettings.vc.autoCommitLabel')}
-        />
-      </div>
-
-      <div className="project-card">
-        <div className="project-card-head">
-          <span>{t('wsettings.vc.changesTitle')}</span>
-          <span className="project-card-count">{changes.length}</span>
-        </div>
-        {changes.length ? (
-          changes.map((change) => (
-            <div className="project-change" key={`${change.path}-${change.status}-${change.staged}`}>
-              <span className={`project-change-badge ${changeTone(change.status)}`}>
-                {change.status.trim() || 'M'}
-              </span>
-              <span className="project-change-path" title={change.path}>
-                {change.path}
-              </span>
-              {change.staged ? (
-                <span className="project-change-staged">{t('wsettings.vc.staged')}</span>
-              ) : null}
-            </div>
-          ))
-        ) : (
-          <div className="project-empty-row">
-            <Check size={12} />
-            {t('wsettings.vc.cleanTree')}
-          </div>
-        )}
-      </div>
-
-      <form
-        className="project-commit-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void onCommit();
-        }}
-      >
-        <input
-          className="project-input"
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder={t('wsettings.vc.commitPlaceholder')}
-          aria-label={t('wsettings.vc.commitAria')}
-          disabled={!available || !initialized}
-          spellCheck={false}
-          autoComplete="off"
-        />
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={!available || !initialized || !message.trim() || busy}
-        >
-          {t('wsettings.vc.commitButton')}
-        </button>
-      </form>
-
-      <div className="project-card">
-        <div className="project-card-head">
-          <span>{t('wsettings.vc.recent')}</span>
-          <span className="project-card-count">{commits.length}</span>
-        </div>
-        {commits.length ? (
-          commits.map((commit) => (
-            <div className="project-commit-row" key={commit.hash}>
-              <div className="project-commit-subject" title={commit.subject}>
-                {commit.subject}
-              </div>
-              <div className="project-commit-meta">
-                <code>{shortHash(commit.hash)}</code>
-                <span>{commit.author}</span>
-                <span>{relativeTime(commit.date)}</span>
-              </div>
-            </div>
-          ))
-        ) : (
-          <div className="project-empty-row">
-            <GitCommitHorizontal size={12} />
-            {t('wsettings.vc.noCommits')}
-          </div>
-        )}
       </div>
 
       <div className="project-callout">
         <Lock size={12} />
-        {t('wsettings.vc.secretsIgnored')} <code>.gitignore</code>.
+        {t('version.sensitiveCallout')}
       </div>
     </div>
   );

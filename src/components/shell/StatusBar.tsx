@@ -1,33 +1,14 @@
 import { useMemo } from 'react';
-import { GitBranch } from 'lucide-react';
+import { History } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
 import { formatDuration, statusClass } from '../../lib/format';
-import type { GitStatus, HttpResponse } from '../../types';
+import type { HttpResponse } from '../../types';
 import { t, useT } from '../../i18n';
 
 function compactRoot(root: string): string {
   if (!root) return '~/.yame';
   return root.replace(/^\/(?:Users|home)\/[^/]+/, '~');
-}
-
-function gitStateLabel(status: GitStatus): string {
-  if (!status.available) return t('status.gitUnavailable');
-  if (!status.initialized) return t('status.notInitialized');
-  if (status.clean) return t('status.clean');
-  return t('common.changes', { count: status.changes.length });
-}
-
-function gitDescription(status: GitStatus): string {
-  if (!status.available) return t('status.descUnavailable');
-  if (!status.initialized) return t('status.descNotInit');
-  const parts = [
-    t('settings.branch') + ' ' + (status.branch || t('status.detached')),
-    status.clean ? t('status.clean') : gitStateLabel(status),
-  ];
-  if (status.ahead > 0) parts.push(t('status.ahead', { count: status.ahead }));
-  if (status.behind > 0) parts.push(t('status.behind', { count: status.behind }));
-  return `${parts.join(', ')}. ${t('status.openVcs')}`;
 }
 
 function responseLabelOf(response: HttpResponse | undefined): string | null {
@@ -44,13 +25,14 @@ function responseLabelOf(response: HttpResponse | undefined): string | null {
 export function StatusBar() {
   const t = useT();
   const root = useApp((state) => state.root);
-  const gitStatus = useApp((state) => state.gitStatus);
+  const versionChanges = useApp((state) => state.versionChanges);
+  const versionRemote = useApp((state) => state.versionRemote);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
   const cursor = useApp((state) => state.cursor);
   const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
   const responses = useApp((state) => state.responses);
   const sending = useApp((state) => state.sending);
-  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const request = useMemo(
     () => (data && activeTabId ? findRequest(data.tree, activeTabId) : null),
@@ -72,6 +54,10 @@ export function StatusBar() {
       : request?.url) ||
     undefined;
   const showStatusInfo = Boolean(request || cursor);
+  const changeCount = versionChanges.reduce(
+    (total, entity) => total + 1 + entity.cascade.length,
+    0,
+  );
 
   return (
     <footer className="statusbar" aria-label={t('status.aria')}>
@@ -83,31 +69,27 @@ export function StatusBar() {
         <span className="status-item status-path" title={root || '~/.yame'}>
           {compactRoot(root)}
         </span>
-        {data && gitStatus ? (
+        {data ? (
           <>
             <span className="status-sep" aria-hidden="true" />
             <button
               type="button"
               className="status-git"
-              onClick={() => openWorkspaceSettings('git')}
-              title={t('status.openVcs')}
-              aria-label={gitDescription(gitStatus)}
+              onClick={() => openVersionPanel('changes')}
+              title={t('version.title')}
+              aria-label={t('version.title')}
             >
-              <GitBranch size={11} aria-hidden="true" />
-              {gitStatus.available && gitStatus.initialized ? (
-                <>
-                  <span className="status-branch">{gitStatus.branch || 'HEAD'}</span>
-                  <span className="status-muted">· {gitStateLabel(gitStatus)}</span>
-                  {gitStatus.ahead > 0 ? (
-                    <span className="status-ahead">↑{gitStatus.ahead}</span>
-                  ) : null}
-                  {gitStatus.behind > 0 ? (
-                    <span className="status-ahead">↓{gitStatus.behind}</span>
-                  ) : null}
-                </>
-              ) : (
-                <span className="status-muted">{gitStateLabel(gitStatus)}</span>
-              )}
+              <History size={11} aria-hidden="true" />
+              <span className="status-branch">{t('version.title')}</span>
+              <span className="status-muted">
+                ·{' '}
+                {changeCount
+                  ? t('version.statusChanges', { count: changeCount })
+                  : t('version.statusClean')}
+              </span>
+              {versionRemote?.behind ? (
+                <span className="status-ahead">↓{versionRemote.behind}</span>
+              ) : null}
             </button>
           </>
         ) : null}

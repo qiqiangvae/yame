@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// Entries that must always be present in the repository `.gitignore`.
-const GITIGNORE_ENTRIES: [&str; 3] = ["**/.secrets.yaml", "*.tmp", ".DS_Store"];
+const GITIGNORE_ENTRIES: [&str; 5] = ["**/.secrets.yaml", "**/history.yaml", "/config.yaml", "*.tmp", ".DS_Store"];
 
 const INITIAL_COMMIT_MESSAGE: &str = "chore: initialize Yame workspace";
 const DEFAULT_COMMIT_MESSAGE: &str = "chore: update workspace";
@@ -166,10 +166,6 @@ fn effective_config(root: &Path, key: &str) -> Result<Option<String>, String> {
 /// Create the initial commit when the repository has no history yet and
 /// auto-commit is enabled. Failures are logged but never block startup.
 fn maybe_initial_commit(state: &AppState) {
-    if !state.config().git.auto_commit {
-        return;
-    }
-
     match repo_has_commits(&state.root) {
         Ok(true) => return,
         Ok(false) => {}
