@@ -44,6 +44,22 @@ The app reads and writes `~/.yame`. Override for testing:
 YAME_HOME=/tmp/yame-dev npm run tauri:dev
 ```
 
+### CLI
+
+`yame-cli` reads and writes the same `~/.yame` tree for scripts and agents:
+requests, environments, import, Git and update checks. The app watches the data
+directory and reloads after CLI writes, unless a request still has unsaved edits.
+
+```bash
+npm run cli:install          # build and copy to ~/.local/bin/yame-cli
+yame-cli --help
+yame-cli ls
+yame-cli run "Collection/Request"
+```
+
+The agent skill lives in `skills/yame-cli`; the design is in
+[docs/14-cli.md](docs/14-cli.md).
+
 ### Browser preview (design QA)
 
 The React UI can run in a normal browser with an in-memory IPC mock and the
@@ -83,9 +99,10 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ## Verification
 
 - `npm run build` — TypeScript + Vite production build.
-- `cd src-tauri && cargo test --lib` — 62 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
+- `cargo test --manifest-path src-tauri/Cargo.toml` — Rust tests for storage, hooks, HTTP, Git, version, file watching and CLI arguments.
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
 - `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
+- `npm run test:cli` — builds `yame-cli` and drives a temp `YAME_HOME` plus a local HTTP server through tree, request, environment, run, history, move and delete.
 - `cargo check` — clean, no warnings.
 - The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
   Playground workspace, initialized Git, made an initial commit, and sent a real
@@ -141,6 +158,7 @@ repository and can auto-commit changes.
 - [Public API e2e regression](docs/11-e2e-regression.md)
 - [Hooks](docs/12-hooks.md)
 - [API import](docs/13-import.md)
+- [CLI](docs/14-cli.md)
 
 ## Local QA API
 

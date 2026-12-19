@@ -30,10 +30,28 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::MutexGuard;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
 const MAX_HISTORY: usize = 150;
 const DEFAULT_BASE_URL: &str = "http://localhost:8080";
+
+/// Millisecond timestamp of the last write made by this process. The file
+/// watcher uses it to ignore the app's own autosaves; CLI writes do not touch
+/// this value because they run in another process.
+static LAST_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn last_write_ms() -> u64 {
+    LAST_WRITE_MS.load(Ordering::Relaxed)
+}
+
+fn mark_write() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    LAST_WRITE_MS.store(now, Ordering::Relaxed);
+}
 
 /* ------------------------------------------------------------------ */
 /* lifecycle                                                           */
@@ -2364,6 +2382,7 @@ fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to save {}: {e}", path.display()));
     }
+    mark_write();
     Ok(())
 }
 

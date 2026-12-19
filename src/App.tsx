@@ -311,6 +311,27 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        unlisten = await listen('yame://data-changed', () => {
+          const state = useApp.getState();
+          // Do not replace the tree while a request still has unsaved edits.
+          const pending =
+            Object.values(state.dirty).some(Boolean) ||
+            Object.values(state.saving).some(Boolean);
+          if (!pending) void state.reloadWorkspace();
+        });
+      } catch (error) {
+        console.warn('[yame] data change listener unavailable', error);
+      }
+    })();
+    return () => unlisten?.();
+  }, []);
+
   if (!ready) {
     return (
       <div className="app-loading">
