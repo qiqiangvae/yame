@@ -34,17 +34,24 @@ function PaneSplitter() {
     if (!panes) return;
     const rect = panes.getBoundingClientRect();
     setDragging(true);
+    // Update the CSS variable directly while dragging so the whole shell is
+    // not re-rendered on every pointer move; persist once on release.
+    let latest = split;
     const onMove = (moveEvent: PointerEvent) => {
       const fraction = (moveEvent.clientY - rect.top) / rect.height;
-      patchConfig({ ui: { split: Math.min(0.7, Math.max(0.3, Number(fraction.toFixed(3)))) } });
+      latest = Math.min(0.7, Math.max(0.3, Number(fraction.toFixed(3))));
+      panes.style.setProperty('--split', String(latest));
     };
     const onUp = () => {
       setDragging(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (latest !== split) patchConfig({ ui: { split: latest } });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -65,8 +72,17 @@ export default function App() {
   const ready = useApp((state) => state.ready);
   const bootError = useApp((state) => state.bootError);
   const boot = useApp((state) => state.boot);
-  const data = useApp((state) => state.data);
-  const config = useApp((state) => state.config);
+  // App is the shell: keep its subscriptions narrow so per-keystroke edits and
+  // splitter drags do not re-render every panel.
+  const hasData = useApp((state) => Boolean(state.data));
+  const background = useApp((state) => state.config.theme.background);
+  const backgroundImage = useApp((state) => state.config.theme.backgroundImage);
+  const backgroundScrim = useApp((state) => state.config.theme.backgroundScrim);
+  const backgroundBlur = useApp((state) => state.config.theme.backgroundBlur);
+  const themeMode = useApp((state) => state.config.theme.mode);
+  const sidebarWidth = useApp((state) => state.config.ui.sidebarWidth);
+  const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
+  const split = useApp((state) => state.config.ui.split);
   const booted = useRef(false);
 
   useEffect(() => {
@@ -75,7 +91,6 @@ export default function App() {
     void boot();
   }, [boot]);
 
-  const themeMode = config.theme.mode;
   useEffect(() => {
     if (themeMode !== 'system') return;
     return watchSystemTheme(() => applyTheme(useApp.getState().config.theme));
@@ -329,29 +344,29 @@ export default function App() {
     );
   }
 
-  const gridStyle = { '--sidebar-width': `${config.ui.sidebarWidth}px` } as CSSProperties;
-  const panesStyle = { '--split': config.ui.split } as CSSProperties;
+  const gridStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
+  const panesStyle = { '--split': split } as CSSProperties;
 
   return (
     <div className="app">
-      {config.theme.background === 'ambient' ? (
+      {background === 'ambient' ? (
         <Ambient />
-      ) : config.theme.background === 'image' ? (
+      ) : background === 'image' ? (
         <CustomBackground
-          rel={config.theme.backgroundImage}
-          scrim={config.theme.backgroundScrim}
-          blur={config.theme.backgroundBlur}
+          rel={backgroundImage}
+          scrim={backgroundScrim}
+          blur={backgroundBlur}
         />
       ) : null}
       <div
-        className={`app-grid ${config.ui.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+        className={`app-grid ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
         style={gridStyle}
       >
         <WorkspaceRail />
         <Sidebar />
         <main className="workspace-main">
           <TabBar />
-          {data ? (
+          {hasData ? (
             <div className="panes" style={panesStyle}>
               <div className="pane-request">
                 <RequestPanel />

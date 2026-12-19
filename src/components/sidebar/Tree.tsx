@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -24,7 +25,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { countRequests, findNode, isDescendant } from '../../lib/tree';
+import { findNode, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
@@ -80,6 +81,26 @@ function collectSearchHits(tree: TreeNode[], needle: string): SearchHit[] {
   };
   visit(tree, [], false);
   return hits;
+}
+
+/** Request totals per container, computed once per tree instead of per row. */
+function collectRequestCounts(tree: TreeNode[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const visit = (nodes: TreeNode[]): number => {
+    let total = 0;
+    for (const node of nodes) {
+      if (node.type === 'request') {
+        total += 1;
+        continue;
+      }
+      const children = visit(node.children);
+      counts.set(node.id, children);
+      total += children;
+    }
+    return total;
+  };
+  visit(tree);
+  return counts;
 }
 
 function InlineNameInput({
@@ -139,9 +160,280 @@ function InlineNameInput({
   );
 }
 
+interface TreeCallbacks {
+  openRequest: (id: string) => void;
+  toggleNode: (id: string, open: boolean) => void;
+  startRename: (node: TreeNode) => void;
+  commitRename: (id: string, name: string) => void;
+  cancelRename: () => void;
+  openRowMenu: (event: MouseEvent<HTMLElement>, node: TreeNode) => void;
+  openMoreMenu: (event: MouseEvent<HTMLButtonElement>, node: TreeNode) => void;
+  rowKeyDown: (
+    event: KeyboardEvent<HTMLDivElement>,
+    node: TreeNode,
+    open?: boolean,
+  ) => void;
+  dragStart: (event: DragEvent<HTMLDivElement>, node: TreeNode) => void;
+  dragEnd: () => void;
+  dragOver: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
+  dragLeave: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
+  drop: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
+  containerClick: (
+    event: MouseEvent<HTMLDivElement>,
+    node: ContainerNode,
+    open: boolean,
+  ) => void;
+  containerNameDoubleClick: (
+    event: MouseEvent<HTMLSpanElement>,
+    node: ContainerNode,
+  ) => void;
+  canDropOn: (target: TreeNode) => boolean;
+}
+
+interface TreeContextValue {
+  callbacks: TreeCallbacks;
+  activeTabId: string | null;
+  editing: EditingState | null;
+  dragNodeId: string | null;
+  dropTargetId: string | null;
+  collapsed: Set<string>;
+  counts: Map<string, number>;
+}
+
+function MoreButton({
+  node,
+  onMore,
+}: {
+  node: TreeNode;
+  onMore: TreeCallbacks['openMoreMenu'];
+}) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className="tree-more"
+      aria-label={t('tree.actionsFor', { name: node.name })}
+      title={t('tree.moreActions')}
+      draggable={false}
+      onClick={(event) => onMore(event, node)}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <MoreHorizontal size={13} />
+    </button>
+  );
+}
+
+interface ContainerRowProps {
+  node: ContainerNode;
+  depth: number;
+  colorIndex: number;
+  ctx: TreeContextValue;
+}
+
+const ContainerRow = memo(function ContainerRow({
+  node,
+  depth,
+  colorIndex,
+  ctx,
+}: ContainerRowProps) {
+  const t = useT();
+  const open = !ctx.collapsed.has(node.id);
+  const isEditing = ctx.editing?.id === node.id;
+  const isDropTarget = ctx.dropTargetId === node.id && ctx.callbacks.canDropOn(node);
+  return (
+    <Fragment>
+      <div
+        className={`tree-row ${node.type} ${
+          ctx.dragNodeId === node.id ? 'is-dragging' : ''
+        } ${isDropTarget ? 'is-drop-target' : ''}`}
+        style={{ '--depth': depth } as CSSProperties}
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-expanded={open}
+        tabIndex={0}
+        data-tree-row
+        data-node-id={node.id}
+        title={node.name}
+        draggable={node.type === 'folder' && !isEditing}
+        onClick={(event) => ctx.callbacks.containerClick(event, node, open)}
+        onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
+        onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node, open)}
+        onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
+        onDragEnd={ctx.callbacks.dragEnd}
+        onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
+        onDragLeave={(event) => ctx.callbacks.dragLeave(event, node)}
+        onDrop={(event) => ctx.callbacks.drop(event, node)}
+      >
+        <span className="tree-chevron" aria-hidden="true">
+          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        </span>
+        {node.type === 'collection' ? (
+          <Layers
+            size={14}
+            className={`tree-node-icon tree-collection-icon c${colorIndex % 5}`}
+            aria-hidden="true"
+          />
+        ) : (
+          <Folder size={14} className="tree-node-icon tree-folder-icon" aria-hidden="true" />
+        )}
+        {isEditing ? (
+          <InlineNameInput
+            initial={ctx.editing?.draft ?? node.name}
+            onCommit={(name) => ctx.callbacks.commitRename(node.id, name)}
+            onCancel={ctx.callbacks.cancelRename}
+          />
+        ) : (
+          <span
+            className="tree-name"
+            onDoubleClick={(event) => ctx.callbacks.containerNameDoubleClick(event, node)}
+          >
+            {node.name}
+          </span>
+        )}
+        <span className="tree-meta">{ctx.counts.get(node.id) ?? 0}</span>
+        <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
+      </div>
+      {open ? (
+        node.children.length ? (
+          <div className="tree-children" role="group">
+            {node.children.map((child) =>
+              child.type === 'request' ? (
+                <RequestRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
+              ) : (
+                <ContainerRow
+                  key={child.id}
+                  node={child}
+                  depth={depth + 1}
+                  colorIndex={0}
+                  ctx={ctx}
+                />
+              ),
+            )}
+          </div>
+        ) : (
+          <div
+            className="tree-hint"
+            style={{ '--depth': depth + 1 } as CSSProperties}
+          >
+            {t('tree.noRequests')}
+          </div>
+        )
+      ) : null}
+    </Fragment>
+  );
+});
+
+interface RequestRowProps {
+  node: RequestNode;
+  depth: number;
+  ctx: TreeContextValue;
+}
+
+const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProps) {
+  const active = node.id === ctx.activeTabId;
+  const isEditing = ctx.editing?.id === node.id;
+  return (
+    <div
+      className={`tree-row request ${active ? 'is-active' : ''} ${
+        ctx.dragNodeId === node.id ? 'is-dragging' : ''
+      }`}
+      style={{ '--depth': depth } as CSSProperties}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={active}
+      tabIndex={0}
+      data-tree-row
+      data-node-id={node.id}
+      title={node.name}
+      draggable={!isEditing}
+      onClick={() => {
+        if (!isEditing) ctx.callbacks.openRequest(node.id);
+      }}
+      onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
+      onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
+      onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
+      onDragEnd={ctx.callbacks.dragEnd}
+    >
+      <MethodBadge method={node.method} size="xs" className="tree-method" />
+      {isEditing ? (
+        <InlineNameInput
+          initial={ctx.editing?.draft ?? node.name}
+          onCommit={(name) => ctx.callbacks.commitRename(node.id, name)}
+          onCancel={ctx.callbacks.cancelRename}
+        />
+      ) : (
+        <span
+          className="tree-name"
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            ctx.callbacks.startRename(node);
+          }}
+        >
+          {node.name}
+        </span>
+      )}
+      <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
+    </div>
+  );
+});
+
+interface SearchRowProps {
+  hit: SearchHit;
+  ctx: TreeContextValue;
+}
+
+const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
+  const { request, path } = hit;
+  const active = request.id === ctx.activeTabId;
+  const isEditing = ctx.editing?.id === request.id;
+  return (
+    <div
+      className={`tree-row request search-row ${active ? 'is-active' : ''}`}
+      style={{ '--depth': 0 } as CSSProperties}
+      role="treeitem"
+      aria-level={1}
+      aria-selected={active}
+      tabIndex={0}
+      data-tree-row
+      data-node-id={request.id}
+      title={path.length ? `${request.name} — ${path.join(' / ')}` : request.name}
+      onClick={() => {
+        if (!isEditing) ctx.callbacks.openRequest(request.id);
+      }}
+      onContextMenu={(event) => ctx.callbacks.openRowMenu(event, request)}
+      onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, request)}
+    >
+      <MethodBadge method={request.method} size="xs" className="tree-method" />
+      <span className="tree-search-main">
+        {isEditing ? (
+          <InlineNameInput
+            initial={ctx.editing?.draft ?? request.name}
+            onCommit={(name) => ctx.callbacks.commitRename(request.id, name)}
+            onCancel={ctx.callbacks.cancelRename}
+          />
+        ) : (
+          <span
+            className="tree-name"
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              ctx.callbacks.startRename(request);
+            }}
+          >
+            {request.name}
+          </span>
+        )}
+        {path.length ? <span className="tree-path">{path.join(' / ')}</span> : null}
+      </span>
+      <MoreButton node={request} onMore={ctx.callbacks.openMoreMenu} />
+    </div>
+  );
+});
+
 export function Tree({ active = true }: { active?: boolean }) {
   const t = useT();
-  const data = useApp((state) => state.data);
+  const tree = useApp((state) => state.data?.tree);
+  const workspaceId = useApp((state) => state.data?.workspace.id ?? '');
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
   const activeTabId = useApp((state) => state.activeTabId);
@@ -155,8 +447,6 @@ export function Tree({ active = true }: { active?: boolean }) {
   const setDragNode = useApp((state) => state.setDragNode);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
 
-  const workspaceId = data?.workspace.id ?? '';
-  const tree = data?.tree;
   const hasTree = Boolean(tree);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -169,6 +459,15 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
+
+  // Event handlers read live state through refs so their identities stay
+  // stable; that is what lets memoized rows skip work on every keystroke.
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const dragNodeRef = useRef(dragNodeId);
+  dragNodeRef.current = dragNodeId;
+  const treeRef = useRef(tree);
+  treeRef.current = tree;
 
   const collapsed = collapsedByWorkspace[workspaceId] ?? EMPTY_COLLAPSED;
 
@@ -185,6 +484,23 @@ export function Tree({ active = true }: { active?: boolean }) {
       ),
     [tree],
   );
+
+  const countsRef = useRef<Map<string, number>>(new Map());
+  const counts = useMemo(() => {
+    const next = collectRequestCounts(tree ?? []);
+    const previous = countsRef.current;
+    let unchanged = previous.size === next.size;
+    if (unchanged) {
+      for (const [id, count] of next) {
+        if (previous.get(id) !== count) {
+          unchanged = false;
+          break;
+        }
+      }
+    }
+    if (!unchanged) countsRef.current = next;
+    return countsRef.current;
+  }, [tree]);
 
   const setNodeOpen = useCallback(
     (id: string, open: boolean) => {
@@ -245,62 +561,92 @@ export function Tree({ active = true }: { active?: boolean }) {
     return () => window.cancelAnimationFrame(frame);
   }, [activeTabId, workspaceId, searchMode, collapsedByWorkspace, hasTree]);
 
-  const beginCreate = async (
-    parentId: string | null,
-    type: 'collection' | 'folder' | 'request',
-  ) => {
-    const node = await createNode(parentId, type);
-    if (!node) return;
-    if (parentId) setNodeOpen(parentId, true);
-    setEditing({ id: node.id, draft: node.name });
-  };
-
-  // The sidebar `+` sits next to the tabs; it asks the tree to start a new
-  // collection here, where the inline editing state lives.
-  const newCollectionSignal = useApp((state) => state.newCollectionSignal);
-  const seenCollectionSignal = useRef(newCollectionSignal);
-  useEffect(() => {
-    if (newCollectionSignal === seenCollectionSignal.current) return;
-    seenCollectionSignal.current = newCollectionSignal;
-    void beginCreate(null, 'collection');
-  }, [newCollectionSignal]);
-
-  const startRename = (node: TreeNode) => {
+  const startRename = useCallback((node: TreeNode) => {
     setMenu(null);
     setEditing({ id: node.id, draft: node.name });
-  };
+  }, []);
 
-  const commitRename = (id: string, name: string) => {
-    setEditing(null);
-    void renameNode(id, name);
-  };
+  const commitRename = useCallback(
+    (id: string, name: string) => {
+      setEditing(null);
+      void renameNode(id, name);
+    },
+    [renameNode],
+  );
 
-  const removeNode = async (node: TreeNode) => {
-    const isRequest = node.type === 'request';
-    const ok = await askConfirm({
-      title: isRequest
-        ? t('tree.deleteRequestTitle', { name: node.name })
-        : t('tree.deleteNodeTitle', {
-            name: node.name,
-            type: node.type === 'folder' ? t('common.folder') : t('common.collection'),
-          }),
-      message: isRequest ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
-      confirmLabel: t('common.delete'),
-      danger: true,
-    });
-    if (!ok) return;
-    if (editing?.id === node.id) setEditing(null);
-    await deleteNode(node.id);
-  };
+  const cancelRename = useCallback(() => setEditing(null), []);
 
-  const buildMenu = (node: TreeNode): ContextMenuItem[] => {
-    if (node.type === 'request') {
+  const beginCreate = useCallback(
+    async (parentId: string | null, type: 'collection' | 'folder' | 'request') => {
+      const node = await createNode(parentId, type);
+      if (!node) return;
+      if (parentId) setNodeOpen(parentId, true);
+      setEditing({ id: node.id, draft: node.name });
+    },
+    [createNode, setNodeOpen],
+  );
+
+  const removeNode = useCallback(
+    async (node: TreeNode) => {
+      const isRequest = node.type === 'request';
+      const ok = await askConfirm({
+        title: isRequest
+          ? t('tree.deleteRequestTitle', { name: node.name })
+          : t('tree.deleteNodeTitle', {
+              name: node.name,
+              type: node.type === 'folder' ? t('common.folder') : t('common.collection'),
+            }),
+        message: isRequest ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
+        confirmLabel: t('common.delete'),
+        danger: true,
+      });
+      if (!ok) return;
+      setEditing((current) => (current?.id === node.id ? null : current));
+      await deleteNode(node.id);
+    },
+    [askConfirm, deleteNode, t],
+  );
+
+  const buildMenu = useCallback(
+    (node: TreeNode): ContextMenuItem[] => {
+      if (node.type === 'request') {
+        return [
+          {
+            id: 'rename',
+            label: t('tree.rename'),
+            icon: <Pencil size={14} />,
+            hint: 'F2',
+            onSelect: () => startRename(node),
+          },
+          {
+            id: 'delete',
+            label: t('tree.delete'),
+            icon: <Trash2 size={14} />,
+            danger: true,
+            separator: true,
+            onSelect: () => void removeNode(node),
+          },
+        ];
+      }
       return [
+        {
+          id: 'new-request',
+          label: t('tree.newRequest'),
+          icon: <FilePlus2 size={14} />,
+          onSelect: () => void beginCreate(node.id, 'request'),
+        },
+        {
+          id: 'new-folder',
+          label: t('tree.newFolder'),
+          icon: <FolderPlus size={14} />,
+          onSelect: () => void beginCreate(node.id, 'folder'),
+        },
         {
           id: 'rename',
           label: t('tree.rename'),
           icon: <Pencil size={14} />,
           hint: 'F2',
+          separator: true,
           onSelect: () => startRename(node),
         },
         {
@@ -308,60 +654,37 @@ export function Tree({ active = true }: { active?: boolean }) {
           label: t('tree.delete'),
           icon: <Trash2 size={14} />,
           danger: true,
-          separator: true,
           onSelect: () => void removeNode(node),
         },
       ];
-    }
-    return [
-      {
-        id: 'new-request',
-        label: t('tree.newRequest'),
-        icon: <FilePlus2 size={14} />,
-        onSelect: () => void beginCreate(node.id, 'request'),
-      },
-      {
-        id: 'new-folder',
-        label: t('tree.newFolder'),
-        icon: <FolderPlus size={14} />,
-        onSelect: () => void beginCreate(node.id, 'folder'),
-      },
-      {
-        id: 'rename',
-        label: t('tree.rename'),
-        icon: <Pencil size={14} />,
-        hint: 'F2',
-        separator: true,
-        onSelect: () => startRename(node),
-      },
-      {
-        id: 'delete',
-        label: t('tree.delete'),
-        icon: <Trash2 size={14} />,
-        danger: true,
-        onSelect: () => void removeNode(node),
-      },
-    ];
-  };
+    },
+    [beginCreate, removeNode, startRename, t],
+  );
 
-  const openRowMenu = (event: MouseEvent<HTMLElement>, node: TreeNode) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setMenu({ x: event.clientX, y: event.clientY, items: buildMenu(node) });
-  };
+  const openRowMenu = useCallback(
+    (event: MouseEvent<HTMLElement>, node: TreeNode) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu({ x: event.clientX, y: event.clientY, items: buildMenu(node) });
+    },
+    [buildMenu],
+  );
 
-  const openMoreMenu = (event: MouseEvent<HTMLButtonElement>, node: TreeNode) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu({
-      x: rect.right - 4,
-      y: rect.bottom + 4,
-      items: buildMenu(node),
-    });
-  };
+  const openMoreMenu = useCallback(
+    (event: MouseEvent<HTMLButtonElement>, node: TreeNode) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      setMenu({
+        x: rect.right - 4,
+        y: rect.bottom + 4,
+        items: buildMenu(node),
+      });
+    },
+    [buildMenu],
+  );
 
-  const focusRelativeRow = (current: HTMLElement, delta: number) => {
+  const focusRelativeRow = useCallback((current: HTMLElement, delta: number) => {
     const rows = Array.from(
       scrollRef.current?.querySelectorAll<HTMLElement>('[data-tree-row]') ?? [],
     );
@@ -369,331 +692,223 @@ export function Tree({ active = true }: { active?: boolean }) {
     if (index < 0) return;
     const next = rows[Math.max(0, Math.min(rows.length - 1, index + delta))];
     next?.focus();
-  };
+  }, []);
 
-  const handleRowKeyDown = (
-    event: KeyboardEvent<HTMLDivElement>,
-    node: TreeNode,
-    open = false,
-  ) => {
-    if (event.target !== event.currentTarget) return;
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        focusRelativeRow(event.currentTarget, 1);
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        focusRelativeRow(event.currentTarget, -1);
-        break;
-      case 'ArrowRight':
-        if (node.type !== 'request') {
+  const rowKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>, node: TreeNode, open = false) => {
+      if (event.target !== event.currentTarget) return;
+      switch (event.key) {
+        case 'ArrowDown':
           event.preventDefault();
-          setNodeOpen(node.id, true);
-        }
-        break;
-      case 'ArrowLeft':
-        if (node.type !== 'request') {
+          focusRelativeRow(event.currentTarget, 1);
+          break;
+        case 'ArrowUp':
           event.preventDefault();
-          setNodeOpen(node.id, false);
-        }
-        break;
-      case 'Enter':
-      case ' ':
-        event.preventDefault();
-        if (node.type === 'request') openRequest(node.id);
-        else setNodeOpen(node.id, !open);
-        break;
-      case 'F2':
-        event.preventDefault();
-        startRename(node);
-        break;
-      case 'ContextMenu':
-        event.preventDefault();
-        {
-          const rect = event.currentTarget.getBoundingClientRect();
-          setMenu({
-            x: rect.left + 24,
-            y: rect.bottom,
-            items: buildMenu(node),
-          });
-        }
-        break;
-      case 'F10':
-        if (event.shiftKey) {
+          focusRelativeRow(event.currentTarget, -1);
+          break;
+        case 'ArrowRight':
+          if (node.type !== 'request') {
+            event.preventDefault();
+            setNodeOpen(node.id, true);
+          }
+          break;
+        case 'ArrowLeft':
+          if (node.type !== 'request') {
+            event.preventDefault();
+            setNodeOpen(node.id, false);
+          }
+          break;
+        case 'Enter':
+        case ' ':
           event.preventDefault();
-          const rect = event.currentTarget.getBoundingClientRect();
-          setMenu({
-            x: rect.left + 24,
-            y: rect.bottom,
-            items: buildMenu(node),
-          });
-        }
-        break;
-      default:
-        break;
-    }
-  };
+          if (node.type === 'request') openRequest(node.id);
+          else setNodeOpen(node.id, !open);
+          break;
+        case 'F2':
+          event.preventDefault();
+          startRename(node);
+          break;
+        case 'ContextMenu':
+          event.preventDefault();
+          {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setMenu({
+              x: rect.left + 24,
+              y: rect.bottom,
+              items: buildMenu(node),
+            });
+          }
+          break;
+        case 'F10':
+          if (event.shiftKey) {
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            setMenu({
+              x: rect.left + 24,
+              y: rect.bottom,
+              items: buildMenu(node),
+            });
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    [buildMenu, focusRelativeRow, openRequest, setNodeOpen, startRename],
+  );
 
-  const canDropOn = (target: TreeNode): boolean => {
-    if (!dragNodeId || !tree || target.type === 'request') return false;
-    if (target.id === dragNodeId) return false;
-    const dragged = findNode(tree, dragNodeId);
+  const canDropOn = useCallback((target: TreeNode): boolean => {
+    const draggedId = dragNodeRef.current;
+    const currentTree = treeRef.current;
+    if (!draggedId || !currentTree || target.type === 'request') return false;
+    if (target.id === draggedId) return false;
+    const dragged = findNode(currentTree, draggedId);
     if (!dragged || dragged.type === 'collection') return false;
-    if (dragged.type === 'folder' && isDescendant(tree, dragged.id, target.id)) {
+    if (dragged.type === 'folder' && isDescendant(currentTree, dragged.id, target.id)) {
       return false;
     }
     return true;
-  };
+  }, []);
 
-  const handleDragStart = (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
-    if (node.type === 'collection' || editing?.id === node.id) {
-      event.preventDefault();
-      return;
-    }
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', node.id);
-    setDragNode(node.id);
-    setMenu(null);
-  };
-
-  const handleDragEnd = () => {
-    setDragNode(null);
-    setDropTargetId(null);
-  };
-
-  const handleDragOver = (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
-    if (!canDropOn(node)) {
-      if (dropTargetId) setDropTargetId(null);
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'move';
-    if (dropTargetId !== node.id) setDropTargetId(node.id);
-  };
-
-  const handleDragLeave = (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setDropTargetId((current) => (current === node.id ? null : current));
-  };
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const dragged = dragNodeId ?? event.dataTransfer.getData('text/plain');
-    setDropTargetId(null);
-    setDragNode(null);
-    if (!dragged || !canDropOn(node)) return;
-    setNodeOpen(node.id, true);
-    void moveNode(dragged, node.id);
-  };
-
-  const renderMoreButton = (node: TreeNode) => (
-    <button
-      type="button"
-      className="tree-more"
-      aria-label={t('tree.actionsFor', { name: node.name })}
-      title={t('tree.moreActions')}
-      draggable={false}
-      onClick={(event) => openMoreMenu(event, node)}
-      onDoubleClick={(event) => event.stopPropagation()}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <MoreHorizontal size={13} />
-    </button>
+  const dragStart = useCallback(
+    (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
+      if (node.type === 'collection' || editingRef.current?.id === node.id) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', node.id);
+      setDragNode(node.id);
+      setMenu(null);
+    },
+    [setDragNode],
   );
 
-  const renderContainer = (node: ContainerNode, depth: number, colorIndex = 0) => {
-    const open = !collapsed.has(node.id);
-    const isEditing = editing?.id === node.id;
-    const isDropTarget = dropTargetId === node.id && canDropOn(node);
-    return (
-      <Fragment key={node.id}>
-        <div
-          className={`tree-row ${node.type} ${
-            dragNodeId === node.id ? 'is-dragging' : ''
-          } ${isDropTarget ? 'is-drop-target' : ''}`}
-          style={{ '--depth': depth } as CSSProperties}
-          role="treeitem"
-          aria-level={depth + 1}
-          aria-expanded={open}
-          tabIndex={0}
-          data-tree-row
-          data-node-id={node.id}
-          title={node.name}
-          draggable={node.type === 'folder' && !isEditing}
-          onClick={(event) => {
-            // Ignore the second click of a double-click, which starts a rename.
-            if (isEditing || event.detail > 1) return;
-            lastClickToggle.current = { id: node.id, open };
-            setNodeOpen(node.id, !open);
-          }}
-          onContextMenu={(event) => openRowMenu(event, node)}
-          onKeyDown={(event) => handleRowKeyDown(event, node, open)}
-          onDragStart={(event) => handleDragStart(event, node)}
-          onDragEnd={handleDragEnd}
-          onDragOver={(event) => handleDragOver(event, node)}
-          onDragLeave={(event) => handleDragLeave(event, node)}
-          onDrop={(event) => handleDrop(event, node)}
-        >
-          <span className="tree-chevron" aria-hidden="true">
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </span>
-          {node.type === 'collection' ? (
-            <Layers
-              size={14}
-              className={`tree-node-icon tree-collection-icon c${colorIndex % 5}`}
-              aria-hidden="true"
-            />
-          ) : (
-            <Folder size={14} className="tree-node-icon tree-folder-icon" aria-hidden="true" />
-          )}
-          {isEditing ? (
-            <InlineNameInput
-              initial={editing.draft}
-              onCommit={(name) => commitRename(node.id, name)}
-              onCancel={() => setEditing(null)}
-            />
-          ) : (
-            <span
-              className="tree-name"
-              onDoubleClick={(event) => {
-                event.stopPropagation();
-                const last = lastClickToggle.current;
-                if (last?.id === node.id) {
-                  setNodeOpen(node.id, last.open);
-                  lastClickToggle.current = null;
-                }
-                startRename(node);
-              }}
-            >
-              {node.name}
-            </span>
-          )}
-          <span className="tree-meta">{countRequests(node)}</span>
-          {renderMoreButton(node)}
-        </div>
-        {open ? (
-          node.children.length ? (
-            <div className="tree-children" role="group">
-              {node.children.map((child) =>
-                child.type === 'request'
-                  ? renderRequest(child, depth + 1)
-                  : renderContainer(child, depth + 1),
-              )}
-            </div>
-          ) : (
-            <div
-              className="tree-hint"
-              style={{ '--depth': depth + 1 } as CSSProperties}
-            >
-              {t('tree.noRequests')}
-            </div>
-          )
-        ) : null}
-      </Fragment>
-    );
-  };
+  const dragEnd = useCallback(() => {
+    setDragNode(null);
+    setDropTargetId(null);
+  }, [setDragNode]);
 
-  const renderRequest = (node: RequestNode, depth: number) => {
-    const active = node.id === activeTabId;
-    const isEditing = editing?.id === node.id;
-    return (
-      <div
-        key={node.id}
-        className={`tree-row request ${active ? 'is-active' : ''} ${
-          dragNodeId === node.id ? 'is-dragging' : ''
-        }`}
-        style={{ '--depth': depth } as CSSProperties}
-        role="treeitem"
-        aria-level={depth + 1}
-        aria-selected={active}
-        tabIndex={0}
-        data-tree-row
-        data-node-id={node.id}
-        title={node.name}
-        draggable={!isEditing}
-        onClick={() => {
-          if (!isEditing) openRequest(node.id);
-        }}
-        onContextMenu={(event) => openRowMenu(event, node)}
-        onKeyDown={(event) => handleRowKeyDown(event, node)}
-        onDragStart={(event) => handleDragStart(event, node)}
-        onDragEnd={handleDragEnd}
-      >
-        <MethodBadge method={node.method} size="xs" className="tree-method" />
-        {isEditing ? (
-          <InlineNameInput
-            initial={editing.draft}
-            onCommit={(name) => commitRename(node.id, name)}
-            onCancel={() => setEditing(null)}
-          />
-        ) : (
-          <span
-            className="tree-name"
-            onDoubleClick={(event) => {
-              event.stopPropagation();
-              startRename(node);
-            }}
-          >
-            {node.name}
-          </span>
-        )}
-        {renderMoreButton(node)}
-      </div>
-    );
-  };
+  const dragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
+      if (!canDropOn(node)) {
+        setDropTargetId((current) => (current ? null : current));
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'move';
+      setDropTargetId((current) => (current === node.id ? current : node.id));
+    },
+    [canDropOn],
+  );
 
-  const renderSearchRow = (hit: SearchHit) => {
-    const { request, path } = hit;
-    const active = request.id === activeTabId;
-    const isEditing = editing?.id === request.id;
-    return (
-      <div
-        key={request.id}
-        className={`tree-row request search-row ${active ? 'is-active' : ''}`}
-        style={{ '--depth': 0 } as CSSProperties}
-        role="treeitem"
-        aria-level={1}
-        aria-selected={active}
-        tabIndex={0}
-        data-tree-row
-        data-node-id={request.id}
-        title={path.length ? `${request.name} — ${path.join(' / ')}` : request.name}
-        onClick={() => {
-          if (!isEditing) openRequest(request.id);
-        }}
-        onContextMenu={(event) => openRowMenu(event, request)}
-        onKeyDown={(event) => handleRowKeyDown(event, request)}
-      >
-        <MethodBadge method={request.method} size="xs" className="tree-method" />
-        <span className="tree-search-main">
-          {isEditing ? (
-            <InlineNameInput
-              initial={editing.draft}
-              onCommit={(name) => commitRename(request.id, name)}
-              onCancel={() => setEditing(null)}
-            />
-          ) : (
-            <span
-              className="tree-name"
-              onDoubleClick={(event) => {
-                event.stopPropagation();
-                startRename(request);
-              }}
-            >
-              {request.name}
-            </span>
-          )}
-          {path.length ? <span className="tree-path">{path.join(' / ')}</span> : null}
-        </span>
-        {renderMoreButton(request)}
-      </div>
-    );
-  };
+  const dragLeave = useCallback(
+    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      setDropTargetId((current) => (current === node.id ? null : current));
+    },
+    [],
+  );
 
-  if (!data) {
+  const drop = useCallback(
+    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const dragged = dragNodeRef.current ?? event.dataTransfer.getData('text/plain');
+      setDropTargetId(null);
+      setDragNode(null);
+      if (!dragged || !canDropOn(node)) return;
+      setNodeOpen(node.id, true);
+      void moveNode(dragged, node.id);
+    },
+    [canDropOn, moveNode, setDragNode, setNodeOpen],
+  );
+
+  const containerClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>, node: ContainerNode, open: boolean) => {
+      // Ignore the second click of a double-click, which starts a rename.
+      if (editingRef.current?.id === node.id || event.detail > 1) return;
+      lastClickToggle.current = { id: node.id, open };
+      setNodeOpen(node.id, !open);
+    },
+    [setNodeOpen],
+  );
+
+  const containerNameDoubleClick = useCallback(
+    (event: MouseEvent<HTMLSpanElement>, node: ContainerNode) => {
+      event.stopPropagation();
+      const last = lastClickToggle.current;
+      if (last?.id === node.id) {
+        setNodeOpen(node.id, last.open);
+        lastClickToggle.current = null;
+      }
+      startRename(node);
+    },
+    [setNodeOpen, startRename],
+  );
+
+  const callbacks = useMemo<TreeCallbacks>(
+    () => ({
+      openRequest,
+      toggleNode: setNodeOpen,
+      startRename,
+      commitRename,
+      cancelRename,
+      openRowMenu,
+      openMoreMenu,
+      rowKeyDown,
+      dragStart,
+      dragEnd,
+      dragOver,
+      dragLeave,
+      drop,
+      containerClick,
+      containerNameDoubleClick,
+      canDropOn,
+    }),
+    [
+      canDropOn,
+      cancelRename,
+      commitRename,
+      containerClick,
+      containerNameDoubleClick,
+      dragEnd,
+      dragLeave,
+      dragOver,
+      dragStart,
+      drop,
+      openMoreMenu,
+      openRequest,
+      openRowMenu,
+      rowKeyDown,
+      setNodeOpen,
+      startRename,
+    ],
+  );
+
+  const ctx = useMemo<TreeContextValue>(
+    () => ({
+      callbacks,
+      activeTabId,
+      editing,
+      dragNodeId,
+      dropTargetId,
+      collapsed,
+      counts,
+    }),
+    [activeTabId, callbacks, collapsed, counts, dragNodeId, dropTargetId, editing],
+  );
+
+  const newCollectionSignal = useApp((state) => state.newCollectionSignal);
+  const seenCollectionSignal = useRef(newCollectionSignal);
+  useEffect(() => {
+    if (newCollectionSignal === seenCollectionSignal.current) return;
+    seenCollectionSignal.current = newCollectionSignal;
+    void beginCreate(null, 'collection');
+  }, [beginCreate, newCollectionSignal]);
+
+  if (!hasTree) {
     return (
       <EmptyState
         icon={<Inbox size={19} />}
@@ -759,11 +974,21 @@ export function Tree({ active = true }: { active?: boolean }) {
               <span>{t('tree.results')}</span>
               <span className="tree-count">{searchHits.length}</span>
             </div>
-            {searchHits.map(renderSearchRow)}
+            {searchHits.map((hit) => (
+              <SearchRow key={hit.request.id} hit={hit} ctx={ctx} />
+            ))}
           </div>
         ) : (
           <div className="tree" role="tree" aria-label={t('tree.collections')}>
-            {collections.map((node, index) => renderContainer(node, 0, index))}
+            {collections.map((node, index) => (
+              <ContainerRow
+                key={node.id}
+                node={node}
+                depth={0}
+                colorIndex={index}
+                ctx={ctx}
+              />
+            ))}
           </div>
         )}
       </div>

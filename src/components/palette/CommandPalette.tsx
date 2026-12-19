@@ -189,11 +189,17 @@ export function CommandPalette() {
   const listRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
 
-  const requestEntries = useMemo(() => (data ? walkRequests(data.tree) : []), [data]);
+  const requestEntries = useMemo(
+    () => (open && data ? walkRequests(data.tree) : []),
+    [data, open],
+  );
   const activeWorkspaceId = data?.workspace.id ?? null;
   const activeEnvironmentId = data?.workspace.activeEnvironmentId ?? null;
 
   const groups = useMemo<PaletteGroup[]>(() => {
+    // The palette stays mounted while closed; skip indexing and fuzzy
+    // matching entirely then.
+    if (!open) return [];
     const actionRows: PaletteRow[] = fuzzyFilter(
       ACTIONS,
       query,
@@ -212,7 +218,7 @@ export function CommandPalette() {
       query,
       ({ request, path }) =>
         `${request.name} ${request.method} ${request.url} ${path.join(' ')}`,
-      requestEntries.length || 1,
+      50,
     ).map(({ request, path }) => ({
       key: `request-${request.id}`,
       label: request.name,
@@ -268,7 +274,16 @@ export function CommandPalette() {
         ...group,
         rows: group.rows.map((row) => ({ ...row, index: cursor++ })),
       }));
-  }, [activeEnvironmentId, activeWorkspaceId, data, query, requestEntries, workspaces, t]);
+  }, [
+    activeEnvironmentId,
+    activeWorkspaceId,
+    data,
+    open,
+    query,
+    requestEntries,
+    workspaces,
+    t,
+  ]);
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
   const activeIndex = rows.length ? Math.min(selected, rows.length - 1) : -1;

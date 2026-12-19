@@ -53,8 +53,13 @@ export const api = {
     invoke<Hook[]>('save_workspace_hooks', { input: { workspaceId, hooks } }),
 
   createNode: (input: CreateNodeInput) => invoke<TreeNode>('create_node', { input }),
-  updateRequest: (workspaceId: string, requestId: string, patch: unknown) =>
-    invoke<TreeNode>('update_request', { workspaceId, requestId, patch }),
+  updateRequest: (
+    workspaceId: string,
+    requestId: string,
+    patch: unknown,
+    relPath?: string,
+  ) =>
+    invoke<TreeNode>('update_request', { workspaceId, requestId, relPath, patch }),
   renameNode: (workspaceId: string, nodeId: string, name: string) =>
     invoke<TreeNode>('rename_node', { workspaceId, nodeId, name }),
   deleteNode: (workspaceId: string, nodeId: string) =>

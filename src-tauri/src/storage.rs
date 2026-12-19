@@ -640,8 +640,16 @@ fn sort_tree(nodes: &mut [TreeNode]) {
 fn order_name_cmp(a_order: i64, a_name: &str, b_order: i64, b_name: &str) -> std::cmp::Ordering {
     a_order
         .cmp(&b_order)
-        .then_with(|| a_name.to_lowercase().cmp(&b_name.to_lowercase()))
+        .then_with(|| case_insensitive_cmp(a_name, b_name))
         .then_with(|| a_name.cmp(b_name))
+}
+
+/// Case-insensitive comparison without allocating lowercased copies; sorting
+/// the tree runs this O(n log n) times on every scan.
+fn case_insensitive_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
 }
 
 fn node_order(node: &TreeNode) -> i64 {
@@ -812,35 +820,77 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
     }
 }
 
+#[cfg(test)]
 pub fn update_request(
     state: &AppState,
     workspace_id: &str,
     request_id: &str,
     patch: RequestPatch,
 ) -> Result<TreeNode, String> {
+    update_request_with_hint(state, workspace_id, request_id, None, patch)
+}
+
+/// Saves one request. `rel_path` is the caller's last-known location for the
+/// request; when it still matches, the workspace does not need to be scanned.
+pub fn update_request_with_hint(
+    state: &AppState,
+    workspace_id: &str,
+    request_id: &str,
+    rel_path: Option<&str>,
+    patch: RequestPatch,
+) -> Result<TreeNode, String> {
     let node = {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
-        update_request_inner(&ws_dir, request_id, patch)?
+        update_request_inner(&ws_dir, request_id, rel_path, patch)?
     };
     schedule(state, format!("Update request {}", node_name(&node)));
     Ok(node)
 }
 
+fn hinted_request_file(
+    ws_dir: &Path,
+    request_id: &str,
+    rel_path: &str,
+) -> Option<(PathBuf, RequestFile)> {
+    let relative = Path::new(rel_path);
+    if relative
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let path = ws_dir.join(relative);
+    if !path.starts_with(ws_dir) || !path.is_file() {
+        return None;
+    }
+    let file: RequestFile = read_yaml_opt(&path).ok().flatten()?;
+    (file.id == request_id).then_some((path, file))
+}
+
 fn update_request_inner(
     ws_dir: &Path,
     request_id: &str,
+    rel_path: Option<&str>,
     patch: RequestPatch,
 ) -> Result<TreeNode, String> {
-    let tree = scan_collections(ws_dir)?;
-    let node = find_in_tree(&tree, request_id)
-        .ok_or_else(|| format!("Request not found: {request_id}"))?;
-    let rel_path = match node {
-        TreeNode::Request(node) => node.rel_path.clone(),
-        _ => return Err("Node is not a request".into()),
+    let (old_path, mut file) = match rel_path
+        .and_then(|rel_path| hinted_request_file(ws_dir, request_id, rel_path))
+    {
+        Some(found) => found,
+        None => {
+            let tree = scan_collections(ws_dir)?;
+            let node = find_in_tree(&tree, request_id)
+                .ok_or_else(|| format!("Request not found: {request_id}"))?;
+            let rel_path = match node {
+                TreeNode::Request(node) => node.rel_path.clone(),
+                _ => return Err("Node is not a request".into()),
+            };
+            let path = ws_dir.join(&rel_path);
+            let file = read_yaml_or_default(&path)?;
+            (path, file)
+        }
     };
-    let old_path = ws_dir.join(&rel_path);
-    let mut file: RequestFile = read_yaml_or_default(&old_path)?;
     if file.id.trim().is_empty() {
         file.id = request_id.to_string();
     }
@@ -925,7 +975,7 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
                 name: Some(name.to_string()),
                 ..Default::default()
             };
-            update_request_inner(ws_dir, node_id, patch)
+            update_request_inner(ws_dir, node_id, None, patch)
         }
         TreeNode::Collection(collection) => {
             let path = ws_dir.join(&collection.rel_path);
@@ -1092,7 +1142,11 @@ fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String>
     entries.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
     move_to_end(&mut entries, last, |entry| entry.0.as_path());
     for (index, (path, mut file)) in entries.into_iter().enumerate() {
-        file.order = index as i64 + 1;
+        let order = index as i64 + 1;
+        if file.order == order {
+            continue;
+        }
+        file.order = order;
         write_yaml(&path.join("collection.yaml"), &file)?;
     }
     Ok(())
@@ -1105,10 +1159,16 @@ fn reorder_children(ws_dir: &Path, dir: &Path, last: Option<&Path>) -> Result<()
         let order = index as i64 + 1;
         match entry {
             ChildEntry::Folder { path, file } => {
+                if file.order == order {
+                    continue;
+                }
                 file.order = order;
                 write_yaml(&path.join("folder.yaml"), file)?;
             }
             ChildEntry::Request { path, file } => {
+                if file.order == order {
+                    continue;
+                }
                 file.order = order;
                 write_yaml(path, file)?;
             }
@@ -2459,6 +2519,54 @@ mod tests {
         delete_node(&state, &ws_id, &request_id(moved)).unwrap();
         let after_delete = load_workspace(&state, &ws_id).unwrap();
         assert!(find_node(&after_delete.tree, "Fetch todo").is_none());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn request_updates_accept_a_rel_path_hint() {
+        let state = test_state("hint");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let request = find_node(&data.tree, "List posts").expect("seeded request");
+        let id = request_id(request);
+        let rel_path = match request {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+
+        let hinted = update_request_with_hint(
+            &state,
+            &ws_id,
+            &id,
+            Some(&rel_path),
+            RequestPatch {
+                url: Some("https://example.com/hinted".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match hinted {
+            TreeNode::Request(node) => assert_eq!(node.url, "https://example.com/hinted"),
+            _ => panic!("expected a request node"),
+        }
+
+        // A stale hint falls back to scanning the workspace.
+        let scanned = update_request_with_hint(
+            &state,
+            &ws_id,
+            &id,
+            Some("collections/missing.req.yaml"),
+            RequestPatch {
+                url: Some("https://example.com/fallback".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match scanned {
+            TreeNode::Request(node) => assert_eq!(node.url, "https://example.com/fallback"),
+            _ => panic!("expected a request node"),
+        }
 
         fs::remove_dir_all(&state.root).unwrap();
     }

@@ -170,7 +170,7 @@ interface GitStatus {
 | `git_status` / `git_log` / `git_commit` | Git | 03 |
 | `write_export_file` | 保存响应到用户选择路径 | 02 |
 
-所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。
+所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 
 ## 7. 视觉与交互基线
 

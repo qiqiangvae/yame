@@ -420,6 +420,14 @@ async fn public_api_regression() {
         ));
     }
 
+    // History and config are gitignored, so give the commit step a tracked
+    // change to commit.
+    let note_path = root
+        .join("workspaces")
+        .join(&data.workspace.slug)
+        .join("e2e-note.txt");
+    let _ = fs::write(&note_path, "e2e run\n");
+
     match git::commit(&state, "e2e: public API regression").await {
         Ok(result) if result.committed => println!("\nGit commit: {} {}", result.message, result.commit.map(|commit| commit.hash).unwrap_or_default()),
         Ok(result) => failures.push(format!("git commit skipped: {}", result.message)),

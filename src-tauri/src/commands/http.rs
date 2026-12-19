@@ -16,7 +16,7 @@ pub fn cancel_request(state: State<'_, AppState>, request_id: String) {
     http::cancel(&state, &request_id);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn write_export_file(
     path: String,
     contents: String,

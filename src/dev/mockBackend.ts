@@ -498,6 +498,50 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return null;
     case 'write_export_file':
       return null;
+    case 'version_changes':
+    case 'version_sensitive':
+    case 'version_snapshots':
+    case 'version_snapshot_detail':
+      return [];
+    case 'version_remote_status':
+    case 'version_set_remote':
+      return {
+        configured: false,
+        remote: null,
+        branch: null,
+        upstream: null,
+        ahead: 0,
+        behind: 0,
+        error: null,
+      };
+    case 'version_commit':
+      return {
+        committed: false,
+        commit: null,
+        blocked: false,
+        findings: [],
+        message: 'Nothing to commit',
+      };
+    case 'version_restore':
+      return { restored: false, commit: null, message: 'Nothing to restore' };
+    case 'version_push':
+      return {
+        pushed: false,
+        needsConfirmation: false,
+        workspaces: [],
+        message: 'No remote',
+      };
+    case 'version_update_preview':
+      return {
+        available: 0,
+        upstream: null,
+        workspaces: [],
+        entities: [],
+        conflicts: [],
+        error: 'No remote',
+      };
+    case 'version_apply_update':
+      return { updated: false, commit: null, message: 'No remote' };
     case 'git_status':
       return clone(store.gitStatus ?? defaultGitStatus());
     case 'git_log':

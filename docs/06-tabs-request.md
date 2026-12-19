@@ -40,7 +40,7 @@
   - Send 渐变（accent1→accent2），文字深色，含纸飞机图标。
   - loading 态：按钮变为 `Cancel`（红色调或描边）、内嵌 spinner；再次点击调用 cancel。
   - 禁用条件：URL 为空（仍允许点击但 toast 提示）；发送中禁用重复发送。
-- 未保存状态：输入后 600ms 自动保存；显示 `Saving…` → `Saved`；失败 toast + 保持 dirty。
+- 未保存状态：输入后 600ms 自动保存（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；显示 `Saving…` → `Saved`；失败 toast + 保持 dirty。
 
 ### 3.3 子标签
 

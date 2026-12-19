@@ -179,11 +179,11 @@ function SidebarResizer() {
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
 
+  const clampWidth = (width: number) =>
+    Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)));
+
   const setWidth = (width: number) => {
-    const next = Math.round(
-      Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)),
-    );
-    patchConfig({ ui: { sidebarWidth: next } });
+    patchConfig({ ui: { sidebarWidth: clampWidth(width) } });
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -191,11 +191,16 @@ function SidebarResizer() {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = sidebarWidth;
+    const grid = event.currentTarget.closest('.app-grid') as HTMLElement | null;
     setDragging(true);
     document.body.classList.add('sidebar-resizing');
 
+    // Resize via the CSS variable; the store is updated once on release so
+    // every pointer move does not re-render the shell.
+    let latest = sidebarWidth;
     const onMove = (moveEvent: PointerEvent) => {
-      setWidth(startWidth + moveEvent.clientX - startX);
+      latest = clampWidth(startWidth + moveEvent.clientX - startX);
+      grid?.style.setProperty('--sidebar-width', `${latest}px`);
     };
     const onUp = () => {
       setDragging(false);
@@ -203,6 +208,7 @@ function SidebarResizer() {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      if (latest !== sidebarWidth) patchConfig({ ui: { sidebarWidth: latest } });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
