@@ -559,15 +559,6 @@ export const useApp = create<AppStore>((set, get) => ({
     const affected = collectRequestIds(node).filter((requestId) =>
       get().tabs.includes(requestId),
     );
-    if (affected.length) {
-      const ok = await get().askConfirm({
-        title: t('version.deleteTabsTitle', { name: node.name }),
-        message: t('version.deleteTabsMessage', { count: affected.length }),
-        confirmLabel: t('version.deleteAndCloseTabs'),
-        danger: true,
-      });
-      if (!ok) return;
-    }
     try {
       await api.deleteNode(data.workspace.id, id);
       for (const requestId of affected) get().closeTab(requestId);
