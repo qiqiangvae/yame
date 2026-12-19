@@ -15,6 +15,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
+- **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request and extract JSON Path values into the active environment.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
 - **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
@@ -80,7 +81,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ## Verification
 
 - `npm run build` — TypeScript + Vite production build.
-- `cd src-tauri && cargo test --lib` — 43 Rust tests (storage, HTTP, Git parsing + e2e module).
+- `cd src-tauri && cargo test --lib` — 46 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
 - `cargo check` — clean, no warnings.
 - The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
@@ -135,6 +136,7 @@ repository and can auto-commit changes.
 - [Palette & shortcuts](docs/09-palette-shortcuts.md)
 - [QA & acceptance](docs/10-qa-acceptance.md)
 - [Public API e2e regression](docs/11-e2e-regression.md)
+- [Hooks](docs/12-hooks.md)
 
 ## Local QA API
 

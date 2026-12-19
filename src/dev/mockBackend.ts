@@ -29,6 +29,15 @@ interface Fixture extends Bootstrap {
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
 
+// Older fixtures predate hooks; keep the demo backend shaped like the Rust one.
+if (store.activeWorkspace) {
+  store.activeWorkspace.hooks = store.activeWorkspace.hooks ?? [];
+  for (const { request } of walkRequests(store.activeWorkspace.tree)) {
+    request.hooks = request.hooks ?? [];
+    request.disabledGlobalHookIds = request.disabledGlobalHookIds ?? [];
+  }
+}
+
 function clone<T>(value: T): T {
   return structuredClone(value);
 }
@@ -92,6 +101,8 @@ function defaultRequest(id: string, name: string): RequestNode {
       addTo: 'header',
     },
     docs: '',
+    hooks: [],
+    disabledGlobalHookIds: [],
     order: 999,
     createdAt: now(),
     updatedAt: now(),
@@ -341,6 +352,11 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       store.workspaces = store.workspaces.filter((workspace) => workspace.id !== args.workspaceId);
       return null;
     }
+    case 'save_workspace_hooks': {
+      const data = activeData();
+      data.hooks = args.input.hooks ?? [];
+      return clone(data.hooks);
+    }
     case 'set_active_workspace': {
       const meta = store.workspaces.find((workspace) => workspace.id === args.workspaceId);
       if (!meta) throw new Error('Workspace not found');
@@ -430,6 +446,33 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       data.workspace.activeEnvironmentId = args.envId;
       return null;
     }
+    case 'set_environment_variables': {
+      const data = activeData();
+      const env = data.environments.find(
+        (environment) => environment.id === args.input.envId,
+      );
+      if (!env) throw new Error('Environment not found');
+      for (const update of args.input.updates ?? []) {
+        if (update.remove) {
+          env.variables = env.variables.filter((variable) => variable.key !== update.key);
+          continue;
+        }
+        const existing = env.variables.find((variable) => variable.key === update.key);
+        if (existing) {
+          existing.value = update.value;
+          existing.enabled = update.enabled ?? true;
+          existing.secret = update.secret ?? false;
+        } else {
+          env.variables.push({
+            key: update.key,
+            value: update.value,
+            enabled: update.enabled ?? true,
+            secret: update.secret ?? false,
+          });
+        }
+      }
+      return clone(env);
+    }
     case 'add_history': {
       const entry: HistoryEntry = {
         id: newId('hist'),
@@ -475,6 +518,12 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       };
       return { committed: true, commit, message: 'Committed' };
     }
+    case 'import_background':
+      return 'backgrounds/mock.png';
+    case 'read_background':
+      throw new Error('Background images are unavailable in the browser preview');
+    case 'remove_background':
+      return null;
     case 'plugin:dialog|open':
       return null;
     case 'plugin:dialog|save':

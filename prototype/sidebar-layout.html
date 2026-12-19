@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 侧边栏布局原型</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0;
+    padding: 18px 0 4px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: transparent;
+    color: var(--foreground, #171717);
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; color: var(--muted-foreground, #8a8a96); }
+
+  .wrap { display: flex; flex-wrap: wrap; gap: 30px; align-items: flex-start; }
+  .pane { width: 352px; flex: none; }
+  .cap { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 12px; font-weight: 600; }
+  .cap span { font-size: 10.5px; font-weight: 500; color: var(--muted-foreground, #8a8a96); }
+  .cap .tag { margin-left: auto; font-size: 9.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    padding: 2px 6px; border-radius: 5px; background: var(--secondary, #eee); color: var(--muted-foreground, #777); }
+  .cap .tag.bad { background: rgba(255, 120, 120, .14); color: #e5484d; }
+  .cap .tag.good { background: rgba(90, 200, 140, .16); color: #2f9e68; }
+
+  /* ---------------- mock window ---------------- */
+  .mock {
+    position: relative; width: 352px; height: 700px;
+    display: grid; grid-template-columns: 68px 284px;
+    border-radius: 16px; overflow: hidden; isolation: isolate;
+    color: #f4f2ff;
+    background: linear-gradient(158deg, #4b3fa0 0%, #443894 52%, #5749b6 100%);
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, .34),
+      0 0 0 1px rgba(255, 255, 255, .14),
+      inset 0 1px 0 rgba(255, 255, 255, .18);
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(320px 240px at 12% -2%, rgba(170, 150, 255, .62), transparent 62%),
+      radial-gradient(280px 280px at 100% 18%, rgba(96, 78, 220, .55), transparent 66%),
+      radial-gradient(320px 320px at 52% 104%, rgba(130, 100, 255, .40), transparent 66%),
+      radial-gradient(220px 200px at 84% 88%, rgba(255, 130, 210, .16), transparent 70%);
+  }
+
+  .tl { position: absolute; top: 16px; left: 16px; z-index: 6; display: flex; gap: 10px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+  .after .tl { top: 14px; left: 14px; gap: 8px; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding-top: 72px; min-height: 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .15);
+    box-shadow: inset -1px 0 0 rgba(0, 0, 0, .12);
+  }
+  .after .rail { gap: 12px; padding-top: 70px; }
+  .ava {
+    position: relative; width: 32px; height: 32px; flex: none; border-radius: 10px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 6px 14px rgba(0, 0, 0, .2);
+  }
+  .ava.mint { background: linear-gradient(145deg, #9af2cd, #3fd3a0); }
+  .ava.blue { background: linear-gradient(145deg, #cfe6ff, #7fb0ff); }
+  .bar { position: absolute; left: -18px; top: 50%; transform: translateY(-50%); width: 3px; height: 18px;
+    border-radius: 0 3px 3px 0; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .after .bar { left: -14px; border-radius: 3px; }
+  .addsq { width: 32px; height: 32px; flex: none; border-radius: 10px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .58); }
+  .rail .sp { flex: 1; }
+  .rail-btns { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .rbtn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
+  .rail-ava { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px;
+    font-weight: 650; color: #191333; background: linear-gradient(140deg, #e0d8ff, #a9e9ff); }
+
+  /* ---------------- shared panel ---------------- */
+  .side { position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .30), rgba(43, 35, 96, .16)); }
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .mark { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, #cfc4ff, #9de9ff);
+    box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(110, 80, 255, .30); }
+  .wname { min-width: 0; line-height: 1.15; }
+  .wname b { display: block; font-size: 13px; font-weight: 650; letter-spacing: .005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wname span { display: block; font-size: 10.5px; color: rgba(255, 255, 255, .52); margin-top: 2px; font-weight: 450; }
+  .search { display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 9px;
+    background: rgba(14, 11, 40, .26); border: 1px solid rgba(255, 255, 255, .09);
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, .16); color: rgba(255, 255, 255, .55); font-size: 12px; }
+  .search .kbd { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 9.5px;
+    padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .58); }
+  .tree { flex: 1; min-height: 0; overflow: hidden; position: relative;
+    mask-image: linear-gradient(180deg, transparent 0, #000 8px, #000 calc(100% - 22px), transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 8px, #000 calc(100% - 22px), transparent 100%); }
+  .tnode { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px; border-radius: 7px;
+    font-size: 12.5px; color: rgba(255, 255, 255, .84); white-space: nowrap; }
+  .tnode .chev { width: 11px; height: 11px; color: rgba(255, 255, 255, .48); stroke-width: 2; }
+  .tnode .tico { color: rgba(255, 255, 255, .55); }
+  .tnode .name { overflow: hidden; text-overflow: ellipsis; }
+  .tnode .meta { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 9.5px; color: rgba(255, 255, 255, .45); }
+  .tnode.col { height: 30px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+  .tnode.fold { padding-left: 22px; color: rgba(255, 255, 255, .86); }
+  .tnode.req { height: 27px; padding-left: 36px; font-size: 12px; color: rgba(255, 255, 255, .74); }
+  .tnode.on { color: #fff; background: linear-gradient(90deg, rgba(139, 123, 255, .30), rgba(95, 216, 255, .05) 78%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .tnode.on::before { content: ""; position: absolute; }
+  .method { width: 30px; flex: none; text-align: center; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 7.5px; font-weight: 700; letter-spacing: .04em; padding: 2px 0; border-radius: 4px; }
+  .get { color: #7fe6ff; background: rgba(56, 217, 255, .13); }
+  .post { color: #8ef0b0; background: rgba(80, 230, 150, .14); }
+  .put { color: #ffd47e; background: rgba(255, 200, 80, .14); }
+  .del { color: #ff9daa; background: rgba(255, 105, 125, .14); }
+
+  .foot { flex: none; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .env { height: 32px; border-radius: 9px; display: flex; align-items: center; gap: 7px; padding: 0 9px;
+    font-size: 11.5px; color: rgba(255, 255, 255, .78);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .035));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .075), inset 0 1px 0 rgba(255, 255, 255, .10); }
+  .env b { font-weight: 600; }
+  .env .vars { font-size: 10px; color: rgba(255, 255, 255, .48); }
+  .env .dot { width: 5px; height: 5px; border-radius: 50%; background: #7ee7a8; margin-left: auto; }
+  .git { display: flex; align-items: center; gap: 6px; padding: 0 9px; height: 18px;
+    font-size: 10px; color: rgba(255, 255, 255, .44); }
+  .git .ok { color: rgba(126, 231, 168, .85); }
+
+  /* ---------------- before ---------------- */
+  .before .side { padding: 60px 10px 12px; }
+  .before .wsrow { display: flex; align-items: center; gap: 9px; height: 36px; padding-left: 7px; }
+  .before .wsrow > .chev { margin-left: auto; margin-right: 8px; color: rgba(255, 255, 255, .52); }
+  .morebtn { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
+  .before .search { margin-top: 14px; height: 28px; }
+  .before .seg { margin-top: 14px; height: 25px; display: flex; padding: 2px; border-radius: 8px;
+    background: rgba(18, 14, 48, .30); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .035); }
+  .before .seg button { flex: 1; border-radius: 6px; font-size: 11px; color: rgba(255, 255, 255, .58);
+    display: flex; align-items: center; justify-content: center; }
+  .before .seg button.on { color: rgba(255, 255, 255, .86); background: rgba(200, 190, 255, .30);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+  .before .sect { margin-top: 24px; height: 20px; padding: 0 9px; display: flex; align-items: center;
+    font-size: 10px; color: rgba(255, 255, 255, .50); }
+  .before .sect .count { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px; }
+  .before .sect .plus { margin-left: 9px; display: grid; place-items: center; color: rgba(255, 255, 255, .55); }
+  .before .tree { margin-top: 14px; }
+
+  /* ---------------- after ---------------- */
+  .after .side { padding: 40px 16px 12px; }
+  .after .wsrow { display: flex; align-items: center; gap: 9px; height: 40px; margin: 0 -6px; padding: 0 6px; border-radius: 9px; }
+  .after .wsrow > .chev { margin-left: auto; margin-right: 8px; color: rgba(255, 255, 255, .52); }
+  .after .search { margin-top: 12px; height: 30px; }
+  .after .tabsrow { margin-top: 12px; display: flex; align-items: center; gap: 8px; }
+  .after .seg { flex: 1; height: 28px; display: flex; padding: 2px; border-radius: 8px;
+    background: rgba(18, 14, 48, .30); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .04); }
+  .after .seg button { flex: 1; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    gap: 6px; font-size: 11.5px; font-weight: 550; color: rgba(255, 255, 255, .62); }
+  .after .seg button.on { color: #fff; font-weight: 600;
+    background: rgba(203, 193, 255, .34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .10), 0 2px 6px rgba(0, 0, 0, .18); }
+  .after .pill { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 9px; padding: 1px 4px;
+    border-radius: 5px; background: rgba(255, 255, 255, .16); color: rgba(255, 255, 255, .88); }
+  .after .addbtn { width: 28px; height: 28px; border-radius: 8px; display: grid;
+    place-items: center; color: rgba(255, 255, 255, .62); background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .after .tree { margin-top: 10px; }
+
+  /* ---------------- markers ---------------- */
+  .mk { position: absolute; z-index: 8; width: 15px; height: 15px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 8.5px; font-weight: 700; font-style: normal;
+    color: #2a2140; background: #ffd166; box-shadow: 0 2px 6px rgba(0, 0, 0, .3), 0 0 0 2px rgba(42, 33, 64, .35); }
+  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 26px;
+    margin-top: 22px; max-width: 760px; }
+  .legend div { display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; line-height: 1.45;
+    color: var(--muted-foreground, #6b6b76); }
+  .legend i { flex: none; width: 15px; height: 15px; margin-top: 1px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 8.5px; font-weight: 700; font-style: normal;
+    color: #2a2140; background: #ffd166; }
+  .legend b { color: var(--foreground, #171717); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13.5A8.5 8.5 0 1 1 10.5 3 6.7 6.7 0 0 0 21 13.5Z"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="3.5"/><path d="M8.5 3.5v17"/><path d="m15.5 9-3 3 3 3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V10a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.2 6 10.4A6 6 0 0 1 6 13.4C6 9.2 12 3 12 3Z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="9" r="2.4"/><path d="M6 8.4v7.2M18 11.4c0 3-3 3.2-6 3.2"/></symbol>
+</svg>
+
+<div class="head">
+  <h1>侧边栏 · 布局调整</h1>
+  <p>1× 尺寸，与你截图中的实际密度一致（截图为 2×）</p>
+</div>
+
+<div class="wrap">
+
+  <!-- ========================= BEFORE ========================= -->
+  <div class="pane">
+    <div class="cap">现状 <span>截图复现</span><em class="tag bad">Before</em></div>
+    <div class="mock before">
+      <div class="bg"></div>
+      <div class="tl" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+      <aside class="rail">
+        <div class="ava">P<span class="bar"></span></div>
+        <div class="ava mint">P<span class="bar" style="opacity:0"></span></div>
+        <div class="addsq"><svg class="ico" style="width:14px;height:14px"><use href="#i-plus"/></svg></div>
+        <div class="sp"></div>
+        <div class="rail-btns">
+          <div class="rbtn"><svg class="ico" style="width:15px;height:15px"><use href="#i-moon"/></svg></div>
+          <div class="rbtn"><svg class="ico" style="width:15px;height:15px"><use href="#i-gear"/></svg></div>
+        </div>
+        <div class="rail-ava">Q</div>
+      </aside>
+
+      <aside class="side">
+        <div class="wsrow">
+          <div class="mark">P</div>
+          <div class="wname"><b>Public API Lab</b><span>个人 · 本地</span></div>
+          <svg class="ico chev" style="width:11px;height:11px"><use href="#i-down"/></svg>
+          <div class="morebtn"><svg class="ico" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
+        </div>
+
+        <div class="search">
+          <svg class="ico" style="width:13px;height:13px"><use href="#i-search"/></svg>
+          <span>搜索请求</span>
+          <span class="kbd">⌘K</span>
+        </div>
+
+        <div class="seg">
+          <button class="on">集合</button>
+          <button>历史</button>
+        </div>
+
+        <div class="sect">
+          集合
+          <span class="count">1</span>
+          <span class="plus"><svg class="ico" style="width:12px;height:12px"><use href="#i-plus"/></svg></span>
+        </div>
+
+        <div class="tree">
+          <div class="tnode col" style="padding-left:4px">
+            <svg class="ico chev"><use href="#i-down"/></svg>
+            <svg class="ico tico" style="color:#b3a7ff"><use href="#i-layers"/></svg>
+            <span class="name">Public API Lab</span>
+            <span class="meta">21</span>
+          </div>
+          <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Auth</span><span class="meta">4</span></div>
+          <div class="tnode req"><span class="method post">POST</span><span class="name">Login</span></div>
+          <div class="tnode req"><span class="method get">GET</span><span class="name">Current user</span></div>
+          <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Payments</span><span class="meta">2</span></div>
+          <div class="tnode req"><span class="method post">POST</span><span class="name">Create charge</span></div>
+          <div class="tnode req"><span class="method get">GET</span><span class="name">List charges</span></div>
+        </div>
+
+        <div class="foot">
+          <div class="env"><svg class="ico" style="width:13px;height:13px;color:#b3a7ff"><use href="#i-drop"/></svg><b>Default</b><span class="vars">4 vars</span><span class="dot"></span></div>
+          <div class="git"><svg class="ico" style="width:12px;height:12px"><use href="#i-git"/></svg><b style="font-weight:600">main</b><span>·</span><span class="ok">clean</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ========================= AFTER ========================= -->
+  <div class="pane">
+    <div class="cap">调整后 <span>同一尺寸下的网格与层级</span><em class="tag good">After</em></div>
+    <div class="mock after">
+      <div class="bg"></div>
+      <div class="tl" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+      <span class="mk" style="top:36px;left:50px">1</span>
+      <span class="mk" style="top:58px;left:244px">2</span>
+      <span class="mk" style="top:100px;left:72px">3</span>
+      <span class="mk" style="top:140px;left:72px">4</span>
+
+      <aside class="rail">
+        <div class="ava">P<span class="bar"></span></div>
+        <div class="ava mint">P</div>
+        <div class="addsq"><svg class="ico" style="width:14px;height:14px"><use href="#i-plus"/></svg></div>
+        <div class="sp"></div>
+        <div class="rail-btns">
+          <div class="rbtn" title="收起侧边栏"><svg class="ico" style="width:16px;height:16px"><use href="#i-sidebar"/></svg></div>
+          <div class="rbtn"><svg class="ico" style="width:15px;height:15px"><use href="#i-moon"/></svg></div>
+          <div class="rbtn"><svg class="ico" style="width:15px;height:15px"><use href="#i-gear"/></svg></div>
+        </div>
+        <div class="rail-ava">Q</div>
+      </aside>
+
+      <aside class="side">
+        <div class="wsrow">
+          <div class="mark">P</div>
+          <div class="wname">
+            <b>Public API Lab</b>
+            <span>个人 · 本地</span>
+          </div>
+          <svg class="ico chev" style="width:11px;height:11px"><use href="#i-down"/></svg>
+          <div class="morebtn"><svg class="ico" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
+        </div>
+
+        <div class="search">
+          <svg class="ico" style="width:13px;height:13px"><use href="#i-search"/></svg>
+          <span>搜索请求</span>
+          <span class="kbd">⌘K</span>
+        </div>
+
+        <div class="tabsrow">
+          <div class="seg">
+            <button class="on">集合<span class="pill">1</span></button>
+            <button>历史</button>
+          </div>
+          <button class="addbtn"><svg class="ico" style="width:13px;height:13px"><use href="#i-plus"/></svg></button>
+        </div>
+
+        <div class="tree">
+          <div class="tnode col">
+            <svg class="ico chev"><use href="#i-down"/></svg>
+            <svg class="ico tico" style="color:#b3a7ff"><use href="#i-layers"/></svg>
+            <span class="name">Public API Lab</span>
+            <span class="meta">21</span>
+          </div>
+          <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Auth</span><span class="meta">4</span></div>
+          <div class="tnode req"><span class="method post">POST</span><span class="name">Login</span></div>
+          <div class="tnode req on"><span class="method get">GET</span><span class="name">Current user</span></div>
+          <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Payments</span><span class="meta">2</span></div>
+          <div class="tnode req"><span class="method post">POST</span><span class="name">Create charge</span></div>
+          <div class="tnode req"><svg class="ico chev" style="opacity:0"></svg><span class="method get">GET</span><span class="name">List charges</span></div>
+          <div class="tnode fold"><svg class="ico chev"><use href="#i-down"/></svg><svg class="ico tico" style="color:#8fc7ff"><use href="#i-folder"/></svg><span class="name">Webhooks</span><span class="meta">2</span></div>
+          <div class="tnode req"><span class="method put">PUT</span><span class="name">Update endpoint</span></div>
+        </div>
+
+        <div class="foot">
+          <div class="env"><svg class="ico" style="width:13px;height:13px;color:#b3a7ff"><use href="#i-drop"/></svg><b>Default</b><span class="vars">4 vars</span><span class="dot"></span></div>
+          <div class="git"><svg class="ico" style="width:12px;height:12px"><use href="#i-git"/></svg><b style="font-weight:600">main</b><span>·</span><span class="ok">clean</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <div><i>1</i><span><b>交通灯归位。</b>三颗灯等距收进图标栏内，右缘（=14+12×3+8×2=66）不再压到 68px 分割线。</span></div>
+  <div><i>2</i><span><b>标题区沿用原方案。</b>⌄ 与「⋯」保持原来的位置关系，不做合并。</span></div>
+  <div><i>3</i><span><b>统一槽线。</b>标题、搜索、标签、树节点全部对齐到左右 16px，替掉原来的 10/17/19px 三套缩进。</span></div>
+  <div><i>4</i><span><b>保留分段控件，只合并重复行。</b>计数收进「集合」标签，「+」独立靠右；去掉同名分组标题，内容整体上移约 60px。</span></div>
+</div>
+
+</body>
+</html>

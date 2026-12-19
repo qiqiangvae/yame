@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Command, Plus, X } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
@@ -25,8 +32,35 @@ export function TabBar() {
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [overflow, setOverflow] = useState({ left: false, right: false });
   const scrollRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+
+  const updateOverflow = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const left = container.scrollLeft > 1;
+    const right = container.scrollLeft + container.clientWidth < container.scrollWidth - 1;
+    setOverflow((current) =>
+      current.left === left && current.right === right ? current : { left, right },
+    );
+  }, []);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    container.addEventListener('scroll', updateOverflow, { passive: true });
+    const observer = new ResizeObserver(updateOverflow);
+    observer.observe(container);
+    return () => {
+      container.removeEventListener('scroll', updateOverflow);
+      observer.disconnect();
+    };
+  }, [updateOverflow]);
+
+  useEffect(() => {
+    updateOverflow();
+  }, [tabs, updateOverflow]);
 
   useEffect(() => {
     if (!activeTabId) return;
@@ -119,7 +153,13 @@ export function TabBar() {
     <div className="tabbar" data-tauri-drag-region>
       <div
         ref={scrollRef}
-        className="tabbar-tabs"
+        className={[
+          'tabbar-tabs',
+          overflow.left ? 'overflow-left' : '',
+          overflow.right ? 'overflow-right' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         role="tablist"
         aria-label={t('tabbar.openRequests')}
         data-tauri-drag-region

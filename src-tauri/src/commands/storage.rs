@@ -50,6 +50,14 @@ pub fn delete_workspace(
 }
 
 #[tauri::command]
+pub fn save_workspace_hooks(
+    state: State<'_, AppState>,
+    input: SaveWorkspaceHooksInput,
+) -> Result<Vec<Hook>, String> {
+    storage::save_workspace_hooks(&state, input)
+}
+
+#[tauri::command]
 pub fn set_active_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -105,6 +113,14 @@ pub fn save_environment(
     input: SaveEnvironmentInput,
 ) -> Result<Environment, String> {
     storage::save_environment(&state, input)
+}
+
+#[tauri::command]
+pub fn set_environment_variables(
+    state: State<'_, AppState>,
+    input: SetEnvironmentVariablesInput,
+) -> Result<Environment, String> {
+    storage::set_environment_variables(&state, input)
 }
 
 #[tauri::command]

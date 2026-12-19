@@ -1,5 +1,10 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
+/**
+ * `ambient` paints the aurora backdrop, `transparent` shows the desktop and
+ * `image` paints a user-chosen picture behind the workspace.
+ */
+export type BackgroundMode = 'ambient' | 'transparent' | 'image';
 /** `system` follows the OS language; the rest force a specific catalog. */
 export type LanguagePreference = 'system' | 'en' | 'zh';
 
@@ -9,6 +14,13 @@ export interface ThemeConfig {
   glass: number;
   aurora: boolean;
   motion: boolean;
+  background: BackgroundMode;
+  /** Path relative to `~/.yame`, e.g. `backgrounds/bg_ab12.png`. */
+  backgroundImage: string | null;
+  /** 0–100 dimming scrim over the image, for text contrast. */
+  backgroundScrim: number;
+  /** 0–24 px blur applied to the image. */
+  backgroundBlur: number;
 }
 
 export interface RequestDefaults {
@@ -25,6 +37,8 @@ export interface TabState {
 
 export interface UiConfig {
   sidebarWidth: number;
+  /** When true the collection sidebar collapses to the workspace rail. */
+  sidebarCollapsed: boolean;
   split: number;
   tabs: Record<string, TabState>;
   lastCollectionId: string | null;
@@ -92,6 +106,48 @@ export interface AuthConfig {
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
+export type HookTiming = 'pre' | 'post';
+export type HookType = 'script' | 'request' | 'extract';
+
+export interface HookExtraction {
+  jsonPath: string;
+  variable: string;
+  secret: boolean;
+}
+
+export interface Hook {
+  id: string;
+  name: string;
+  enabled: boolean;
+  timing: HookTiming;
+  type: HookType;
+  script: string;
+  requestId: string | null;
+  extractions: HookExtraction[];
+  continueOnError: boolean;
+}
+
+export type HookRunStatus = 'ok' | 'error' | 'warn' | 'skipped';
+
+export interface HookRun {
+  /** Stable per execution. */
+  key: string;
+  hookId: string;
+  name: string;
+  timing: HookTiming;
+  type: HookType;
+  global: boolean;
+  status: HookRunStatus;
+  /** Milliseconds from the start of the send lifecycle. */
+  offsetMs: number;
+  durationMs: number;
+  message?: string;
+  error?: string;
+  logs?: string[];
+  writes?: { key: string; value: string; secret: boolean }[];
+  mutated?: boolean;
+}
+
 export interface RequestNode {
   type: 'request';
   id: string;
@@ -103,6 +159,8 @@ export interface RequestNode {
   body: RequestBody;
   auth: AuthConfig;
   docs: string;
+  hooks: Hook[];
+  disabledGlobalHookIds: string[];
   order: number;
   createdAt: string;
   updatedAt: string;
@@ -112,7 +170,16 @@ export interface RequestNode {
 export type RequestPatch = Partial<
   Pick<
     RequestNode,
-    'name' | 'method' | 'url' | 'params' | 'headers' | 'body' | 'auth' | 'docs'
+    | 'name'
+    | 'method'
+    | 'url'
+    | 'params'
+    | 'headers'
+    | 'body'
+    | 'auth'
+    | 'docs'
+    | 'hooks'
+    | 'disabledGlobalHookIds'
   >
 >;
 
@@ -170,6 +237,7 @@ export interface WorkspaceData {
   tree: TreeNode[];
   environments: Environment[];
   history: HistoryEntry[];
+  hooks: Hook[];
   dataDir: string;
 }
 
@@ -206,6 +274,20 @@ export interface EnvironmentInput {
 export interface SaveEnvironmentInput {
   workspaceId: string;
   env: EnvironmentInput;
+}
+
+export interface EnvironmentVariableUpdate {
+  key: string;
+  value: string;
+  enabled: boolean;
+  secret: boolean;
+  remove?: boolean;
+}
+
+export interface SetEnvironmentVariablesInput {
+  workspaceId: string;
+  envId: string;
+  updates: EnvironmentVariableUpdate[];
 }
 
 export interface HistoryInput {
@@ -325,7 +407,12 @@ export type SettingsSection =
   | 'git'
   | 'shortcuts'
   | 'about';
-export type WorkspaceSettingsSection = 'general' | 'environments' | 'git' | 'danger';
+export type WorkspaceSettingsSection =
+  | 'general'
+  | 'environments'
+  | 'hooks'
+  | 'git'
+  | 'danger';
 
 /* ------------------------------------------------------------------ */
 /* version history                                                     */

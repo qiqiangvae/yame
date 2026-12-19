@@ -1,0 +1,132 @@
+# 模块 12 · 钩子（Hooks）
+
+钩子挂在请求生命周期上，用于在发送前准备数据、在响应后处理结果。核心场景：
+
+- 发送前调用另一个请求（例如登录）并把响应用 JSON Path 提取到环境变量；
+- 发送前用脚本签名、补充 header 或生成追踪 ID；
+- 响应后从主请求响应提取字段写入环境变量。
+
+## 1. 作用域
+
+| 作用域 | 存储位置 | 说明 |
+| --- | --- | --- |
+| 全局 | `workspace.yaml` 的 `hooks:` | 对该工作空间的所有请求生效 |
+| 请求 | `*.req.yaml` 的 `hooks:` | 只对该请求生效 |
+
+请求还可以通过 `disabledGlobalHookIds:` 关闭指定的全局钩子：
+
+```yaml
+hooks:
+  - id: hook_sign
+    name: Sign request
+    enabled: true
+    timing: pre
+    type: script
+    script: |
+      const trace = crypto.randomUUID();
+      ym.request.headers.set("X-Trace", trace);
+    requestId: null
+    extractions: []
+    continueOnError: false
+disabledGlobalHookIds:
+  - hook_global_rate
+```
+
+全局钩子示例：
+
+```yaml
+hooks:
+  - id: hook_global_rate
+    name: Capture rate limit
+    enabled: true
+    timing: post
+    type: extract
+    script: ""
+    requestId: null
+    extractions:
+      - jsonPath: $.rateLimit
+        variable: rateLimit
+        secret: false
+    continueOnError: true
+```
+
+## 2. 执行顺序
+
+同一时机按下面的顺序执行：
+
+- `pre`：全局钩子（按声明顺序）→ 请求钩子（按声明顺序）
+- `post`：请求钩子（按声明顺序）→ 全局钩子（按声明顺序）
+
+被 `disabledGlobalHookIds` 关闭的全局钩子不会进入这个列表。禁用的单条钩子（`enabled: false`）会出现在执行日志里，状态为 skipped。
+
+## 3. 钩子类型
+
+### `script`
+
+在独立的 Web Worker 中执行 JavaScript，超时 5 秒。脚本可以：
+
+```js
+ym.env.get(name)                    // 读取当前环境变量
+ym.env.set(name, value, { secret }) // 写入当前环境；默认沿用变量原有的 secret 标记
+ym.env.unset(name)
+
+ym.request.method                   // 可读写
+ym.request.url                      // 可读写
+ym.request.body                     // 可读写（raw body）
+ym.request.headers.get/set/delete   // 可读写
+
+ym.response.status                  // 仅响应后
+ym.response.headers                 // 仅响应后
+ym.response.bodyText
+ym.response.json()
+ym.response.timeMs
+
+ym.console.log/warn/error           // 写入执行日志
+```
+
+抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限。
+
+### `request`
+
+选择同一工作空间中的另一个请求执行，并从它的响应中提取变量：
+
+- 使用当前活动环境和当前变量集合解析 `{{name}}`；
+- 不会递归执行被选用例自己的钩子（避免循环）；
+- 传输失败视为钩子失败；4xx/5xx 仍然是有效响应，可以提取。
+
+### `extract`
+
+仅允许 `post`，从**当前主请求**的响应中提取。适合保存新建资源的 id 等。
+
+## 4. JSON Path
+
+支持 `$`、`.key`、`['key']`、`[0]`、`[*]`。不支持递归下降和过滤表达式。
+
+- 单个匹配：按字符串写入（对象/数组会序列化为 JSON）；
+- 多个匹配：以 JSON 数组字符串写入；
+- 未命中：记录 warning 并跳过，不中止请求；可在全局设置里看到该警告。
+
+## 5. 变量写入
+
+所有提取/脚本写入都落到**当前活动环境**：
+
+- 变量不存在时自动创建；
+- `secret: true` 的值进入 `.secrets.yaml`，普通 YAML 中只保留空值；
+- 写入通过 `set_environment_variables` 命令按 key 更新，不会覆盖环境中未涉及的变量；
+- 前置钩子写入的变量会立即用于后续钩子和主请求的 `{{name}}` 解析。
+
+## 6. 失败语义
+
+每条钩子有 `continueOnError`：
+
+- `false`：前置钩子失败时中止主请求；后置钩子失败时停止后续后置钩子，但不会改变已收到的响应状态；
+- `true`：记录错误后继续。
+
+取消请求会终止后续钩子执行；已经写入的环境变量会保留。
+
+## 7. UI
+
+- 请求面板 → `Hooks`：配置请求级钩子，查看继承的全局钩子并逐条启用/禁用；
+- 项目设置 → `Hooks`：配置全局钩子；
+- 响应面板 → `Hooks`：执行时间线、每条钩子的耗时/起始时间、写入的变量、脚本 console 和源码；
+- 响应状态栏的时间包含钩子耗时，并标注 `+N ms hooks`。

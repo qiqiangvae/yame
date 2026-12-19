@@ -86,6 +86,12 @@ updatedAt: 2026-12-19T00:00:00Z
 - 所有字段读入时做默认值归一化，缺失字段不报错。
 - `body.type` 非法时回退 `none`；`auth.type` 非法时回退 `none`。
 
+### 钩子
+
+工作空间级钩子保存在 `workspace.yaml` 的 `hooks:`；请求级钩子保存在请求文件的 `hooks:`，
+并通过 `disabledGlobalHookIds:` 关闭指定的全局钩子。字段与执行语义见
+[模块 12 · 钩子](12-hooks.md)。
+
 ### 环境文件与 secrets
 
 ```yaml

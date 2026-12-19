@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Ambient } from './components/shell/Ambient';
+import { CustomBackground } from './components/shell/CustomBackground';
 import { StatusBar } from './components/shell/StatusBar';
 import { WorkspaceRail } from './components/sidebar/WorkspaceRail';
 import { Sidebar } from './components/sidebar/Sidebar';
@@ -107,6 +108,9 @@ export default function App() {
       } else if (mod && key === 'w') {
         event.preventDefault();
         if (active) state.closeTab(active);
+      } else if (mod && key === 'b') {
+        event.preventDefault();
+        state.toggleSidebar();
       } else if (mod && event.shiftKey && key === 'l') {
         event.preventDefault();
         state.toggleTheme();
@@ -330,8 +334,19 @@ export default function App() {
 
   return (
     <div className="app">
-      <Ambient />
-      <div className="app-grid" style={gridStyle}>
+      {config.theme.background === 'ambient' ? (
+        <Ambient />
+      ) : config.theme.background === 'image' ? (
+        <CustomBackground
+          rel={config.theme.backgroundImage}
+          scrim={config.theme.backgroundScrim}
+          blur={config.theme.backgroundBlur}
+        />
+      ) : null}
+      <div
+        className={`app-grid ${config.ui.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+        style={gridStyle}
+      >
         <WorkspaceRail />
         <Sidebar />
         <main className="workspace-main">

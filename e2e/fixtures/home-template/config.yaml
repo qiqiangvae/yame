@@ -6,6 +6,10 @@ theme:
   accent: aurora
   glass: 72
   aurora: true
+  background: ambient
+  backgroundImage: null
+  backgroundScrim: 35
+  backgroundBlur: 0
   motion: true
 request:
   timeoutMs: 20000

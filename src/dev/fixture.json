@@ -8,7 +8,11 @@
       "accent": "aurora",
       "glass": 72,
       "aurora": true,
-      "motion": true
+      "motion": true,
+      "background": "ambient",
+      "backgroundImage": null,
+      "backgroundScrim": 35,
+      "backgroundBlur": 0
     },
     "request": {
       "timeoutMs": 30000,
@@ -120,6 +124,54 @@
                   "addTo": "header"
                 },
                 "docs": "Creates a customer in Acme Pay.",
+                "hooks": [
+                  {
+                    "id": "hook_fetch_token",
+                    "name": "Fetch API version",
+                    "enabled": true,
+                    "timing": "pre",
+                    "type": "request",
+                    "script": "",
+                    "requestId": "req_health",
+                    "extractions": [
+                      {
+                        "jsonPath": "$.version",
+                        "variable": "apiVersion",
+                        "secret": false
+                      }
+                    ],
+                    "continueOnError": false
+                  },
+                  {
+                    "id": "hook_sign",
+                    "name": "Attach trace header",
+                    "enabled": true,
+                    "timing": "pre",
+                    "type": "script",
+                    "script": "const trace = crypto.randomUUID();\nym.env.set(\"traceId\", trace);\nym.request.headers.set(\"X-Trace\", trace);\n",
+                    "requestId": null,
+                    "extractions": [],
+                    "continueOnError": false
+                  },
+                  {
+                    "id": "hook_save_id",
+                    "name": "Save customer id",
+                    "enabled": true,
+                    "timing": "post",
+                    "type": "extract",
+                    "script": "",
+                    "requestId": null,
+                    "extractions": [
+                      {
+                        "jsonPath": "$.id",
+                        "variable": "customerId",
+                        "secret": false
+                      }
+                    ],
+                    "continueOnError": true
+                  }
+                ],
+                "disabledGlobalHookIds": ["hook_global_rate"],
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
                 "updatedAt": "2026-12-19T00:18:00Z",
@@ -371,6 +423,36 @@
             "relPath": "collections/internal-tools/feature-flags.req.yaml"
           }
         ]
+      }
+    ],
+    "hooks": [
+      {
+        "id": "hook_global_request_id",
+        "name": "Attach request id",
+        "enabled": true,
+        "timing": "pre",
+        "type": "script",
+        "script": "ym.request.headers.set(\"X-Request-Id\", crypto.randomUUID());\n",
+        "requestId": null,
+        "extractions": [],
+        "continueOnError": false
+      },
+      {
+        "id": "hook_global_rate",
+        "name": "Capture rate limit",
+        "enabled": true,
+        "timing": "post",
+        "type": "extract",
+        "script": "",
+        "requestId": null,
+        "extractions": [
+          {
+            "jsonPath": "$.rateLimit",
+            "variable": "rateLimit",
+            "secret": false
+          }
+        ],
+        "continueOnError": true
       }
     ],
     "environments": [

@@ -13,6 +13,10 @@ pub struct ThemeConfig {
     pub glass: u8,
     pub aurora: bool,
     pub motion: bool,
+    pub background: String,
+    pub background_image: Option<String>,
+    pub background_scrim: u8,
+    pub background_blur: u8,
 }
 
 impl Default for ThemeConfig {
@@ -23,6 +27,10 @@ impl Default for ThemeConfig {
             glass: 72,
             aurora: true,
             motion: true,
+            background: "ambient".into(),
+            background_image: None,
+            background_scrim: 35,
+            background_blur: 0,
         }
     }
 }
@@ -64,6 +72,7 @@ pub struct TabState {
 #[serde(rename_all = "camelCase", default)]
 pub struct UiConfig {
     pub sidebar_width: u32,
+    pub sidebar_collapsed: bool,
     pub split: f64,
     pub tabs: HashMap<String, TabState>,
     pub last_collection_id: Option<String>,
@@ -73,6 +82,7 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             sidebar_width: 286,
+            sidebar_collapsed: false,
             split: 0.46,
             tabs: HashMap::new(),
             last_collection_id: None,
@@ -125,6 +135,15 @@ mod config_tests {
     fn language_preference_is_deserialized() {
         let config: AppConfig = serde_json::from_str(r#"{"language":"zh"}"#).unwrap();
         assert_eq!(config.language, "zh");
+    }
+
+    #[test]
+    fn legacy_config_without_background_uses_ambient() {
+        let config: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.theme.background, "ambient");
+        assert_eq!(config.theme.background_image, None);
+        assert_eq!(config.theme.background_scrim, 35);
+        assert_eq!(config.theme.background_blur, 0);
     }
 }
 
@@ -187,6 +206,47 @@ pub struct AuthConfig {
     pub add_to: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HookExtraction {
+    pub json_path: String,
+    pub variable: String,
+    pub secret: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Hook {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// `pre` runs before the request, `post` after the response.
+    pub timing: String,
+    /// `script`, `request` (run another request) or `extract`.
+    #[serde(rename = "type")]
+    pub hook_type: String,
+    pub script: String,
+    pub request_id: Option<String>,
+    pub extractions: Vec<HookExtraction>,
+    pub continue_on_error: bool,
+}
+
+impl Default for Hook {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: true,
+            timing: "pre".into(),
+            hook_type: "script".into(),
+            script: String::new(),
+            request_id: None,
+            extractions: Vec::new(),
+            continue_on_error: false,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestNode {
@@ -199,6 +259,8 @@ pub struct RequestNode {
     pub body: RequestBody,
     pub auth: AuthConfig,
     pub docs: String,
+    pub hooks: Vec<Hook>,
+    pub disabled_global_hook_ids: Vec<String>,
     pub order: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -275,6 +337,8 @@ pub struct WorkspaceData {
     pub tree: Vec<TreeNode>,
     pub environments: Vec<Environment>,
     pub history: Vec<HistoryEntry>,
+    /// Workspace-wide hooks that apply to every request.
+    pub hooks: Vec<Hook>,
     pub data_dir: String,
 }
 
@@ -303,6 +367,8 @@ pub struct RequestPatch {
     pub body: Option<RequestBody>,
     pub auth: Option<AuthConfig>,
     pub docs: Option<String>,
+    pub hooks: Option<Vec<Hook>>,
+    pub disabled_global_hook_ids: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -330,6 +396,43 @@ pub struct EnvironmentInput {
 pub struct SaveEnvironmentInput {
     pub workspace_id: String,
     pub env: EnvironmentInput,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveWorkspaceHooksInput {
+    pub workspace_id: String,
+    pub hooks: Vec<Hook>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EnvironmentVariableUpdate {
+    pub key: String,
+    pub value: String,
+    pub enabled: bool,
+    pub secret: bool,
+    pub remove: bool,
+}
+
+impl Default for EnvironmentVariableUpdate {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            value: String::new(),
+            enabled: true,
+            secret: false,
+            remove: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SetEnvironmentVariablesInput {
+    pub workspace_id: String,
+    pub env_id: String,
+    pub updates: Vec<EnvironmentVariableUpdate>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

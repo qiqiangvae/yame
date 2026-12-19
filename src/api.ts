@@ -19,10 +19,12 @@ import type {
   UpdateResolution,
   HistoryEntry,
   HistoryInput,
+  Hook,
   HttpResponse,
   MoveNodeInput,
   SaveEnvironmentInput,
   SendRequestInput,
+  SetEnvironmentVariablesInput,
   TreeNode,
   WorkspaceData,
   WorkspaceMeta,
@@ -31,6 +33,12 @@ import type {
 export const api = {
   bootstrap: () => invoke<Bootstrap>('bootstrap'),
   patchConfig: (patch: unknown) => invoke<AppConfig>('patch_config', { patch }),
+
+  importBackground: (path: string) =>
+    invoke<string>('import_background', { path }),
+  readBackground: (rel: string) =>
+    invoke<ArrayBuffer>('read_background', { rel }),
+  removeBackground: (rel: string) => invoke<void>('remove_background', { rel }),
 
   loadWorkspace: (workspaceId: string) =>
     invoke<WorkspaceData>('load_workspace', { workspaceId }),
@@ -41,6 +49,8 @@ export const api = {
     invoke<void>('delete_workspace', { workspaceId }),
   setActiveWorkspace: (workspaceId: string) =>
     invoke<WorkspaceMeta>('set_active_workspace', { workspaceId }),
+  saveWorkspaceHooks: (workspaceId: string, hooks: Hook[]) =>
+    invoke<Hook[]>('save_workspace_hooks', { input: { workspaceId, hooks } }),
 
   createNode: (input: CreateNodeInput) => invoke<TreeNode>('create_node', { input }),
   updateRequest: (workspaceId: string, requestId: string, patch: unknown) =>
@@ -57,6 +67,8 @@ export const api = {
     invoke<string | null>('delete_environment', { workspaceId, envId }),
   setActiveEnvironment: (workspaceId: string, envId: string | null) =>
     invoke<void>('set_active_environment', { workspaceId, envId }),
+  setEnvironmentVariables: (input: SetEnvironmentVariablesInput) =>
+    invoke<Environment>('set_environment_variables', { input }),
 
   addHistory: (workspaceId: string, entry: HistoryInput) =>
     invoke<HistoryEntry>('add_history', { workspaceId, entry }),

@@ -14,11 +14,8 @@ export function HistoryList() {
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
   const replayHistory = useApp((state) => state.replayHistory);
-  const clearHistory = useApp((state) => state.clearHistory);
-  const askConfirm = useApp((state) => state.askConfirm);
 
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [clearing, setClearing] = useState(false);
   const [, setTick] = useState(0);
 
   // Keep relative timestamps fresh while the history pane is visible.
@@ -46,40 +43,8 @@ export function HistoryList() {
     }
   };
 
-  const clear = async () => {
-    if (!history.length || clearing) return;
-    const ok = await askConfirm({
-      title: t('history.clearTitle'),
-      message: t('history.clearMessage', { count: history.length }),
-      confirmLabel: t('history.clearConfirm'),
-      danger: true,
-    });
-    if (!ok) return;
-    setClearing(true);
-    try {
-      await clearHistory();
-    } finally {
-      setClearing(false);
-    }
-  };
-
   return (
     <div className="history-pane">
-      <div className="history-head">
-        <span className="tree-label">
-          <span>{t('history.recent')}</span>
-          <span className="tree-count">{history.length}</span>
-        </span>
-        <button
-          type="button"
-          className="history-clear"
-          disabled={!history.length || clearing}
-          onClick={() => void clear()}
-        >
-          {t('history.clear')}
-        </button>
-      </div>
-
       {history.length === 0 ? (
         <EmptyState
           compact
