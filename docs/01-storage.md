@@ -99,8 +99,7 @@ id: env_xxx
 name: Default
 order: 1
 variables:
-  - { key: baseUrl, value: https://jsonplaceholder.typicode.com, enabled: true, secret: false }
-  - { key: token, value: "", enabled: true, secret: true }
+  - { key: baseUrl, value: http://localhost:8080, enabled: true, secret: false }
 ```
 
 - `secret: true` 的值写入 `<ws>/.secrets.yaml`，环境 YAML 中 `value` 恒为空字符串。
@@ -150,7 +149,7 @@ clear_history(workspace_id: String) -> ()
 ### 行为细则
 
 - `bootstrap`：确保根目录、`.gitignore`、默认工作空间（Playground + Examples 集合 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。
-- `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `https://jsonplaceholder.typicode.com`），可选 seed 示例集合（v1 首个工作空间即可）。
+- `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `http://localhost:8080`），可选 seed 示例集合（v1 首个工作空间即可）。
 - `create_node`：
   - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。
   - 名称 trim；空名回退 `New collection/folder/request`。
@@ -175,7 +174,7 @@ clear_history(workspace_id: String) -> ()
 - Examples 集合：
   - `GET {{baseUrl}}/posts?_limit=8`（URL 带 query 也可以）
   - `POST {{baseUrl}}/posts`，JSON body `{title, body, userId}`，Accept/Content-Type。
-- 环境 Default：`baseUrl=https://jsonplaceholder.typicode.com`，`token=""`（secret）。
+- 环境 Default：`baseUrl=http://localhost:8080`。
 
 ## 6. 验收
 

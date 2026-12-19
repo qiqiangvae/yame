@@ -33,7 +33,7 @@ use std::sync::MutexGuard;
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
 const MAX_HISTORY: usize = 150;
-const DEFAULT_BASE_URL: &str = "https://jsonplaceholder.typicode.com";
+const DEFAULT_BASE_URL: &str = "http://localhost:8080";
 
 /* ------------------------------------------------------------------ */
 /* lifecycle                                                           */
@@ -1534,20 +1534,12 @@ fn seed_default_environment(ws_dir: &Path) -> Result<String, String> {
         id: env_id.clone(),
         name: "Default".into(),
         order: 1,
-        variables: vec![
-            EnvVarFile {
-                key: "baseUrl".into(),
-                value: DEFAULT_BASE_URL.into(),
-                enabled: true,
-                secret: false,
-            },
-            EnvVarFile {
-                key: "token".into(),
-                value: String::new(),
-                enabled: true,
-                secret: true,
-            },
-        ],
+        variables: vec![EnvVarFile {
+            key: "baseUrl".into(),
+            value: DEFAULT_BASE_URL.into(),
+            enabled: true,
+            secret: false,
+        }],
     };
     write_yaml(&env_dir.join("default.yaml"), &file)?;
     write_secrets(ws_dir, &SecretStore::new())?;
@@ -2324,9 +2316,7 @@ mod tests {
         assert_eq!(env.name, "Default");
         let base_url = env.variables.iter().find(|v| v.key == "baseUrl").unwrap();
         assert_eq!(base_url.value, DEFAULT_BASE_URL);
-        let token = env.variables.iter().find(|v| v.key == "token").unwrap();
-        assert!(token.secret);
-        assert_eq!(token.value, "");
+        assert_eq!(env.variables.len(), 1);
         assert_eq!(
             data.workspace.active_environment_id.as_deref(),
             Some(env.id.as_str())
