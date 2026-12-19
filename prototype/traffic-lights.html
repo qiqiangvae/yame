@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>标题与红绿灯齐平 · A / B</title>
+<style>
+  :root {
+    --tl-line-soft-page: rgba(120, 120, 140, 0.18);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, "SF Pro Text", "PingFang SC", system-ui, sans-serif);
+    background: var(--background, #f6f6f7);
+    color: var(--foreground, #1d1d1f);
+  }
+  .tl-page { padding: 6px 0 10px; }
+
+  .tl-cap {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 9px 2px;
+    font-size: 12px;
+    color: var(--muted-foreground, #6b6b70);
+  }
+  .tl-cap b { font-size: 12px; font-weight: 600; color: var(--foreground, #1d1d1f); }
+  .tl-cap .num {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground, #8a8a90);
+  }
+  .tl-cap.section {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid var(--tl-line-soft-page);
+  }
+
+  .tl-pair { display: flex; gap: 16px; }
+
+  /* ---------- window mock ---------- */
+  .tl-win {
+    --m-bg: radial-gradient(120% 120% at 0% 0%, #6d4fae 0%, #463a80 42%, #2b2a49 74%, #202234 100%);
+    --m-panel: linear-gradient(180deg, rgba(22, 22, 38, 0.44), rgba(12, 12, 22, 0.26));
+    --m-main: rgba(10, 10, 20, 0.25);
+    --m-line: rgba(255, 255, 255, 0.17);
+    --m-line-soft: rgba(255, 255, 255, 0.09);
+    --m-text: #efeaff;
+    --m-text-2: rgba(239, 234, 255, 0.55);
+    --m-text-3: rgba(239, 234, 255, 0.4);
+    --m-field: rgba(255, 255, 255, 0.05);
+    --m-field-line: rgba(255, 255, 255, 0.09);
+    --m-seg: rgba(0, 0, 0, 0.22);
+    --m-seg-on: rgba(255, 255, 255, 0.12);
+    --m-seg-on-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --m-tab-on: rgba(255, 255, 255, 0.1);
+    --m-card: rgba(255, 255, 255, 0.045);
+    --m-accent-text: #cbb8ff;
+    --m-method-text: #8ef0c4;
+    --m-method-bg: rgba(70, 220, 160, 0.16);
+    --m-ring: rgba(255, 255, 255, 0.08);
+    --m-shadow: 0 18px 40px rgba(20, 16, 48, 0.3);
+
+    position: relative;
+    display: flex;
+    width: 560px;
+    height: 200px;
+    border-radius: 24px;
+    overflow: hidden;
+    background: var(--m-bg);
+    box-shadow: 0 0 0 1px var(--m-ring), var(--m-shadow);
+    font-size: 11px;
+    color: var(--m-text);
+    user-select: none;
+  }
+
+  .tl-light {
+    --m-bg: radial-gradient(120% 120% at 0% 0%, #ddd2fa 0%, #e8e2fa 40%, #f1effc 72%, #edf3fc 100%);
+    --m-panel: linear-gradient(180deg, rgba(252, 252, 255, 0.62), rgba(248, 248, 254, 0.42));
+    --m-main: rgba(255, 255, 255, 0.3);
+    --m-line: rgba(20, 18, 40, 0.11);
+    --m-line-soft: rgba(20, 18, 40, 0.08);
+    --m-text: #14131e;
+    --m-text-2: rgba(20, 19, 29, 0.55);
+    --m-text-3: rgba(20, 19, 29, 0.42);
+    --m-field: rgba(255, 255, 255, 0.62);
+    --m-field-line: rgba(20, 18, 40, 0.1);
+    --m-seg: rgba(20, 20, 50, 0.045);
+    --m-seg-on: rgba(255, 255, 255, 0.95);
+    --m-seg-on-shadow: 0 1px 2px rgba(20, 20, 50, 0.12);
+    --m-tab-on: rgba(255, 255, 255, 0.85);
+    --m-card: rgba(255, 255, 255, 0.6);
+    --m-accent-text: #5b47cf;
+    --m-method-text: #0c7f4e;
+    --m-method-bg: rgba(12, 150, 90, 0.11);
+    --m-ring: rgba(20, 18, 40, 0.07);
+    --m-shadow: 0 18px 40px rgba(40, 30, 90, 0.13);
+  }
+
+  /* ---------- rail ---------- */
+  .tl-rail {
+    position: relative;
+    width: 68px;
+    flex: none;
+    background: var(--m-panel);
+  }
+  .tl-rail::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(
+      180deg,
+      transparent 0,
+      transparent var(--line-top),
+      var(--m-line) calc(var(--line-top) + 6px),
+      var(--m-line) 100%
+    );
+  }
+
+  .tl-lights {
+    position: absolute;
+    left: 18px;
+    top: 18px;
+    display: flex;
+    gap: 8px;
+  }
+  .tl-lights i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  }
+  .tl-lights i:nth-child(1) { background: #ff5f57; }
+  .tl-lights i:nth-child(2) { background: #febc2e; }
+  .tl-lights i:nth-child(3) { background: #28c840; }
+
+  .tl-ws {
+    position: absolute;
+    left: 14px;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 650;
+    color: rgba(255, 255, 255, 0.94);
+    background: linear-gradient(145deg, #a394ff, #6547dc);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 8px 20px rgba(110, 80, 255, 0.3);
+  }
+  .tl-ws.ws-1 { top: var(--ws-top); }
+  .tl-ws.ws-2 {
+    top: calc(var(--ws-top) + 50px);
+    background: linear-gradient(145deg, #6fe7bd, #149e8d);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 8px 20px rgba(20, 170, 150, 0.26);
+  }
+
+  /* ---------- sidebar ---------- */
+  .tl-side {
+    width: 286px;
+    flex: none;
+    padding: 10px 16px 0;
+    background: var(--m-panel);
+    border-right: 1px solid var(--m-line-soft);
+  }
+  .tl-head { display: flex; align-items: center; gap: 10px; height: 42px; }
+  .tl-head .av {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 650;
+    color: #17132c;
+    background: linear-gradient(140deg, #c9bdff, #8f6bff);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  }
+  .tl-head .tx { min-width: 0; flex: 1; }
+  .tl-head .t1 { font-size: 13px; font-weight: 650; letter-spacing: 0.01em; line-height: 1.15; color: var(--m-text); }
+  .tl-head .t2 { margin-top: 2px; font-size: 10px; line-height: 1.2; color: var(--m-text-2); }
+  .tl-head .ic { color: var(--m-text-2); font-size: 11px; }
+
+  .tl-search {
+    margin-top: var(--search-mt);
+    height: 30px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 9px;
+    border-radius: 9px;
+    font-size: 11px;
+    color: var(--m-text-2);
+    background: var(--m-field);
+    box-shadow: inset 0 0 0 1px var(--m-field-line);
+  }
+  .tl-search .kbd {
+    margin-left: auto;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 9px;
+    background: var(--m-seg);
+  }
+
+  .tl-segrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .tl-seg {
+    display: flex;
+    gap: 2px;
+    flex: 1;
+    height: 28px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--m-seg);
+    box-shadow: inset 0 0 0 1px var(--m-field-line);
+  }
+  .tl-seg span {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--m-text-2);
+  }
+  .tl-seg span.on {
+    color: var(--m-text);
+    background: var(--m-seg-on);
+    box-shadow: var(--m-seg-on-shadow);
+  }
+  .tl-seg em {
+    font-style: normal;
+    font-size: 9px;
+    padding: 1px 4px;
+    border-radius: 5px;
+    color: var(--m-text-2);
+    background: var(--m-seg);
+  }
+  .tl-plus {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--m-text-2);
+    background: var(--m-field);
+    box-shadow: inset 0 0 0 1px var(--m-field-line);
+  }
+
+  .tl-tree { margin-top: 14px; }
+  .tl-treerow {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--m-text);
+  }
+  .tl-treerow .cnt { margin-left: auto; font-size: 9px; color: var(--m-text-3); }
+  .tl-leaf {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 24px;
+    padding-left: 19px;
+    font-size: 11px;
+    color: var(--m-text-2);
+  }
+  .tl-dot { width: 5px; height: 5px; border-radius: 50%; background: #5ee6c0; }
+
+  /* ---------- request pane ---------- */
+  .tl-main {
+    flex: 1;
+    min-width: 0;
+    padding: 0 14px;
+    overflow: hidden;
+    background: var(--m-main);
+  }
+  .tl-tabbar { display: flex; align-items: center; gap: 6px; height: 52px; }
+  .tl-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    white-space: nowrap;
+    color: var(--m-text-2);
+  }
+  .tl-tab.on {
+    color: var(--m-text);
+    background: var(--m-tab-on);
+    box-shadow: 0 1px 2px rgba(20, 20, 50, 0.08);
+  }
+  .tl-method {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 2px 4px;
+    border-radius: 4px;
+    color: var(--m-method-text);
+    background: var(--m-method-bg);
+  }
+  .tl-reqhead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    background: var(--m-card);
+    box-shadow: inset 0 0 0 1px var(--m-field-line);
+  }
+  .tl-reqhead .path { font-size: 9.5px; font-weight: 400; color: var(--m-text-3); }
+  .tl-tabsline {
+    display: flex;
+    gap: 14px;
+    margin-top: 14px;
+    font-size: 10px;
+    color: var(--m-text-3);
+  }
+  .tl-tabsline .on { color: var(--m-accent-text); }
+
+  /* ---------- zoom detail (2× of the top-left corner) ---------- */
+  .tl-zoom {
+    width: 320px;
+    height: 264px;
+    overflow: hidden;
+    border-radius: 14px;
+    box-shadow:
+      0 0 0 1px rgba(20, 16, 48, 0.08),
+      0 12px 28px rgba(20, 16, 48, 0.22);
+  }
+  .tl-zoom .tl-win { zoom: 2; }
+
+  /* ---------- variants ---------- */
+  .tl-a { --ws-top: 64px; --line-top: 64px; --search-mt: 12px; }
+  .tl-b { --ws-top: 80px; --line-top: 80px; --search-mt: 28px; }
+
+  .tl-src { display: none; }
+</style>
+</head>
+<body>
+<div class="tl-page">
+
+  <div class="tl-cap"><b>标题与红绿灯齐平</b><span>标题文字中线 = 灯中线（24px），两种内容起点</span></div>
+  <div class="tl-pair">
+    <div>
+      <div class="tl-cap"><b>方案 A</b><span>内容起点升到 <span class="num">64</span>：图标、搜索框、分割线都在这</span></div>
+      <div class="tl-zoom" data-from="w-a" data-theme="dark"></div>
+    </div>
+    <div>
+      <div class="tl-cap"><b>方案 B</b><span>内容起点保持 <span class="num">80</span>：标题与搜索之间空 <span class="num">28</span></span></div>
+      <div class="tl-zoom" data-from="w-b" data-theme="dark"></div>
+    </div>
+  </div>
+
+  <div class="tl-cap" style="margin-top:22px"><b>方案 A · 整窗</b><span>标题和灯同高，标题下沿到内容线留 12px</span></div>
+  <div class="tl-slot" data-from="w-a" data-theme="dark"></div>
+
+  <div class="tl-cap section"><b>浅色 · 方案 A</b><span>几何不变，只换材质</span></div>
+  <div class="tl-slot" data-from="w-a" data-theme="light"></div>
+
+  <div class="tl-src">
+    <div class="tl-win tl-a" id="w-a">
+      <div class="tl-rail">
+        <div class="tl-lights"><i></i><i></i><i></i></div>
+        <div class="tl-ws ws-1">P</div>
+        <div class="tl-ws ws-2">W</div>
+      </div>
+      <div class="tl-side">
+        <div class="tl-head">
+          <div class="av">P</div>
+          <div class="tx"><div class="t1">Public API Lab</div><div class="t2">个人 · 本地</div></div>
+          <div class="ic">⌄</div>
+          <div class="ic">⋯</div>
+        </div>
+        <div class="tl-search"><span>⌕</span><span>搜索请求</span><span class="kbd">⌘K</span></div>
+        <div class="tl-segrow">
+          <div class="tl-seg"><span class="on">集合 <em>1</em></span><span>历史 <em>7</em></span></div>
+          <div class="tl-plus">+</div>
+        </div>
+        <div class="tl-tree">
+          <div class="tl-treerow"><span>⌄</span><span>▤</span><span>Public API Lab</span><span class="cnt">21</span><span>⋯</span></div>
+          <div class="tl-leaf"><span class="tl-dot"></span><span>Get post by id</span></div>
+          <div class="tl-leaf"><span class="tl-dot"></span><span>Query + header echo</span></div>
+        </div>
+      </div>
+      <div class="tl-main">
+        <div class="tl-tabbar">
+          <div class="tl-tab on"><span class="tl-method">GET</span>Get post by id<span>×</span></div>
+          <div class="tl-tab"><span class="tl-method">GET</span>Query + header echo</div>
+        </div>
+        <div class="tl-reqhead">Get post by id <span class="path">Public API Lab / JSONPlaceholder</span></div>
+        <div class="tl-tabsline"><span class="on">参数</span><span>请求头</span><span>请求体</span><span>认证</span><span>文档</span></div>
+      </div>
+    </div>
+
+    <div class="tl-win tl-b" id="w-b">
+      <div class="tl-rail">
+        <div class="tl-lights"><i></i><i></i><i></i></div>
+        <div class="tl-ws ws-1">P</div>
+        <div class="tl-ws ws-2">W</div>
+      </div>
+      <div class="tl-side">
+        <div class="tl-head">
+          <div class="av">P</div>
+          <div class="tx"><div class="t1">Public API Lab</div><div class="t2">个人 · 本地</div></div>
+          <div class="ic">⌄</div>
+          <div class="ic">⋯</div>
+        </div>
+        <div class="tl-search"><span>⌕</span><span>搜索请求</span><span class="kbd">⌘K</span></div>
+        <div class="tl-segrow">
+          <div class="tl-seg"><span class="on">集合 <em>1</em></span><span>历史 <em>7</em></span></div>
+          <div class="tl-plus">+</div>
+        </div>
+        <div class="tl-tree">
+          <div class="tl-treerow"><span>⌄</span><span>▤</span><span>Public API Lab</span><span class="cnt">21</span><span>⋯</span></div>
+          <div class="tl-leaf"><span class="tl-dot"></span><span>Get post by id</span></div>
+          <div class="tl-leaf"><span class="tl-dot"></span><span>Query + header echo</span></div>
+        </div>
+      </div>
+      <div class="tl-main">
+        <div class="tl-tabbar">
+          <div class="tl-tab on"><span class="tl-method">GET</span>Get post by id<span>×</span></div>
+          <div class="tl-tab"><span class="tl-method">GET</span>Query + header echo</div>
+        </div>
+        <div class="tl-reqhead">Get post by id <span class="path">Public API Lab / JSONPlaceholder</span></div>
+        <div class="tl-tabsline"><span class="on">参数</span><span>请求头</span><span>请求体</span><span>认证</span><span>文档</span></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script>
+  document.querySelectorAll('[data-from]').forEach((box) => {
+    const src = document.getElementById(box.dataset.from);
+    if (!src) return;
+    const clone = src.cloneNode(true);
+    clone.removeAttribute('id');
+    if (box.dataset.theme === 'light') clone.classList.add('tl-light');
+    box.appendChild(clone);
+  });
+</script>
+</body>
+</html>

@@ -21,6 +21,8 @@
    Workspace rail
    -------------------------------------------------------------------------- */
 
+/* Same material as the sidebar so the band above the content line reads as one
+   surface; the divider is drawn only from the content line down. */
 .rail {
   position: relative;
   z-index: 3;
@@ -30,21 +32,54 @@
   min-height: 0;
   min-width: 0;
   padding: 0 0 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.028));
-  border-right: 1px solid var(--line-strong);
-  box-shadow:
-    inset -1px 0 0 rgba(0, 0, 0, 0.16),
-    inset 1px 0 0 var(--line-faint);
-  -webkit-backdrop-filter: blur(38px) saturate(1.75);
-  backdrop-filter: blur(38px) saturate(1.75);
+  background: linear-gradient(180deg, rgba(22, 22, 38, 0.44), rgba(12, 12, 22, 0.26));
+  box-shadow: inset 1px 0 0 var(--line-faint);
+  -webkit-backdrop-filter: blur(36px) saturate(1.55);
+  backdrop-filter: blur(36px) saturate(1.55);
+}
+
+/* Tracks the content line: first rail icon (52 + 12) = search box top
+   (10 + 42 + 12). Keep the three in sync. */
+.rail::after {
+  content: '';
+  position: absolute;
+  top: 64px;
+  right: 0;
+  width: 1px;
+  height: calc(100% - 64px);
+  background: linear-gradient(
+    180deg,
+    transparent 0,
+    var(--line-strong) 6px,
+    var(--line-strong) 100%
+  );
+  pointer-events: none;
 }
 
 [data-theme='light'] .rail {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.46));
-  border-right-color: rgba(20, 18, 40, 0.09);
-  box-shadow:
-    inset -1px 0 0 rgba(20, 18, 40, 0.04),
-    inset 1px 0 0 rgba(255, 255, 255, 0.7);
+  background: linear-gradient(180deg, rgba(252, 252, 255, 0.62), rgba(248, 248, 254, 0.42));
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.7);
+}
+
+[data-theme='light'] .rail::after {
+  background: linear-gradient(
+    180deg,
+    transparent 0,
+    rgba(20, 18, 40, 0.09) 6px,
+    rgba(20, 18, 40, 0.09) 100%
+  );
+}
+
+/* Collapsed, the rail borders the request pane directly, so the divider runs
+   the full height again. */
+.app-grid.sidebar-collapsed .rail::after {
+  top: 0;
+  height: 100%;
+  background: var(--line-strong);
+}
+
+[data-theme='light'] .app-grid.sidebar-collapsed .rail::after {
+  background: rgba(20, 18, 40, 0.09);
 }
 
 .rail-drag-space {
@@ -60,7 +95,7 @@
   gap: 10px;
   width: 100%;
   flex: none;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .rail-ws {
@@ -289,14 +324,17 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 26px 16px 12px;
+  padding: 10px 16px 12px;
   transition:
     opacity 0.16s ease,
     transform 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
+/* A 0px column with a transparent border still paints a 1px strip of
+   background and inset shadow, doubling up with the rail divider. */
 .app-grid.sidebar-collapsed .sidebar {
-  border-right-color: transparent;
+  border-right-width: 0;
+  box-shadow: none;
 }
 
 .app-grid.sidebar-collapsed .sidebar-inner {
