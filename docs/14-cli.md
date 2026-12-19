@@ -75,7 +75,7 @@ Collection/Folder/Request
 | `req update <path> --patch <json\|@file\|->` | 按 `RequestPatch` 更新请求 |
 | `mv <path> <parent-path>` | 移动文件夹或请求到目标容器末尾 |
 | `rm <path>` | 删除节点；集合/文件夹递归删除 |
-| `run <path> [--env NAME] [--timeout MS]` | 解析并发送请求，写历史 |
+| `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]` | 解析并发送请求，写历史 |
 | `history [--limit N]` | 最近的请求历史（默认 20） |
 | `env list` | 环境列表 |
 | `env show <name> [--show-secrets]` | 环境变量；secret 默认显示 `********` |
@@ -102,7 +102,7 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 1. 选择环境：`--env` 按名称或 ID 匹配，否则用 active environment，再退回第一个环境。
 2. 收集已启用的变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换；未解析的变量保留原样并在 stderr 列出。
 3. 合并 enabled 的 params 与 `apiKey` query 参数；注入 Bearer / Basic / API Key 认证。
-4. 通过 `http::execute` 发送；超时取 `--timeout`，否则取 config 的 `request.timeoutMs`，限制在 1–300 秒。
+4. 通过 `http::execute` 发送；超时取 `--timeout`，否则取 config 的 `request.timeoutMs`，限制在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置。
 5. 无论成功或失败，都向 `history.yaml` 追加一条记录（URL 用最终 URL）。
 6. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse`。
 
@@ -177,6 +177,7 @@ skills/yame-cli/SKILL.md        agent 使用说明（编译时嵌入 app）
 
 - `cargo test --manifest-path src-tauri/Cargo.toml`：storage、update、watcher、agent 安装（skill 写入、启动脚本增删）、CLI 参数解析等单元测试。
 - `npm run test:cli`：构建 app 二进制，通过 `yame-cli` 启动脚本在临时 `YAME_HOME` 和本地 HTTP server 上跑通工作区、集合、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除。
+- `npm run test:cli:api`：复制 Public API Lab fixture，用 `yame-cli run` 执行 `e2e/cases.json` 的全部 23 个网络用例（状态、错误类型、body、content-type、大小、超时、重定向）。
 - `npm run test:e2e`：公开 API 回归，验证共享的 wire 构造没有偏离原有行为。
 - `npm run build`：TypeScript + Vite 构建，覆盖前端监听器。
 
@@ -212,3 +213,4 @@ Settings → Agent：
 - 2026-12-19 · 初版：命令面、寻址、run/secret/更新语义、watcher 与并发约束。
 - 2026-12-19 · 外部变更即时同步工作区列表与 active 工作区，切换前保存本地编辑。
 - 2026-12-19 · CLI 与 app 合并为单一可执行文件，设置页安装 CLI 启动脚本与可自定义目录的 skill。
+- 2026-12-19 · `run` 增加 `--no-follow-redirects`，并用 CLI 执行完整的 23 例 API 回归。

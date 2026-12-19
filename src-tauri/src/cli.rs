@@ -39,7 +39,7 @@ Tree:
   rm <path>
 
 Requests:
-  run <path> [--env NAME] [--timeout MS]
+  run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]
   history [--limit N]
 
 Environments:
@@ -658,6 +658,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     let timeout = take_value(args, "--timeout")?
         .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
         .transpose()?;
+    let no_redirects = take_switch(args, "--no-follow-redirects");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
     let (state, boot) = open(globals)?;
@@ -682,7 +683,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         &request.id,
         WireOverrides {
             timeout_ms: timeout,
-            follow_redirects: None,
+            follow_redirects: no_redirects.then_some(false),
         },
     )?;
     if !missing.is_empty() {
