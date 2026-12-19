@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -22,6 +23,27 @@ interface CodeAreaProps {
 }
 
 const MAX_HIGHLIGHT = 260_000;
+
+/** Counts lines without materialising a potentially huge split array. */
+function countLines(value: string): number {
+  let lines = 1;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) === 10) lines += 1;
+  }
+  return lines;
+}
+
+const LineNumbers = memo(function LineNumbers({ count }: { count: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, index) => (
+        <span className="ln" key={index}>
+          {index + 1}
+        </span>
+      ))}
+    </>
+  );
+});
 
 function highlightJson(value: string): ReactNode {
   if (value.length > MAX_HIGHLIGHT) return value;
@@ -96,8 +118,11 @@ export function CodeArea({
     () => (language === 'json' ? highlightJson(value) : value),
     [value, language],
   );
-  const lineCount = useMemo(() => value.split('\n').length, [value]);
   const showGutter = lineNumbers && !wrap;
+  const lineCount = useMemo(
+    () => (showGutter ? countLines(value) : 0),
+    [showGutter, value],
+  );
 
   const syncScroll = () => {
     const textarea = textareaRef.current;
@@ -155,11 +180,7 @@ export function CodeArea({
     >
       {showGutter ? (
         <div className="code-gutter" ref={gutterRef} aria-hidden="true">
-          {Array.from({ length: lineCount }, (_, index) => (
-            <span className="ln" key={index}>
-              {index + 1}
-            </span>
-          ))}
+          <LineNumbers count={lineCount} />
         </div>
       ) : null}
       <div className="code-scroll">

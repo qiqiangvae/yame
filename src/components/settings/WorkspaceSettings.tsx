@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Download,
   Droplet,
   Eye,
   EyeOff,
@@ -41,6 +42,7 @@ import {
 } from './shared';
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
+import { ImportSection } from './ImportSection';
 
 const NAV_ITEMS: {
   id: WorkspaceSettingsSection;
@@ -49,6 +51,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'general', labelKey: 'wsettings.nav.general', icon: SlidersHorizontal },
   { id: 'environments', labelKey: 'wsettings.nav.environments', icon: Droplet },
+  { id: 'import', labelKey: 'wsettings.nav.import', icon: Download },
   { id: 'hooks', labelKey: 'wsettings.nav.hooks', icon: Zap },
   { id: 'git', labelKey: 'wsettings.nav.git', icon: GitBranch },
   { id: 'danger', labelKey: 'wsettings.nav.danger', icon: Trash },
@@ -158,6 +161,7 @@ export function WorkspaceSettings() {
               {section === 'environments' ? (
                 <EnvironmentsSection data={data} reportSave={reportSave} />
               ) : null}
+              {section === 'import' ? <ImportSection /> : null}
               {section === 'hooks' ? (
                 <WorkspaceHooksSection data={data} reportSave={reportSave} />
               ) : null}

@@ -12,8 +12,9 @@ use crate::storage;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const LOG_FORMAT: &str = "%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1e";
@@ -40,32 +41,18 @@ fn git_ok(root: &Path, args: &[&str], context: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn git_available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
-}
-
 fn is_repo(root: &Path) -> bool {
     root.join(".git").exists()
 }
 
 fn ensure_ready(state: &AppState) -> Result<(), String> {
-    if !git_available() {
+    if !crate::git::git_available() {
         return Err("Git command not found".into());
     }
     if !is_repo(&state.root) {
         return Err("Git repository is not initialized".into());
     }
     Ok(())
-}
-
-fn has_head(root: &Path) -> bool {
-    run_git(root, &["rev-parse", "--verify", "--quiet", "HEAD"])
-        .map(|out| out.status.success())
-        .unwrap_or(false)
 }
 
 fn workspace_rel(state: &AppState, workspace_id: &str) -> Result<String, String> {
@@ -162,6 +149,81 @@ fn read_text(root: &Path, side: &Side, path: &str) -> Option<String> {
     }
 }
 
+/// Reads many `commit:path` blobs through a single `git cat-file --batch`
+/// process. Returns `None` when the batch cannot be used, so callers fall back
+/// to per-file `git show`.
+fn batch_read_commit_files(
+    root: &Path,
+    commit: &str,
+    paths: &[String],
+) -> Option<HashMap<String, Option<String>>> {
+    if paths.len() < 8 {
+        return None;
+    }
+    if paths
+        .iter()
+        .any(|path| path.contains('\n') || path.contains('\0'))
+    {
+        return None;
+    }
+
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let specs: Vec<String> = paths
+        .iter()
+        .map(|path| format!("{commit}:{path}"))
+        .collect();
+    // Write specs on a separate thread so a large batch cannot deadlock on
+    // full pipe buffers.
+    let writer = std::thread::spawn(move || {
+        for spec in specs {
+            if writeln!(stdin, "{spec}").is_err() {
+                break;
+            }
+        }
+    });
+
+    let stdout = child.stdout.take()?;
+    let mut reader = BufReader::new(stdout);
+    let mut files = HashMap::with_capacity(paths.len());
+    let parsed = (|| -> Option<()> {
+        for path in paths {
+            let mut header = String::new();
+            if reader.read_line(&mut header).ok()? == 0 {
+                return None;
+            }
+            let header = header.trim_end_matches(['\n', '\r']);
+            if header.ends_with(" missing") {
+                files.insert(path.clone(), None);
+                continue;
+            }
+            let size = header.rsplit(' ').next()?.parse::<usize>().ok()?;
+            let mut buffer = vec![0u8; size];
+            reader.read_exact(&mut buffer).ok()?;
+            let mut terminator = [0u8; 1];
+            let _ = reader.read_exact(&mut terminator);
+            files.insert(
+                path.clone(),
+                Some(String::from_utf8_lossy(&buffer).into_owned()),
+            );
+        }
+        Some(())
+    })();
+
+    drop(reader);
+    let _ = writer.join();
+    let _ = child.wait();
+    parsed?;
+    Some(files)
+}
+
 fn parse_named(text: &str) -> Option<String> {
     serde_yaml::from_str::<NamedFile>(text)
         .ok()
@@ -218,6 +280,8 @@ struct Mapper<'a> {
     root: &'a Path,
     old: Option<Side>,
     new: Option<Side>,
+    old_cache: HashMap<String, Option<String>>,
+    new_cache: HashMap<String, Option<String>>,
     collection_names: HashMap<String, String>,
 }
 
@@ -227,19 +291,63 @@ impl<'a> Mapper<'a> {
             root,
             old,
             new,
+            old_cache: HashMap::new(),
+            new_cache: HashMap::new(),
             collection_names: HashMap::new(),
+        }
+    }
+
+    /// Loads every changed path (plus collection metadata needed to label
+    /// them) from the commit sides in one `git cat-file` call. Without this,
+    /// each path costs its own `git show` subprocess.
+    fn prefetch(&mut self, ws_rel: &str, paths: &[String]) {
+        let collection_prefix = format!("{ws_rel}/collections/");
+        let mut wanted: BTreeSet<String> = BTreeSet::new();
+        for path in paths {
+            wanted.insert(path.clone());
+            if let Some(rest) = path.strip_prefix(&collection_prefix) {
+                if let Some((collection, _)) = rest.split_once('/') {
+                    wanted.insert(format!("{collection_prefix}{collection}/collection.yaml"));
+                }
+            }
+        }
+        let wanted: Vec<String> = wanted.into_iter().collect();
+        if let Some(Side::Commit(hash)) = &self.old {
+            if let Some(files) = batch_read_commit_files(self.root, hash, &wanted) {
+                self.old_cache = files;
+            }
+        }
+        if let Some(Side::Commit(hash)) = &self.new {
+            if let Some(files) = batch_read_commit_files(self.root, hash, &wanted) {
+                self.new_cache = files;
+            }
+        }
+    }
+
+    fn read_side(
+        &self,
+        side: &Side,
+        cache: &HashMap<String, Option<String>>,
+        path: &str,
+    ) -> Option<String> {
+        match side {
+            Side::Worktree => fs::read_to_string(self.root.join(path)).ok(),
+            Side::Commit(_) => match cache.get(path) {
+                Some(text) => text.clone(),
+                None => read_text(self.root, side, path),
+            },
         }
     }
 
     fn read(&self, path: &str) -> Option<String> {
         if let Some(new) = &self.new {
-            if let Some(text) = read_text(self.root, new, path) {
+            if let Some(text) = self.read_side(new, &self.new_cache, path) {
                 return Some(text);
             }
         }
         self.old
             .as_ref()
-            .and_then(|old| read_text(self.root, old, path))
+            .and_then(|old| self.read_side(old, &self.old_cache, path))
     }
 
     fn collection_name(&mut self, ws_rel: &str, collection: &str) -> String {
@@ -563,6 +671,14 @@ fn diff_changes(root: &Path, from: Option<&str>, to: &str, rel: &str) -> Result<
     Ok(changes)
 }
 
+fn changed_paths(ws_rel: &str, raw: &[RawChange]) -> Vec<String> {
+    let prefix = format!("{ws_rel}/");
+    raw.iter()
+        .filter(|change| change.path.starts_with(&prefix))
+        .map(|change| change.path.clone())
+        .collect()
+}
+
 fn map_changes(
     root: &Path,
     old: Option<Side>,
@@ -571,6 +687,7 @@ fn map_changes(
     raw: &[RawChange],
 ) -> Vec<ChangeEntity> {
     let mut mapper = Mapper::new(root, old, new);
+    mapper.prefetch(ws_rel, &changed_paths(ws_rel, raw));
     let mut map: BTreeMap<String, Mapped> = BTreeMap::new();
     for change in raw {
         if let Some(mapped) = mapper.map(ws_rel, change) {
@@ -587,6 +704,14 @@ fn worktree_entities(state: &AppState, ws_rel: &str) -> Result<Vec<(RawChange, C
         Some(Side::Commit("HEAD".into())),
         Some(Side::Worktree),
     );
+    // Only deleted paths need their HEAD content; everything else is read from
+    // the worktree directly.
+    let deleted: Vec<String> = raw
+        .iter()
+        .filter(|change| change.status.contains('D'))
+        .map(|change| change.path.clone())
+        .collect();
+    mapper.prefetch(ws_rel, &deleted);
     let mut output = Vec::new();
     for change in raw {
         if let Some(mapped) = mapper.map(ws_rel, &change) {
@@ -604,14 +729,11 @@ pub fn changes(state: &AppState, workspace_id: &str) -> Result<Vec<ChangeEntity>
     ensure_ready(state)?;
     let ws_rel = workspace_rel(state, workspace_id)?;
     let raw = status_changes(&state.root, &ws_rel)?;
-    let old = if has_head(&state.root) {
-        Some(Side::Commit("HEAD".into()))
-    } else {
-        None
-    };
+    // `git show HEAD:...` already fails gracefully on an unborn branch, so a
+    // separate `rev-parse` probe is not needed.
     Ok(map_changes(
         &state.root,
-        old,
+        Some(Side::Commit("HEAD".into())),
         Some(Side::Worktree),
         &ws_rel,
         &raw,
@@ -1242,6 +1364,8 @@ fn map_conflict_paths(
             Some(Side::Commit(old.into())),
             Some(Side::Commit(new.into())),
         );
+        let paths: Vec<String> = raws.iter().map(|change| change.path.clone()).collect();
+        mapper.prefetch(&ws_rel, &paths);
         for raw in raws {
             if let Some(mapped) = mapper.map(&ws_rel, &raw) {
                 output.push(ConflictPath {
@@ -1766,6 +1890,31 @@ mod tests {
 
         let snapshots = snapshots(&state, "ws_test", 10).unwrap();
         assert!(snapshots.iter().any(|snapshot| snapshot.hash == hash));
+    }
+
+    #[test]
+    fn batches_commit_file_reads() {
+        let Some((_state, root)) = setup() else { return };
+        let mut paths = Vec::new();
+        for index in 0..10 {
+            let rel = format!("workspaces/test/batch/file-{index}.txt");
+            write(&root, &rel, &format!("content-{index}"));
+            paths.push(rel);
+        }
+        paths.push("workspaces/test/batch/missing.txt".into());
+        run(&root, &["add", "-A"]);
+        run(&root, &["commit", "-m", "batch"]);
+
+        let files = batch_read_commit_files(&root, "HEAD", &paths).expect("batched read");
+        for (index, path) in paths.iter().take(10).enumerate() {
+            assert_eq!(
+                files.get(path).and_then(|text| text.clone()),
+                Some(format!("content-{index}"))
+            );
+        }
+        assert_eq!(files.get(paths.last().unwrap()).cloned(), Some(None));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

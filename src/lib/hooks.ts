@@ -89,6 +89,25 @@ export function orderedHooks(
   return timing === 'pre' ? [...globals, ...locals] : [...locals, ...globals];
 }
 
+/** Field-level comparison; stringify would copy the whole body twice. */
+function sameRequest(a: ScriptRequest, b: ScriptRequest): boolean {
+  if (a.method !== b.method || a.url !== b.url || a.body !== b.body) return false;
+  if (a.headers.length !== b.headers.length) return false;
+  for (let index = 0; index < a.headers.length; index += 1) {
+    const left = a.headers[index];
+    const right = b.headers[index];
+    if (
+      left.key !== right.key ||
+      left.value !== right.value ||
+      left.enabled !== right.enabled ||
+      left.description !== right.description
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function requestForScript(node: RequestNode): ScriptRequest {
   return {
     method: node.method,
@@ -292,7 +311,7 @@ export async function executeHook({
       });
       if (!output.ok) throw new Error(output.error || t('hooks.scriptFailed'));
       const mutated =
-        output.request !== undefined && JSON.stringify(output.request) !== JSON.stringify(before);
+        output.request !== undefined && !sameRequest(before, output.request);
       if (mutated && output.request) applyScriptRequest(draft, output.request);
       await applyWrites(runtime, output.envSets, output.envUnsets);
       const firstLog = output.logs[0];

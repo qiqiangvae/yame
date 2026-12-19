@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { Dropdown, IconButton, Kbd, type DropdownItem } from '../ui';
+import { Dropdown, IconButton, type DropdownItem } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
@@ -179,11 +179,11 @@ function SidebarResizer() {
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
 
+  const clampWidth = (width: number) =>
+    Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)));
+
   const setWidth = (width: number) => {
-    const next = Math.round(
-      Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)),
-    );
-    patchConfig({ ui: { sidebarWidth: next } });
+    patchConfig({ ui: { sidebarWidth: clampWidth(width) } });
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -191,11 +191,16 @@ function SidebarResizer() {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = sidebarWidth;
+    const grid = event.currentTarget.closest('.app-grid') as HTMLElement | null;
     setDragging(true);
     document.body.classList.add('sidebar-resizing');
 
+    // Resize via the CSS variable; the store is updated once on release so
+    // every pointer move does not re-render the shell.
+    let latest = sidebarWidth;
     const onMove = (moveEvent: PointerEvent) => {
-      setWidth(startWidth + moveEvent.clientX - startX);
+      latest = clampWidth(startWidth + moveEvent.clientX - startX);
+      grid?.style.setProperty('--sidebar-width', `${latest}px`);
     };
     const onUp = () => {
       setDragging(false);
@@ -203,6 +208,7 @@ function SidebarResizer() {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      if (latest !== sidebarWidth) patchConfig({ ui: { sidebarWidth: latest } });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -249,8 +255,6 @@ export function Sidebar() {
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
-  const openVersionPanel = useApp((state) => state.openVersionPanel);
-  const versionChanges = useApp((state) => state.versionChanges);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const requestNewCollection = useApp((state) => state.requestNewCollection);
   const clearHistory = useApp((state) => state.clearHistory);
@@ -262,10 +266,6 @@ export function Sidebar() {
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
-  const versionCount = versionChanges.reduce(
-    (total, entity) => total + 1 + entity.cascade.length,
-    0,
-  );
   const collectionCount = data
     ? data.tree.filter((node) => node.type === 'collection').length
     : 0;
@@ -340,27 +340,12 @@ export function Sidebar() {
                   </span>
                   <span className="sidebar-ws-name">
                     <b>{workspaceName}</b>
-                    <span>{data ? t('sidebar.personalLocal') : t('sidebar.noWorkspaceOpen')}</span>
+                    {data ? null : <span>{t('sidebar.noWorkspaceOpen')}</span>}
                   </span>
                   <ChevronDown size={12} className="sidebar-ws-chevron" aria-hidden="true" />
                 </button>
               )}
             />
-            <button
-              type="button"
-              className="sidebar-version-btn"
-              aria-label={t('version.title')}
-              title={t('version.title')}
-              disabled={!data}
-              onClick={() => openVersionPanel('changes')}
-            >
-              <History size={14} />
-              {versionCount > 0 ? (
-                <span className="sidebar-version-badge">
-                  {versionCount > 9 ? '9+' : versionCount}
-                </span>
-              ) : null}
-            </button>
             <IconButton
               className="sidebar-settings-btn"
               label={t('sidebar.workspaceSettings')}
@@ -402,9 +387,7 @@ export function Sidebar() {
                   searchRef.current?.focus();
                 }}
               />
-            ) : (
-              <Kbd>⌘K</Kbd>
-            )}
+            ) : null}
           </div>
 
           <div className="sidebar-tabs-row">

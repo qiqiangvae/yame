@@ -3,12 +3,12 @@ use crate::state::AppState;
 use crate::storage;
 use tauri::State;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
     storage::bootstrap(&state)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn patch_config(
     state: State<'_, AppState>,
     patch: serde_json::Value,
@@ -16,7 +16,7 @@ pub fn patch_config(
     storage::patch_config(&state, patch)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -24,7 +24,7 @@ pub fn load_workspace(
     storage::load_workspace(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_workspace(
     state: State<'_, AppState>,
     name: String,
@@ -32,7 +32,7 @@ pub fn create_workspace(
     storage::create_workspace(&state, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -41,7 +41,7 @@ pub fn rename_workspace(
     storage::rename_workspace(&state, &workspace_id, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -49,7 +49,7 @@ pub fn delete_workspace(
     storage::delete_workspace(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_workspace_hooks(
     state: State<'_, AppState>,
     input: SaveWorkspaceHooksInput,
@@ -57,7 +57,7 @@ pub fn save_workspace_hooks(
     storage::save_workspace_hooks(&state, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_active_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -65,7 +65,7 @@ pub fn set_active_workspace(
     storage::set_active_workspace(&state, &workspace_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_node(
     state: State<'_, AppState>,
     input: CreateNodeInput,
@@ -73,17 +73,24 @@ pub fn create_node(
     storage::create_node(&state, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_request(
     state: State<'_, AppState>,
     workspace_id: String,
     request_id: String,
+    rel_path: Option<String>,
     patch: RequestPatch,
 ) -> Result<TreeNode, String> {
-    storage::update_request(&state, &workspace_id, &request_id, patch)
+    storage::update_request_with_hint(
+        &state,
+        &workspace_id,
+        &request_id,
+        rel_path.as_deref(),
+        patch,
+    )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_node(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -93,7 +100,7 @@ pub fn rename_node(
     storage::rename_node(&state, &workspace_id, &node_id, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_node(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -102,12 +109,12 @@ pub fn delete_node(
     storage::delete_node(&state, &workspace_id, &node_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_node(state: State<'_, AppState>, input: MoveNodeInput) -> Result<(), String> {
     storage::move_node(&state, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_environment(
     state: State<'_, AppState>,
     input: SaveEnvironmentInput,
@@ -115,7 +122,7 @@ pub fn save_environment(
     storage::save_environment(&state, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_environment_variables(
     state: State<'_, AppState>,
     input: SetEnvironmentVariablesInput,
@@ -123,7 +130,7 @@ pub fn set_environment_variables(
     storage::set_environment_variables(&state, input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_environment(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -132,7 +139,7 @@ pub fn delete_environment(
     storage::delete_environment(&state, &workspace_id, &env_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_active_environment(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -141,7 +148,7 @@ pub fn set_active_environment(
     storage::set_active_environment(&state, &workspace_id, env_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_history(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -150,7 +157,16 @@ pub fn add_history(
     storage::add_history(&state, &workspace_id, entry)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_history(state: State<'_, AppState>, workspace_id: String) -> Result<(), String> {
     storage::clear_history(&state, &workspace_id)
+}
+
+#[tauri::command]
+pub fn import_project(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    path: String,
+) -> Result<ImportSummary, String> {
+    crate::importer::import(&state, &workspace_id, &path)
 }

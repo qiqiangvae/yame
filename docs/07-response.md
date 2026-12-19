@@ -41,7 +41,7 @@
 ## 4. Body 展示
 
 - `bodyText`：
-  - content-type 为 JSON 或文本可 parse JSON → Pretty 用格式化 JSON（2 空格）+ 高亮；Raw 显示原文。
+  - content-type 为 JSON 或文本可 parse JSON → Pretty 用格式化 JSON（2 空格）+ 高亮；Raw 显示原文。超过 1 MB 的文本不做 Pretty（同步 parse/stringify 会阻塞界面），只显示 Raw。
   - 文本：plain `<pre>`（CodeArea 只读模式，行号可关闭）。
   - XML/HTML：按文本显示（不做高亮，v1）。
 - `bodyBase64`：

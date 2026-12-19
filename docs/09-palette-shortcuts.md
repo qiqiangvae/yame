@@ -11,7 +11,7 @@
 - 搜索：输入即时过滤；placeholder `Search requests, commands, workspaces…`；Esc 关闭；点击遮罩关闭。
 - 分组：
   - **Actions**：New request ⌘T、New workspace ⇧⌘N、Send request ⌘↵、Save request ⌘S、Toggle appearance ⇧⌘L、Open settings ⌘,、Reveal data folder。
-  - **Requests**：当前工作空间所有请求（method 徽标 + 名称 + 路径）；选中打开标签。
+  - **Requests**：当前工作空间请求（method 徽标 + 名称 + 路径）；模糊匹配后最多展示 50 条，选中打开标签。
   - **Workspaces**：全部工作空间；选中切换。
   - **Environments**：当前工作空间环境；选中切换 active。
 - 模糊匹配名称 / URL / 路径；无结果显示空状态。

@@ -8,7 +8,11 @@ import {
 import type { HttpResponse } from '../../types';
 import { t } from '../../i18n';
 
-export const MAX_PRETTY_CHARS = 2_000_000;
+/**
+ * Pretty-printing is synchronous (parse + stringify), so keep the cap low
+ * enough that it cannot freeze the UI for long.
+ */
+export const MAX_PRETTY_CHARS = 1_000_000;
 export const MAX_LINE_NUMBER_LINES = 5000;
 
 export type SaveExtension = 'json' | 'txt' | 'bin';

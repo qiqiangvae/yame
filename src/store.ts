@@ -34,6 +34,7 @@ import type {
   HistoryEntry,
   Hook,
   HookRun,
+  ImportSummary,
   HttpResponse,
   RequestNode,
   RequestPatch,
@@ -76,7 +77,14 @@ const defaultConfig: AppConfig = {
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
-  ui: { sidebarWidth: 286, sidebarCollapsed: false, split: 0.46, tabs: {}, lastCollectionId: null },
+  ui: {
+    sidebarWidth: 286,
+    sidebarCollapsed: false,
+    split: 0.46,
+    tabs: {},
+    treeExpanded: {},
+    lastCollectionId: null,
+  },
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -101,8 +109,14 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Requests the user cancelled while hooks or HTTP are still in flight. */
 const cancelledSends = new Set<string>();
 const editVersions = new Map<string, number>();
+const bodySizes = new Map<string, number>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
 let gitTimer: ReturnType<typeof setTimeout> | null = null;
+let gitRefresh: Promise<void> | null = null;
+let gitRefreshQueued = false;
+let versionRefresh: Promise<void> | null = null;
+let versionRefreshId: string | null = null;
+let versionRefreshFull = false;
 
 export interface ConfirmState {
   options: ConfirmOptions;
@@ -201,6 +215,10 @@ export interface AppStoreActions {
   clearHistory: () => Promise<void>;
   replayHistory: (entry: HistoryEntry) => Promise<void>;
 
+  importProject: (
+    path: string,
+  ) => Promise<{ summary: ImportSummary | null; error: string | null }>;
+
   refreshGit: () => Promise<void>;
   commitGit: (message: string) => Promise<void>;
   openVersionPanel: (tab?: VersionTab) => void;
@@ -253,7 +271,7 @@ function queueGitRefresh(get: () => AppStore) {
   }, 2600);
 }
 
-function scheduleRequestSave(get: () => AppStore, id: string) {
+function scheduleRequestSave(get: () => AppStore, id: string, delayMs = 600) {
   const existing = saveTimers.get(id);
   if (existing) clearTimeout(existing);
   saveTimers.set(
@@ -261,8 +279,18 @@ function scheduleRequestSave(get: () => AppStore, id: string) {
     setTimeout(() => {
       saveTimers.delete(id);
       void get().saveRequestNow(id);
-    }, 600),
+    }, delayMs),
   );
+}
+
+function indexBodySizes(tree: TreeNode[]) {
+  for (const node of tree) {
+    if (node.type === 'request') {
+      bodySizes.set(node.id, node.body.raw?.length ?? 0);
+    } else {
+      indexBodySizes(node.children);
+    }
+  }
 }
 
 function activeEnvironmentOf(state: Pick<AppStoreState, 'data'>): Environment | null {
@@ -355,6 +383,7 @@ export const useApp = create<AppStore>((set, get) => ({
         tabs,
         activeTabId: active,
       });
+      if (ws) indexBodySizes(ws.tree);
       if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
       void get().refreshGit();
     } catch (error) {
@@ -422,6 +451,7 @@ export const useApp = create<AppStore>((set, get) => ({
         config: { ...state.config, activeWorkspaceId: id },
         searchQuery: '',
       }));
+      indexBodySizes(data.tree);
       if (!saved && tabs.length) get().persistTabs();
       void get().refreshGit();
     } catch (error) {
@@ -501,6 +531,7 @@ export const useApp = create<AppStore>((set, get) => ({
           w.id === data.workspace.id ? data.workspace : w,
         ),
       }));
+      indexBodySizes(data.tree);
       get().persistTabs();
       void get().refreshGit();
     } catch (error) {
@@ -624,7 +655,10 @@ export const useApp = create<AppStore>((set, get) => ({
       };
     });
     editVersions.set(id, (editVersions.get(id) ?? 0) + 1);
-    scheduleRequestSave(get, id);
+    if (patch.body) bodySizes.set(id, patch.body.raw?.length ?? 0);
+    // Very large bodies are expensive to serialise and write; save them less
+    // aggressively while the user keeps typing.
+    scheduleRequestSave(get, id, (bodySizes.get(id) ?? 0) > 500_000 ? 2_000 : 600);
   },
 
   async saveRequestNow(id) {
@@ -636,18 +670,23 @@ export const useApp = create<AppStore>((set, get) => ({
     const version = editVersions.get(id) ?? 0;
     set((current) => ({ saving: { ...current.saving, [id]: true } }));
     try {
-      const saved = await api.updateRequest(workspaceId, id, {
-        name: request.name,
-        method: request.method,
-        url: request.url,
-        params: request.params,
-        headers: request.headers,
-        body: request.body,
-        auth: request.auth,
-        docs: request.docs,
-        hooks: request.hooks ?? [],
-        disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
-      });
+      const saved = await api.updateRequest(
+        workspaceId,
+        id,
+        {
+          name: request.name,
+          method: request.method,
+          url: request.url,
+          params: request.params,
+          headers: request.headers,
+          body: request.body,
+          auth: request.auth,
+          docs: request.docs,
+          hooks: request.hooks ?? [],
+          disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
+        },
+        request.relPath,
+      );
       const latestVersion = editVersions.get(id) ?? 0;
       const unchanged = latestVersion === version;
       set((current) => ({
@@ -814,24 +853,13 @@ export const useApp = create<AppStore>((set, get) => ({
       if (!updates.length) return;
       const envId = environment?.id ?? data.workspace.activeEnvironmentId;
       if (!envId) throw new Error(t('hooks.noActiveEnvironment'));
-      const saved = await api.setEnvironmentVariables({
+      await api.setEnvironmentVariables({
         workspaceId,
         envId,
         updates,
       });
-      set((current) =>
-        current.data
-          ? {
-              data: {
-                ...current.data,
-                environments: current.data.environments.map((item) =>
-                  item.id === saved.id ? saved : item,
-                ),
-              },
-            }
-          : current,
-      );
-      queueGitRefresh(get);
+      // Secret flags propagate to other environments, so reload them all.
+      await get().reloadWorkspace();
     };
 
     const runtime: HookRuntime = {
@@ -1018,9 +1046,33 @@ export const useApp = create<AppStore>((set, get) => ({
   async saveEnvironment(env) {
     const data = get().data;
     if (!data) return null;
+    const workspaceId = data.workspace.id;
     try {
-      const saved = await api.saveEnvironment({ workspaceId: data.workspace.id, env });
-      await get().reloadWorkspace();
+      const saved = await api.saveEnvironment({ workspaceId, env });
+      // Update the one environment locally instead of rescanning the whole
+      // workspace; autosave runs while the user edits variable values.
+      set((state) => {
+        if (!state.data || state.data.workspace.id !== workspaceId) return state;
+        const exists = state.data.environments.some((item) => item.id === saved.id);
+        const environments = exists
+          ? state.data.environments.map((item) => (item.id === saved.id ? saved : item))
+          : [...state.data.environments, saved];
+        const activeEnvironmentId = env.makeActive
+          ? saved.id
+          : state.data.workspace.activeEnvironmentId;
+        return {
+          data: {
+            ...state.data,
+            environments,
+            workspace: { ...state.data.workspace, activeEnvironmentId },
+          },
+          workspaces: state.workspaces.map((workspace) =>
+            workspace.id === workspaceId
+              ? { ...workspace, activeEnvironmentId }
+              : workspace,
+          ),
+        };
+      });
       queueGitRefresh(get);
       return saved;
     } catch (error) {
@@ -1032,9 +1084,25 @@ export const useApp = create<AppStore>((set, get) => ({
   async deleteEnvironment(envId) {
     const data = get().data;
     if (!data) return;
+    const workspaceId = data.workspace.id;
     try {
-      await api.deleteEnvironment(data.workspace.id, envId);
-      await get().reloadWorkspace();
+      const activeEnvironmentId = await api.deleteEnvironment(workspaceId, envId);
+      set((state) =>
+        state.data && state.data.workspace.id === workspaceId
+          ? {
+              data: {
+                ...state.data,
+                environments: state.data.environments.filter((item) => item.id !== envId),
+                workspace: { ...state.data.workspace, activeEnvironmentId },
+              },
+              workspaces: state.workspaces.map((workspace) =>
+                workspace.id === workspaceId
+                  ? { ...workspace, activeEnvironmentId }
+                  : workspace,
+              ),
+            }
+          : state,
+      );
       get().toast('success', t('toast.environmentDeleted'));
       queueGitRefresh(get);
     } catch (error) {
@@ -1106,6 +1174,19 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
+  async importProject(path) {
+    const data = get().data;
+    if (!data) return { summary: null, error: 'No workspace is open' };
+    try {
+      const summary = await api.importProject(data.workspace.id, path);
+      await get().reloadWorkspace();
+      queueGitRefresh(get);
+      return { summary, error: null };
+    } catch (error) {
+      return { summary: null, error: String(error) };
+    }
+  },
+
   async replayHistory(entry) {
     const state = get();
     const data = state.data;
@@ -1138,22 +1219,40 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   async refreshGit() {
-    try {
-      const [status, log] = await Promise.all([api.gitStatus(), api.gitLog(20)]);
-      set({ gitStatus: status, gitLog: log, gitAvailable: status.available });
-      const workspaceId = get().data?.workspace.id;
-      if (workspaceId) {
-        const changes = await api.versionChanges(workspaceId);
-        set({ versionChanges: changes });
-      }
-    } catch (error) {
-      console.warn('[yame] git status unavailable', error);
+    if (gitRefresh) {
+      // Refresh again after the current run so a mutation that landed while
+      // it was in flight is not lost.
+      gitRefreshQueued = true;
+      return gitRefresh;
     }
+    do {
+      gitRefreshQueued = false;
+      const run = (async () => {
+        try {
+          // Nobody consumes the commit list from `gitLog`; the version panel
+          // loads its own snapshots, so skip an extra git process per refresh.
+          const status = await api.gitStatus();
+          set({ gitStatus: status, gitAvailable: status.available });
+          const workspaceId = get().data?.workspace.id;
+          if (workspaceId) {
+            const changes = await api.versionChanges(workspaceId);
+            set({ versionChanges: changes });
+          }
+        } catch (error) {
+          console.warn('[yame] git status unavailable', error);
+        }
+      })();
+      gitRefresh = run;
+      try {
+        await run;
+      } finally {
+        if (gitRefresh === run) gitRefresh = null;
+      }
+    } while (gitRefreshQueued);
   },
 
   openVersionPanel(tab = 'changes') {
     set({ versionOpen: true, versionTab: tab, versionDetail: null });
-    void get().refreshVersion(true);
   },
 
   closeVersionPanel() {
@@ -1167,24 +1266,44 @@ export const useApp = create<AppStore>((set, get) => ({
   async refreshVersion(full = false) {
     const workspaceId = get().data?.workspace.id;
     if (!workspaceId) return;
+    versionRefreshFull = versionRefreshFull || full;
+    if (versionRefresh) {
+      if (versionRefreshId === workspaceId) return versionRefresh;
+      await versionRefresh;
+      // The awaited run cleared the shared flag; keep this request's intent.
+      versionRefreshFull = versionRefreshFull || full;
+    }
     set({ versionLoading: true });
-    try {
-      const [changes, remote] = await Promise.all([
-        api.versionChanges(workspaceId),
-        api.versionRemoteStatus(),
-      ]);
-      set({ versionChanges: changes, versionRemote: remote });
-      if (full) {
-        const [findings, snapshots] = await Promise.all([
-          api.versionSensitive(workspaceId),
-          api.versionSnapshots(workspaceId, 50),
+    const run = (async () => {
+      try {
+        const [changes, remote] = await Promise.all([
+          api.versionChanges(workspaceId),
+          api.versionRemoteStatus(),
         ]);
-        set({ versionFindings: findings, versionSnapshots: snapshots });
+        set({ versionChanges: changes, versionRemote: remote });
+        if (versionRefreshFull) {
+          const [findings, snapshots] = await Promise.all([
+            api.versionSensitive(workspaceId),
+            api.versionSnapshots(workspaceId, 50),
+          ]);
+          set({ versionFindings: findings, versionSnapshots: snapshots });
+        }
+      } catch (error) {
+        console.warn('[yame] version refresh failed', error);
+      } finally {
+        set({ versionLoading: false });
       }
-    } catch (error) {
-      console.warn('[yame] version refresh failed', error);
+    })();
+    versionRefresh = run;
+    versionRefreshId = workspaceId;
+    try {
+      await run;
     } finally {
-      set({ versionLoading: false });
+      if (versionRefresh === run) {
+        versionRefresh = null;
+        versionRefreshId = null;
+        versionRefreshFull = false;
+      }
     }
   },
 

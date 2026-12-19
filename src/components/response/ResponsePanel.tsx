@@ -84,7 +84,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [clock, setClock] = useState(() => Date.now());
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
@@ -93,13 +92,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-
-  useEffect(() => {
-    if (!loading) return;
-    setClock(Date.now());
-    const timer = window.setInterval(() => setClock(Date.now()), 100);
-    return () => window.clearInterval(timer);
-  }, [loading]);
 
   useEffect(() => {
     if (loading) {
@@ -132,9 +124,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const cookies = useMemo(() => collectResponseCookies(response), [response]);
   const cookiesRaw = cookies.map((cookie) => cookie.raw).join('\n');
-  const elapsed = loading
-    ? Math.max(0, clock - (startedAtFromState ?? clock))
-    : 0;
 
   let copyPayload: string | null = null;
   let copyLabel = t('response.copyBody');
@@ -303,7 +292,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         {loading ? (
           <span className="response-meta" title={t('response.elapsed')}>
             <Clock size={11} aria-hidden="true" />
-            <b>{formatDuration(elapsed)}</b>
+            <b>
+              <ElapsedClock from={startedAtFromState} />
+            </b>
           </span>
         ) : response ? (
           <>
@@ -420,7 +411,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       </header>
 
       {loading ? (
-        <ResponseLoading elapsed={elapsed} />
+        <ResponseLoading startedAt={startedAtFromState} />
       ) : status === 'error' ? (
         <ResponseState
           tone="danger"
@@ -588,7 +579,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   );
 }
 
-function ResponseLoading({ elapsed }: { elapsed: number }) {
+/** 100ms tick isolated so it does not re-render the whole response view. */
+function ElapsedClock({ from }: { from: number | undefined }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(timer);
+  }, [from]);
+  return <>{formatDuration(Math.max(0, now - (from ?? now)))}</>;
+}
+
+function ResponseLoading({ startedAt }: { startedAt: number | undefined }) {
   const t = useT();
   const widths = ['62%', '88%', '71%', '46%', '83%', '58%', '35%', '69%'];
   return (
@@ -597,7 +599,7 @@ function ResponseLoading({ elapsed }: { elapsed: number }) {
         <Spinner size={16} />
         <span role="status">{t('response.loading')}</span>
         <span className="response-loading-elapsed" aria-hidden="true">
-          {formatDuration(elapsed)}
+          <ElapsedClock from={startedAt} />
         </span>
       </div>
       <div className="response-skeleton" aria-hidden="true">

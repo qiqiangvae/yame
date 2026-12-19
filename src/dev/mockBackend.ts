@@ -29,6 +29,44 @@ interface Fixture extends Bootstrap {
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
 
+/**
+ * Mirrors the Rust storage rule: a key that is secret anywhere is secret in
+ * every environment. Keys added for the first time inherit the flag from the
+ * other environments; existing keys follow the submitted environment.
+ */
+function syncSecretFlags(
+  data: WorkspaceData,
+  env: Environment,
+  previousKeys: Set<string>,
+) {
+  const desired = new Map<string, boolean>();
+  for (const variable of env.variables) {
+    const inherited =
+      !previousKeys.has(variable.key) &&
+      data.environments.some(
+        (other) =>
+          other.id !== env.id &&
+          other.variables.some((item) => item.key === variable.key && item.secret),
+      );
+    desired.set(variable.key, variable.secret || inherited);
+  }
+  env.variables = env.variables.map((variable) => {
+    const secret = desired.get(variable.key);
+    return secret === undefined ? variable : { ...variable, secret };
+  });
+  data.environments = data.environments.map((other) =>
+    other.id === env.id
+      ? other
+      : {
+          ...other,
+          variables: other.variables.map((variable) => {
+            const secret = desired.get(variable.key);
+            return secret === undefined ? variable : { ...variable, secret };
+          }),
+        },
+  );
+}
+
 // Older fixtures predate hooks; keep the demo backend shaped like the Rust one.
 if (store.activeWorkspace) {
   store.activeWorkspace.hooks = store.activeWorkspace.hooks ?? [];
@@ -419,6 +457,9 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       const existing = envInput.id
         ? data.environments.find((environment) => environment.id === envInput.id)
         : null;
+      const previousKeys = new Set(
+        existing?.variables.map((variable) => variable.key) ?? [],
+      );
       const env: Environment = {
         id: existing?.id ?? newId('env'),
         name: envInput.name || 'New environment',
@@ -431,6 +472,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       } else {
         data.environments = [...data.environments, env];
       }
+      syncSecretFlags(data, env, previousKeys);
       if (envInput.makeActive || !data.workspace.activeEnvironmentId) {
         data.workspace.activeEnvironmentId = env.id;
       }
@@ -455,6 +497,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         (environment) => environment.id === args.input.envId,
       );
       if (!env) throw new Error('Environment not found');
+      const previousKeys = new Set(env.variables.map((variable) => variable.key));
       for (const update of args.input.updates ?? []) {
         if (update.remove) {
           env.variables = env.variables.filter((variable) => variable.key !== update.key);
@@ -474,6 +517,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
           });
         }
       }
+      syncSecretFlags(data, env, previousKeys);
       return clone(env);
     }
     case 'add_history': {
@@ -501,6 +545,50 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return null;
     case 'write_export_file':
       return null;
+    case 'version_changes':
+    case 'version_sensitive':
+    case 'version_snapshots':
+    case 'version_snapshot_detail':
+      return [];
+    case 'version_remote_status':
+    case 'version_set_remote':
+      return {
+        configured: false,
+        remote: null,
+        branch: null,
+        upstream: null,
+        ahead: 0,
+        behind: 0,
+        error: null,
+      };
+    case 'version_commit':
+      return {
+        committed: false,
+        commit: null,
+        blocked: false,
+        findings: [],
+        message: 'Nothing to commit',
+      };
+    case 'version_restore':
+      return { restored: false, commit: null, message: 'Nothing to restore' };
+    case 'version_push':
+      return {
+        pushed: false,
+        needsConfirmation: false,
+        workspaces: [],
+        message: 'No remote',
+      };
+    case 'version_update_preview':
+      return {
+        available: 0,
+        upstream: null,
+        workspaces: [],
+        entities: [],
+        conflicts: [],
+        error: 'No remote',
+      };
+    case 'version_apply_update':
+      return { updated: false, commit: null, message: 'No remote' };
     case 'git_status':
       return clone(store.gitStatus ?? defaultGitStatus());
     case 'git_log':
@@ -527,10 +615,16 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       throw new Error('Background images are unavailable in the browser preview');
     case 'remove_background':
       return null;
-    case 'version_changes':
-      return [];
     case 'plugin:dialog|open':
-      return null;
+      return args?.options?.filters ? '/Users/demo/Kun-AI.apifox.json' : null;
+    case 'import_project':
+      return {
+        format: 'Apifox',
+        project: 'Kun-AI',
+        folders: 15,
+        requests: 290,
+        environments: 13,
+      };
     case 'plugin:dialog|save':
       return null;
     case 'plugin:opener|reveal_item_in_dir':

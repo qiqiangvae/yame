@@ -13,7 +13,7 @@ body:
   fileName:
 auth:
   type: bearer
-  token: mock-bearer-token
+  token: yame-qa-token
   username: ''
   password: ''
   key: ''

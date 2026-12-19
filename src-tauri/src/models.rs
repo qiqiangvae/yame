@@ -75,6 +75,7 @@ pub struct UiConfig {
     pub sidebar_collapsed: bool,
     pub split: f64,
     pub tabs: HashMap<String, TabState>,
+    pub tree_expanded: HashMap<String, Vec<String>>,
     pub last_collection_id: Option<String>,
 }
 
@@ -85,6 +86,7 @@ impl Default for UiConfig {
             sidebar_collapsed: false,
             split: 0.46,
             tabs: HashMap::new(),
+            tree_expanded: HashMap::new(),
             last_collection_id: None,
         }
     }
@@ -410,6 +412,17 @@ pub struct EnvironmentInput {
 pub struct SaveEnvironmentInput {
     pub workspace_id: String,
     pub env: EnvironmentInput,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    /// Detected source format: `apifox`, `postman`, `openapi` or `swagger`.
+    pub format: String,
+    pub project: String,
+    pub folders: usize,
+    pub requests: usize,
+    pub environments: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

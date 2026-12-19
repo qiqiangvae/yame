@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, File, FileCode2, FolderOpen, X } from 'lucide-react';
 import type { FormField, RequestBody, RequestNode } from '../../types';
 import { CodeArea, EmptyState } from '../ui';
@@ -25,21 +25,38 @@ interface BodyEditorProps {
   wrap: boolean;
 }
 
+/**
+ * Validates JSON after the user pauses; parsing a large body synchronously on
+ * every keystroke stalls the editor.
+ */
+function useJsonError(type: RequestBody['type'], raw: string): string | null {
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (type !== 'json' || !raw.trim()) {
+      setError(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        JSON.parse(raw);
+        setError(null);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Invalid JSON');
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [raw, type]);
+
+  return error;
+}
+
 export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
   const t = useT();
   const toast = useApp((state) => state.toast);
   const body = request.body;
   const language = CODE_LANGUAGE[body.type];
-
-  const jsonError = useMemo(() => {
-    if (body.type !== 'json' || !body.raw.trim()) return null;
-    try {
-      JSON.parse(body.raw);
-      return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : 'Invalid JSON';
-    }
-  }, [body.type, body.raw]);
+  const jsonError = useJsonError(body.type, body.raw);
 
   if (body.type === 'none') {
     return (

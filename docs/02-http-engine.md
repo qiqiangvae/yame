@@ -51,12 +51,13 @@ pub struct WireBody {
 
 ## 4. 执行
 
-- 每次请求构建独立 `reqwest::Client`：
-  - `timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
+- `reqwest::Client` 按传输配置缓存复用（key 为 `follow_redirects` / `max_redirects` / `verify_tls`），保留连接池、DNS 缓存和 TLS 会话；超时按请求设置：
+  - `RequestBuilder::timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
   - `danger_accept_invalid_certs(!verify_tls)`
   - `redirect(Policy::limited(max_redirects))` 或 `Policy::none()`
   - 不启用自动 cookie jar（v1）；只回传 Set-Cookie 头。
   - User-Agent 默认 `Yame/0.1`（若用户未设置）。
+- 请求体/上传文件的读取与编码是阻塞 I/O，放到 blocking 线程池执行；响应体按 `Content-Length` 预分配缓冲区（上限 10 MiB）。
 - 取消：`AppState` 持有 `Mutex<HashMap<String, CancellationToken>>`（`tokio_util`）。命令开始时插入 token，`tokio::select!` 等待请求或 token cancelled；取消时映射为 `cancelled` 错误；结束后移除。
 - 计时：
   - `header_time_ms`：从开始到收到响应头；

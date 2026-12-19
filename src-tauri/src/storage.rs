@@ -25,7 +25,7 @@ use crate::models::*;
 use crate::state::AppState;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -640,8 +640,16 @@ fn sort_tree(nodes: &mut [TreeNode]) {
 fn order_name_cmp(a_order: i64, a_name: &str, b_order: i64, b_name: &str) -> std::cmp::Ordering {
     a_order
         .cmp(&b_order)
-        .then_with(|| a_name.to_lowercase().cmp(&b_name.to_lowercase()))
+        .then_with(|| case_insensitive_cmp(a_name, b_name))
         .then_with(|| a_name.cmp(b_name))
+}
+
+/// Case-insensitive comparison without allocating lowercased copies; sorting
+/// the tree runs this O(n log n) times on every scan.
+fn case_insensitive_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
 }
 
 fn node_order(node: &TreeNode) -> i64 {
@@ -812,35 +820,196 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
     }
 }
 
+/// One node of an imported tree. Requests carry their content inline so the
+/// whole import can be written with a single tree scan.
+pub struct ImportBatchNode {
+    pub name: String,
+    pub request: Option<ImportBatchRequest>,
+    pub children: Vec<ImportBatchNode>,
+}
+
+pub struct ImportBatchRequest {
+    pub method: String,
+    pub url: String,
+    pub params: Vec<KeyValue>,
+    pub headers: Vec<KeyValue>,
+    pub body: RequestBody,
+    pub auth: AuthConfig,
+    pub docs: String,
+}
+
+pub fn import_batch(
+    state: &AppState,
+    workspace_id: &str,
+    collection_name: &str,
+    nodes: &[ImportBatchNode],
+) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        import_batch_inner(&ws_dir, collection_name, nodes)?;
+    }
+    schedule(state, format!("Import collection {collection_name}"));
+    Ok(())
+}
+
+fn import_batch_inner(
+    ws_dir: &Path,
+    collection_name: &str,
+    nodes: &[ImportBatchNode],
+) -> Result<(), String> {
+    let tree = scan_collections(ws_dir)?;
+    let collections_dir = ws_dir.join("collections");
+    fs::create_dir_all(&collections_dir)
+        .map_err(|e| format!("Failed to create collections directory: {e}"))?;
+    let mut used_names: Vec<String> = tree.iter().map(|node| node_name(node).to_string()).collect();
+    let name = unique_display_name(
+        &normalize_name(collection_name, "Imported collection"),
+        &mut used_names,
+    );
+    let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
+    fs::create_dir_all(&path).map_err(|e| format!("Failed to create collection: {e}"))?;
+    let now = now_iso();
+    let file = CollectionFile {
+        id: new_id("col_"),
+        name,
+        description: String::new(),
+        order: tree.iter().map(node_order).max().unwrap_or(0) + 1,
+        created_at: now.clone(),
+    };
+    write_yaml(&path.join("collection.yaml"), &file)?;
+    write_import_nodes(&path, nodes, &now)
+}
+
+fn write_import_nodes(
+    parent_dir: &Path,
+    nodes: &[ImportBatchNode],
+    now: &str,
+) -> Result<(), String> {
+    let mut used_names: Vec<String> = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let order = index as i64 + 1;
+        match &node.request {
+            Some(request) => {
+                let name = unique_display_name(
+                    &normalize_name(&node.name, "Imported request"),
+                    &mut used_names,
+                );
+                let path =
+                    unique_path_except(parent_dir, &slugify(&name), REQUEST_SUFFIX, None);
+                let file = normalize_request(RequestFile {
+                    id: new_id("req_"),
+                    name,
+                    method: request.method.clone(),
+                    url: request.url.clone(),
+                    params: request.params.clone(),
+                    headers: request.headers.clone(),
+                    body: request.body.clone(),
+                    auth: request.auth.clone(),
+                    docs: request.docs.clone(),
+                    hooks: Vec::new(),
+                    disabled_global_hook_ids: Vec::new(),
+                    order,
+                    created_at: now.to_string(),
+                    updated_at: now.to_string(),
+                });
+                write_yaml(&path, &file)?;
+            }
+            None => {
+                let name = unique_display_name(
+                    &normalize_name(&node.name, "Imported folder"),
+                    &mut used_names,
+                );
+                let path = unique_path_except(parent_dir, &slugify(&name), "", None);
+                fs::create_dir_all(&path)
+                    .map_err(|e| format!("Failed to create folder: {e}"))?;
+                write_yaml(
+                    &path.join("folder.yaml"),
+                    &FolderFile {
+                        id: new_id("dir_"),
+                        name,
+                        order,
+                        created_at: now.to_string(),
+                    },
+                )?;
+                write_import_nodes(&path, &node.children, now)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub fn update_request(
     state: &AppState,
     workspace_id: &str,
     request_id: &str,
     patch: RequestPatch,
 ) -> Result<TreeNode, String> {
+    update_request_with_hint(state, workspace_id, request_id, None, patch)
+}
+
+/// Saves one request. `rel_path` is the caller's last-known location for the
+/// request; when it still matches, the workspace does not need to be scanned.
+pub fn update_request_with_hint(
+    state: &AppState,
+    workspace_id: &str,
+    request_id: &str,
+    rel_path: Option<&str>,
+    patch: RequestPatch,
+) -> Result<TreeNode, String> {
     let node = {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
-        update_request_inner(&ws_dir, request_id, patch)?
+        update_request_inner(&ws_dir, request_id, rel_path, patch)?
     };
     schedule(state, format!("Update request {}", node_name(&node)));
     Ok(node)
 }
 
+fn hinted_request_file(
+    ws_dir: &Path,
+    request_id: &str,
+    rel_path: &str,
+) -> Option<(PathBuf, RequestFile)> {
+    let relative = Path::new(rel_path);
+    if relative
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let path = ws_dir.join(relative);
+    if !path.starts_with(ws_dir) || !path.is_file() {
+        return None;
+    }
+    let file: RequestFile = read_yaml_opt(&path).ok().flatten()?;
+    (file.id == request_id).then_some((path, file))
+}
+
 fn update_request_inner(
     ws_dir: &Path,
     request_id: &str,
+    rel_path: Option<&str>,
     patch: RequestPatch,
 ) -> Result<TreeNode, String> {
-    let tree = scan_collections(ws_dir)?;
-    let node = find_in_tree(&tree, request_id)
-        .ok_or_else(|| format!("Request not found: {request_id}"))?;
-    let rel_path = match node {
-        TreeNode::Request(node) => node.rel_path.clone(),
-        _ => return Err("Node is not a request".into()),
+    let (old_path, mut file) = match rel_path
+        .and_then(|rel_path| hinted_request_file(ws_dir, request_id, rel_path))
+    {
+        Some(found) => found,
+        None => {
+            let tree = scan_collections(ws_dir)?;
+            let node = find_in_tree(&tree, request_id)
+                .ok_or_else(|| format!("Request not found: {request_id}"))?;
+            let rel_path = match node {
+                TreeNode::Request(node) => node.rel_path.clone(),
+                _ => return Err("Node is not a request".into()),
+            };
+            let path = ws_dir.join(&rel_path);
+            let file = read_yaml_or_default(&path)?;
+            (path, file)
+        }
     };
-    let old_path = ws_dir.join(&rel_path);
-    let mut file: RequestFile = read_yaml_or_default(&old_path)?;
     if file.id.trim().is_empty() {
         file.id = request_id.to_string();
     }
@@ -925,7 +1094,7 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
                 name: Some(name.to_string()),
                 ..Default::default()
             };
-            update_request_inner(ws_dir, node_id, patch)
+            update_request_inner(ws_dir, node_id, None, patch)
         }
         TreeNode::Collection(collection) => {
             let path = ws_dir.join(&collection.rel_path);
@@ -1092,7 +1261,11 @@ fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String>
     entries.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
     move_to_end(&mut entries, last, |entry| entry.0.as_path());
     for (index, (path, mut file)) in entries.into_iter().enumerate() {
-        file.order = index as i64 + 1;
+        let order = index as i64 + 1;
+        if file.order == order {
+            continue;
+        }
+        file.order = order;
         write_yaml(&path.join("collection.yaml"), &file)?;
     }
     Ok(())
@@ -1105,10 +1278,16 @@ fn reorder_children(ws_dir: &Path, dir: &Path, last: Option<&Path>) -> Result<()
         let order = index as i64 + 1;
         match entry {
             ChildEntry::Folder { path, file } => {
+                if file.order == order {
+                    continue;
+                }
                 file.order = order;
                 write_yaml(&path.join("folder.yaml"), file)?;
             }
             ChildEntry::Request { path, file } => {
+                if file.order == order {
+                    continue;
+                }
                 file.order = order;
                 write_yaml(path, file)?;
             }
@@ -1155,26 +1334,37 @@ fn save_environment_inner(
     fs::create_dir_all(&env_dir)
         .map_err(|e| format!("Failed to create environments directory: {e}"))?;
 
-    let scanned = scan_environment_files(ws_dir)?;
+    let mut scanned = scan_environment_files(ws_dir)?;
     let requested_id = input.env.id.as_deref().filter(|id| !id.is_empty());
-    let (mut file, old_path) = match requested_id {
-        Some(id) => {
-            let (path, file) = scanned
-                .iter()
-                .find(|(_, file)| file.id == id)
-                .ok_or_else(|| format!("Environment not found: {id}"))?;
-            (file.clone(), Some(path.clone()))
-        }
-        None => (
-            EnvironmentFile {
-                id: new_id("env_"),
-                name: String::new(),
-                order: scanned.iter().map(|(_, file)| file.order).max().unwrap_or(0) + 1,
-                variables: Vec::new(),
-            },
-            None,
-        ),
-    };
+    let (mut file, old_path, previous_keys): (EnvironmentFile, Option<PathBuf>, BTreeSet<String>) =
+        match requested_id {
+            Some(id) => {
+                let index = scanned
+                    .iter()
+                    .position(|(_, file)| file.id == id)
+                    .ok_or_else(|| format!("Environment not found: {id}"))?;
+                let (path, existing) = &scanned[index];
+                (
+                    existing.clone(),
+                    Some(path.clone()),
+                    existing
+                        .variables
+                        .iter()
+                        .map(|variable| variable.key.clone())
+                        .collect(),
+                )
+            }
+            None => (
+                EnvironmentFile {
+                    id: new_id("env_"),
+                    name: String::new(),
+                    order: scanned.iter().map(|(_, file)| file.order).max().unwrap_or(0) + 1,
+                    variables: Vec::new(),
+                },
+                None,
+                BTreeSet::new(),
+            ),
+        };
 
     let fallback = if file.name.trim().is_empty() {
         "New environment".to_string()
@@ -1183,10 +1373,13 @@ fn save_environment_inner(
     };
     file.name = normalize_name(&input.env.name, &fallback);
 
-    let (stored_variables, secret_values) = split_variables(input.env.variables);
+    let mut variables = input.env.variables;
+    let mut secrets = read_secrets(ws_dir)?;
+    sync_secret_flags(&mut scanned, &mut secrets, &file.id, &mut variables, &previous_keys)?;
+
+    let (stored_variables, secret_values) = split_variables(variables);
     file.variables = stored_variables;
 
-    let mut secrets = read_secrets(ws_dir)?;
     if secret_values.is_empty() {
         secrets.remove(&file.id);
     } else {
@@ -1254,12 +1447,17 @@ fn set_environment_variables_inner(
     env_id: &str,
     updates: Vec<EnvironmentVariableUpdate>,
 ) -> Result<Environment, String> {
-    let scanned = scan_environment_files(ws_dir)?;
-    let (path, mut file) = scanned
+    let mut scanned = scan_environment_files(ws_dir)?;
+    let index = scanned
         .iter()
-        .find(|(_, file)| file.id == env_id)
-        .cloned()
+        .position(|(_, file)| file.id == env_id)
         .ok_or_else(|| format!("Environment not found: {env_id}"))?;
+    let (path, mut file) = scanned[index].clone();
+    let previous_keys: BTreeSet<String> = file
+        .variables
+        .iter()
+        .map(|variable| variable.key.clone())
+        .collect();
 
     let mut secrets = read_secrets(ws_dir)?;
     let existing_secrets = secrets.get(env_id).cloned().unwrap_or_default();
@@ -1311,10 +1509,11 @@ fn set_environment_variables_inner(
         );
     }
 
-    let variables: Vec<EnvironmentVariable> = order
+    let mut variables: Vec<EnvironmentVariable> = order
         .into_iter()
         .filter_map(|key| values.remove(&key))
         .collect();
+    sync_secret_flags(&mut scanned, &mut secrets, env_id, &mut variables, &previous_keys)?;
     let (stored_variables, secret_values) = split_variables(variables);
     file.variables = stored_variables;
 
@@ -1486,6 +1685,72 @@ fn read_secrets(ws_dir: &Path) -> Result<SecretStore, String> {
 
 fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
     write_yaml(&ws_dir.join(".secrets.yaml"), secrets)
+}
+
+/// Secret is a property of the variable key rather than of one environment:
+/// once a key is secret anywhere, every environment that defines it keeps its
+/// value in `.secrets.yaml`. `variables` belongs to `env_id` and is
+/// authoritative for keys that already existed there; a key added for the
+/// first time inherits the flag when another environment marks it secret.
+fn sync_secret_flags(
+    files: &mut [(PathBuf, EnvironmentFile)],
+    secrets: &mut SecretStore,
+    env_id: &str,
+    variables: &mut [EnvironmentVariable],
+    previous_keys: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut desired: BTreeMap<String, bool> = BTreeMap::new();
+    for variable in variables.iter() {
+        let secret = variable.secret
+            || (!previous_keys.contains(&variable.key)
+                && files.iter().any(|(_, file)| {
+                    file.id != env_id
+                        && file
+                            .variables
+                            .iter()
+                            .any(|other| other.key == variable.key && other.secret)
+                }));
+        desired.insert(variable.key.clone(), secret);
+    }
+    for variable in variables.iter_mut() {
+        if let Some(secret) = desired.get(&variable.key) {
+            variable.secret = *secret;
+        }
+    }
+
+    for (path, file) in files.iter_mut() {
+        if file.id == env_id {
+            continue;
+        }
+        let mut changed = false;
+        for variable in &mut file.variables {
+            let Some(secret) = desired.get(&variable.key).copied() else {
+                continue;
+            };
+            if variable.secret == secret {
+                continue;
+            }
+            if secret {
+                let value = std::mem::take(&mut variable.value);
+                secrets
+                    .entry(file.id.clone())
+                    .or_default()
+                    .insert(variable.key.clone(), value);
+            } else {
+                variable.value = secrets
+                    .get_mut(&file.id)
+                    .and_then(|values| values.remove(&variable.key))
+                    .unwrap_or_default();
+            }
+            variable.secret = secret;
+            changed = true;
+        }
+        if changed {
+            write_yaml(path, file)?;
+        }
+    }
+    secrets.retain(|_, values| !values.is_empty());
+    Ok(())
 }
 
 /// Empty the inline value of every secret variable and collect the real
@@ -2002,6 +2267,22 @@ fn slugify(name: &str) -> String {
     }
 }
 
+fn unique_display_name(base: &str, used: &mut Vec<String>) -> String {
+    if !used.iter().any(|name| name == base) {
+        used.push(base.to_string());
+        return base.to_string();
+    }
+    let mut counter = 2;
+    loop {
+        let candidate = format!("{base}-{counter}");
+        if !used.iter().any(|name| name == &candidate) {
+            used.push(candidate.clone());
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
 fn unique_path_except(dir: &Path, stem: &str, suffix: &str, except: Option<&Path>) -> PathBuf {
     let mut counter = 1;
     loop {
@@ -2464,6 +2745,54 @@ mod tests {
     }
 
     #[test]
+    fn request_updates_accept_a_rel_path_hint() {
+        let state = test_state("hint");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let request = find_node(&data.tree, "List posts").expect("seeded request");
+        let id = request_id(request);
+        let rel_path = match request {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+
+        let hinted = update_request_with_hint(
+            &state,
+            &ws_id,
+            &id,
+            Some(&rel_path),
+            RequestPatch {
+                url: Some("https://example.com/hinted".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match hinted {
+            TreeNode::Request(node) => assert_eq!(node.url, "https://example.com/hinted"),
+            _ => panic!("expected a request node"),
+        }
+
+        // A stale hint falls back to scanning the workspace.
+        let scanned = update_request_with_hint(
+            &state,
+            &ws_id,
+            &id,
+            Some("collections/missing.req.yaml"),
+            RequestPatch {
+                url: Some("https://example.com/fallback".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match scanned {
+            TreeNode::Request(node) => assert_eq!(node.url, "https://example.com/fallback"),
+            _ => panic!("expected a request node"),
+        }
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
     fn environment_secrets_never_hit_environment_yaml() {
         let state = test_state("env");
         let boot = bootstrap(&state).unwrap();
@@ -2801,6 +3130,220 @@ mod tests {
         assert!(!env_yaml.contains("s3cret-value"));
         assert!(secrets_yaml.contains("s3cret-value"));
         assert!(env_yaml.contains("visible"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn secret_keys_are_shared_across_environments() {
+        let state = test_state("env-secret-sync");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+
+        let staging = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: "https://staging.example.com".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "staging-token".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                    ],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let save_default = |secret: bool| {
+            save_environment(
+                &state,
+                SaveEnvironmentInput {
+                    workspace_id: ws_id.clone(),
+                    env: EnvironmentInput {
+                        id: Some(default_env.id.clone()),
+                        name: "Default".into(),
+                        variables: vec![
+                            EnvironmentVariable {
+                                key: "baseUrl".into(),
+                                value: DEFAULT_BASE_URL.into(),
+                                enabled: true,
+                                secret: false,
+                            },
+                            EnvironmentVariable {
+                                key: "token".into(),
+                                value: "prod-token".into(),
+                                enabled: true,
+                                secret,
+                            },
+                        ],
+                        make_active: false,
+                    },
+                },
+            )
+            .unwrap()
+        };
+
+        save_default(true);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        for environment in &loaded.environments {
+            let token = environment
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap();
+            assert!(token.secret, "{} should mark token secret", environment.name);
+        }
+        let default = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == default_env.id)
+            .unwrap();
+        let staging = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == staging.id)
+            .unwrap();
+        assert_eq!(
+            default
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap()
+                .value,
+            "prod-token"
+        );
+        assert_eq!(
+            staging
+                .variables
+                .iter()
+                .find(|variable| variable.key == "token")
+                .unwrap()
+                .value,
+            "staging-token"
+        );
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        let secrets_yaml =
+            fs::read_to_string(state.root.join("workspaces/playground/.secrets.yaml")).unwrap();
+        assert!(!staging_yaml.contains("staging-token"));
+        assert!(secrets_yaml.contains("staging-token"));
+        assert!(secrets_yaml.contains("prod-token"));
+
+        save_default(false);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let staging = loaded
+            .environments
+            .iter()
+            .find(|environment| environment.id == staging.id)
+            .unwrap();
+        let token = staging
+            .variables
+            .iter()
+            .find(|variable| variable.key == "token")
+            .unwrap();
+        assert!(!token.secret);
+        assert_eq!(token.value, "staging-token");
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        assert!(staging_yaml.contains("staging-token"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn new_environment_inherits_secret_flag_for_known_key() {
+        let state = test_state("env-secret-inherit");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+
+        save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: Some(default_env.id.clone()),
+                    name: "Default".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: DEFAULT_BASE_URL.into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "prod-token".into(),
+                            enabled: true,
+                            secret: true,
+                        },
+                    ],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let staging = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![EnvironmentVariable {
+                        key: "token".into(),
+                        value: "staging-token".into(),
+                        enabled: true,
+                        secret: false,
+                    }],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        let token = staging
+            .variables
+            .iter()
+            .find(|variable| variable.key == "token")
+            .unwrap();
+        assert!(token.secret);
+        assert_eq!(token.value, "staging-token");
+        let staging_yaml = fs::read_to_string(
+            state
+                .root
+                .join("workspaces/playground")
+                .join(&staging.rel_path),
+        )
+        .unwrap();
+        assert!(!staging_yaml.contains("staging-token"));
 
         fs::remove_dir_all(&state.root).unwrap();
     }

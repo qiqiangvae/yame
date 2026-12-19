@@ -11,10 +11,11 @@
 - 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
+- 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并写入集合、目录、请求与环境。
 - 全部数据落 `~/.yame`，YAML；Git 状态 / 历史 / 手动提交 / 自动提交。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL / OpenAPI 导入导出、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
 
 ## 2. 技术栈
 
@@ -29,6 +30,7 @@
 ```
 React UI ──invoke──> Rust commands
    │                   ├── storage（YAML，~/.yame）
+   │                   ├── importer（Apifox / Postman / OpenAPI）
    │                   ├── http（reqwest，返回响应）
    │                   └── git（status / log / commit）
    │
@@ -71,6 +73,7 @@ src-tauri/
   src/state.rs               AppState（主控）
   src/models.rs              共享 serde DTO（主控）
   src/storage.rs             ← 模块 01
+  src/importer/              ← 模块 13（格式识别与转换，写盘复用 storage）
   src/http.rs                ← 模块 02
   src/git.rs                 ← 模块 03
   src/commands/              各 agent 只实现自己的 commands 子模块
@@ -170,7 +173,7 @@ interface GitStatus {
 | `git_status` / `git_log` / `git_commit` | Git | 03 |
 | `write_export_file` | 保存响应到用户选择路径 | 02 |
 
-所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。
+所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 
 ## 7. 视觉与交互基线
 

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -8,7 +9,7 @@ import {
 } from 'react';
 import { Command, Plus, X } from 'lucide-react';
 import { useApp } from '../../store';
-import { findRequest } from '../../lib/tree';
+import type { RequestNode, TreeNode } from '../../types';
 import { Kbd, MethodBadge } from '../ui';
 import { requestNameFocus } from './events';
 import { useT } from '../../i18n';
@@ -20,7 +21,7 @@ interface DropTarget {
 
 export function TabBar() {
   const t = useT();
-  const data = useApp((state) => state.data);
+  const tree = useApp((state) => state.data?.tree);
   const tabs = useApp((state) => state.tabs);
   const activeTabId = useApp((state) => state.activeTabId);
   const dirty = useApp((state) => state.dirty);
@@ -35,6 +36,19 @@ export function TabBar() {
   const [overflow, setOverflow] = useState({ left: false, right: false });
   const scrollRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+
+  // One pass over the tree replaces a full lookup per tab and per render.
+  const requestsById = useMemo(() => {
+    const map = new Map<string, RequestNode>();
+    const visit = (nodes: TreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === 'request') map.set(node.id, node);
+        else visit(node.children);
+      }
+    };
+    if (tree) visit(tree);
+    return map;
+  }, [tree]);
 
   const updateOverflow = useCallback(() => {
     const container = scrollRef.current;
@@ -175,7 +189,7 @@ export function TabBar() {
         onDrop={dropAtEnd}
       >
         {tabs.map((id) => {
-          const request = data ? findRequest(data.tree, id) : null;
+          const request = requestsById.get(id) ?? null;
           if (!request) return null;
           const active = id === activeTabId;
           const isDirty = Boolean(dirty[id]);

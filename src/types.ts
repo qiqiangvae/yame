@@ -43,6 +43,8 @@ export interface UiConfig {
   sidebarCollapsed: boolean;
   split: number;
   tabs: Record<string, TabState>;
+  /** Expanded container ids per workspace; nodes absent here start collapsed. */
+  treeExpanded: Record<string, string[]>;
   lastCollectionId: string | null;
 }
 
@@ -413,9 +415,19 @@ export type SettingsSection =
 export type WorkspaceSettingsSection =
   | 'general'
   | 'environments'
+  | 'import'
   | 'hooks'
   | 'git'
   | 'danger';
+
+export interface ImportSummary {
+  /** Detected source: Apifox, Postman, OpenAPI or Swagger. */
+  format: string;
+  project: string;
+  folders: number;
+  requests: number;
+  environments: number;
+}
 
 /* ------------------------------------------------------------------ */
 /* version history                                                     */

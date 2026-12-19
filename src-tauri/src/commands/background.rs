@@ -79,7 +79,7 @@ fn detect_image_ext(head: &[u8]) -> Option<&'static str> {
     None
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_background(state: State<'_, AppState>, path: String) -> Result<String, String> {
     let source = PathBuf::from(&path);
     let meta = fs::metadata(&source)
@@ -114,7 +114,7 @@ pub fn import_background(state: State<'_, AppState>, path: String) -> Result<Str
     Ok(rel)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_background(state: State<'_, AppState>, rel: String) -> Result<Response, String> {
     let path = background_path(&state, &rel)?;
     let bytes = fs::read(&path)
@@ -122,7 +122,7 @@ pub fn read_background(state: State<'_, AppState>, rel: String) -> Result<Respon
     Ok(Response::new(bytes))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_background(state: State<'_, AppState>, rel: String) -> Result<(), String> {
     let path = background_path(&state, &rel)?;
     match fs::remove_file(&path) {

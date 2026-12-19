@@ -22,6 +22,7 @@ import type {
   HistoryInput,
   Hook,
   HttpResponse,
+  ImportSummary,
   MoveNodeInput,
   SaveEnvironmentInput,
   SendRequestInput,
@@ -55,8 +56,13 @@ export const api = {
     invoke<Hook[]>('save_workspace_hooks', { input: { workspaceId, hooks } }),
 
   createNode: (input: CreateNodeInput) => invoke<TreeNode>('create_node', { input }),
-  updateRequest: (workspaceId: string, requestId: string, patch: unknown) =>
-    invoke<TreeNode>('update_request', { workspaceId, requestId, patch }),
+  updateRequest: (
+    workspaceId: string,
+    requestId: string,
+    patch: unknown,
+    relPath?: string,
+  ) =>
+    invoke<TreeNode>('update_request', { workspaceId, requestId, relPath, patch }),
   renameNode: (workspaceId: string, nodeId: string, name: string) =>
     invoke<TreeNode>('rename_node', { workspaceId, nodeId, name }),
   deleteNode: (workspaceId: string, nodeId: string) =>
@@ -75,6 +81,8 @@ export const api = {
   addHistory: (workspaceId: string, entry: HistoryInput) =>
     invoke<HistoryEntry>('add_history', { workspaceId, entry }),
   clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
+  importProject: (workspaceId: string, path: string) =>
+    invoke<ImportSummary>('import_project', { workspaceId, path }),
 
   sendRequest: (input: SendRequestInput) =>
     invoke<HttpResponse>('send_request', { input }),
