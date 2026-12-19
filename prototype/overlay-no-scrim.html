@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 浮层遮罩方案对比</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.5);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --accent-1:#8b7bff;
+    --accent-2:#5fd8ff;
+    --success:#7ee7a8;
+    --card:rgba(14,14,24,.66);
+    --field:rgba(4,4,10,.26);
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;overflow:hidden}
+  body{font-family:var(--font-ui);background:#05050a;color:var(--text);-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .ico{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  /* ---------- app shell ---------- */
+  .app{position:fixed;inset:0;display:grid;grid-template-columns:68px 284px minmax(0,1fr);background:#08080f;overflow:hidden}
+  .ambient{position:absolute;inset:0;z-index:0;background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.42),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.22),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,96,190,.18),transparent 62%),
+    linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%)}
+  .rail,.sidebar,.main{position:relative;z-index:1}
+  .rail{display:flex;flex-direction:column;align-items:center;gap:10px;padding:52px 0 14px;
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
+    border-right:1px solid rgba(255,255,255,.10)}
+  .ws{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  .ws.violet{background:linear-gradient(145deg,rgba(139,123,255,.9),rgba(99,72,220,.75));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(110,80,255,.3)}
+  .ws.mint{background:linear-gradient(145deg,rgba(62,230,176,.75),rgba(20,160,150,.6))}
+  .ws.amber{background:linear-gradient(145deg,rgba(255,196,110,.8),rgba(210,120,50,.6))}
+  .ws-add{color:var(--text-3);font-size:20px;font-weight:300}
+  .rail .spacer{flex:1}
+  .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:#171428;
+    background:linear-gradient(140deg,#d5ccff,#9fe8ff)}
+  .sidebar{display:flex;flex-direction:column;gap:10px;padding:50px 12px 12px;
+    background:rgba(10,10,18,.5);border-right:1px solid var(--line)}
+  .side-search{height:30px;border-radius:8px;display:flex;align-items:center;gap:7px;padding:0 9px;
+    background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.06);color:var(--text-3);font-size:11px}
+  .side-group{margin-top:6px;font-size:9.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3);padding:0 8px}
+  .side-row{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:7px;font-size:12px;color:var(--text-2)}
+  .side-row.on{background:rgba(139,123,255,.16);color:var(--text);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--accent-2);flex:none}
+  .main{display:flex;flex-direction:column;min-width:0;background:rgba(8,8,15,.35)}
+  .titlebar{height:46px;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--line)}
+  .crumb{font-size:12px;color:var(--text-3)}
+  .crumb b{color:var(--text-2);font-weight:600}
+  .reqbar{height:52px;display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--line)}
+  .method{height:28px;padding:0 10px;border-radius:7px;display:flex;align-items:center;font-size:11px;font-weight:700;color:#7fe6ff;background:rgba(56,217,255,.11)}
+  .url{flex:1;height:30px;display:flex;align-items:center;padding:0 11px;border-radius:8px;background:var(--field);border:1px solid rgba(255,255,255,.07);font-family:var(--font-mono);font-size:11.5px;color:var(--text-2)}
+  .send{height:30px;padding:0 16px;border-radius:8px;display:flex;align-items:center;font-size:11.5px;font-weight:650;color:#171226;background:linear-gradient(145deg,#c3b8ff,#8e7bff)}
+  .content{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:14px 18px;min-height:0}
+  .pane{border-radius:14px;background:rgba(14,14,24,.62);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);padding:14px;overflow:hidden}
+  .pane h3{margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+  .kv{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--text-2);padding:6px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+  .kv span:last-child{color:var(--text-3)}
+  .code{font-family:var(--font-mono);font-size:11px;line-height:1.7;color:var(--text-2);white-space:pre-wrap}
+  .k{color:#a8b8ff}.s{color:#a8f0c8}.n{color:#ffd28f}.p{color:#8686a3}
+  .statusbar{height:28px;display:flex;align-items:center;gap:14px;padding:0 18px;border-top:1px solid var(--line);font-size:10px;color:var(--text-3)}
+  .statusbar i{width:6px;height:6px;border-radius:50%;background:var(--success);display:inline-block;margin-right:5px}
+
+  /* ---------- scrim (the thing under discussion) ---------- */
+  .scrim{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px}
+  .scrim.with-mask{
+    background:
+      radial-gradient(800px 520px at 50% 40%,rgba(139,123,255,.14),transparent 70%),
+      rgba(4,4,10,.46);
+    -webkit-backdrop-filter:blur(20px) saturate(.9) brightness(.68);
+    backdrop-filter:blur(20px) saturate(.9) brightness(.68);
+  }
+  .scrim.dim-mask{background:rgba(4,4,10,.24)}
+  .scrim.dim-blur-mask{
+    background:rgba(4,4,10,.24);
+    -webkit-backdrop-filter:blur(8px) saturate(.95);
+    backdrop-filter:blur(8px) saturate(.95);
+  }
+  .scrim.no-mask{background:transparent}
+
+  /* ---------- settings window ---------- */
+  .settings-window{
+    position:relative;width:862px;height:612px;max-width:94vw;max-height:92vh;border-radius:22px;overflow:hidden;
+    display:grid;grid-template-columns:224px minmax(0,1fr);
+    background:linear-gradient(180deg,rgba(34,34,54,.94),rgba(16,16,28,.96));
+    border:1px solid rgba(255,255,255,.15);
+    box-shadow:0 60px 140px rgba(0,0,0,.62),0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.18);
+    -webkit-backdrop-filter:blur(50px) saturate(1.5);backdrop-filter:blur(50px) saturate(1.5);
+  }
+  .traffic{position:absolute;top:17px;left:15px;z-index:4;display:flex;gap:6px}
+  .traffic i{width:12px;height:12px;border-radius:50%}
+  .traffic .r{background:linear-gradient(180deg,#ff8a7d,#ff5f57)}
+  .traffic .y{background:linear-gradient(180deg,#ffd66b,#febc2e)}
+  .traffic .g{background:linear-gradient(180deg,#6ee888,#28c840)}
+  .win-title{position:absolute;top:18px;left:0;right:0;text-align:center;font-size:12px;font-weight:600;color:var(--text-2)}
+  .win-close{position:absolute;top:14px;right:14px;z-index:5;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+    color:var(--text-2);background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .set-side{display:flex;flex-direction:column;padding:56px 12px 14px;
+    background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,.012));border-right:1px solid rgba(255,255,255,.065)}
+  .set-search{height:30px;border-radius:8px;display:flex;align-items:center;gap:7px;padding:0 9px;margin-bottom:10px;
+    background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.055);color:var(--text-3);font-size:11px}
+  .kbd{margin-left:auto;padding:3px 5px;border-radius:4px;font-family:var(--font-mono);font-size:9px;background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .set-nav{display:flex;flex-direction:column;gap:2px}
+  .set-nav button{height:31px;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:8px;font-size:12px;color:var(--text-2);text-align:left}
+  .set-nav button svg{color:var(--text-3)}
+  .set-nav button.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.06));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .set-nav button.on svg{color:var(--accent-1)}
+  .set-ver{margin-top:auto;padding:0 9px;font-size:9.5px;line-height:1.6;color:var(--text-3)}
+  .set-main{display:flex;flex-direction:column;min-height:0}
+  .set-scroll{flex:1;overflow:auto;padding:42px 34px 24px}
+  .set-scroll h1{margin:0 0 4px;font-size:19px;font-weight:650;letter-spacing:-.01em}
+  .set-sub{margin:0 0 24px;font-size:11.5px;color:var(--text-3)}
+  .set-sec{margin-bottom:26px}
+  .set-sec h2{margin:0 0 10px;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
+  .theme-cards{display:flex;gap:10px}
+  .theme-card{width:112px;padding:7px;border-radius:11px;background:rgba(255,255,255,.035);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .theme-card.sel{box-shadow:inset 0 0 0 1.5px var(--accent-1),0 0 0 3px rgba(139,123,255,.12)}
+  .thumb{display:block;height:62px;border-radius:7px;background:linear-gradient(150deg,#11111d,#1a1a2c);position:relative;overflow:hidden}
+  .thumb i{position:absolute;display:block;border-radius:3px;background:rgba(255,255,255,.12)}
+  .thumb .side{left:0;top:0;bottom:0;width:18px;background:rgba(255,255,255,.08)}
+  .thumb .url{left:24px;right:8px;top:8px;height:6px}
+  .thumb .l1{left:24px;right:34px;top:22px;height:5px;opacity:.6}
+  .thumb .l2{left:24px;right:20px;top:33px;height:5px;opacity:.35}
+  .thumb .glow{right:-10px;bottom:-14px;width:46px;height:46px;border-radius:50%;background:rgba(139,123,255,.35);filter:blur(12px)}
+  .theme-cap{display:flex;align-items:center;gap:5px;margin-top:7px;font-size:10.5px;color:var(--text-2)}
+  .accents{display:flex;gap:10px}
+  .accent{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:10px;color:var(--text-3)}
+  .accent i{width:30px;height:30px;border-radius:9px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 10px rgba(0,0,0,.25)}
+  .accent.sel i{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 0 2px rgba(139,123,255,.7),0 4px 12px rgba(139,123,255,.3)}
+  .accent.sel span{color:var(--text-2)}
+  .slider-row{display:flex;align-items:center;gap:12px}
+  .range{flex:1;height:4px;border-radius:3px;background:linear-gradient(90deg,var(--accent-1) 0%,var(--accent-2) 62%,rgba(255,255,255,.14) 62%)}
+  .slider-val{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);min-width:34px;text-align:right}
+  .rows{border-radius:12px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055);overflow:hidden}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 13px;border-bottom:1px solid rgba(255,255,255,.045)}
+  .row:last-child{border-bottom:0}
+  .row b{display:block;font-size:12px;font-weight:560;color:var(--text)}
+  .row span{display:block;margin-top:2px;font-size:10.5px;color:var(--text-3)}
+  .seg{display:flex;padding:2px;border-radius:8px;background:rgba(0,0,0,.24);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+  .seg button{height:24px;padding:0 9px;border-radius:6px;font-size:10.5px;color:var(--text-3)}
+  .seg button.on{color:var(--text);background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .toggle{width:34px;height:20px;border-radius:999px;background:linear-gradient(90deg,var(--accent-1),var(--accent-2));position:relative;flex:none}
+  .toggle i{position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+  .set-foot{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-top:1px solid rgba(255,255,255,.07);font-size:10px;color:var(--text-3);background:rgba(0,0,0,.08)}
+  .set-foot .ok{display:inline-flex;align-items:center;gap:5px;color:var(--success)}
+  .set-foot .tail{margin-left:auto}
+
+  /* ---------- version drawer ---------- */
+  .version-scrim{position:fixed;inset:0;z-index:190;display:flex;justify-content:flex-end}
+  .version-scrim.with-mask{background:rgba(4,4,10,.38);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .version-scrim.dim-mask{background:rgba(4,4,10,.24)}
+  .version-scrim.dim-blur-mask{
+    background:rgba(4,4,10,.24);
+    -webkit-backdrop-filter:blur(8px) saturate(.95);
+    backdrop-filter:blur(8px) saturate(.95);
+  }
+  .version-scrim.no-mask{background:transparent}
+  .drawer{position:relative;width:min(520px,100vw);height:100%;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(18,18,30,.96),rgba(9,9,17,.98));border-left:1px solid var(--line-strong);
+    box-shadow:-30px 0 80px rgba(0,0,0,.4);-webkit-backdrop-filter:blur(28px) saturate(1.45);backdrop-filter:blur(28px) saturate(1.45)}
+  .ver-head{display:flex;align-items:center;gap:11px;padding:18px 20px 0}
+  .ver-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#d9d2ff;
+    background:linear-gradient(145deg,rgba(139,123,255,.3),rgba(95,216,255,.14));box-shadow:inset 0 0 0 1px rgba(139,123,255,.3)}
+  .ver-head b{display:block;font-size:14.5px;font-weight:650}
+  .ver-head span{display:block;margin-top:3px;font-size:11px;color:var(--text-3)}
+  .ver-status{display:flex;align-items:center;gap:8px;padding:14px 20px 0}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:10.5px;font-weight:650;color:var(--success);background:rgba(80,230,150,.12);box-shadow:inset 0 0 0 1px rgba(80,230,150,.24)}
+  .ver-status .sub{font-size:10.5px;color:var(--text-3)}
+  .ver-tabs{display:flex;gap:2px;padding:14px 20px 0;border-bottom:1px solid var(--line);margin-top:6px}
+  .ver-tab{position:relative;height:33px;padding:0 11px;display:flex;align-items:center;gap:5px;border-radius:8px 8px 0 0;font-size:11.5px;color:var(--text-3)}
+  .ver-tab.on{color:var(--text)}
+  .ver-tab.on::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent-1),var(--accent-2))}
+  .ver-list{flex:1;overflow:auto;padding:10px 20px}
+  .ver-item{padding:11px 12px;border-radius:10px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);margin-bottom:7px}
+  .ver-item .t{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-2)}
+  .ver-item .t b{font-weight:600;color:var(--text)}
+  .ver-item .t span{font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .ver-item p{margin:5px 0 0;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+  .ver-foot{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 20px;border-top:1px solid var(--line)}
+  .btn-ghost{height:28px;padding:0 12px;border-radius:8px;font-size:11px;color:var(--text-2);background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .btn-primary{height:28px;padding:0 14px;border-radius:8px;font-size:11px;font-weight:650;color:#171226;background:linear-gradient(145deg,#c3b8ff,#8e7bff);margin-left:auto}
+
+  /* ---------- prototype control ---------- */
+  .controls{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:999;display:flex;align-items:center;gap:6px;
+    padding:6px;border-radius:999px;background:rgba(10,10,18,.86);border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 18px 50px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(24px) saturate(1.4);backdrop-filter:blur(24px) saturate(1.4)}
+  .controls button{height:30px;padding:0 14px;border-radius:999px;font-size:11.5px;color:var(--text-3)}
+  .controls button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+  .controls .divider{width:1px;height:18px;background:rgba(255,255,255,.12);margin:0 2px}
+  .controls .scene{font-size:10.5px;color:var(--text-3);padding:0 6px}
+  .controls .scene b{color:var(--text-2);font-weight:600}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="ambient"></div>
+
+  <aside class="rail">
+    <div class="ws violet">Y</div>
+    <div class="ws mint">M</div>
+    <div class="ws amber">D</div>
+    <div class="ws ws-add">+</div>
+    <div class="spacer"></div>
+    <div class="avatar">Q</div>
+  </aside>
+
+  <aside class="sidebar">
+    <div class="side-search">搜索 · ⌘K</div>
+    <div class="side-group">Collections</div>
+    <div class="side-row"><span class="dot"></span>Customers API</div>
+    <div class="side-row"><span class="dot" style="background:#a78bfa"></span>Orders API</div>
+    <div class="side-row"><span class="dot" style="background:#f0b26b"></span>Internal</div>
+    <div class="side-group">Requests</div>
+    <div class="side-row on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg>List customers</div>
+    <div class="side-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg>Create order</div>
+    <div class="side-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg>Health check</div>
+  </aside>
+
+  <main class="main">
+    <div class="titlebar"><span class="crumb">Customers API / <b>List customers</b></span></div>
+    <div class="reqbar">
+      <span class="method">GET</span>
+      <div class="url">{{baseUrl}}/v1/customers?limit=20</div>
+      <span class="send">Send</span>
+    </div>
+    <div class="content">
+      <section class="pane">
+        <h3>Query params</h3>
+        <div class="kv"><span>limit</span><span>20</span></div>
+        <div class="kv"><span>cursor</span><span>—</span></div>
+        <div class="kv"><span>expand</span><span>orders</span></div>
+        <h3 style="margin-top:18px">Headers</h3>
+        <div class="kv"><span>Authorization</span><span>Bearer ••••</span></div>
+        <div class="kv"><span>Accept</span><span>application/json</span></div>
+      </section>
+      <section class="pane">
+        <h3>200 OK · 142 ms</h3>
+        <div class="code"><span class="p">{</span>
+  <span class="k">"data"</span><span class="p">: [</span>
+    <span class="p">{</span>
+      <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_8f21"</span><span class="p">,</span>
+      <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span><span class="p">,</span>
+      <span class="k">"email"</span><span class="p">:</span> <span class="s">"ada@example.com"</span>
+    <span class="p">},</span>
+    <span class="p">{</span>
+      <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_2b90"</span><span class="p">,</span>
+      <span class="k">"name"</span><span class="p">:</span> <span class="s">"Grace Hopper"</span><span class="p">,</span>
+      <span class="k">"email"</span><span class="p">:</span> <span class="s">"grace@example.com"</span>
+    <span class="p">}</span>
+  <span class="p">],</span>
+  <span class="k">"has_more"</span><span class="p">:</span> <span class="n">true</span>
+<span class="p">}</span></div>
+      </section>
+    </div>
+    <div class="statusbar"><span><i></i>Connected</span><span>localhost · staging</span><span style="margin-left:auto">JSON · 1.4 KB</span></div>
+  </main>
+</div>
+
+<!-- ================= settings overlay ================= -->
+<div class="scrim" id="settingsScrim">
+  <div class="settings-window">
+    <div class="traffic"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <div class="win-title">设置</div>
+    <button class="win-close" aria-label="关闭">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+
+    <aside class="set-side">
+      <div class="set-search">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        搜索设置
+        <span class="kbd">⌘,</span>
+      </div>
+      <nav class="set-nav">
+        <button><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>通用</button>
+        <button class="on"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z"/></svg>外观</button>
+        <button><svg class="ico" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>请求</button>
+        <button><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 8.5v7M18 8.5c0 4-4 3.5-7 5"/></svg>Git</button>
+        <button><svg class="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>快捷键</button>
+        <button><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 3v4M16 3v4"/></svg>关于</button>
+      </nav>
+      <div class="set-ver">Yame 0.1.0<br>Tauri 2 · macOS</div>
+    </aside>
+
+    <section class="set-main">
+      <div class="set-scroll">
+        <h1>外观</h1>
+        <p class="set-sub">主题、强调色、玻璃质感与界面背景。</p>
+
+        <section class="set-sec">
+          <h2>主题</h2>
+          <div class="theme-cards">
+            <button class="theme-card"><span class="thumb"><i class="side"></i><i class="url"></i><i class="l1"></i><i class="l2"></i><i class="glow"></i></span><span class="theme-cap">跟随系统</span></button>
+            <button class="theme-card sel"><span class="thumb"><i class="side"></i><i class="url"></i><i class="l1"></i><i class="l2"></i><i class="glow"></i></span><span class="theme-cap">深色 ✓</span></button>
+            <button class="theme-card"><span class="thumb" style="background:linear-gradient(150deg,#f2f2fa,#e2e2f0)"><i class="side" style="background:rgba(0,0,0,.06)"></i><i class="url" style="background:rgba(0,0,0,.14)"></i><i class="l1" style="background:rgba(0,0,0,.1)"></i><i class="l2" style="background:rgba(0,0,0,.06)"></i><i class="glow"></i></span><span class="theme-cap">浅色</span></button>
+          </div>
+        </section>
+
+        <section class="set-sec">
+          <h2>强调色</h2>
+          <div class="accents">
+            <button class="accent sel"><i style="background:linear-gradient(145deg,#c3b8ff,#8e7bff)"></i><span>Aurora</span></button>
+            <button class="accent"><i style="background:linear-gradient(145deg,#9df2cf,#3fcda6)"></i><span>Mint</span></button>
+            <button class="accent"><i style="background:linear-gradient(145deg,#ffd79a,#f0a75a)"></i><span>Sunset</span></button>
+            <button class="accent"><i style="background:linear-gradient(145deg,#ffd0da,#ff8fa3)"></i><span>Rose</span></button>
+            <button class="accent"><i style="background:linear-gradient(145deg,#a7e8ff,#4facfe)"></i><span>Ocean</span></button>
+          </div>
+        </section>
+
+        <section class="set-sec">
+          <h2>玻璃质感</h2>
+          <div class="slider-row"><div class="range"></div><span class="slider-val">62%</span></div>
+        </section>
+
+        <section class="set-sec">
+          <h2>界面</h2>
+          <div class="rows">
+            <div class="row"><div><b>背景</b><span>环境光晕、透明或自定义图片</span></div>
+              <div class="seg"><button class="on">环境光</button><button>透明</button><button>图片</button></div>
+            </div>
+            <div class="row"><div><b>极光动效</b><span>让环境背景缓慢流动</span></div><span class="toggle"><i></i></span></div>
+            <div class="row"><div><b>减少动效</b><span>关闭界面过渡与浮层动画</span></div><span class="toggle" style="background:rgba(255,255,255,.14)"><i style="right:auto;left:2px;background:rgba(255,255,255,.7)"></i></span></div>
+          </div>
+        </section>
+      </div>
+      <footer class="set-foot">
+        <span class="ok"><svg class="ico" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>已保存</span>
+        <span class="tail">深色 · 窗口模糊</span>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<!-- ================= version drawer ================= -->
+<div class="version-scrim" id="versionScrim" hidden>
+  <aside class="drawer">
+    <div class="ver-head">
+      <div class="ver-mark"><svg class="ico" viewBox="0 0 24 24"><path d="M6 3v12a3 3 0 0 0 3 3h9"/><circle cx="6" cy="6" r="0"/><path d="M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/><circle cx="18" cy="18" r="2"/></svg></div>
+      <div class="ver-head-text"><b>版本</b><span>Yame-Customers · main</span></div>
+      <button class="win-close" style="position:static;margin-left:auto" aria-label="关闭"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="ver-status"><span class="pill">3 处更改</span><span class="sub">工作区干净，可提交</span></div>
+    <div class="ver-tabs">
+      <button class="ver-tab on">更改 <span class="badge">3</span></button>
+      <button class="ver-tab">历史</button>
+    </div>
+    <div class="ver-list">
+      <div class="ver-item"><div class="t"><b>customers/list.yaml</b><span>M</span></div><p>+ 添加 query 参数 limit</p></div>
+      <div class="ver-item"><div class="t"><b>environments/staging.yaml</b><span>M</span></div><p>+ baseUrl → staging.api.example</p></div>
+      <div class="ver-item"><div class="t"><b>orders/create.yaml</b><span>A</span></div><p>新建请求</p></div>
+      <div class="ver-item"><div class="t"><b>workspace.yaml</b><span>M</span></div><p>更新 activeEnvironment</p></div>
+    </div>
+    <div class="ver-foot">
+      <button class="btn-ghost">查看差异</button>
+      <button class="btn-primary">提交更改</button>
+    </div>
+  </aside>
+</div>
+
+<div class="controls">
+  <button data-scene="settings" class="on">设置窗口</button>
+  <button data-scene="version">版本历史</button>
+  <span class="divider"></span>
+  <span class="scene">遮罩</span>
+  <button data-mode="mask" class="on">保留</button>
+  <button data-mode="dim">轻压暗</button>
+  <button data-mode="dimblur">压暗+模糊</button>
+  <button data-mode="none">去掉</button>
+</div>
+
+<script>
+  const state = { scene: 'settings', mode: 'mask' };
+  const settingsScrim = document.getElementById('settingsScrim');
+  const versionScrim = document.getElementById('versionScrim');
+  const controls = document.querySelector('.controls');
+
+  function apply() {
+    settingsScrim.hidden = state.scene !== 'settings';
+    versionScrim.hidden = state.scene !== 'version';
+    const cls = state.mode === 'mask' ? 'with-mask' : state.mode === 'dim' ? 'dim-mask' : state.mode === 'dimblur' ? 'dim-blur-mask' : 'no-mask';
+    settingsScrim.className = 'scrim ' + cls;
+    versionScrim.className = 'version-scrim ' + cls;
+    controls.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === state.scene));
+    controls.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
+  }
+
+  document.querySelectorAll('[data-scene]').forEach((b) => b.addEventListener('click', () => {
+    state.scene = b.dataset.scene;
+    apply();
+  }));
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+    state.mode = b.dataset.mode;
+    apply();
+  }));
+  apply();
+</script>
+</body>
+</html>
