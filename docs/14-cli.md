@@ -44,6 +44,7 @@ yame（唯一可执行文件）
 - 启动时调用 `storage::bootstrap`：确保目录、配置与默认工作区存在，并返回工作区列表与 active workspace。
 - 工作区选择：`--workspace` 按名称、slug 或 ID 匹配；未指定时用 `config.yaml` 的 `activeWorkspaceId`。
 - `ws use` 会写 `config.yaml` 的 `activeWorkspaceId`，与 app 的切换行为一致。
+- `ws current` 输出当前生效的工作区；带 `--workspace` 时输出被覆盖后的目标，而不是配置里的 active。
 
 ## 4. 节点寻址
 
@@ -65,9 +66,10 @@ Collection/Folder/Request
 | 命令 | 作用 |
 | --- | --- |
 | `ws list` | 列出工作区，标出 active |
+| `ws current` | 输出当前生效的工作区（受 `--workspace` 覆盖） |
 | `ws create <name>` | 新建工作区（含默认环境） |
 | `ws use <name\|id>` | 设为 active 工作区 |
-| `ls [path]` | 列出根集合或某个容器的子节点 |
+| `ls [path] [-r]` | 列出根集合或某个容器的子节点；`-r` 递归输出整棵子树 |
 | `show <path>` | 输出节点；默认 YAML，`--json` 输出节点 JSON |
 | `col create <name>` | 在根创建集合 |
 | `folder create <path>` | 创建文件夹，父路径必须存在 |
@@ -214,3 +216,4 @@ Settings → Agent：
 - 2026-12-19 · 外部变更即时同步工作区列表与 active 工作区，切换前保存本地编辑。
 - 2026-12-19 · CLI 与 app 合并为单一可执行文件，设置页安装 CLI 启动脚本与可自定义目录的 skill。
 - 2026-12-19 · `run` 增加 `--no-follow-redirects`，并用 CLI 执行完整的 23 例 API 回归。
+- 2026-12-19 · 增加 `ws current` 与 `ls -r` 递归输出。

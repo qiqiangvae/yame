@@ -32,6 +32,7 @@ is unique in the workspace; ambiguous names print the full candidate paths.
 ```bash
 $YAME ls
 $YAME ls "Public API Lab/httpbin"
+$YAME ls -r                           # whole tree, full paths, one node per line
 $YAME show "Public API Lab/httpbin/basic"
 ```
 
@@ -78,6 +79,7 @@ the app runs those in its renderer.
 
 ```bash
 $YAME ws list
+$YAME ws current                             # the workspace you are operating on
 $YAME ws use "Public API Lab"
 $YAME ws create "Sandbox"
 

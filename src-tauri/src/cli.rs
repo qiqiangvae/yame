@@ -25,11 +25,12 @@ Global options:
 
 Workspaces:
   ws list
+  ws current
   ws create <name>
   ws use <name|id>
 
 Tree:
-  ls [path]                       list collections, or children of a path
+  ls [path] [-r]                  list one level, or the whole subtree with -r
   show <path>                     print a request, collection or folder
   col create <name>
   folder create <path>
@@ -226,11 +227,7 @@ fn workspace(
             .clone()
             .ok_or_else(|| "No workspace yet; run `yame-cli ws create <name>`".into());
     };
-    let meta = boot
-        .workspaces
-        .iter()
-        .find(|item| item.name == *selector || item.slug == *selector || item.id == *selector)
-        .ok_or_else(|| format!("Workspace not found: {selector}"))?;
+    let meta = find_workspace(boot, selector)?;
     if boot
         .active_workspace
         .as_ref()
@@ -239,6 +236,13 @@ fn workspace(
         return Ok(boot.active_workspace.clone().expect("checked above"));
     }
     storage::load_workspace(state, &meta.id)
+}
+
+fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a WorkspaceMeta, String> {
+    boot.workspaces
+        .iter()
+        .find(|item| item.name == selector || item.slug == selector || item.id == selector)
+        .ok_or_else(|| format!("Workspace not found: {selector}"))
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,7 +254,7 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     let (action, name) = match rest.as_slice() {
         [action] => (action.as_str(), None),
         [action, name] => (action.as_str(), Some(name.as_str())),
-        _ => return Err("Usage: yame-cli ws list|create <name>|use <name>".into()),
+        _ => return Err("Usage: yame-cli ws list|current|create <name>|use <name>".into()),
     };
     let (state, boot) = open(globals)?;
     match action {
@@ -273,6 +277,22 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        "current" => {
+            let meta = match &globals.workspace {
+                Some(selector) => find_workspace(&boot, selector)?,
+                None => boot
+                    .workspaces
+                    .iter()
+                    .find(|item| boot.config.active_workspace_id.as_deref() == Some(item.id.as_str()))
+                    .ok_or("No active workspace")?,
+            };
+            if globals.json {
+                print_json(meta)
+            } else {
+                println!("{} {}", meta.name, meta.id);
+                Ok(())
+            }
+        }
         "create" => {
             let name = name.ok_or("Usage: yame-cli ws create <name>")?;
             let meta = storage::create_workspace(&state, name)?;
@@ -285,11 +305,7 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
         }
         "use" => {
             let name = name.ok_or("Usage: yame-cli ws use <name|id>")?;
-            let meta = boot
-                .workspaces
-                .iter()
-                .find(|item| item.name == *name || item.slug == *name || item.id == *name)
-                .ok_or_else(|| format!("Workspace not found: {name}"))?;
+            let meta = find_workspace(&boot, name)?;
             let meta = storage::set_active_workspace(&state, &meta.id)?;
             if globals.json {
                 print_json(&meta)
@@ -436,11 +452,14 @@ fn split_parent(path: &str) -> Result<(&str, &str), String> {
 /* ------------------------------------------------------------------ */
 
 fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let mut recursive = take_switch(args, "--recursive");
+    recursive |= take_switch(args, "-r");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().map(String::as_str);
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let listed: Vec<(String, &TreeNode)> = match path {
+        None if recursive => all_nodes(&data),
         None => data
             .tree
             .iter()
@@ -451,10 +470,16 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
             let Some(children) = children(node) else {
                 return Err(format!("{resolved} is a request, not a container"));
             };
-            children
-                .iter()
-                .map(|child| (format!("{resolved}/{}", node_name(child)), child))
-                .collect()
+            if recursive {
+                let mut out = Vec::new();
+                walk(children, &resolved, &mut out);
+                out
+            } else {
+                children
+                    .iter()
+                    .map(|child| (format!("{resolved}/{}", node_name(child)), child))
+                    .collect()
+            }
         }
     };
     if globals.json {

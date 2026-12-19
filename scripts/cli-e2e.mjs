@@ -97,6 +97,11 @@ async function main() {
     ]);
     assert.equal(requestNode.method, 'GET');
     assert.equal(requestNode.url, `http://127.0.0.1:${port}/hello`);
+    assert.equal((await json([...workspace, 'ws', 'current'])).name, 'Sandbox');
+
+    const subtree = await json([...workspace, 'ls', '-r', 'Demo']);
+    assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
+    await run([...workspace, 'ls', '-r'], { json: false });
 
     const patch = {
       headers: [{ key: 'X-Test', value: '1', enabled: true }],
@@ -131,6 +136,9 @@ async function main() {
 
     await run([...workspace, 'rm', 'Demo/Ping'], { json: false });
     await run([...workspace, 'show', 'Demo/Ping'], { expectFailure: true });
+
+    await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
+    assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
 
     console.log('\nCLI e2e passed: workspace, tree, request, env, run, history, move, remove.');
   } finally {
