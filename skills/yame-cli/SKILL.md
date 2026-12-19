@@ -9,15 +9,16 @@ Yame stores everything under `~/.yame` as YAML. `yame-cli` writes through the
 same storage layer as the app, so IDs, file names, secrets and atomic writes
 stay consistent. Prefer it over editing YAML by hand.
 
-Install once from the repo root, then use `yame-cli` from any directory:
+Install from **Yame → Settings → Agent**: it links `yame-cli` into
+`~/.local/bin` and copies this skill into the directory you choose. For a repo
+checkout, use `npm run cli:install` instead.
 
 ```bash
-npm run cli:install          # builds and copies to ~/.local/bin/yame-cli
 YAME=yame-cli
 ```
 
 For a throwaway dev build, use `src-tauri/target/debug/yame-cli` directly.
-The full design is in `docs/14-cli.md`.
+The full design is in `docs/14-cli.md` in the Yame repo.
 
 `--home DIR` overrides the data root. `--workspace NAME` selects a workspace
 (name, slug or id); default is the active workspace. Add `--json` for

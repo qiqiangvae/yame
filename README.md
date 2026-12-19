@@ -18,6 +18,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request and extract JSON Path values into the active environment.
+- **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
 - **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
@@ -47,17 +48,20 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 ### CLI
 
 `yame-cli` reads and writes the same `~/.yame` tree for scripts and agents:
-requests, environments, import, Git and update checks. The app watches the data
-directory and reloads after CLI writes, unless a request still has unsaved edits.
+requests, environments, import, Git and update checks. Install it together with
+the agent skill from **Settings → Agent**; the CLI is linked into
+`~/.local/bin` and the skill is written to the directory you choose (default
+`~/agents/skills`). The app watches the data directory and reloads after CLI
+writes, unless a request still has unsaved edits.
 
 ```bash
-npm run cli:install          # build and copy to ~/.local/bin/yame-cli
 yame-cli --help
 yame-cli ls
 yame-cli run "Collection/Request"
 ```
 
-The agent skill lives in `skills/yame-cli`; the design is in
+For a repo checkout, `npm run cli:install` builds and links the CLI without the
+app. The skill source is `skills/yame-cli`; the design is in
 [docs/14-cli.md](docs/14-cli.md).
 
 ### Browser preview (design QA)

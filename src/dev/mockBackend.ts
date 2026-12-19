@@ -34,6 +34,8 @@ interface Fixture extends Bootstrap {
 }
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
+let mockCliInstalled = false;
+let mockSkillInstalled = false;
 
 /**
  * Mirrors the Rust storage rule: a key that is secret anywhere is secret in
@@ -656,6 +658,54 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return null;
     case 'plugin:opener|reveal_item_in_dir':
       return null;
+    case 'agent_status': {
+      const dir = args.skillsDir || '~/agents/skills';
+      return {
+        cli: {
+          installed: mockCliInstalled,
+          path: '~/.local/bin/yame-cli',
+          target: mockCliInstalled
+            ? '/Applications/Yame.app/Contents/Resources/resources/yame-cli'
+            : null,
+          version: '0.1.0',
+        },
+        skill: {
+          installed: mockSkillInstalled,
+          upToDate: mockSkillInstalled,
+          path: `${dir}/yame-cli/SKILL.md`,
+        },
+      };
+    }
+    case 'install_cli':
+      mockCliInstalled = true;
+      return {
+        installed: true,
+        path: '~/.local/bin/yame-cli',
+        target: '/Applications/Yame.app/Contents/Resources/resources/yame-cli',
+        version: '0.1.0',
+      };
+    case 'uninstall_cli':
+      mockCliInstalled = false;
+      return {
+        installed: false,
+        path: '~/.local/bin/yame-cli',
+        target: null,
+        version: '0.1.0',
+      };
+    case 'install_skill':
+      mockSkillInstalled = true;
+      return {
+        installed: true,
+        upToDate: true,
+        path: `${args.skillsDir}/yame-cli/SKILL.md`,
+      };
+    case 'uninstall_skill':
+      mockSkillInstalled = false;
+      return {
+        installed: false,
+        upToDate: false,
+        path: `${args.skillsDir}/yame-cli/SKILL.md`,
+      };
     default:
       console.warn('[yame mock] unhandled command', command, args);
       return null;

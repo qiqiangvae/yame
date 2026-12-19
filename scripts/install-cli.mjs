@@ -31,8 +31,8 @@ const source = path.join(
 const binDir = path.join(os.homedir(), '.local', 'bin');
 const target = path.join(binDir, 'yame-cli');
 fs.mkdirSync(binDir, { recursive: true });
-fs.copyFileSync(source, target);
-fs.chmodSync(target, 0o755);
+fs.rmSync(target, { force: true });
+fs.symlinkSync(source, target);
 
 console.log(`\nInstalled ${target}`);
 console.log('Try: yame-cli --help');

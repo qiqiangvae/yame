@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Agent：CLI 与 Skill</title>
+<style>
+  :root {
+    --text: #f4f2ff;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .13);
+    --violet: #8b7bff;
+    --cyan: #5fd8ff;
+    --green: #7ee7a8;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; min-height: 100vh; padding: 26px 0 60px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background:
+      radial-gradient(900px 600px at 18% 0%, rgba(120, 100, 255, .16), transparent 60%),
+      radial-gradient(700px 520px at 90% 84%, rgba(60, 190, 255, .09), transparent 60%),
+      #0b0b12;
+    color: var(--text); -webkit-font-smoothing: antialiased;
+  }
+  .ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.sm { width: 12px; height: 12px; }
+
+  .head { width: 980px; margin: 0 auto 14px; display: flex; align-items: baseline; justify-content: space-between; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 620; }
+  .head p { margin: 0; font-size: 11.5px; color: var(--text-3); }
+  .state { width: 980px; margin: 0 auto 16px; display: flex; gap: 6px; }
+  .state button {
+    font-size: 11px; padding: 5px 10px; border-radius: 7px; color: var(--text-3);
+    background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+  }
+  .state button.on { color: #17132c; background: linear-gradient(135deg, #b9aeff, #7fe2ff); box-shadow: none; }
+
+  .desktop {
+    width: 980px; height: 640px; margin: 0 auto; border-radius: 20px; position: relative; overflow: hidden;
+    background:
+      radial-gradient(420px 300px at 8% -2%, rgba(170, 150, 255, .48), transparent 62%),
+      radial-gradient(520px 420px at 92% 10%, rgba(96, 78, 220, .4), transparent 66%),
+      linear-gradient(158deg, #4b3fa0 0%, #443894 52%, #5749b6 100%);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .16);
+  }
+  .desktop::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(8, 8, 16, .16), rgba(8, 8, 16, .38));
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 9; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .sheet {
+    position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 840px; height: 566px; border-radius: 18px; overflow: hidden;
+    display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(24, 24, 40, .96), rgba(14, 14, 26, .97));
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 50px 120px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .1);
+    -webkit-backdrop-filter: blur(44px) saturate(1.4); backdrop-filter: blur(44px) saturate(1.4);
+  }
+  .sheet-head { height: 58px; flex: none; display: flex; align-items: center; gap: 11px; padding: 0 16px 0 18px; border-bottom: 1px solid var(--line); }
+  .mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #151226; background: linear-gradient(140deg, #d3c8ff, #8f7bff); }
+  .sheet-head b { font-size: 13px; font-weight: 620; }
+  .sheet-head span { margin-left: 2px; font-size: 10.5px; color: var(--text-3); }
+  .close { margin-left: auto; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--text-3); background: rgba(255, 255, 255, .045); }
+  .close:hover { color: var(--text); background: rgba(255, 255, 255, .09); }
+
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 184px minmax(0, 1fr); }
+  .nav { padding: 12px 9px; border-right: 1px solid var(--line); background: rgba(255, 255, 255, .014); display: flex; flex-direction: column; gap: 2px; }
+  .nav button { height: 31px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 8px; font-size: 12px; color: var(--text-2); text-align: left; }
+  .nav button .ico { width: 14px; height: 14px; color: var(--text-3); }
+  .nav button:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+  .nav button.on { color: var(--text); background: linear-gradient(90deg, rgba(139, 123, 255, .22), rgba(95, 216, 255, .05)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .nav button.on .ico { color: #c8c0ff; }
+  .nav .foot { margin-top: auto; padding: 8px 9px; font-size: 9.5px; line-height: 1.6; color: var(--text-4); }
+
+  .content { padding: 22px 26px 18px; overflow: hidden; display: flex; flex-direction: column; }
+  .content h2 { margin: 0; font-size: 19px; font-weight: 620; letter-spacing: -.015em; }
+  .content .desc { margin: 4px 0 18px; font-size: 11.5px; color: var(--text-3); }
+
+  .card {
+    border-radius: 14px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, .015));
+    overflow: hidden;
+  }
+  .card + .card { margin-top: 12px; }
+  .card-main { display: flex; gap: 14px; padding: 15px 16px 13px; }
+  .icon-box {
+    width: 38px; height: 38px; flex: none; border-radius: 11px; display: grid; place-items: center;
+    color: #d9d2ff; background: linear-gradient(145deg, rgba(139, 123, 255, .3), rgba(95, 216, 255, .12));
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .28);
+  }
+  .icon-box .ico { width: 18px; height: 18px; }
+  .card-text { min-width: 0; flex: 1; }
+  .title-line { display: flex; align-items: center; gap: 8px; }
+  .title-line b { font-size: 13px; font-weight: 600; }
+  .pill { height: 19px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 6px; font-size: 9.5px; font-weight: 550; color: var(--text-3); background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .pill.ok { color: var(--green); background: rgba(80, 230, 150, .09); box-shadow: inset 0 0 0 1px rgba(80, 230, 150, .16); }
+  .pill.warn { color: #ffd479; background: rgba(255, 200, 90, .09); box-shadow: inset 0 0 0 1px rgba(255, 200, 90, .16); }
+  .card-text p { margin: 5px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--text-3); }
+  .path-row { margin-top: 9px; display: flex; align-items: center; gap: 7px; }
+  .path {
+    min-width: 0; flex: 1; height: 27px; display: flex; align-items: center; padding: 0 9px;
+    border-radius: 7px; background: rgba(0, 0, 0, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055);
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .path-input {
+    min-width: 0; flex: 1; height: 29px; padding: 0 9px; border: 0; outline: none;
+    border-radius: 7px; background: rgba(0, 0, 0, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055);
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-2);
+  }
+  .path-input:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+  .path-input:focus { color: var(--text); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .5); }
+  .reset-dir { height: 27px; flex: none; padding: 0 8px; border-radius: 7px; font-size: 10px; color: var(--text-3); background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055); }
+  .reset-dir:hover { color: var(--text-2); background: rgba(255, 255, 255, .07); }
+  .copy { width: 27px; height: 27px; flex: none; border-radius: 7px; display: grid; place-items: center; color: var(--text-3); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .copy:hover { color: var(--text); background: rgba(255, 255, 255, .09); }
+
+  .card-actions { display: flex; align-items: center; gap: 7px; padding: 0 16px 14px 68px; }
+  .btn { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 11px; font-weight: 550; }
+  .btn.primary { color: #151226; background: linear-gradient(135deg, #b9aeff, #7fe2ff); box-shadow: 0 4px 14px rgba(120, 110, 255, .24); }
+  .btn.primary:hover { filter: brightness(1.05); }
+  .btn.ghost { color: var(--text-2); background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .btn.ghost:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+  .btn.danger { color: #ff9daa; background: rgba(255, 105, 125, .07); box-shadow: inset 0 0 0 1px rgba(255, 105, 125, .16); }
+  .btn.danger:hover { background: rgba(255, 105, 125, .13); }
+  .actions-spacer { flex: 1; }
+
+  .hint {
+    margin-top: 14px; display: flex; gap: 9px; align-items: flex-start;
+    padding: 10px 12px; border-radius: 10px;
+    background: rgba(95, 216, 255, .055); box-shadow: inset 0 0 0 1px rgba(95, 216, 255, .12);
+    font-size: 10.5px; line-height: 1.55; color: var(--text-3);
+  }
+  .hint .ico { flex: none; margin-top: 1px; color: var(--cyan); }
+  .hint code { font-family: var(--mono); font-size: 10px; color: #bdefff; }
+  .hint .copy { width: 22px; height: 22px; margin-left: auto; }
+  .hint.hidden { display: none; }
+
+  .foot {
+    margin-top: auto; padding-top: 12px; display: flex; align-items: center; gap: 7px;
+    font-size: 10px; color: var(--text-4);
+  }
+  .foot .ico { color: var(--green); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 0-10z"/><circle cx="7.5" cy="9" r="1"/><circle cx="10" cy="6.5" r="1"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m4 12 16-8-6 16-3.5-6.5z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M8 5h5a5 5 0 0 1 5 5v-1"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.2 7.5l2.6 1.5M17.2 15l2.6 1.5M4.2 16.5l2.6-1.5M17.2 9l2.6-1.5"/><circle cx="12" cy="12" r="3.2"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><path d="M9 9V6a3 3 0 1 0-3 3h3zm0 0h6m-6 0v6m6-6v6m0-6h3a3 3 0 1 0-3-3v3zm0 6v3a3 3 0 1 0 3-3h-3zm-6 0H6a3 3 0 1 0 3 3v-3z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></symbol>
+</svg>
+
+<div class="head">
+  <h1>Yame — 系统设置 · Agent</h1>
+  <p>CLI 与 Skill 的一键安装 / 更新</p>
+</div>
+<div class="state" id="states">
+  <button data-state="empty">未安装</button>
+  <button class="on" data-state="installed">已安装</button>
+  <button data-state="update">skill 可更新</button>
+</div>
+
+<div class="desktop">
+  <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+  <div class="sheet" role="dialog" aria-label="系统设置">
+    <header class="sheet-head">
+      <div class="mark">Y</div>
+      <b>系统设置</b>
+      <span>Settings</span>
+      <button class="close" aria-label="关闭"><svg class="ico sm"><use href="#i-x"/></svg></button>
+    </header>
+
+    <div class="body">
+      <nav class="nav" aria-label="设置分区">
+        <button><svg class="ico"><use href="#i-sliders"/></svg>通用</button>
+        <button><svg class="ico"><use href="#i-palette"/></svg>外观</button>
+        <button><svg class="ico"><use href="#i-send"/></svg>请求</button>
+        <button><svg class="ico"><use href="#i-git"/></svg>Git</button>
+        <button class="on"><svg class="ico"><use href="#i-spark"/></svg>Agent</button>
+        <button><svg class="ico"><use href="#i-command"/></svg>快捷键</button>
+        <div class="foot">Yame 0.1.0 · Apple Silicon</div>
+      </nav>
+
+      <section class="content">
+        <h2>Agent</h2>
+        <p class="desc">让终端和 agent 直接操作当前 Yame 数据，不需要手写 YAML。</p>
+
+        <div class="card">
+          <div class="card-main">
+            <div class="icon-box"><svg class="ico"><use href="#i-terminal"/></svg></div>
+            <div class="card-text">
+              <div class="title-line">
+                <b>命令行工具</b>
+                <span class="pill ok" id="cliPill"><i></i>已安装 0.1.0</span>
+              </div>
+              <p id="cliDesc">软链到 Yame.app · 随 app 更新自动保持同版本</p>
+              <div class="path-row">
+                <code class="path">~/.local/bin/yame-cli</code>
+                <button class="copy" aria-label="复制路径"><svg class="ico sm"><use href="#i-copy"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn primary" id="cliInstall">重新安装</button>
+            <button class="btn ghost" id="cliReveal">在 Finder 中显示</button>
+            <span class="actions-spacer"></span>
+            <button class="btn danger" id="cliRemove">卸载</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-main">
+            <div class="icon-box"><svg class="ico"><use href="#i-spark"/></svg></div>
+            <div class="card-text">
+              <div class="title-line">
+                <b>Agent Skill</b>
+                <span class="pill ok" id="skillPill"><i></i>已安装</span>
+              </div>
+              <p id="skillDesc">写入该目录下的 yame-cli skill · 可改成 ~/.claude/skills 等</p>
+              <div class="path-row">
+                <input class="path-input" id="skillDir" value="~/agents/skills" spellcheck="false" aria-label="Skill 安装目录" />
+                <button class="reset-dir" id="skillReset">默认</button>
+                <button class="copy" aria-label="复制路径"><svg class="ico sm"><use href="#i-copy"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn primary" id="skillInstall">重新安装</button>
+            <button class="btn ghost" id="skillReveal">在 Finder 中显示</button>
+            <span class="actions-spacer"></span>
+            <button class="btn danger" id="skillRemove">卸载</button>
+          </div>
+        </div>
+
+        <div class="hint" id="pathHint">
+          <svg class="ico sm"><use href="#i-info"/></svg>
+          <span>终端找不到命令时，把 <code>~/.local/bin</code> 加入 PATH：<code>export PATH="$HOME/.local/bin:$PATH"</code></span>
+          <button class="copy" aria-label="复制命令"><svg class="ico sm"><use href="#i-copy"/></svg></button>
+        </div>
+
+        <div class="foot">
+          <svg class="ico sm"><use href="#i-check"/></svg>
+          <span>只写入当前用户目录，不需要管理员权限。改动会在下次 agent 会话生效。</span>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+  const states = {
+    empty: {
+      cliPill: '<i></i>未安装', cliPillClass: '', cliDesc: '安装后可在终端和脚本中操作 ~/.yame',
+      cliPrimary: '安装', cliDanger: false, hint: false,
+      skillPill: '<i></i>未安装', skillPillClass: '', skillDesc: '安装后 agent 可以直接读写当前工作区',
+      skillPrimary: '安装', skillDanger: false,
+    },
+    installed: {
+      cliPill: '<i></i>已安装 ' + '0.1.0', cliPillClass: 'ok', cliDesc: '软链到 Yame.app · 随 app 更新自动保持同版本',
+      cliPrimary: '重新安装', cliDanger: true, hint: true,
+      skillPill: '<i></i>已安装', skillPillClass: 'ok', skillDesc: '写入该目录下的 yame-cli skill · 与当前版本一致',
+      skillPrimary: '重新安装', skillDanger: true,
+    },
+    update: {
+      cliPill: '<i></i>已安装 0.1.0', cliPillClass: 'ok', cliDesc: '软链到 Yame.app · 随 app 更新自动保持同版本',
+      cliPrimary: '重新安装', cliDanger: true, hint: false,
+      skillPill: '<i></i>可更新', skillPillClass: 'warn', skillDesc: '当前 skill 与 app 版本不一致，更新后 agent 使用新命令',
+      skillPrimary: '更新', skillDanger: true,
+    },
+  };
+  const $ = (id) => document.getElementById(id);
+  function apply(name) {
+    const state = states[name];
+    $('cliPill').innerHTML = state.cliPill;
+    $('cliPill').className = 'pill ' + state.cliPillClass;
+    $('cliDesc').textContent = state.cliDesc;
+    $('cliInstall').textContent = state.cliPrimary;
+    $('cliRemove').style.visibility = state.cliDanger ? '' : 'hidden';
+    $('pathHint').classList.toggle('hidden', !state.hint);
+    $('skillPill').innerHTML = state.skillPill;
+    $('skillPill').className = 'pill ' + state.skillPillClass;
+    $('skillDesc').textContent = state.skillDesc;
+    $('skillInstall').textContent = state.skillPrimary;
+    $('skillRemove').style.visibility = state.skillDanger ? '' : 'hidden';
+  }
+  document.querySelectorAll('#states button').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#states button').forEach((item) => item.classList.remove('on'));
+      button.classList.add('on');
+      apply(button.dataset.state);
+    });
+  });
+  document.getElementById('skillReset').addEventListener('click', () => {
+    document.getElementById('skillDir').value = '~/agents/skills';
+  });
+  document.querySelectorAll('.copy').forEach((button) => {
+    button.addEventListener('click', () => {
+      const original = button.innerHTML;
+      button.innerHTML = '<svg class="ico sm"><use href="#i-check"/></svg>';
+      setTimeout(() => { button.innerHTML = original; }, 900);
+    });
+  });
+</script>
+</body>
+</html>

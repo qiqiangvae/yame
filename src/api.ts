@@ -1,5 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AgentCliStatus,
+  AgentSkillStatus,
+  AgentStatus,
   AppConfig,
   AppIcon,
   Bootstrap,
@@ -123,4 +126,13 @@ export const api = {
   updateInstall: (path: string) =>
     invoke<{ installed: boolean }>('update_install', { path }),
   updateRestart: () => invoke<void>('update_restart'),
+
+  agentStatus: (skillsDir: string) =>
+    invoke<AgentStatus>('agent_status', { skillsDir }),
+  installCli: () => invoke<AgentCliStatus>('install_cli'),
+  uninstallCli: () => invoke<AgentCliStatus>('uninstall_cli'),
+  installSkill: (skillsDir: string) =>
+    invoke<AgentSkillStatus>('install_skill', { skillsDir }),
+  uninstallSkill: (skillsDir: string) =>
+    invoke<AgentSkillStatus>('uninstall_skill', { skillsDir }),
 };

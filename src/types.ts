@@ -57,7 +57,26 @@ export interface AppConfig {
   request: RequestDefaults;
   git: { autoCommit: boolean };
   updates: { autoDownload: boolean };
+  agent: { skillsDir: string };
   ui: UiConfig;
+}
+
+export interface AgentCliStatus {
+  installed: boolean;
+  path: string;
+  target: string | null;
+  version: string;
+}
+
+export interface AgentSkillStatus {
+  installed: boolean;
+  upToDate: boolean;
+  path: string;
+}
+
+export interface AgentStatus {
+  cli: AgentCliStatus;
+  skill: AgentSkillStatus;
 }
 
 export interface UpdateInfo {
@@ -434,6 +453,7 @@ export type SettingsSection =
   | 'appearance'
   | 'requests'
   | 'git'
+  | 'agent'
   | 'shortcuts'
   | 'about';
 export type WorkspaceSettingsSection =

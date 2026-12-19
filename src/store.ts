@@ -79,6 +79,7 @@ const defaultConfig: AppConfig = {
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
   updates: { autoDownload: false },
+  agent: { skillsDir: '~/agents/skills' },
   ui: {
     sidebarWidth: 286,
     sidebarCollapsed: false,
@@ -366,6 +367,7 @@ export const useApp = create<AppStore>((set, get) => ({
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
         updates: boot.config.updates ?? { autoDownload: false },
+        agent: boot.config.agent ?? { skillsDir: '~/agents/skills' },
       };
       applyLanguage(config.language);
       applyTheme(config.theme);

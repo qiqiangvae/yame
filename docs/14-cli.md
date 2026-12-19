@@ -150,13 +150,17 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 ```
 src-tauri/src/bin/yame-cli.rs   CLI 参数解析、路径寻址、输出
+src-tauri/src/agent.rs          app 内安装 / 卸载 CLI 与 skill
+src-tauri/src/commands/agent.rs Tauri 命令与资源定位
 src-tauri/src/update.rs         更新检查、下载、DMG 安装（app + CLI 共用）
 src-tauri/src/wire.rs           变量替换、params/auth 注入、SendRequestInput（CLI + e2e）
 src-tauri/src/watcher.rs        数据目录监听与 yame://data-changed 事件
 src-tauri/src/storage.rs        last_write_ms 自写标记
-scripts/install-cli.mjs         构建并安装到 ~/.local/bin/yame-cli
+src-tauri/resources/            yame-cli 的打包资源目录（二进制 git-ignored）
+scripts/tauri.mjs               构建 CLI，release 时复制进 resources
+scripts/install-cli.mjs         开发态软链安装
 scripts/cli-e2e.mjs             真实二进制的端到端用例
-skills/yame-cli/SKILL.md        agent 使用说明
+skills/yame-cli/SKILL.md        agent 使用说明（编译时嵌入 app）
 ```
 
 `lib.rs` 将 `git`、`http`、`importer`、`models`、`state`、`storage`、`update`、`wire` 暴露为 `pub`，供 bin target 使用；`commands`、`version`、`watcher` 保持私有。
@@ -170,23 +174,32 @@ skills/yame-cli/SKILL.md        agent 使用说明
 
 ## 10. 测试与验证
 
-- `cargo test --manifest-path src-tauri/Cargo.toml`：storage、update、watcher、CLI 参数解析等单元测试。
+- `cargo test --manifest-path src-tauri/Cargo.toml`：storage、update、watcher、agent 安装（skill 写入、软链增删）、CLI 参数解析等单元测试。
 - `npm run test:cli`：构建真实二进制，在临时 `YAME_HOME` 和本地 HTTP server 上跑通工作区、集合、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除。
 - `npm run test:e2e`：公开 API 回归，验证共享的 wire 构造没有偏离原有行为。
 - `npm run build`：TypeScript + Vite 构建，覆盖前端监听器。
 
-## 11. 分发
+## 11. 分发与 app 内安装
 
-```bash
-npm run cli:install           # debug 构建，安装到 ~/.local/bin/yame-cli
-npm run cli:install:release   # release 构建
-```
+CLI 随 app 一起打包：
 
-脚本会构建 `yame-cli` 并复制到 `~/.local/bin`；该目录需在 `PATH` 中。CLI 暂不打包进 `.app`：独立安装更简单，且 `update install` 在 CLI 不在 bundle 内时会回退为打开 DMG。
+- `scripts/tauri.mjs` 在 `tauri dev` / `tauri build` 前执行 `cargo build --bin yame-cli`；release 构建把二进制复制到 `src-tauri/resources/yame-cli`。
+- Tauri 按 `bundle.resources: ["resources/"]` 把整个目录放进 `Yame.app/Contents/Resources/resources/`；命令通过 `resource_dir()/resources/yame-cli` 定位，dev 态回退到可执行文件同级的 `yame-cli`。
+- `SKILL.md` 用 `include_str!` 编译进 app，安装时直接写入磁盘，不依赖资源路径。
+- shortcut：只构建宿主架构的 CLI；universal 构建需要额外的 lipo 步骤。
+
+Settings → Agent：
+
+- **CLI**：从 app bundle 建立软链 `~/.local/bin/yame-cli`。软链指向 `.app` 内部，因此 app 更新替换 bundle 后 CLI 自动同版本。目标位置已有普通文件时拒绝覆盖，已有软链会被替换；从 DMG / App Translocation 运行时禁止安装，提示先移入 Applications。卸载只删除该路径的软链，普通文件保留。
+- **Skill**：读取 `config.agent.skillsDir`（默认 `~/agents/skills`，可在界面改成任意 `~/...` 或绝对路径），写入 `<skillsDir>/yame-cli/SKILL.md`。文件内容与内置版本不同时状态显示“可更新”。卸载只删除该 `SKILL.md`，目录内其他文件保留。
+- 不写 `/usr/local/bin`，不修改 shell rc；PATH 提示只提供可复制的命令。
+- 状态由 `agent_status` 返回：CLI 是否已软链、目标路径、版本，skill 是否安装、是否与当前版本一致。
+
+开发态仍可用 `npm run cli:install`（debug 构建后软链到 `target/debug/yame-cli`）或 `npm run cli:install:release`。
 
 ## 12. 后续
 
-- 将 CLI 作为 sidecar 打进 `.app`，让更新可以原地替换两者。
+- universal 构建时把两个架构的 CLI 合并进 bundle。
 - 在 CLI 中执行 hooks，或明确提供跳过/包含开关。
 - 用 MCP 封装现有命令，保持 CLI 为唯一实现。
 
@@ -194,3 +207,4 @@ npm run cli:install:release   # release 构建
 
 - 2026-12-19 · 初版：命令面、寻址、run/secret/更新语义、watcher 与并发约束。
 - 2026-12-19 · 外部变更即时同步工作区列表与 active 工作区，切换前保存本地编辑。
+- 2026-12-19 · CLI 随 app 打包，设置页提供 CLI 软链与可自定义目录的 skill 安装。

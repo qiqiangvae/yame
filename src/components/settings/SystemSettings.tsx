@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   Command,
+  Copy,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
@@ -16,6 +17,7 @@ import {
   Send,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   X,
 } from 'lucide-react';
 import { useApp } from '../../store';
@@ -25,6 +27,7 @@ import { loadBackgroundUrl, releaseBackgroundUrl } from '../../lib/background';
 import { pickFile } from '../request/filePicker';
 import type {
   Accent,
+  AgentStatus,
   BackgroundMode,
   SettingsSection,
   ThemeMode,
@@ -44,6 +47,7 @@ const NAV_ITEMS: {
   { id: 'appearance', labelKey: 'settings.nav.appearance', icon: Palette, keywordsKey: 'settings.keywords.appearance' },
   { id: 'requests', labelKey: 'settings.nav.requests', icon: Send, keywordsKey: 'settings.keywords.requests' },
   { id: 'git', labelKey: 'settings.nav.git', icon: GitBranch, keywordsKey: 'settings.keywords.git' },
+  { id: 'agent', labelKey: 'settings.nav.agent', icon: Sparkles, keywordsKey: 'settings.keywords.agent' },
   { id: 'shortcuts', labelKey: 'settings.nav.shortcuts', icon: Command, keywordsKey: 'settings.keywords.shortcuts' },
   { id: 'about', labelKey: 'settings.nav.about', icon: BookOpen, keywordsKey: 'settings.keywords.about' },
 ];
@@ -216,6 +220,7 @@ export function SystemSettings() {
             {section === 'appearance' ? <AppearanceSection /> : null}
             {section === 'requests' ? <RequestsSection /> : null}
             {section === 'git' ? <GitSection /> : null}
+            {section === 'agent' ? <AgentSection /> : null}
             {section === 'shortcuts' ? <ShortcutsSection /> : null}
             {section === 'about' ? <AboutSection /> : null}
           </div>
@@ -1022,6 +1027,299 @@ function GitSection() {
         <Lock size={13} />
         <span>{t('version.sensitiveCallout')}</span>
       </div>
+    </div>
+  );
+}
+
+const DEFAULT_SKILLS_DIR = '~/agents/skills';
+
+function validSkillDir(dir: string): boolean {
+  return dir === '~' || dir.startsWith('~/') || dir.startsWith('/');
+}
+
+function AgentSection() {
+  const t = useT();
+  const config = useApp((state) => state.config);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const toast = useApp((state) => state.toast);
+  const [status, setStatus] = useState<AgentStatus | null>(null);
+  const [skillDir, setSkillDir] = useState(config.agent.skillsDir);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async (dir: string) => {
+    try {
+      setStatus(await api.agentStatus(dir));
+    } catch (error) {
+      toast('error', t('toast.agentFailed', { error: String(error) }));
+    }
+  };
+
+  useEffect(() => {
+    setSkillDir(config.agent.skillsDir);
+    void refresh(config.agent.skillsDir);
+  }, [config.agent.skillsDir]);
+
+  const commitDir = () => {
+    const dir = skillDir.trim();
+    if (!validSkillDir(dir)) {
+      toast('error', t('settings.agent.invalidDir'));
+      setSkillDir(config.agent.skillsDir);
+      return;
+    }
+    setSkillDir(dir);
+    if (dir !== config.agent.skillsDir) patchConfig({ agent: { skillsDir: dir } });
+  };
+
+  const resetDir = () => {
+    setSkillDir(DEFAULT_SKILLS_DIR);
+    if (config.agent.skillsDir !== DEFAULT_SKILLS_DIR) {
+      patchConfig({ agent: { skillsDir: DEFAULT_SKILLS_DIR } });
+    }
+  };
+
+  const run = async (
+    action: () => Promise<unknown>,
+    success: MessageKey,
+    dir: string,
+  ) => {
+    setBusy(true);
+    try {
+      await action();
+      toast('success', t(success));
+      await refresh(dir);
+    } catch (error) {
+      toast('error', t('toast.agentFailed', { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installSkill = () => {
+    const dir = skillDir.trim();
+    if (!validSkillDir(dir)) {
+      toast('error', t('settings.agent.invalidDir'));
+      return;
+    }
+    if (dir !== config.agent.skillsDir) patchConfig({ agent: { skillsDir: dir } });
+    void run(() => api.installSkill(dir), 'toast.agentSkillInstalled', dir);
+  };
+
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      toast('error', t('shared.clipboardUnavailable'));
+    }
+  };
+
+  const cli = status?.cli;
+  const skill = status?.skill;
+  const cliPath = cli?.path ?? '~/.local/bin/yame-cli';
+  const cliPill = cli?.installed
+    ? t('settings.agent.installed')
+    : t('settings.agent.notInstalled');
+  const skillPill = !skill?.installed
+    ? t('settings.agent.notInstalled')
+    : skill.upToDate
+      ? t('settings.agent.installed')
+      : t('settings.agent.updateAvailable');
+  const cliAction = cli?.installed
+    ? t('settings.agent.reinstall')
+    : t('settings.agent.install');
+  const skillAction = !skill?.installed
+    ? t('settings.agent.install')
+    : skill.upToDate
+      ? t('settings.agent.reinstall')
+      : t('settings.agent.update');
+
+  return (
+    <div className="settings-section-view">
+      <h1>{t('settings.agent.title')}</h1>
+      <p className="settings-sub">{t('settings.agent.sub')}</p>
+
+      <section className="settings-section">
+        <h2>{t('settings.agent.cli')}</h2>
+        <div className="settings-agent-card">
+          <div className="settings-agent-head">
+            <span className="settings-agent-icon">
+              <Terminal size={16} />
+            </span>
+            <div className="settings-agent-text">
+              <div className="settings-agent-title">
+                <b>{t('settings.agent.cli')}</b>
+                <span className={`settings-agent-pill${cli?.installed ? ' ok' : ''}`}>
+                  {cliPill}
+                </span>
+                {cli?.installed ? (
+                  <span className="settings-agent-version">{cli.version}</span>
+                ) : null}
+              </div>
+              <p>
+                {cli?.installed
+                  ? t('settings.agent.cliInstalled')
+                  : t('settings.agent.cliMissing')}
+              </p>
+              <div className="settings-agent-path">
+                <code>{cliPath}</code>
+                <button
+                  type="button"
+                  className="settings-icon-btn"
+                  aria-label={t('settings.agent.copyPath')}
+                  onClick={() => void copy(cliPath)}
+                >
+                  <Copy size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="settings-agent-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => api.installCli(),
+                  'toast.agentCliInstalled',
+                  config.agent.skillsDir,
+                )
+              }
+            >
+              {cliAction}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!cli?.installed}
+              onClick={() => void revealPath(cli?.target ?? '', t('settings.agent.cli'))}
+            >
+              {t('settings.agent.reveal')}
+            </button>
+            <span className="settings-agent-spacer" />
+            {cli?.installed ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () => api.uninstallCli(),
+                    'toast.agentCliRemoved',
+                    config.agent.skillsDir,
+                  )
+                }
+              >
+                {t('settings.agent.uninstall')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.agent.skill')}</h2>
+        <div className="settings-agent-card">
+          <div className="settings-agent-head">
+            <span className="settings-agent-icon">
+              <Sparkles size={16} />
+            </span>
+            <div className="settings-agent-text">
+              <div className="settings-agent-title">
+                <b>{t('settings.agent.skill')}</b>
+                <span
+                  className={`settings-agent-pill${skill?.installed ? (skill.upToDate ? ' ok' : ' warn') : ''}`}
+                >
+                  {skillPill}
+                </span>
+              </div>
+              <p>
+                {!skill?.installed
+                  ? t('settings.agent.skillMissing')
+                  : skill.upToDate
+                    ? t('settings.agent.skillInstalled')
+                    : t('settings.agent.skillUpdate')}
+              </p>
+              <div className="settings-agent-path">
+                <input
+                  className="settings-agent-input"
+                  value={skillDir}
+                  spellCheck={false}
+                  aria-label={t('settings.agent.skillDir')}
+                  onChange={(event) => setSkillDir(event.target.value)}
+                  onBlur={commitDir}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost settings-agent-default"
+                  onClick={resetDir}
+                >
+                  {t('settings.agent.skillDefault')}
+                </button>
+                <button
+                  type="button"
+                  className="settings-icon-btn"
+                  aria-label={t('settings.agent.copyPath')}
+                  onClick={() => void copy(skillDir)}
+                >
+                  <Copy size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="settings-agent-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={installSkill}
+            >
+              {skillAction}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!skill?.installed}
+              onClick={() => void revealPath(skill?.path ?? '', t('settings.agent.skill'))}
+            >
+              {t('settings.agent.reveal')}
+            </button>
+            <span className="settings-agent-spacer" />
+            {skill?.installed ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () => api.uninstallSkill(config.agent.skillsDir),
+                    'toast.agentSkillRemoved',
+                    config.agent.skillsDir,
+                  )
+                }
+              >
+                {t('settings.agent.uninstall')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <div className="settings-agent-hint">
+        <Info size={12} />
+        <span>{t('settings.agent.pathHint')}</span>
+        <button
+          type="button"
+          className="settings-icon-btn"
+          aria-label={t('settings.agent.copyCommand')}
+          onClick={() => void copy('export PATH="$HOME/.local/bin:$PATH"')}
+        >
+          <Copy size={12} />
+        </button>
+      </div>
+      <p className="settings-hint">{t('settings.agent.footer')}</p>
     </div>
   );
 }

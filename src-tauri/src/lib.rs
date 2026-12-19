@@ -1,3 +1,4 @@
+mod agent;
 mod commands;
 #[cfg(test)]
 mod e2e;
@@ -316,6 +317,11 @@ pub fn run() {
             commands::update::update_download,
             commands::update::update_install,
             commands::update::update_restart,
+            commands::agent::agent_status,
+            commands::agent::install_cli,
+            commands::agent::uninstall_cli,
+            commands::agent::install_skill,
+            commands::agent::uninstall_skill,
             dev_flags,
         ])
         .run(tauri::generate_context!())

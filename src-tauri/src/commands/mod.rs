@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod background;
 pub mod git;
 pub mod http;
