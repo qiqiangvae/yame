@@ -1049,6 +1049,14 @@ export const useApp = create<AppStore>((set, get) => ({
     const workspaceId = data.workspace.id;
     try {
       const saved = await api.saveEnvironment({ workspaceId, env });
+      const previous =
+        get().data?.environments.find((item) => item.id === saved.id) ?? null;
+      const before = secretVariableKeys(previous);
+      const after = secretVariableKeys(saved);
+      const secretsChanged =
+        !previous ||
+        before.size !== after.size ||
+        [...after].some((key) => !before.has(key));
       // Update the one environment locally instead of rescanning the whole
       // workspace; autosave runs while the user edits variable values.
       set((state) => {
@@ -1073,6 +1081,9 @@ export const useApp = create<AppStore>((set, get) => ({
           ),
         };
       });
+      // Secret flags propagate to other environments on save, so the local
+      // update above is not enough when a flag changed.
+      if (secretsChanged) await get().reloadWorkspace();
       queueGitRefresh(get);
       return saved;
     } catch (error) {
