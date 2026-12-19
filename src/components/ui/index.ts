@@ -2,6 +2,7 @@ export { IconButton } from './IconButton';
 export { Kbd, Shortcut } from './Kbd';
 export { Switch } from './Switch';
 export { Modal } from './Modal';
+export { NameDialog } from './NameDialog';
 export { Dropdown } from './Dropdown';
 export type { DropdownItem } from './Dropdown';
 export { CodeArea } from './CodeArea';

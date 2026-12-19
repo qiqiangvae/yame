@@ -311,6 +311,9 @@ export const zh: Record<MessageKey, string> = {
   'tree.results': '结果',
   'tree.searchResults': '搜索结果',
   'tree.collections': '集合',
+  'collection.new.title': '新建集合',
+  'collection.new.placeholder': '集合名称',
+  'collection.new.confirm': '创建集合',
 
   'history.clearTitle': '清除历史？',
   'history.clearMessage': '{count, plural, one {这会删除全部 # 条记录的请求，且无法撤销。} other {这会删除全部 # 条记录的请求，且无法撤销。}}',
