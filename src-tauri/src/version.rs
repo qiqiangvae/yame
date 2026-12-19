@@ -12,8 +12,9 @@ use crate::storage;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const LOG_FORMAT: &str = "%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1e";
@@ -162,6 +163,76 @@ fn read_text(root: &Path, side: &Side, path: &str) -> Option<String> {
     }
 }
 
+fn read_commit_batch(
+    root: &Path,
+    hash: &str,
+    paths: &[String],
+) -> HashMap<String, Option<String>> {
+    let mut texts = HashMap::new();
+    if paths.is_empty() {
+        return texts;
+    }
+    let Ok(mut child) = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+    else {
+        return texts;
+    };
+
+    let mut input = String::new();
+    for path in paths {
+        input.push_str(hash);
+        input.push(':');
+        input.push_str(path);
+        input.push('\n');
+    }
+    let mut stdin = child.stdin.take();
+    // Input and output are streamed concurrently so a large path list cannot
+    // fill the pipes and deadlock.
+    let writer = std::thread::spawn(move || {
+        if let Some(stdin) = stdin.as_mut() {
+            let _ = stdin.write_all(input.as_bytes());
+        }
+    });
+    let output = child.wait_with_output();
+    let _ = writer.join();
+    let Ok(output) = output else {
+        return texts;
+    };
+    if !output.status.success() {
+        return texts;
+    }
+
+    // Responses come back in request order: `<oid> <type> <size>\n<content>\n`
+    // for a hit, `<spec> missing\n` for a miss.
+    let mut rest = output.stdout.as_slice();
+    for path in paths {
+        let Some(line_end) = rest.iter().position(|byte| *byte == b'\n') else {
+            break;
+        };
+        let header = String::from_utf8_lossy(&rest[..line_end]).into_owned();
+        rest = &rest[line_end + 1..];
+        let mut fields = header.split(' ');
+        let _oid = fields.next();
+        let kind = fields.next().unwrap_or_default();
+        if kind == "missing" {
+            texts.insert(path.clone(), None);
+            continue;
+        }
+        let size: usize = fields.next().and_then(|value| value.parse().ok()).unwrap_or(0);
+        let end = size.min(rest.len());
+        texts.insert(
+            path.clone(),
+            Some(String::from_utf8_lossy(&rest[..end]).into_owned()),
+        );
+        rest = &rest[(end + 1).min(rest.len())..];
+    }
+    texts
+}
+
 fn parse_named(text: &str) -> Option<String> {
     serde_yaml::from_str::<NamedFile>(text)
         .ok()
@@ -218,6 +289,8 @@ struct Mapper<'a> {
     root: &'a Path,
     old: Option<Side>,
     new: Option<Side>,
+    old_cache: HashMap<String, Option<String>>,
+    new_cache: HashMap<String, Option<String>>,
     collection_names: HashMap<String, String>,
 }
 
@@ -227,19 +300,47 @@ impl<'a> Mapper<'a> {
             root,
             old,
             new,
+            old_cache: HashMap::new(),
+            new_cache: HashMap::new(),
             collection_names: HashMap::new(),
+        }
+    }
+
+    /// Loads every changed path from the commit sides in one `git cat-file`
+    /// call. Without this, each path costs its own `git show` subprocess.
+    fn prefetch(&mut self, paths: &[String]) {
+        if let Some(Side::Commit(hash)) = &self.old {
+            self.old_cache = read_commit_batch(self.root, hash, paths);
+        }
+        if let Some(Side::Commit(hash)) = &self.new {
+            self.new_cache = read_commit_batch(self.root, hash, paths);
+        }
+    }
+
+    fn read_side(
+        &self,
+        side: &Side,
+        cache: &HashMap<String, Option<String>>,
+        path: &str,
+    ) -> Option<String> {
+        match side {
+            Side::Worktree => fs::read_to_string(self.root.join(path)).ok(),
+            Side::Commit(_) => match cache.get(path) {
+                Some(text) => text.clone(),
+                None => read_text(self.root, side, path),
+            },
         }
     }
 
     fn read(&self, path: &str) -> Option<String> {
         if let Some(new) = &self.new {
-            if let Some(text) = read_text(self.root, new, path) {
+            if let Some(text) = self.read_side(new, &self.new_cache, path) {
                 return Some(text);
             }
         }
         self.old
             .as_ref()
-            .and_then(|old| read_text(self.root, old, path))
+            .and_then(|old| self.read_side(old, &self.old_cache, path))
     }
 
     fn collection_name(&mut self, ws_rel: &str, collection: &str) -> String {
@@ -563,6 +664,14 @@ fn diff_changes(root: &Path, from: Option<&str>, to: &str, rel: &str) -> Result<
     Ok(changes)
 }
 
+fn changed_paths(ws_rel: &str, raw: &[RawChange]) -> Vec<String> {
+    let prefix = format!("{ws_rel}/");
+    raw.iter()
+        .filter(|change| change.path.starts_with(&prefix))
+        .map(|change| change.path.clone())
+        .collect()
+}
+
 fn map_changes(
     root: &Path,
     old: Option<Side>,
@@ -571,6 +680,7 @@ fn map_changes(
     raw: &[RawChange],
 ) -> Vec<ChangeEntity> {
     let mut mapper = Mapper::new(root, old, new);
+    mapper.prefetch(&changed_paths(ws_rel, raw));
     let mut map: BTreeMap<String, Mapped> = BTreeMap::new();
     for change in raw {
         if let Some(mapped) = mapper.map(ws_rel, change) {
@@ -587,6 +697,7 @@ fn worktree_entities(state: &AppState, ws_rel: &str) -> Result<Vec<(RawChange, C
         Some(Side::Commit("HEAD".into())),
         Some(Side::Worktree),
     );
+    mapper.prefetch(&changed_paths(ws_rel, &raw));
     let mut output = Vec::new();
     for change in raw {
         if let Some(mapped) = mapper.map(ws_rel, &change) {
