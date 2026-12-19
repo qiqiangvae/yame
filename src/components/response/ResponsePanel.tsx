@@ -148,7 +148,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   } else if (tab === 'timing' && response) {
     copyLabel = t('response.copyTiming');
     copyMessage = t('response.timingCopied');
-    copyPayload = timingSummary(response);
+    copyPayload = timingSummary(response, hookRuns);
   } else if (tab === 'hooks') {
     copyLabel = t('response.tabs.hooks');
     copyMessage = t('response.hooksCopied');
@@ -564,7 +564,11 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             ) : null}
 
             {tab === 'timing' ? (
-              <ResponseTiming response={response} startedAt={startedAt} />
+              <ResponseTiming
+                response={response}
+                hookRuns={hookRuns}
+                startedAt={startedAt}
+              />
             ) : null}
 
             {tab === 'hooks' ? (

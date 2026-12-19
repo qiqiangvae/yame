@@ -10,7 +10,7 @@ import type { Hook, HookRun } from '../../types';
 import { hookTimingSummary } from '../../lib/hooks';
 import { useT, type MessageKey } from '../../i18n';
 
-const TYPE_LABEL: Record<Hook['type'], MessageKey> = {
+export const HOOK_TYPE_LABEL: Record<Hook['type'], MessageKey> = {
   script: 'hooks.type.script',
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
@@ -78,7 +78,7 @@ export function HookRunLog({
       <span className="hook-log-main">
         <span className="hook-log-name">
           {run.name}
-          <span className={`hook-tag ${run.type}`}>{t(TYPE_LABEL[run.type])}</span>
+          <span className={`hook-tag ${run.type}`}>{t(HOOK_TYPE_LABEL[run.type])}</span>
           {run.global ? <span className="hook-tag global">{t('hooks.global')}</span> : null}
         </span>
         <span className="hook-log-msg">
@@ -159,7 +159,7 @@ export function HookRunLog({
               <div className="hook-log-detail-head">
                 <b>{selected.name}</b>
                 <span className={`hook-tag ${selected.type}`}>
-                  {t(TYPE_LABEL[selected.type])}
+                  {t(HOOK_TYPE_LABEL[selected.type])}
                 </span>
               </div>
               <div className="hook-log-detail-sub">

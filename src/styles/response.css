@@ -1054,6 +1054,24 @@
   );
 }
 
+.response-timing-pre {
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 212, 126, 0.55),
+    rgba(255, 212, 126, 0.92)
+  );
+}
+
+.response-timing-post {
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(80, 230, 150, 0.62),
+    rgba(126, 231, 168, 0.92)
+  );
+}
+
 .response-timing-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1089,6 +1107,14 @@
   background: var(--accent-2);
 }
 
+.response-legend-dot.pre {
+  background: var(--warning);
+}
+
+.response-legend-dot.post {
+  background: var(--success);
+}
+
 .response-timing-rows {
   display: flex;
   flex-direction: column;
@@ -1111,6 +1137,72 @@
 
 .response-timing-rows .response-timing-bar {
   height: 6px;
+}
+
+.response-timing-rows .response-timing-bar i.pre {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 212, 126, 0.55),
+    rgba(255, 212, 126, 0.9)
+  );
+}
+
+.response-timing-rows .response-timing-bar i.post {
+  background: linear-gradient(
+    90deg,
+    rgba(80, 230, 150, 0.6),
+    rgba(126, 231, 168, 0.9)
+  );
+}
+
+.response-timing-rows .response-timing-bar i.total {
+  background: linear-gradient(
+    90deg,
+    rgba(139, 123, 255, 0.5),
+    rgba(95, 216, 255, 0.55)
+  );
+  box-shadow: none;
+}
+
+.response-timing-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 3px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.response-timing-group:first-child {
+  margin-top: 0;
+}
+
+.response-timing-group::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line-faint);
+}
+
+.response-timing-rows .response-timing-hook-row .response-timing-label {
+  width: 160px;
+}
+
+.response-timing-hook-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.response-timing-hook-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .response-conn-wide {

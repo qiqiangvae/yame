@@ -28,12 +28,13 @@
   - 4xx/5xx：红色 pill；3xx：琥珀；1xx/其它：中性。
   - 元信息 pill：`<182> ms`、`<1.34> KB`、`HTTP/2`；hover title 显示精确字节 / 毫秒。
   - 右侧：Pretty / Raw segmented、Copy、Save、Clear（带 title/aria-label）。
-- Tabs（35px）：Body / Cookies (count) / Timing。右侧 Wrap toggle（仅 Body 文本时显示）。
+- Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
   - 当前激活 tab 使用共享下划线。
 - 内容区：
   - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（296px）显示 Headers + Timing（沿用原型）。
   - Cookies 模式：表格 name / value / domain / path / expires / httpOnly / secure；Set-Cookie 原始行可复制。
-  - Timing 模式：条形图 + 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
+  - Timing 模式：完整执行时间线（钩子 + 主请求）+ 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
+  - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
 - 空白：请求未发送时显示 EmptyState（玻璃 orb + “Send a request to see the response” + `⌘↵` 提示）。
 - 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。
 - 错误/取消：错误卡片显示 kind + message + 重试按钮（调用 store.sendRequest(activeTabId)）；取消显示中性提示 + 重新发送。
@@ -66,8 +67,18 @@
 真实数据只有：
 - `headerTimeMs`（Waiting / 首字节前）
 - `timeMs - headerTimeMs`（Download）
-- 总耗时。
-不显示 DNS / TLS 分项（Rust 不提供）；UI 不得伪造。Timing tab 显示这两段条形图 + 总耗时；Details 栏显示简版。
+- 主请求总耗时。
+不显示 DNS / TLS 分项（Rust 不提供）；UI 不得伪造。
+
+钩子耗时来自 `store.hookRuns[requestId]` 的 `durationMs`，`pre` / `post` 分别累加；跳过（`skipped`）的钩子不占时间、不显示。
+
+Timing tab 展示完整执行时间线：
+- 分段条与图例：请求前钩子、等待、下载、响应后钩子；总时间 = 四段之和。
+- 行列表按执行顺序分组：`请求前钩子 → 请求 → 响应后钩子 → 总计`；每个钩子单独一行（名称 + 类型标签 + 耗时），条宽按占总时间比例。
+- 没有钩子时退化为等待 / 下载 / 总计三行。
+- 复制耗时包含钩子分段；无钩子时与旧格式一致。
+
+Details 栏的简版 Timing 只展示主请求的等待 / 下载 / 总耗时，不展开钩子。
 - 可显示 `finalUrl`（重定向后）与 `HTTP/2`。
 - `request` 时间线：发送开始 → headers → 完成。
 
