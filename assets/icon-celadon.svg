@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-54.68 -54.68 1133.36 1133.36">
 <defs>
-  <clipPath id="tile-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <clipPath id="tile-clip"><rect x="56" y="56" width="912" height="912" rx="204.75"/></clipPath>
 
   <mask id="sc-y" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
     <path d="M352 300 C380 392 438 470 512 524" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
@@ -94,8 +94,8 @@
   <filter id="s-b64" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="64"/></filter>
 </defs>
 
-  <rect x="56" y="66" width="912" height="912" rx="232" fill="#030504"/>
-  <rect x="56" y="56" width="912" height="912" rx="232" fill="#070c0a"/>
+  <rect x="56" y="66" width="912" height="912" rx="204.75" fill="#030504"/>
+  <rect x="56" y="56" width="912" height="912" rx="204.75" fill="#070c0a"/>
   <g clip-path="url(#tile-clip)">
     <rect x="56" y="56" width="912" height="912" fill="url(#scc-bg)"/>
     <ellipse cx="420" cy="300" rx="420" ry="380" fill="#5fe0b0" opacity=".10" filter="url(#s-b64)"/>
@@ -196,6 +196,6 @@
     <ellipse cx="587" cy="540" rx="6" ry="4" fill="#fff" opacity=".55"/>
     </g>
   </g>
-  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#a8e6cc" stroke-opacity=".12" stroke-width="3"/>
+  <rect x="56" y="56" width="912" height="912" rx="204.75" fill="none" stroke="#a8e6cc" stroke-opacity=".12" stroke-width="3"/>
 
 </svg>
