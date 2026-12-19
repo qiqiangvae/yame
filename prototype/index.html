@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Yame — Liquid Glass Prototype</title>
+<title>Yame — 液态玻璃原型</title>
 <style>
   :root{
     --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
@@ -88,12 +88,13 @@
   /* ---------------- rail ---------------- */
   .rail{
     position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;
-    padding:52px 0 14px;gap:10px;
+    padding:64px 0 14px;gap:10px;
     background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
     -webkit-backdrop-filter:blur(38px) saturate(1.75);backdrop-filter:blur(38px) saturate(1.75);
-    border-right:1px solid rgba(255,255,255,.10);
-    box-shadow:inset -1px 0 0 rgba(0,0,0,.16), inset 1px 0 0 rgba(255,255,255,.05);
+    box-shadow:inset 1px 0 0 rgba(255,255,255,.05);
   }
+  .rail::after{content:"";position:absolute;top:64px;right:0;width:1px;height:calc(100% - 64px);pointer-events:none;
+    background:linear-gradient(180deg,transparent 0,rgba(255,255,255,.10) 6px,rgba(255,255,255,.10) 100%)}
   .ws{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;
     font-size:14px;font-weight:650;letter-spacing:.01em;color:rgba(255,255,255,.86);
     background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), 0 6px 16px rgba(0,0,0,.18);
@@ -117,7 +118,7 @@
   /* ---------------- sidebar ---------------- */
   .sidebar{
     position:relative;z-index:2;display:flex;flex-direction:column;min-height:0;
-    padding:50px 12px 12px;
+    padding:10px 12px 12px;
     background:linear-gradient(180deg,rgba(22,22,38,.44),rgba(12,12,22,.26));
     -webkit-backdrop-filter:blur(36px) saturate(1.55);backdrop-filter:blur(36px) saturate(1.55);
     border-right:1px solid var(--line);
@@ -139,10 +140,16 @@
   .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3);
     padding:2px 5px;border-radius:5px;background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
 
-  .segmented{margin-top:10px;display:flex;height:29px;padding:2.5px;border-radius:9px;background:rgba(0,0,0,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
-  .segmented button{flex:1;border-radius:7px;font-size:11.5px;font-weight:550;color:var(--text-3);transition:.18s}
+  .sidebar-tabs-row{margin-top:10px;display:flex;align-items:center;gap:8px}
+  .segmented{flex:1;display:flex;height:29px;padding:2.5px;border-radius:9px;background:rgba(0,0,0,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+  .segmented button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;font-size:11.5px;font-weight:550;color:var(--text-3);transition:.18s}
   .segmented button.on{color:var(--text);background:rgba(255,255,255,.085);box-shadow:inset 0 1px 0 rgba(255,255,255,.10), 0 2px 6px rgba(0,0,0,.18)}
   .segmented button:hover{color:var(--text-2)}
+  .seg-count{font-family:var(--font-mono);font-size:9px;line-height:1.3;color:var(--text-3);background:rgba(255,255,255,.06);border-radius:5px;padding:1px 5px}
+  .segmented button.on .seg-count{color:var(--text-2);background:rgba(255,255,255,.08)}
+  .seg-add{width:29px;height:29px;flex:none;border-radius:9px;display:grid;place-items:center;color:var(--text-3);
+    background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055);transition:.18s}
+  .seg-add:hover{color:var(--text);background:rgba(255,255,255,.08)}
 
   .tree-scroll{margin-top:10px;flex:1;min-height:0;overflow:hidden;position:relative;
     mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent 100%);
@@ -185,13 +192,15 @@
   .env-chip .drop{color:#a99dff}
   .env-chip b{font-weight:550;color:var(--text)}
   .env-chip .vars{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono)}
-  .env-chip .chev{margin-left:auto;color:var(--text-3)}
+  .env-chip .chev{margin-left:6px;color:var(--text-3)}
+  .env-chip .env-dot{margin-left:auto}
   .env-dot{width:6px;height:6px;border-radius:50%;background:#7ee7a8;box-shadow:0 0 8px rgba(126,231,168,.8)}
   .git-chip{height:27px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:7px;font-size:10.5px;color:var(--text-3);
     background:rgba(255,255,255,.028);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
   .git-chip .ico{width:12px;height:12px}
-  .git-chip b{color:var(--text-2);font-weight:550;font-family:var(--font-mono);font-size:10px}
+  .git-chip b{color:var(--text-2);font-weight:550;font-size:10.5px}
   .git-chip .ok{margin-left:auto;display:flex;align-items:center;gap:5px;color:#86e8ad;font-size:10px}
+  .git-chip .git-state{margin-left:auto;display:flex;align-items:center;gap:5px;color:#86e8ad;font-size:10px}
 
   /* ---------------- main ---------------- */
   .main{position:relative;z-index:2;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:0 14px 9px}
@@ -225,7 +234,7 @@
     border:1px solid rgba(255,255,255,.105);
     box-shadow:0 24px 60px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.09), inset 0 -1px 0 rgba(0,0,0,.18);
     -webkit-backdrop-filter:blur(34px) saturate(1.35);backdrop-filter:blur(34px) saturate(1.35)}
-  .request{height:346px;flex:none;margin-top:2px}
+  .request{height:376px;flex:none;margin-top:2px}
   .response{flex:1;margin-top:12px;min-height:0}
 
   .req-head{height:45px;flex:none;display:flex;align-items:center;gap:10px;padding:0 15px;border-bottom:1px solid rgba(255,255,255,.055)}
@@ -250,6 +259,7 @@
     font-family:var(--font-mono);font-size:12.5px;white-space:nowrap;overflow:hidden;min-width:0}
   .url-field .lock{width:13px;height:13px;color:var(--text-3)}
   .url-field .var{color:#c2b9ff;background:rgba(139,123,255,.13);padding:2px 4px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(139,123,255,.16)}
+  .url-field .var-resolved{border-radius:4px;background:rgba(139,123,255,.20);box-shadow:0 0 0 2px rgba(139,123,255,.20)}
   .url-field .path{color:var(--text);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}
   .url-field .query{color:var(--text-2)}
   .caret{display:inline-block;width:1.5px;height:15px;background:var(--accent-b);margin-left:1px;vertical-align:-2px;animation:blink 1.15s steps(1) infinite;box-shadow:0 0 6px rgba(95,216,255,.7)}
@@ -286,6 +296,13 @@
   .ghost-btn:hover{background:rgba(255,255,255,.06);color:var(--text-2)}
   .ghost-btn .ico{width:11px;height:11px}
 
+  .body-toolbar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid rgba(255,255,255,.045)}
+  .body-types{display:flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:rgba(0,0,0,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)}
+  .body-types button{height:24px;padding:0 9px;border-radius:6px;font-size:10.5px;font-weight:550;color:var(--text-3);white-space:nowrap;transition:.16s}
+  .body-types button:hover{color:var(--text-2)}
+  .body-types button.on{color:var(--text);background:rgba(255,255,255,.085);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  .body-toolbar .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+
   .editor{flex:1;min-height:0;display:flex;overflow:hidden;background:rgba(0,0,0,.16);border-radius:0 0 20px 20px}
   .gutter{width:43px;flex:none;padding:11px 8px 11px 0;text-align:right;font-family:var(--font-mono);font-size:11px;line-height:22px;color:var(--text-3);opacity:.55;user-select:none}
   .gutter .ln{display:block}
@@ -300,6 +317,9 @@
   .status .dot{width:6px;height:6px;border-radius:50%;background:#7ee7a8;box-shadow:0 0 9px rgba(126,231,168,.9)}
   .meta-pill{height:25px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:7px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);background:rgba(255,255,255,.035);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
   .meta-pill b{font-weight:600;color:var(--text-2)}
+  .hook-pill{height:19px;display:inline-flex;align-items:center;padding:0 6px;border-radius:5px;
+    font-family:var(--font-ui);font-size:9.5px;font-weight:550;color:#cfc7ff;background:rgba(139,123,255,.16);
+    box-shadow:inset 0 0 0 1px rgba(139,123,255,.12)}
   .resp-head .right{margin-left:auto;display:flex;align-items:center;gap:7px}
   .divider-v{width:1px;height:18px;background:var(--line);margin:0 2px}
 
@@ -307,7 +327,8 @@
   .resp-tabs .stab{height:35px;font-size:11.5px;padding:0 9px}
   .resp-tabs .stab.on::after{bottom:-1px}
   .resp-tabs .right{margin-left:auto;display:flex;align-items:center;gap:2px}
-  .tab-count{font-family:var(--font-mono);font-size:9.5px;color:var(--text-3)}
+  .tab-count{font-family:var(--font-mono);font-size:9.5px;line-height:1.35;color:var(--text-3);background:rgba(255,255,255,.055);border-radius:4px;padding:1px 4px}
+  .stab.on .tab-count{color:#c9c2ff;background:rgba(139,123,255,.14)}
 
   .resp-body{flex:1;min-height:0;display:flex;overflow:hidden}
   .resp-body .editor{border-radius:0 0 0 20px}
@@ -316,12 +337,12 @@
   .detail-head{display:flex;align-items:center;gap:6px;height:26px;font-size:9.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
   .detail-head .n{font-family:var(--font-mono);font-size:9px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.05);letter-spacing:0}
   .detail-head .line{flex:1;height:1px;background:rgba(255,255,255,.045)}
-  .hrow{display:flex;flex-direction:column;gap:1px;padding:5px 7px;border-radius:6px;margin:0 -4px}
+  .hrow{display:flex;flex-direction:column;gap:1px;padding:4px 7px;border-radius:6px;margin:0 -4px}
   .hrow:hover{background:rgba(255,255,255,.035)}
   .hrow .hk{font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);letter-spacing:.01em}
-  .hrow .hv{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .hrow .hv .accent{color:#bbf0ff}
-  .timing{margin-top:9px;padding-top:2px;border-top:1px solid rgba(255,255,255,.05)}
+  .hrow .hv{display:block;font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hrow .hv .accent{display:inline;color:inherit}
+  .timing{margin-top:7px;padding-top:2px;border-top:1px solid rgba(255,255,255,.05)}
   .trow{display:flex;align-items:center;gap:8px;height:22px;font-size:10px;color:var(--text-3)}
   .trow .tl{width:62px;flex:none}
   .trow .bar{flex:1;height:4px;border-radius:3px;background:rgba(255,255,255,.05);overflow:hidden}
@@ -402,7 +423,8 @@
     radial-gradient(820px 720px at 64% 108%,rgba(255,120,200,.30),transparent 62%),
     linear-gradient(158deg,#faf9fe 0%,#f1f1f9 48%,#edf3fb 100%)}
   .window.light .blob{opacity:.5;mix-blend-mode:normal}
-  .window.light .rail{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.46));box-shadow:inset -1px 0 0 rgba(255,255,255,.7),inset 1px 0 0 rgba(255,255,255,.5)}
+  .window.light .rail{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.46));box-shadow:inset 1px 0 0 rgba(255,255,255,.5)}
+  .window.light .rail::after{background:linear-gradient(180deg,transparent 0,rgba(20,18,40,.09) 6px,rgba(20,18,40,.09) 100%)}
   .window.light .sidebar{background:linear-gradient(180deg,rgba(252,252,255,.62),rgba(248,248,254,.42));box-shadow:inset -1px 0 0 rgba(255,255,255,.4)}
   .window.light .ws{color:#2b2742;background:rgba(255,255,255,.5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.8),0 6px 16px rgba(40,40,90,.10)}
   .window.light .ws[data-c="violet"]{background:linear-gradient(145deg,#c3b8ff,#8e7bff);color:#211a44}
@@ -413,6 +435,9 @@
   .window.light .search{background:rgba(255,255,255,.5);border-color:rgba(20,18,40,.06);box-shadow:inset 0 1px 2px rgba(20,20,60,.04)}
   .window.light .segmented{background:rgba(20,20,50,.045)}
   .window.light .segmented button.on{background:rgba(255,255,255,.9);box-shadow:0 1px 4px rgba(30,30,80,.08),inset 0 1px 0 #fff}
+  .window.light .seg-add{background:rgba(20,20,50,.04);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .window.light .seg-count{background:rgba(20,20,50,.06)}
+  .window.light .segmented button.on .seg-count{background:rgba(20,20,50,.07)}
   .window.light .node:hover{background:rgba(255,255,255,.42)}
   .window.light .node.req.active{background:linear-gradient(90deg,rgba(139,123,255,.17),rgba(95,216,255,.05));box-shadow:inset 0 0 0 1px rgba(255,255,255,.85),inset 0 1px 0 #fff}
   .window.light .env-chip{background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,255,255,.55));box-shadow:inset 0 0 0 1px rgba(255,255,255,.9),0 6px 16px rgba(40,40,90,.07)}
@@ -428,10 +453,16 @@
   .window.light .method-select{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.6));box-shadow:inset 0 0 0 1px rgba(20,18,40,.07),0 5px 14px rgba(40,40,90,.06)}
   .window.light .url-field{background:rgba(255,255,255,.62);box-shadow:inset 0 1px 2px rgba(20,20,60,.03)}
   .window.light .url-field .var{color:#5a45c9;background:rgba(120,95,255,.10);box-shadow:inset 0 0 0 1px rgba(120,95,255,.14)}
+  .window.light .url-field .var-resolved{background:rgba(120,95,255,.13);box-shadow:0 0 0 2px rgba(120,95,255,.13)}
   .window.light .save-btn{background:rgba(255,255,255,.6);box-shadow:inset 0 0 0 1px rgba(20,18,40,.06)}
   .window.light .send-btn{color:#fff;background:linear-gradient(135deg,#9a8bff,#6d5bf0 42%,#2fb7e8);box-shadow:0 8px 22px rgba(100,80,255,.28),inset 0 1px 0 rgba(255,255,255,.4)}
   .window.light .mini-seg{background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.04)}
   .window.light .mini-seg button.on{background:rgba(255,255,255,.9);box-shadow:0 1px 3px rgba(20,20,50,.08)}
+  .window.light .body-types{background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.04)}
+  .window.light .body-types button.on{background:rgba(255,255,255,.9);box-shadow:0 1px 3px rgba(20,20,50,.08)}
+  .window.light .hook-pill{color:#5747c9;background:rgba(120,95,255,.13);box-shadow:inset 0 0 0 1px rgba(120,95,255,.10)}
+  .window.light .row-seg{background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.04)}
+  .window.light .row-seg button.on{background:rgba(255,255,255,.9);box-shadow:0 1px 3px rgba(20,20,50,.08)}
   .window.light .count{background:rgba(20,20,50,.05)}
   .window.light .stab.on .count{color:#5747c9;background:rgba(120,95,255,.12)}
   .window.light .status{color:#0b7c4e;background:rgba(12,150,90,.10);box-shadow:inset 0 0 0 1px rgba(12,150,90,.14)}
@@ -441,7 +472,7 @@
   .window.light .gutter{opacity:.62}
   .window.light .resp-details{background:rgba(245,245,252,.55);border-left-color:rgba(20,18,40,.06)}
   .window.light .hrow:hover{background:rgba(20,20,50,.04)}
-  .window.light .hrow .hv .accent{color:#067b9c}
+  .window.light .hrow .hv .accent{color:inherit}
   .window.light .detail-head .n{background:rgba(20,20,50,.05)}
   .window.light .trow .bar{background:rgba(20,20,50,.07)}
   .window.light .conn{background:rgba(255,255,255,.55);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
@@ -539,6 +570,10 @@
   .set-row .txt{flex:1;min-width:0}
   .set-row b{display:block;font-size:12px;font-weight:550;color:var(--text)}
   .set-row span{display:block;margin-top:2px;font-size:10.5px;color:var(--text-3)}
+  .row-seg{display:flex;height:24px;flex:none;padding:2px;border-radius:7px;background:rgba(0,0,0,.2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+  .row-seg button{padding:0 9px;border-radius:5px;font-size:10px;font-weight:550;color:var(--text-3);transition:.16s}
+  .row-seg button.on{color:var(--text);background:rgba(255,255,255,.085);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  .row-seg button:hover{color:var(--text-2)}
   .switch{position:relative;width:34px;height:20px;flex:none;border-radius:11px;background:rgba(255,255,255,.13);
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);transition:background .2s;cursor:pointer}
   .switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;
@@ -605,6 +640,8 @@
   .eye-btn{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);margin:0 auto}
   .eye-btn:hover{background:rgba(255,255,255,.07);color:var(--text-2)}
   .eye-btn .ico{width:13px;height:13px}
+  .secret-actions{display:flex;align-items:center;justify-content:center;gap:2px}
+  .env-file{margin-top:10px;font-size:10px;color:var(--text-3)}
   .mini-toggle{position:relative;width:27px;height:16px;border-radius:9px;background:rgba(255,255,255,.13);
     box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);margin:0 auto;cursor:pointer}
   .mini-toggle::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;
@@ -672,6 +709,7 @@
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
@@ -713,87 +751,51 @@
         <button class="ws active" data-c="violet" title="Playground" aria-current="true">P</button>
         <button class="ws" data-c="mint" title="Sandbox">S</button>
         <button class="ws" data-c="amber" title="Acme Prod">A</button>
-        <button class="ws ws-add" title="New workspace" aria-label="New workspace"><svg class="ico" style="width:16px;height:16px"><use href="#i-plus"/></svg></button>
+        <button class="ws ws-add" title="新建工作区" aria-label="新建工作区"><svg class="ico" style="width:16px;height:16px"><use href="#i-plus"/></svg></button>
         <div class="rail-divider"></div>
         <div class="spacer"></div>
-        <button class="rail-btn" id="themeBtn" title="Toggle appearance" aria-label="Toggle appearance"><svg class="ico" style="width:16px;height:16px"><use href="#i-moon"/></svg></button>
-        <button class="rail-btn" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico" style="width:16px;height:16px"><use href="#i-settings"/></svg></button>
-        <div class="avatar" title="Qiqiang">Q</div>
+        <button class="rail-btn" id="collapseBtn" title="收起侧栏" aria-label="收起侧栏"><svg class="ico" style="width:16px;height:16px"><use href="#i-panel-left"/></svg></button>
+        <button class="rail-btn" id="themeBtn" title="切换外观" aria-label="切换外观"><svg class="ico" style="width:16px;height:16px"><use href="#i-sun"/></svg></button>
+        <button class="rail-btn" id="settingsBtn" title="设置" aria-label="设置"><svg class="ico" style="width:16px;height:16px"><use href="#i-settings"/></svg></button>
+        <div class="avatar" title="Yame">Y</div>
       </aside>
 
       <!-- ============ sidebar ============ -->
       <aside class="sidebar">
         <div class="ws-head">
           <div class="ws-mark">P</div>
-          <div class="ws-name"><b>Playground</b><span>Personal · local</span></div>
+          <div class="ws-name"><b>Playground</b></div>
           <svg class="ico chev" style="width:12px;height:12px"><use href="#i-chevron-down"/></svg>
-          <button class="icon-btn" id="wsOptionsBtn" title="Workspace settings" aria-label="Workspace settings"><svg class="ico" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+          <button class="icon-btn" id="wsOptionsBtn" title="工作区设置" aria-label="工作区设置"><svg class="ico" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
         </div>
 
         <div class="search">
           <svg class="ico"><use href="#i-search"/></svg>
-          <span>Search requests</span>
-          <span class="kbd">⌘K</span>
+          <span>搜索请求</span>
         </div>
 
-        <div class="segmented" role="tablist">
-          <button class="on" role="tab" aria-selected="true">Collections</button>
-          <button role="tab" aria-selected="false">History</button>
+        <div class="sidebar-tabs-row">
+          <div class="segmented" role="tablist">
+            <button class="on" role="tab" aria-selected="true">集合 <span class="seg-count">2</span></button>
+            <button role="tab" aria-selected="false">历史 <span class="seg-count">8</span></button>
+          </div>
+          <button class="seg-add" title="新建集合" aria-label="新建集合"><svg class="ico" style="width:13px;height:13px"><use href="#i-plus"/></svg></button>
         </div>
 
         <div class="tree-scroll">
           <div class="tree">
-            <div class="tree-label">Collections <span class="count">2</span></div>
-
             <div class="node col">
-              <svg class="ico chev"><use href="#i-chevron-down"/></svg>
-              <svg class="ico" style="color:#a99dff"><use href="#i-collection"/></svg>
+              <svg class="ico chev"><use href="#i-chevron-right"/></svg>
+              <svg class="ico" style="color:#a99dff"><use href="#i-layers"/></svg>
               <span class="name">Acme Pay API</span>
-              <svg class="ico hover-more" style="width:13px;height:13px"><use href="#i-more"/></svg>
+              <span class="meta">6</span>
             </div>
 
-            <div class="node folder">
-              <svg class="ico chev"><use href="#i-chevron-down"/></svg>
-              <svg class="ico" style="color:#8fc7ff"><use href="#i-folder"/></svg>
-              <span class="name">Customers</span>
-              <span class="meta">3</span>
-            </div>
-
-            <div class="node req active">
-              <span class="method post">POST</span>
-              <span class="name">Create customer</span>
-            </div>
-            <div class="node req">
-              <span class="method get">GET</span>
-              <span class="name">List customers</span>
-            </div>
-            <div class="node req">
-              <span class="method get">GET</span>
-              <span class="name">Retrieve customer</span>
-            </div>
-
-            <div class="node folder">
+            <div class="node col" style="margin-top:2px">
               <svg class="ico chev"><use href="#i-chevron-right"/></svg>
-              <svg class="ico" style="color:#8fc7ff"><use href="#i-folder"/></svg>
-              <span class="name">Payments</span>
-              <span class="meta">2</span>
-            </div>
-            <div class="node folder">
-              <svg class="ico chev"><use href="#i-chevron-right"/></svg>
-              <svg class="ico" style="color:#8fc7ff"><use href="#i-folder"/></svg>
-              <span class="name">Webhooks</span>
-              <span class="meta">2</span>
-            </div>
-            <div class="node req">
-              <span class="method get">GET</span>
-              <span class="name">Health check</span>
-            </div>
-
-            <div class="node col" style="margin-top:8px;padding-left:14px">
-              <svg class="ico chev"><use href="#i-chevron-right"/></svg>
-              <svg class="ico" style="color:#9be8c9"><use href="#i-collection"/></svg>
+              <svg class="ico" style="color:#7fe6ff"><use href="#i-layers"/></svg>
               <span class="name">Internal tooling</span>
-              <span class="meta">4</span>
+              <span class="meta">1</span>
             </div>
           </div>
         </div>
@@ -802,16 +804,16 @@
           <button class="env-chip">
             <svg class="ico drop" style="width:14px;height:14px"><use href="#i-drop"/></svg>
             <b>Default</b>
-            <span class="vars">4 vars</span>
-            <span class="env-dot" title="Environment active"></span>
+            <span class="vars">4 个变量</span>
+            <span class="env-dot" title="环境已启用"></span>
             <svg class="ico chev" style="width:11px;height:11px"><use href="#i-chevron-down"/></svg>
           </button>
-          <div class="git-chip">
-            <svg class="ico"><use href="#i-git"/></svg>
-            <b>main</b>
+          <button class="git-chip">
+            <svg class="ico"><use href="#i-history"/></svg>
+            <b>版本历史</b>
             <span>·</span>
-            <span class="ok"><span class="env-dot" style="width:5px;height:5px"></span>clean</span>
-          </div>
+            <span class="git-state"><span class="env-dot" style="width:5px;height:5px"></span>没有待保存的更改</span>
+          </button>
         </div>
       </aside>
 
@@ -821,7 +823,6 @@
           <button class="tab active">
             <span class="method post">POST</span>
             <span>Create customer</span>
-            <span class="dirty" title="Unsaved changes"></span>
             <span class="tab-x"><svg class="ico" style="width:11px;height:11px"><use href="#i-x"/></svg></span>
           </button>
           <button class="tab">
@@ -838,7 +839,7 @@
           <div class="right">
             <button class="cmd-chip" id="paletteBtn">
               <svg class="ico"><use href="#i-command"/></svg>
-              <span>Quick open</span>
+              <span>命令面板</span>
               <span class="kbd" style="font-family:var(--font-mono);font-size:9.5px">⌘K</span>
             </button>
           </div>
@@ -852,35 +853,48 @@
               <span class="path">Acme Pay API / Customers</span>
             </div>
             <div class="right">
-              <span class="saved"><svg class="ico"><use href="#i-check"/></svg>Autosaved · just now</span>
-              <button class="ibtn" title="Request options" aria-label="Request options"><svg class="ico"><use href="#i-more"/></svg></button>
+              <span class="saved"><svg class="ico"><use href="#i-check"/></svg>已保存 9 小时前</span>
+              <button class="ibtn" title="保存请求" aria-label="保存请求"><svg class="ico"><use href="#i-save"/></svg></button>
+              <button class="ibtn" title="请求选项" aria-label="请求选项"><svg class="ico"><use href="#i-more"/></svg></button>
             </div>
           </div>
 
           <div class="url-row">
-            <button class="method-select" aria-label="HTTP method">
+            <button class="method-select" aria-label="HTTP 方法">
               <span class="mdot"></span>
               <span>POST</span>
               <svg class="ico"><use href="#i-chevron-down"/></svg>
             </button>
             <div class="url-field">
-              <svg class="ico lock"><use href="#i-lock"/></svg>
-              <span class="var">{{baseUrl}}</span><span class="path">/v1/customers</span><span class="query"></span><span class="caret"></span>
+              <span class="var-resolved">http://127.0.0.1:8787</span><span class="path">/v1/customers</span><span class="query"></span>
             </div>
             <div class="url-actions">
-              <button class="save-btn" title="Save request" aria-label="Save request"><svg class="ico"><use href="#i-save"/></svg></button>
-              <button class="send-btn" id="sendBtn"><svg class="ico"><use href="#i-send"/></svg>Send</button>
+              <button class="send-btn" id="sendBtn"><svg class="ico"><use href="#i-send"/></svg>发送</button>
             </div>
           </div>
 
           <div class="subtabs">
-            <button class="stab">Params <span class="count">0</span></button>
-            <button class="stab">Headers <span class="count">5</span></button>
-            <button class="stab on">Body <span class="dot"></span></button>
-            <button class="stab">Auth</button>
+            <button class="stab">参数 <span class="count">0</span></button>
+            <button class="stab">请求头 <span class="count">2</span></button>
+            <button class="stab on">请求体 <span class="dot"></span></button>
+            <button class="stab">认证 <span class="dot"></span></button>
+            <button class="stab">文档</button>
+            <button class="stab">钩子 <span class="count">4</span></button>
+          </div>
+
+          <div class="body-toolbar">
+            <div class="body-types" role="group" aria-label="请求体类型">
+              <button>无</button>
+              <button class="on">JSON</button>
+              <button>文本</button>
+              <button>XML</button>
+              <button>表单 URL 编码</button>
+              <button>表单数据</button>
+              <button>二进制</button>
+            </div>
             <div class="right">
-              <div class="mini-seg"><button class="on">JSON</button></div>
-              <button class="ghost-btn"><svg class="ico"><use href="#i-wand"/></svg>Format</button>
+              <button class="ghost-btn" title="启用自动换行" aria-label="启用自动换行" style="width:23px;padding:0;justify-content:center"><svg class="ico"><use href="#i-wrap"/></svg></button>
+              <button class="ghost-btn"><svg class="ico"><use href="#i-wand"/></svg>格式化</button>
             </div>
           </div>
 
@@ -894,25 +908,25 @@
         <section class="card response">
           <div class="resp-head">
             <div class="status"><span class="dot"></span>201 Created</div>
-            <div class="meta-pill"><svg class="ico" style="width:11px;height:11px"><use href="#i-clock"/></svg><b>182</b> ms</div>
-            <div class="meta-pill"><b>1.34</b> KB</div>
-            <div class="meta-pill">HTTP/2</div>
+            <div class="meta-pill"><svg class="ico" style="width:11px;height:11px"><use href="#i-clock"/></svg><b>390</b> ms<span class="hook-pill">其中钩子 +208 ms</span></div>
+            <div class="meta-pill"><b>206</b> B</div>
+            <div class="meta-pill">HTTP/1.1</div>
             <div class="right">
-              <div class="mini-seg"><button class="on">Pretty</button><button>Raw</button></div>
+              <div class="mini-seg"><button class="on">美化</button><button>原始</button></div>
               <div class="divider-v"></div>
-              <button class="ibtn" title="Copy response" aria-label="Copy response"><svg class="ico"><use href="#i-copy"/></svg></button>
-              <button class="ibtn" title="Save response" aria-label="Save response"><svg class="ico"><use href="#i-download"/></svg></button>
-              <button class="ibtn" title="Clear response" aria-label="Clear response"><svg class="ico"><use href="#i-trash"/></svg></button>
+              <button class="ibtn" title="复制响应正文" aria-label="复制响应正文"><svg class="ico"><use href="#i-copy"/></svg></button>
+              <button class="ibtn" title="保存响应" aria-label="保存响应"><svg class="ico"><use href="#i-download"/></svg></button>
+              <button class="ibtn" title="清除响应" aria-label="清除响应"><svg class="ico"><use href="#i-trash"/></svg></button>
             </div>
           </div>
 
           <div class="resp-tabs">
-            <button class="stab on">Body</button>
-            <button class="stab">Cookies <span class="tab-count">1</span></button>
-            <button class="stab">Timeline</button>
+            <button class="stab on">正文</button>
+            <button class="stab">Cookie <span class="tab-count">1</span></button>
+            <button class="stab">耗时</button>
+            <button class="stab">钩子 <span class="tab-count">4</span></button>
             <div class="right">
-              <button class="ibtn" title="Toggle word wrap" aria-label="Toggle word wrap"><svg class="ico" style="width:13px;height:13px"><use href="#i-wrap"/></svg></button>
-              <button class="ghost-btn"><svg class="ico"><use href="#i-search"/></svg></button>
+              <button class="ibtn" title="启用自动换行" aria-label="启用自动换行"><svg class="ico" style="width:13px;height:13px"><use href="#i-wrap"/></svg></button>
             </div>
           </div>
 
@@ -922,102 +936,102 @@
               <div class="code"><span class="ln"><span class="p">{</span></span><span class="ln">  <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_N9x2kP"</span><span class="p">,</span></span><span class="ln">  <span class="k">"object"</span><span class="p">:</span> <span class="s">"customer"</span><span class="p">,</span></span><span class="ln">  <span class="k">"email"</span><span class="p">:</span> <span class="s">"ada@example.com"</span><span class="p">,</span></span><span class="ln">  <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span><span class="p">,</span></span><span class="ln">  <span class="k">"created"</span><span class="p">:</span> <span class="n">1766102400</span><span class="p">,</span></span><span class="ln">  <span class="k">"metadata"</span><span class="p">: {</span></span><span class="ln">    <span class="k">"plan"</span><span class="p">:</span> <span class="s">"pro"</span><span class="p">,</span></span><span class="ln">    <span class="k">"seats"</span><span class="p">:</span> <span class="n">12</span></span><span class="ln">  <span class="p">},</span></span><span class="ln">  <span class="k">"livemode"</span><span class="p">:</span> <span class="b">false</span></span><span class="ln"><span class="p">}</span></span></div>
             </div>
             <aside class="resp-details">
-              <div class="detail-head">Headers <span class="n">5</span><span class="line"></span></div>
+              <div class="detail-head">请求头 <span class="n">5</span><span class="line"></span></div>
               <div class="hrow"><span class="hk">content-type</span><span class="hv"><span class="accent">application/json</span>; charset=utf-8</span></div>
+              <div class="hrow"><span class="hk">server</span><span class="hv">BaseHTTP/Python 3.15</span></div>
               <div class="hrow"><span class="hk">request-id</span><span class="hv">req_8f2a91c4e0</span></div>
-              <div class="hrow"><span class="hk">x-ratelimit-remaining</span><span class="hv">97 / 100</span></div>
+              <div class="hrow"><span class="hk">x-ratelimit-remaining</span><span class="hv">97</span></div>
               <div class="hrow"><span class="hk">cache-control</span><span class="hv">no-store</span></div>
-              <div class="hrow"><span class="hk">server</span><span class="hv">cloudflare</span></div>
 
-              <div class="detail-head" style="margin-top:11px">Timing <span class="n">182 ms</span><span class="line"></span></div>
+              <div class="detail-head" style="margin-top:11px">耗时 <span class="n">182 MS</span><span class="line"></span></div>
               <div class="timing">
-                <div class="trow"><span class="tl">DNS</span><span class="bar"><i style="width:4%"></i></span><span class="tv">4 ms</span></div>
-                <div class="trow"><span class="tl">TLS</span><span class="bar"><i style="width:13%"></i></span><span class="tv">22 ms</span></div>
-                <div class="trow"><span class="tl">Waiting (TTFB)</span><span class="bar"><i style="width:78%"></i></span><span class="tv">138 ms</span></div>
-                <div class="trow"><span class="tl">Download</span><span class="bar"><i style="width:10%"></i></span><span class="tv">18 ms</span></div>
-              </div>
-
-              <div class="conn">
-                <div><span>TLS 1.3</span><b>HTTP/2</b></div>
+                <div class="trow"><span class="tl">等待</span><span class="bar"><i style="width:76%"></i></span><span class="tv">138 ms</span></div>
+                <div class="trow"><span class="tl">下载</span><span class="bar"><i style="width:24%"></i></span><span class="tv">44 ms</span></div>
+                <div class="trow"><span class="tl">总计</span><span class="bar"><i style="width:100%"></i></span><span class="tv">182 ms</span></div>
               </div>
             </aside>
           </div>
         </section>
 
         <div class="statusbar">
-          <span class="item"><span class="live"></span>Local</span>
+          <span class="item"><span class="live"></span>本地</span>
           <span class="item"><b>~/.yame</b></span>
           <span class="sep"></span>
-          <span class="item"><svg class="ico"><use href="#i-git"/></svg>main · clean</span>
+          <span class="item"><svg class="ico"><use href="#i-history"/></svg>版本历史 · <span style="color:#86e8ad">没有待保存的更改</span></span>
           <span class="grow"></span>
-          <span class="item">Ln 7, Col 3</span>
+          <span class="item"><b style="color:var(--post);font-weight:700;letter-spacing:.04em">POST</b><b style="color:#86e8ad">201</b><span style="font-family:var(--font-mono);font-size:10px">182 ms</span></span>
           <span class="sep"></span>
           <span class="item">UTF-8</span>
           <span class="item">JSON</span>
           <span class="sep"></span>
-          <span class="item send-hint"><span class="kbd">⌘</span><span class="kbd">↵</span> Send</span>
+          <span class="item send-hint"><span class="kbd">⌘</span><span class="kbd">↵</span> 发送</span>
         </div>
       </main>
 
       <!-- ============ command palette ============ -->
       <div class="palette-layer" id="paletteLayer">
-        <div class="palette" role="dialog" aria-label="Quick open">
+        <div class="palette" role="dialog" aria-label="命令面板">
           <div class="pal-search">
             <svg class="ico"><use href="#i-search"/></svg>
-            <span class="q">cust<span class="muted"> · search requests, commands, workspaces</span></span>
+            <span class="q" style="color:var(--text-3)">搜索请求、命令、工作区…</span>
             <span class="esc">esc</span>
           </div>
           <div class="pal-body">
-            <div class="pal-label">Actions <span class="line"></span></div>
+            <div class="pal-label">操作 <span class="line"></span></div>
             <button class="pal-row">
               <svg class="ico"><use href="#i-plus"/></svg>
-              <span class="label">New request</span>
+              <span class="label">新建请求</span>
               <span class="kbd"><span>⌘</span><span>T</span></span>
             </button>
             <button class="pal-row">
               <svg class="ico"><use href="#i-layers"/></svg>
-              <span class="label">New workspace</span>
+              <span class="label">新建工作区</span>
               <span class="kbd"><span>⇧</span><span>⌘</span><span>N</span></span>
             </button>
             <button class="pal-row">
-              <svg class="ico"><use href="#i-moon"/></svg>
-              <span class="label">Toggle appearance</span>
+              <svg class="ico"><use href="#i-send"/></svg>
+              <span class="label">发送请求</span>
+              <span class="kbd"><span>⌘</span><span>↵</span></span>
+            </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-save"/></svg>
+              <span class="label">保存请求</span>
+              <span class="kbd"><span>⌘</span><span>S</span></span>
+            </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-sun"/></svg>
+              <span class="label">切换外观</span>
               <span class="kbd"><span>⇧</span><span>⌘</span><span>L</span></span>
             </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-settings"/></svg>
+              <span class="label">打开设置</span>
+              <span class="kbd"><span>⌘</span><span>,</span></span>
+            </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-sliders"/></svg>
+              <span class="label">打开工作区设置</span>
+            </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-folder"/></svg>
+              <span class="label">显示数据文件夹</span>
+            </button>
+            <button class="pal-row">
+              <svg class="ico"><use href="#i-git"/></svg>
+              <span class="label">刷新 Git 状态</span>
+            </button>
 
-            <div class="pal-label" style="margin-top:4px">Requests <span class="line"></span></div>
+            <div class="pal-label" style="margin-top:4px">请求 <span class="line"></span></div>
             <button class="pal-row sel">
               <span class="method post">POST</span>
               <span class="label">Create customer</span>
-              <span class="sub">Customers</span>
-              <span class="trail"><span class="tail">↵</span></span>
-            </button>
-            <button class="pal-row">
-              <span class="method get">GET</span>
-              <span class="label">List customers</span>
-              <span class="sub">Customers</span>
-            </button>
-            <button class="pal-row">
-              <span class="method get">GET</span>
-              <span class="label">Retrieve customer</span>
-              <span class="sub">Customers</span>
-            </button>
-
-            <div class="pal-label" style="margin-top:4px">Workspaces <span class="line"></span></div>
-            <button class="pal-row">
-              <span class="ws-mark" style="width:20px;height:20px;border-radius:6px;font-size:9.5px">P</span>
-              <span class="label">Playground</span>
-              <span class="trail"><span class="tail">current</span></span>
-            </button>
-            <button class="pal-row">
-              <span class="ws-mark" style="width:20px;height:20px;border-radius:6px;font-size:9.5px;background:linear-gradient(145deg,#9df2cf,#3fcda6);color:#0c3b2e">S</span>
-              <span class="label">Sandbox</span>
+              <span class="sub">Acme Pay API / Customers</span>
             </button>
           </div>
           <div class="pal-foot">
-            <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-            <span class="hint"><kbd>↵</kbd> open</span>
-            <span class="hint"><kbd>esc</kbd> close</span>
+            <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> 导航</span>
+            <span class="hint"><kbd>↵</kbd> 打开</span>
+            <span class="hint"><kbd>esc</kbd> 关闭</span>
             <span class="brand"><svg class="ico" style="width:12px;height:12px"><use href="#i-sparkle"/></svg>YAME</span>
           </div>
         </div>
@@ -1027,83 +1041,91 @@
       <div class="overlay-layer settings-overlay" id="settingsOverlay">
         <div class="settings-window">
           <div class="traffic" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
-          <div class="set-window-title">Yame Settings</div>
-          <button class="close-x" id="settingsClose" style="position:absolute;top:14px;right:14px;z-index:5" aria-label="Close settings"><svg class="ico"><use href="#i-x"/></svg></button>
+          <div class="set-window-title">Yame 设置</div>
+          <button class="close-x" id="settingsClose" style="position:absolute;top:14px;right:14px;z-index:5" aria-label="关闭设置"><svg class="ico"><use href="#i-x"/></svg></button>
           <aside class="set-sidebar">
             <div class="set-search">
               <svg class="ico"><use href="#i-search"/></svg>
-              <span>Search settings</span>
+              <span>搜索设置</span>
               <span class="kbd" style="margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3)">⌘,</span>
             </div>
             <nav class="set-nav">
-              <button><svg class="ico"><use href="#i-sliders"/></svg>General</button>
-              <button class="on"><svg class="ico"><use href="#i-palette"/></svg>Appearance</button>
-              <button><svg class="ico"><use href="#i-send"/></svg>Requests</button>
+              <button><svg class="ico"><use href="#i-sliders"/></svg>通用</button>
+              <button class="on"><svg class="ico"><use href="#i-palette"/></svg>外观</button>
+              <button><svg class="ico"><use href="#i-send"/></svg>请求</button>
               <button><svg class="ico"><use href="#i-git"/></svg>Git</button>
-              <button><svg class="ico"><use href="#i-command"/></svg>Shortcuts</button>
-              <button><svg class="ico"><use href="#i-book"/></svg>About</button>
+              <button><svg class="ico"><use href="#i-command"/></svg>快捷键</button>
+              <button><svg class="ico"><use href="#i-book"/></svg>关于</button>
             </nav>
             <div class="set-version">Yame 0.1.0<br/>Tauri 2 · macOS</div>
           </aside>
           <section class="set-content">
-            <h1>Appearance</h1>
-            <p class="sub">Make Yame feel at home. Follows your Mac by default.</p>
+            <h1>外观</h1>
+            <p class="sub">让 Yame 更贴合你的习惯。默认跟随 Mac。</p>
 
             <div class="set-section">
-              <h2>Theme</h2>
+              <h2>主题</h2>
               <div class="theme-cards">
                 <button class="theme-card">
                   <span class="thumb system"><i class="side"></i><i class="url"></i><i class="l1"></i><i class="l2"></i><i class="glow"></i></span>
-                  <span class="cap">System</span>
+                  <span class="cap">系统</span>
                 </button>
                 <button class="theme-card sel">
                   <span class="thumb dark"><i class="side"></i><i class="url"></i><i class="l1"></i><i class="l2"></i><i class="glow"></i></span>
-                  <span class="cap"><svg class="ico"><use href="#i-check"/></svg>Dark</span>
+                  <span class="cap"><svg class="ico"><use href="#i-check"/></svg>深色</span>
                 </button>
                 <button class="theme-card">
                   <span class="thumb light"><i class="side"></i><i class="url"></i><i class="l1"></i><i class="l2"></i><i class="glow"></i></span>
-                  <span class="cap">Light</span>
+                  <span class="cap">浅色</span>
                 </button>
               </div>
             </div>
 
             <div class="set-section">
-              <h2>Accent</h2>
+              <h2>强调色</h2>
               <div class="accents">
-                <button class="accent sel"><i style="background:linear-gradient(145deg,#b6a7ff,#8b7bff 45%,#5fd8ff)"></i>Aurora</button>
-                <button class="accent"><i style="background:linear-gradient(145deg,#9df2cf,#3fcda6)"></i>Mint</button>
-                <button class="accent"><i style="background:linear-gradient(145deg,#ffd79a,#ff8f6b 55%,#ff6bcb)"></i>Sunset</button>
-                <button class="accent"><i style="background:linear-gradient(145deg,#ffc2d1,#ff8fa3 50%,#c084fc)"></i>Rose</button>
-                <button class="accent"><i style="background:linear-gradient(145deg,#7fdcff,#4facfe 55%,#2f7cf6)"></i>Ocean</button>
+                <button class="accent sel"><i style="background:linear-gradient(145deg,#b6a7ff,#8b7bff 45%,#5fd8ff)"></i>极光</button>
+                <button class="accent"><i style="background:linear-gradient(145deg,#9df2cf,#3fcda6)"></i>薄荷</button>
+                <button class="accent"><i style="background:linear-gradient(145deg,#ffd79a,#ff8f6b 55%,#ff6bcb)"></i>日落</button>
+                <button class="accent"><i style="background:linear-gradient(145deg,#ffc2d1,#ff8fa3 50%,#c084fc)"></i>玫瑰</button>
+                <button class="accent"><i style="background:linear-gradient(145deg,#7fdcff,#4facfe 55%,#2f7cf6)"></i>海洋</button>
               </div>
             </div>
 
             <div class="set-section">
-              <h2>Glass intensity</h2>
+              <h2>玻璃强度</h2>
               <div class="slider-row">
-                <input class="set-range" type="range" min="0" max="100" value="72" aria-label="Glass intensity" />
+                <input class="set-range" type="range" min="0" max="100" value="72" aria-label="玻璃强度" />
                 <span class="set-value">72%</span>
               </div>
-              <div class="slider-labels"><span>Subtle</span><span>Liquid</span></div>
+              <div class="slider-labels"><span>淡雅</span><span>液态</span></div>
             </div>
 
             <div class="set-section">
-              <h2>Interface</h2>
+              <h2>界面</h2>
               <div class="set-rows">
                 <div class="set-row">
-                  <div class="txt"><b>Aurora background</b><span>Slow colour movement behind your workspace.</span></div>
-                  <button class="switch on" aria-pressed="true" aria-label="Aurora background"></button>
+                  <div class="txt"><b>背景</b><span>在工作区背后绘制氛围背景、透出桌面，或使用自己的图片。</span></div>
+                  <div class="row-seg" role="group" aria-label="背景">
+                    <button class="on">氛围</button>
+                    <button>桌面</button>
+                    <button>图片</button>
+                  </div>
                 </div>
                 <div class="set-row">
-                  <div class="txt"><b>Reduce motion</b><span>Disable drifting gradients and spring transitions.</span></div>
-                  <button class="switch" aria-pressed="false" aria-label="Reduce motion"></button>
+                  <div class="txt"><b>极光背景</b><span>工作区背后缓慢流动的色彩。</span></div>
+                  <button class="switch on" aria-pressed="true" aria-label="极光背景"></button>
+                </div>
+                <div class="set-row">
+                  <div class="txt"><b>减少动态效果</b><span>关闭漂移渐变和弹簧过渡。</span></div>
+                  <button class="switch" aria-pressed="false" aria-label="减少动态效果"></button>
                 </div>
               </div>
             </div>
 
             <div class="set-footer">
-              <span class="ok"><svg class="ico"><use href="#i-check"/></svg>Changes saved automatically</span>
-              <span style="margin-left:auto">Follows system appearance</span>
+              <span class="ok"><svg class="ico"><use href="#i-check"/></svg>更改会自动保存</span>
+              <span style="margin-left:auto">深色外观</span>
             </div>
           </section>
         </div>
@@ -1116,95 +1138,103 @@
             <div class="ws-mark">P</div>
             <div>
               <h1>Playground</h1>
-              <p>Workspace settings · <b>~/.yame/workspaces/playground</b></p>
+              <p>工作区设置 · <b>/Users/qiqiang/.yame/workspaces/playground</b></p>
             </div>
             <div class="right">
-              <span class="local-pill"><i></i>Local</span>
-              <button class="close-x" id="projectClose" aria-label="Close workspace settings"><svg class="ico"><use href="#i-x"/></svg></button>
+              <span class="local-pill"><i></i>本地</span>
+              <button class="close-x" id="projectClose" aria-label="关闭工作区设置"><svg class="ico"><use href="#i-x"/></svg></button>
             </div>
           </header>
 
           <div class="proj-body">
             <nav class="proj-nav">
-              <button><svg class="ico"><use href="#i-sliders"/></svg>General</button>
-              <button class="on"><svg class="ico"><use href="#i-drop"/></svg>Environments<span class="n">2</span></button>
-              <button><svg class="ico"><use href="#i-git"/></svg>Version control</button>
-              <button class="danger"><svg class="ico"><use href="#i-trash"/></svg>Danger zone</button>
-              <div class="nav-foot">4 requests · 2 collections<br/>Created Dec 19, 2026</div>
+              <button><svg class="ico"><use href="#i-sliders"/></svg>通用</button>
+              <button class="on"><svg class="ico"><use href="#i-drop"/></svg>环境<span class="n">2</span></button>
+              <button><svg class="ico"><use href="#i-download"/></svg>导入</button>
+              <button><svg class="ico"><use href="#i-layers"/></svg>钩子<span class="n">2</span></button>
+              <button><svg class="ico"><use href="#i-git"/></svg>版本控制</button>
+              <button class="danger"><svg class="ico"><use href="#i-trash"/></svg>危险区域</button>
+              <div class="nav-foot">7 个请求 · 2 个集合<br/>创建于 2026年12月19日</div>
             </nav>
 
             <section class="proj-content">
-              <h2>Environments</h2>
-              <p class="desc">Variables are substituted wherever you type <code>{{name}}</code>.</p>
+              <h2>环境</h2>
+              <p class="desc">变量会在你输入 <code>{{name}}</code> 的任何位置被替换。</p>
 
               <div class="env-top">
-                <button class="env-tab on">Default <span>4 vars</span></button>
-                <button class="env-tab">Staging <span>3 vars</span></button>
-                <button class="env-tab add" aria-label="New environment">+</button>
-                <button class="new-env">New environment</button>
+                <button class="env-tab on">Default <span>4 个变量</span></button>
+                <button class="env-tab">Staging <span>3 个变量</span></button>
+                <button class="env-tab add" aria-label="新建环境">+</button>
+                <button class="new-env">新建环境</button>
               </div>
 
               <div class="env-card">
                 <div class="env-card-head">
                   <b>Default</b>
-                  <span class="active-pill"><i></i>Active</span>
+                  <span class="active-pill"><i></i>已启用</span>
                   <span class="path">environments/default.yaml</span>
+                  <button class="eye-btn" style="margin:0" aria-label="复制环境"><svg class="ico"><use href="#i-copy"/></svg></button>
+                  <button class="eye-btn" style="margin:0" aria-label="删除环境"><svg class="ico"><use href="#i-trash"/></svg></button>
                 </div>
                 <div class="env-table">
                   <div class="env-hrow">
-                    <span>Variable</span><span>Value</span>
-                    <span style="text-align:center">Secret</span><span style="text-align:center">On</span>
+                    <span>变量</span><span>值</span>
+                    <span style="text-align:center">机密</span><span style="text-align:center">开启</span>
                   </div>
                   <div class="env-row">
                     <span class="key">baseUrl</span>
-                    <span class="val">https://jsonplaceholder.typicode.com</span>
+                    <span class="val">http://127.0.0.1:8787</span>
                     <span style="text-align:center;opacity:.35">—</span>
-                    <button class="mini-toggle on" aria-label="Enable baseUrl"></button>
+                    <button class="mini-toggle on" aria-label="启用 baseUrl"></button>
                   </div>
                   <div class="env-row">
                     <span class="key">token</span>
                     <span class="val mask">••••••••••••••••</span>
-                    <button class="eye-btn" aria-label="Reveal token"><svg class="ico"><use href="#i-eye"/></svg></button>
-                    <button class="mini-toggle on" aria-label="Enable token"></button>
+                    <span class="secret-actions">
+                      <button class="eye-btn" aria-label="显示 token"><svg class="ico"><use href="#i-eye"/></svg></button>
+                      <button class="eye-btn" aria-label="标记为机密"><svg class="ico"><use href="#i-lock"/></svg></button>
+                    </span>
+                    <button class="mini-toggle on" aria-label="启用 token"></button>
                   </div>
                   <div class="env-row">
                     <span class="key">workspaceId</span>
-                    <span class="val">ws_7f3a91</span>
+                    <span class="val">ws_demo</span>
                     <span style="text-align:center;opacity:.35">—</span>
-                    <button class="mini-toggle on" aria-label="Enable workspaceId"></button>
+                    <button class="mini-toggle on" aria-label="启用 workspaceId"></button>
                   </div>
                   <div class="env-row">
                     <span class="key">timeout</span>
                     <span class="val">30000</span>
                     <span style="text-align:center;opacity:.35">—</span>
-                    <button class="mini-toggle on" aria-label="Enable timeout"></button>
+                    <button class="mini-toggle on" aria-label="启用 timeout"></button>
                   </div>
-                  <button class="add-var"><svg class="ico"><use href="#i-plus"/></svg>Add variable</button>
+                  <button class="add-var"><svg class="ico"><use href="#i-plus"/></svg>添加变量</button>
                 </div>
               </div>
 
               <div class="env-callout">
                 <svg class="ico"><use href="#i-lock"/></svg>
-                Secret values are masked in the interface and stored as plain YAML on this Mac.
+                机密值在界面中会被遮蔽，并排除在 Git 之外。
               </div>
 
               <div class="env-preview">
-                <div class="ep-head"><svg class="ico"><use href="#i-globe"/></svg>Resolved with Default</div>
+                <div class="ep-head"><svg class="ico"><use href="#i-globe"/></svg>使用 DEFAULT 解析</div>
                 <div class="ep-url">
                   <span class="var">{{baseUrl}}</span>
                   <span class="arrow">→</span>
-                  <span class="res">https://jsonplaceholder.typicode.com</span>
+                  <span class="res">http://127.0.0.1:8787</span>
                   <span class="path">/v1/customers</span>
                 </div>
               </div>
+              <div class="env-file">环境文件位于 /Users/qiqiang/.yame/workspaces/playground。</div>
             </section>
           </div>
 
           <footer class="proj-foot">
-            <span class="ok"><svg class="ico"><use href="#i-check"/></svg>All changes saved</span>
+            <span class="ok"><svg class="ico"><use href="#i-check"/></svg>所有更改已保存</span>
             <span>·</span>
-            <span>Plain YAML · ready for Git</span>
-            <button class="done" id="projectDone">Done</button>
+            <span>纯 YAML · 可直接用于 Git</span>
+            <button class="done" id="projectDone">完成</button>
           </footer>
         </div>
       </div>
@@ -1236,7 +1266,7 @@
   themeBtn.addEventListener('click', () => {
     app.classList.toggle('light');
     const light = app.classList.contains('light');
-    themeBtn.querySelector('use').setAttribute('href', light ? '#i-sun' : '#i-moon');
+    themeBtn.querySelector('use').setAttribute('href', light ? '#i-moon' : '#i-sun');
   });
 
   function openPalette() { app.classList.add('palette-open'); }
