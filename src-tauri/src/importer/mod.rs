@@ -542,6 +542,15 @@ mod tests {
         import(&state, &workspace.id, file.to_str().unwrap()).unwrap();
 
         let data = storage::load_workspace(&state, &workspace.id).unwrap();
+        let collections: Vec<&str> = data
+            .tree
+            .iter()
+            .filter_map(|node| match node {
+                TreeNode::Collection(collection) => Some(collection.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(collections, vec!["Kun", "Kun-2"]);
         assert_eq!(
             data.environments
                 .iter()

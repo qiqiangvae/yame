@@ -27,7 +27,7 @@
 7. 若工作区原本没有 active environment，导入的第一个环境自动设为 active。
 8. 返回 `ImportSummary { format, project, folders, requests, environments }`；前端刷新工作区并在分区内展示汇总。
 
-同名集合/目录/环境由 storage 的唯一路径规则自动加数字后缀，不覆盖已有数据。
+同名集合、目录与请求的显示名和路径都会自动加数字后缀，不覆盖已有数据；同名环境按名称复用。
 
 ## 3. 统一中间模型
 
