@@ -1,4 +1,5 @@
 export { IconButton } from './IconButton';
+export { Segmented } from './Segmented';
 export { Kbd, Shortcut } from './Kbd';
 export { Switch } from './Switch';
 export { Modal } from './Modal';

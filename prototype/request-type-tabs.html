@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 请求体 / 认证类型 分段选择器原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px;font-family:var(--font-ui);-webkit-font-smoothing:antialiased;
+    background:#e9e9ef;color:#1a1a24;display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;justify-content:center}
+  h1{position:absolute;margin:0;left:-9999px}
+  .caption{font-size:12px;color:#6b6b7a;margin:0 0 10px 2px;font-weight:600;letter-spacing:.02em}
+  .wrap{display:flex;flex-direction:column}
+
+  /* ====== panel shell ====== */
+  .panel{width:720px;border-radius:18px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(248,248,251,.95));
+    box-shadow:0 24px 60px rgba(20,20,50,.10),0 0 0 1px rgba(20,18,40,.06);color:#20202c}
+
+  .head{display:flex;align-items:center;gap:10px;padding:12px 16px 6px}
+  .name{font-size:13px;font-weight:600}
+  .path{margin-left:auto;font-size:10.5px;color:#9a9aae;font-family:var(--font-mono)}
+
+  .urlrow{display:flex;align-items:center;gap:8px;padding:6px 16px 12px}
+  .method{height:26px;display:flex;align-items:center;gap:5px;padding:0 9px;border-radius:7px;
+    font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:.05em;
+    color:#0f9d6b;background:rgba(80,230,150,.16);box-shadow:inset 0 0 0 1px rgba(80,230,150,.3)}
+  .url{flex:1;height:26px;display:flex;align-items:center;padding:0 10px;border-radius:7px;
+    font-family:var(--font-mono);font-size:11px;color:#4a4a5e;
+    background:rgba(20,20,50,.035);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .url em{font-style:normal;color:#7a5cf0}
+  .send{height:26px;padding:0 14px;border-radius:7px;border:0;font-size:11px;font-weight:600;color:#fff;
+    background:linear-gradient(135deg,#8b7bff,#5fd8ff);box-shadow:0 4px 12px rgba(120,95,255,.28)}
+
+  .tabs{display:flex;align-items:center;gap:18px;padding:0 16px;border-bottom:1px solid rgba(20,18,40,.07)}
+  .tab{position:relative;padding:9px 0 10px;font-size:11.5px;color:#77778a;display:flex;align-items:center;gap:6px}
+  .tab.on{color:#1a1a24;font-weight:600}
+  .tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,#8b7bff,#5fd8ff)}
+  .count{font-size:9.5px;line-height:1;padding:2px 5px;border-radius:4px;color:#9a9aae;background:rgba(20,20,50,.05)}
+  .tab.on .count{color:#5747c9;background:rgba(120,95,255,.12)}
+  .dot{width:4px;height:4px;border-radius:50%;background:#5fd8ff;box-shadow:0 0 6px rgba(95,216,255,.8)}
+  .tabs-right{margin-left:auto;display:flex;align-items:center;gap:6px;padding-bottom:1px}
+  .ghost{height:23px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:5px;
+    font-size:10px;color:#8a8a9e;background:none;border:0}
+
+  /* ====== segmented control (新方案) ====== */
+  .seg{display:flex;align-items:center;gap:2px;padding:2px;border-radius:8px;
+    background:rgba(20,20,50,.045);box-shadow:inset 0 0 0 1px rgba(20,18,40,.045);min-width:0}
+  .seg button{height:22px;padding:0 9px;border:0;border-radius:6px;background:none;cursor:pointer;
+    font:inherit;font-size:10.5px;color:#6e6e82;white-space:nowrap;
+    transition:color .16s ease,background .16s ease,box-shadow .16s ease}
+  .seg button:hover{color:#1a1a24}
+  .seg button.on{color:#1a1a24;font-weight:600;background:#fff;
+    box-shadow:0 1px 3px rgba(20,20,50,.12),0 0 0 1px rgba(20,18,40,.05)}
+  .seg button .g{display:inline-flex;margin-right:5px;color:#8b7bff;vertical-align:-1px}
+  .seg-scroll{overflow-x:auto;scrollbar-width:none;min-width:0}
+  .seg-scroll::-webkit-scrollbar{display:none}
+
+  /* body toolbar */
+  .body-toolbar{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid rgba(20,18,40,.06)}
+  .body-toolbar-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .editor{padding:10px 18px 16px;font-family:var(--font-mono);font-size:11px;line-height:1.85;color:#3c3c50}
+  .ln{display:flex;gap:14px}
+  .ln i{font-style:normal;color:#b9b9c8;width:14px;text-align:right;flex:none}
+  .k{color:#5b63c9}.s{color:#1f9b6a}.n{color:#b8772a}.p{color:#8e8ea4}
+
+  /* auth */
+  .auth-body{padding:14px 18px 16px;display:flex;flex-direction:column;gap:14px}
+  .auth-fields{display:flex;flex-direction:column;gap:12px;width:440px;max-width:100%}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label,.field .lab{font-size:10.5px;color:#77778a;font-weight:500}
+  .input{height:28px;display:flex;align-items:center;padding:0 10px;border-radius:7px;
+    font-family:var(--font-mono);font-size:11px;color:#8a8a9e;
+    background:rgba(20,20,50,.035);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .row{display:flex;gap:10px;align-items:flex-start}
+  .row>.field:first-child{flex:1}
+  .addto{width:168px}
+  .addto .seg{width:100%}
+  .addto .seg button{flex:1;padding:0;text-align:center}
+  .note{display:flex;align-items:center;gap:7px;font-size:10.5px;color:#9a9aae;
+    margin-top:-2px;line-height:1.6}
+  .note svg{flex:none;color:#8b7bff}
+  .note code{font-family:var(--font-mono);font-size:10px;color:#6e6e82;
+    padding:1px 4px;border-radius:4px;background:rgba(20,20,50,.045)}
+  .none-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+    padding:38px 0;color:#8a8a9e;font-size:11.5px}
+
+  /* ====== 旧方案对照 ====== */
+  .old .dropdown{height:23px;display:flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;
+    font-family:var(--font-mono);font-size:9.5px;font-weight:600;color:#55556a;
+    background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.04)}
+  .old .dropdown .chev{color:#9a9aae}
+  .old .menu{position:absolute;margin-top:4px;width:208px;border-radius:12px;background:#fff;padding:5px;
+    box-shadow:0 18px 40px rgba(20,20,50,.16),0 0 0 1px rgba(20,18,40,.06);z-index:2}
+  .old .menu div{height:28px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:7px;font-size:11px;color:#3c3c50}
+  .old .menu div.sel{background:rgba(120,95,255,.09);color:#1a1a24}
+  .old .menu div .ck{margin-left:auto;color:#5fd8ff}
+  .wrap.old .panel{opacity:.96}
+  .badge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;padding:2px 7px;border-radius:5px;margin-bottom:8px}
+  .badge.bad{color:#b04456;background:rgba(255,105,125,.14)}
+  .badge.good{color:#1f7a55;background:rgba(80,230,150,.18)}
+  .hint{font-size:11px;color:#6b6b7a;margin:10px 2px 0;line-height:1.7}
+
+  /* ====== 深色主题 ====== */
+  .dark .panel{color:#f5f5fb;
+    background:linear-gradient(180deg,rgba(25,25,43,.9),rgba(11,11,21,.94));
+    box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.09)}
+  .dark .name{color:#f5f5fb}.dark .path{color:rgba(238,238,250,.36)}
+  .dark .url{color:rgba(238,238,250,.74);background:rgba(3,3,10,.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+  .dark .tabs{border-bottom-color:rgba(255,255,255,.07)}
+  .dark .tab{color:rgba(238,238,250,.52)}.dark .tab.on{color:#f5f5fb}
+  .dark .count{color:rgba(238,238,250,.5);background:rgba(255,255,255,.06)}
+  .dark .tab.on .count{color:#c9c2ff;background:rgba(139,123,255,.14)}
+  .dark .body-toolbar{border-bottom-color:rgba(255,255,255,.05)}
+  .dark .seg{background:rgba(0,0,0,.24);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  .dark .seg button{color:rgba(238,238,250,.56)}
+  .dark .seg button:hover{color:#f5f5fb}
+  .dark .seg button.on{color:#f5f5fb;background:rgba(255,255,255,.1);
+    box-shadow:0 1px 3px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.08)}
+  .dark .ghost{color:rgba(238,238,250,.5)}
+  .dark .editor{color:rgba(238,238,250,.74)}
+  .dark .ln i{color:rgba(238,238,250,.22)}
+  .dark .k{color:#a8b8ff}.dark .s{color:#a8f0c8}.dark .p{color:#8686a3}
+  .dark .badge.good{color:#8ef0b0;background:rgba(80,230,150,.12)}
+</style>
+</head>
+<body>
+<h1>请求体与认证类型选择器原型</h1>
+
+<!-- ============ 旧 ============ -->
+<div class="wrap old">
+  <span class="badge bad">现状</span>
+  <div class="panel">
+    <div class="head"><span class="name">上传文件</span><span class="path">OSS / 上传文件</span></div>
+    <div class="urlrow">
+      <span class="method">POST</span>
+      <span class="url">{{baseUrl_oss}}<em>/upload</em></span>
+      <button class="send">发送</button>
+    </div>
+    <div class="tabs">
+      <span class="tab">参数 <span class="count">0</span></span>
+      <span class="tab">请求头 <span class="count">0</span></span>
+      <span class="tab on">请求体 <span class="dot"></span></span>
+      <span class="tab">认证 <span class="dot"></span></span>
+      <span class="tab">文档</span>
+      <span class="tab">钩子 <span class="count">1</span></span>
+    </div>
+    <div class="body-toolbar" style="position:relative">
+      <span class="dropdown">{ } 表单数据 <span class="chev">⌄</span></span>
+      <div class="menu">
+        <div>无</div><div>JSON</div><div>文本</div><div>XML</div><div>表单 URL 编码</div>
+        <div class="sel">表单数据 <span class="ck">✓</span></div><div>二进制</div>
+      </div>
+    </div>
+    <div class="editor" style="opacity:.35;padding-top:160px">…</div>
+  </div>
+  <p class="hint">类型藏在下拉里：每次切换都要点开 → 找 → 再点，共 3 次操作。</p>
+</div>
+
+<!-- ============ 新：请求体 ============ -->
+<div class="wrap">
+  <span class="badge good">新方案</span>
+  <div class="panel">
+    <div class="head"><span class="name">上传文件</span><span class="path">OSS / 上传文件</span></div>
+    <div class="urlrow">
+      <span class="method">POST</span>
+      <span class="url">{{baseUrl_oss}}<em>/upload</em></span>
+      <button class="send">发送</button>
+    </div>
+    <div class="tabs">
+      <span class="tab">参数 <span class="count">0</span></span>
+      <span class="tab">请求头 <span class="count">0</span></span>
+      <span class="tab on">请求体 <span class="dot"></span></span>
+      <span class="tab">认证 <span class="dot"></span></span>
+      <span class="tab">文档</span>
+      <span class="tab">钩子 <span class="count">1</span></span>
+    </div>
+    <div class="body-toolbar">
+      <div class="seg-scroll">
+        <div class="seg">
+          <button>无</button>
+          <button>JSON</button>
+          <button>文本</button>
+          <button>XML</button>
+          <button>表单 URL 编码</button>
+          <button class="on">表单数据</button>
+          <button>二进制</button>
+        </div>
+      </div>
+      <div class="body-toolbar-right">
+        <button class="ghost">⤶ 换行</button>
+      </div>
+    </div>
+    <div class="editor">
+      <div class="ln"><i>1</i><span><span class="p">{</span></span></div>
+      <div class="ln"><i>2</i><span>&nbsp;&nbsp;<span class="k">"file"</span><span class="p">:</span> <span class="s">"@/Users/…/a.png"</span><span class="p">,</span></span></div>
+      <div class="ln"><i>3</i><span>&nbsp;&nbsp;<span class="k">"bucket"</span><span class="p">:</span> <span class="s">"{{bucket}}"</span></span></div>
+      <div class="ln"><i>4</i><span><span class="p">}</span></span></div>
+    </div>
+  </div>
+  <p class="hint">全部类型一次可见，单击即切；类型长时可横向滚动，不挤压右侧工具。当前类型用白色浮起的胶囊标识。</p>
+</div>
+
+<!-- ============ 新：认证 ============ -->
+<div class="wrap">
+  <span class="badge good">新方案</span>
+  <div class="panel">
+    <div class="head"><span class="name">上传文件</span><span class="path">OSS / 上传文件</span></div>
+    <div class="urlrow">
+      <span class="method">POST</span>
+      <span class="url">{{baseUrl_oss}}<em>/upload</em></span>
+      <button class="send">发送</button>
+    </div>
+    <div class="tabs">
+      <span class="tab">参数 <span class="count">0</span></span>
+      <span class="tab">请求头 <span class="count">0</span></span>
+      <span class="tab">请求体 <span class="dot"></span></span>
+      <span class="tab on">认证 <span class="dot"></span></span>
+      <span class="tab">文档</span>
+      <span class="tab">钩子 <span class="count">1</span></span>
+    </div>
+    <div class="auth-body">
+      <div class="seg" style="align-self:flex-start">
+        <button>无</button>
+        <button class="on"><span class="g">🔑</span>Bearer</button>
+        <button>Basic</button>
+        <button>API Key</button>
+      </div>
+      <div class="auth-fields">
+        <div class="field">
+          <label>Token</label>
+          <div class="input">{{token}}</div>
+        </div>
+        <div class="note">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>发送时写入请求头 <code>Authorization: Bearer &lt;token&gt;</code></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">认证类型从标签栏最右侧挪到内容区首行、左对齐，与字段同列开始，读起来是「先选类型，再填值」。</p>
+</div>
+
+<!-- ============ 深色主题 ============ -->
+<div class="wrap dark">
+  <span class="badge good">新方案 · 深色</span>
+  <div class="panel">
+    <div class="head"><span class="name">上传文件</span><span class="path">OSS / 上传文件</span></div>
+    <div class="urlrow">
+      <span class="method">POST</span>
+      <span class="url">{{baseUrl_oss}}<em>/upload</em></span>
+      <button class="send">发送</button>
+    </div>
+    <div class="tabs">
+      <span class="tab">参数 <span class="count">0</span></span>
+      <span class="tab">请求头 <span class="count">0</span></span>
+      <span class="tab on">请求体 <span class="dot"></span></span>
+      <span class="tab">认证 <span class="dot"></span></span>
+      <span class="tab">文档</span>
+      <span class="tab">钩子 <span class="count">1</span></span>
+    </div>
+    <div class="body-toolbar">
+      <div class="seg-scroll">
+        <div class="seg">
+          <button>无</button>
+          <button>JSON</button>
+          <button>文本</button>
+          <button>XML</button>
+          <button>表单 URL 编码</button>
+          <button class="on">表单数据</button>
+          <button>二进制</button>
+        </div>
+      </div>
+      <div class="body-toolbar-right">
+        <button class="ghost">⤶ 换行</button>
+      </div>
+    </div>
+    <div class="editor">
+      <div class="ln"><i>1</i><span><span class="p">{</span></span></div>
+      <div class="ln"><i>2</i><span>&nbsp;&nbsp;<span class="k">"file"</span><span class="p">:</span> <span class="s">"@/Users/…/a.png"</span><span class="p">,</span></span></div>
+      <div class="ln"><i>3</i><span>&nbsp;&nbsp;<span class="k">"bucket"</span><span class="p">:</span> <span class="s">"{{bucket}}"</span></span></div>
+      <div class="ln"><i>4</i><span><span class="p">}</span></span></div>
+    </div>
+  </div>
+  <p class="hint">深色主题下选中态用浅色提亮 + 内描边，不抢内容区的对比度。</p>
+</div>
+
+</body>
+</html>

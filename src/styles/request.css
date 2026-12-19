@@ -778,13 +778,22 @@
   background: rgba(120, 95, 255, 0.12);
 }
 
-.request-subtabs-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.segmented-scroll {
   min-width: 0;
-  flex: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.segmented-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.segmented-scroll .segmented {
+  width: max-content;
+}
+
+.segmented-scroll .segmented button {
+  white-space: nowrap;
 }
 
 .request-ghost-btn {
@@ -1293,26 +1302,25 @@
 .auth-editor {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   overflow: auto;
-  padding: 16px 18px;
+  padding: 14px 18px 16px;
 }
 
-.auth-editor.auth-none {
-  display: flex;
-  padding: 0;
+.auth-editor .segmented {
+  flex: none;
+  align-self: flex-start;
 }
 
-.auth-layout {
-  display: flex;
-  align-items: flex-start;
-  gap: 26px;
-  max-width: 880px;
+.auth-editor .empty-state {
+  flex: 1;
 }
 
 .auth-fields {
-  flex: 1 1 380px;
-  min-width: 240px;
-  max-width: 440px;
+  width: 440px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1428,41 +1436,18 @@
 }
 
 .auth-note {
-  flex: 1 1 240px;
-  min-width: 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.55;
 }
 
-.auth-note h4 {
-  margin: 0 0 5px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-4);
-}
-
-.auth-note p {
-  margin: 0;
-}
-
-.auth-note code {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--accent-2);
-  background: var(--accent-faint);
-  border-radius: 4px;
-  padding: 1px 4px;
-}
-
-[data-theme='light'] .auth-note {
-  background: rgba(20, 20, 50, 0.025);
+.auth-note svg {
+  flex: none;
+  color: var(--accent-1);
 }
 
 /* ---------------- docs ---------------- */
@@ -1489,14 +1474,5 @@
 @media (max-width: 720px) {
   .request-path {
     display: none;
-  }
-
-  .auth-layout {
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .auth-note {
-    width: 100%;
   }
 }

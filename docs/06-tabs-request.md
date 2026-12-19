@@ -47,11 +47,10 @@
 Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if auth.type!=none) / Docs。
 - 计数只计 enabled 且 key 非空。
 - 下划线使用共享指示器（Motion layoutId）。
-- 右侧按上下文显示：
-  - Params：`Add param` 按钮。
-  - Headers：`Add header`；`Bulk edit`? v1 不做。
-  - Body：类型 Segmented/Dropdown + `Format`（JSON 格式化）。
-  - Auth：类型选择。
+- 标签栏右侧不放置任何控件；各区块自己的工具栏位于内容区顶部。
+  - Params / Headers：底部 `+ Add` 按钮（见 3.4）。
+  - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）。
+  - Auth：类型 Segmented（内容区首行）。
 - 内容区高度自适应；请求面板整体高度由主控 split 控制（最小 260px）。
 
 ### 3.4 EditableTable（共享组件使用）
@@ -64,7 +63,7 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 
 ### 3.5 Body
 
-- 类型：None / JSON / Text / XML / Form URL-encoded / Form Data / Binary。
+- 类型：None / JSON / Text / XML / Form URL-encoded / Form Data / Binary，以一行 Segmented 全部平铺在工具栏左侧，窄宽度时横向滚动，右侧 `Wrap`/`Format` 不被挤压。
   - None：空状态文案。
   - JSON/Text/XML：`CodeArea`（共享）with line numbers, syntax highlight (JSON only), wrap toggle, format button. JSON 非法时显示黄色警告条，不阻止发送。
   - URL-encoded：EditableTable（key/value），Content-Type 由 wire builder 设置。
@@ -75,11 +74,11 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 
 ### 3.6 Auth
 
-- 类型：None / Bearer / Basic / API Key。
+- 类型：None / Bearer / Basic / API Key，以 Segmented 放在内容区首行、左对齐；字段区固定 440px 宽。
 - Bearer：Token 密码输入 + 显示/隐藏。
 - Basic：Username / Password（密码可显示）。
 - API Key：Key / Value / Add to（Header/Query 下拉）。
-- 右侧简短说明文本（实际注入位置）。
+- 字段下方一行简短说明（信息图标 + 实际注入位置），不再是独立卡片。
 - 所有字段纳入自动保存。
 
 ### 3.7 Docs（可选，v1 保留）
