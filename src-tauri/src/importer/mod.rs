@@ -130,20 +130,8 @@ fn write_project(
     workspace_id: &str,
     project: &ImportedProject,
 ) -> Result<(), String> {
-    let collection = storage::create_node(
-        state,
-        CreateNodeInput {
-            workspace_id: workspace_id.to_string(),
-            parent_id: None,
-            node_type: "collection".into(),
-            name: project.name.clone(),
-        },
-    )?;
-    let collection_id = match collection {
-        TreeNode::Collection(node) => node.id,
-        _ => return Err("Failed to create the imported collection".into()),
-    };
-    write_nodes(state, workspace_id, &collection_id, &project.children)?;
+    let nodes = batch_nodes(&project.children);
+    storage::import_batch(state, workspace_id, &project.name, &nodes)?;
 
     let mut imported_env_ids = Vec::new();
     for environment in &project.environments {
@@ -182,65 +170,30 @@ fn write_project(
     Ok(())
 }
 
-fn write_nodes(
-    state: &AppState,
-    workspace_id: &str,
-    parent_id: &str,
-    nodes: &[ImportedNode],
-) -> Result<(), String> {
-    for node in nodes {
-        match node {
-            ImportedNode::Folder { name, children } => {
-                let created = storage::create_node(
-                    state,
-                    CreateNodeInput {
-                        workspace_id: workspace_id.to_string(),
-                        parent_id: Some(parent_id.to_string()),
-                        node_type: "folder".into(),
-                        name: name.clone(),
-                    },
-                )?;
-                let folder_id = match created {
-                    TreeNode::Folder(node) => node.id,
-                    _ => return Err("Failed to create an imported folder".into()),
-                };
-                write_nodes(state, workspace_id, &folder_id, children)?;
-            }
-            ImportedNode::Request(request) => {
-                let created = storage::create_node(
-                    state,
-                    CreateNodeInput {
-                        workspace_id: workspace_id.to_string(),
-                        parent_id: Some(parent_id.to_string()),
-                        node_type: "request".into(),
-                        name: request.name.clone(),
-                    },
-                )?;
-                let request_id = match created {
-                    TreeNode::Request(node) => node.id,
-                    _ => return Err("Failed to create an imported request".into()),
-                };
-                storage::update_request(
-                    state,
-                    workspace_id,
-                    &request_id,
-                    RequestPatch {
-                        name: Some(request.name.clone()),
-                        method: Some(request.method.clone()),
-                        url: Some(request.url.clone()),
-                        params: Some(request.params.clone()),
-                        headers: Some(request.headers.clone()),
-                        body: Some(request.body.clone()),
-                        auth: Some(request.auth.clone()),
-                        docs: Some(request.docs.clone()),
-                        hooks: None,
-                        disabled_global_hook_ids: None,
-                    },
-                )?;
-            }
-        }
-    }
-    Ok(())
+fn batch_nodes(nodes: &[ImportedNode]) -> Vec<storage::ImportBatchNode> {
+    nodes
+        .iter()
+        .map(|node| match node {
+            ImportedNode::Folder { name, children } => storage::ImportBatchNode {
+                name: name.clone(),
+                request: None,
+                children: batch_nodes(children),
+            },
+            ImportedNode::Request(request) => storage::ImportBatchNode {
+                name: request.name.clone(),
+                request: Some(storage::ImportBatchRequest {
+                    method: request.method.clone(),
+                    url: request.url.clone(),
+                    params: request.params.clone(),
+                    headers: request.headers.clone(),
+                    body: request.body.clone(),
+                    auth: request.auth.clone(),
+                    docs: request.docs.clone(),
+                }),
+                children: Vec::new(),
+            },
+        })
+        .collect()
 }
 
 fn count_folders(nodes: &[ImportedNode]) -> usize {

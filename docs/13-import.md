@@ -22,7 +22,7 @@
 2. `import_project` 读取文本：先按 JSON 解析，失败再按 YAML 解析。
 3. 按内容识别格式（顺序）：`$schema.app == "apifox"` 或存在 `apiCollection` → Apifox；`info.schema` 含 `getpostman.com` 或 `info._postman_id` → Postman；存在 `openapi` → OpenAPI 3；`swagger == "2.0"` → Swagger 2.0；其余报错。
 4. 转换器把整个文件解析成统一的中间树（集合名 + 目录/请求 + 环境），全部完成后才开始写盘。解析失败不产生任何数据。
-5. 写盘：`storage::create_node` 建集合、目录、请求，`storage::update_request` 填内容，`storage::save_environment` 建环境。
+5. 写盘：`storage::import_batch` 只扫描一次工作区树，批量创建集合、目录与请求；环境走 `storage::save_environment`。
 6. 若工作区原本没有 active environment，导入的第一个环境自动设为 active。
 7. 返回 `ImportSummary { format, project, folders, requests, environments }`；前端刷新工作区并在分区内展示汇总。
 
