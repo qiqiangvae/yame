@@ -3,6 +3,7 @@ mod commands;
 mod e2e;
 mod git;
 mod http;
+mod importer;
 mod models;
 mod state;
 mod storage;
@@ -232,6 +233,7 @@ pub fn run() {
             commands::storage::set_active_environment,
             commands::storage::add_history,
             commands::storage::clear_history,
+            commands::storage::import_project,
             commands::http::send_request,
             commands::http::cancel_request,
             commands::http::write_export_file,

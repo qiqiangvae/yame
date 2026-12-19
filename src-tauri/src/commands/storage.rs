@@ -154,3 +154,12 @@ pub fn add_history(
 pub fn clear_history(state: State<'_, AppState>, workspace_id: String) -> Result<(), String> {
     storage::clear_history(&state, &workspace_id)
 }
+
+#[tauri::command]
+pub fn import_project(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    path: String,
+) -> Result<ImportSummary, String> {
+    crate::importer::import(&state, &workspace_id, &path)
+}
