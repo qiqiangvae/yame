@@ -67,6 +67,16 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+}
+
+document.addEventListener('contextmenu', (event) => {
+  if (!isEditableTarget(event.target)) event.preventDefault();
+});
+
 window.addEventListener('error', (event) => {
   if ((event.target as HTMLElement | null)?.id === 'root') return;
   showFatal(t('app.runtimeError'), event.error?.stack ?? event.message);
