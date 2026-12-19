@@ -127,9 +127,14 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 - 过滤：只关心 `workspaces/` 与 `config.yaml`；忽略 `.git/`、`updates/` 和 `*.tmp`。
 - 去抖：事件后等待 600ms 静默，合并导入等批量写入。
 - 自写抑制：`storage::atomic_write` 会记录本进程最后一次写入时间；事件到达时若距该时间不足 1.5 秒则忽略，避免 app 自己的自动保存触发重载。CLI 在另一个进程，不会更新这个时间戳，所以它的写入会正常触发。
-- 前端收到 `yame://data-changed` 后调用 `reloadWorkspace()`；若仍有请求处于未保存（`dirty`）或保存中（`saving`）状态，则跳过本次重载，避免覆盖用户正在编辑的内容。
+- 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：
+  1. `bootstrap()` 取最新的工作区列表与 active 工作区，更新 rail；
+  2. active 工作区变化时调用 `switchWorkspace()`，先 `flushSaves()` 再切换；
+  3. active 未变化且没有请求处于未保存（`dirty`）或保存中（`saving`）状态时，调用 `reloadWorkspace()` 刷新当前树。
 
-已知限制：CLI 与 app 同时编辑同一请求时仍可能互相覆盖；`ws create` / `ws use` 这类工作区列表变化不会即时反映到 rail，重启 app 后生效。
+因此 `ws create` 会立即出现在 rail，`ws use` 会让正在运行的 app 跟随切换，切换前先保存本地编辑。工作区未变化时若仍有未保存编辑，只更新 rail，不替换当前数据。
+
+已知限制：CLI 与 app 同时编辑同一请求时仍可能互相覆盖；`config.yaml` 的写入同样是后写覆盖。
 
 ## 7. 更新
 
@@ -182,10 +187,10 @@ npm run cli:install:release   # release 构建
 ## 12. 后续
 
 - 将 CLI 作为 sidecar 打进 `.app`，让更新可以原地替换两者。
-- 为 `ws create` / `ws use` 增加 rail 即时刷新。
 - 在 CLI 中执行 hooks，或明确提供跳过/包含开关。
 - 用 MCP 封装现有命令，保持 CLI 为唯一实现。
 
 ## 修订记录
 
 - 2026-12-19 · 初版：命令面、寻址、run/secret/更新语义、watcher 与并发约束。
+- 2026-12-19 · 外部变更即时同步工作区列表与 active 工作区，切换前保存本地编辑。

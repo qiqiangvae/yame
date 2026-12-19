@@ -96,10 +96,11 @@ drag into Applications.
 
 ## Constraints
 
-- The app watches `~/.yame` and reloads after CLI writes. It skips that reload
-  while a request still has unsaved edits; save or discard the edit in the app
-  and the next CLI write will refresh it. For large imports or long edit
-  sessions, quitting the app is still the safest option.
+- The app watches `~/.yame` and reloads after CLI writes. `ws create` and
+  `ws use` apply immediately; `ws use` saves pending edits before switching.
+  A tree reload is skipped while a request still has unsaved edits; save or
+  discard the edit and the next CLI write will refresh it. For large imports or
+  long edit sessions, quitting the app is still the safest option.
 - Do not edit `~/.yame/**/*.yaml` directly. Secrets, slug renames, IDs, ordering
   and atomic writes are handled by the CLI.
 - `history.yaml` and `config.yaml` are git-ignored by the app; other YAML is

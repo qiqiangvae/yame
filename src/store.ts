@@ -188,6 +188,7 @@ export interface AppStoreActions {
   deleteWorkspace: (id: string) => Promise<void>;
 
   reloadWorkspace: (autoOpen?: boolean) => Promise<void>;
+  applyExternalChange: () => Promise<void>;
   createNode: (
     parentId: string | null,
     type: 'collection' | 'folder' | 'request',
@@ -558,6 +559,26 @@ export const useApp = create<AppStore>((set, get) => ({
       indexBodySizes(data.tree);
       get().persistTabs();
       void get().refreshGit();
+    } catch (error) {
+      get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
+    }
+  },
+
+  async applyExternalChange() {
+    try {
+      const boot = await api.bootstrap();
+      set({ workspaces: boot.workspaces });
+      const activeId =
+        boot.activeWorkspace?.workspace.id ?? boot.config.activeWorkspaceId;
+      if (activeId && activeId !== get().data?.workspace.id) {
+        // switchWorkspace flushes local request edits before loading.
+        await get().switchWorkspace(activeId);
+        return;
+      }
+      const pending =
+        Object.values(get().dirty).some(Boolean) ||
+        Object.values(get().saving).some(Boolean);
+      if (!pending) await get().reloadWorkspace();
     } catch (error) {
       get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
     }
