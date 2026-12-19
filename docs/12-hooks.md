@@ -124,7 +124,18 @@ ym.console.log/warn/error           // 写入执行日志
 
 取消请求会终止后续钩子执行；已经写入的环境变量会保留。
 
-## 7. UI
+## 7. 测试
+
+`npm run test:hooks` 在 Node 里直接驱动真实的 `src/lib/hooks.ts` 与
+`src/lib/hookWorker.ts`：esbuild 打包入口为 `e2e/hooks.ts`，`../api` 换成
+fetch 版 stub（`e2e/support/hooks-api.ts`）并指向本地 mock 服务，`../i18n`
+换成稳定 key 的 stub；Worker 用 `node:worker_threads` 承载真实脚本运行时。
+
+覆盖：全局/请求钩子的 pre 与 post 顺序、禁用钩子跳过、脚本写入与 secret
+掩码、`env.unset`、请求变更、`extract` 的单值/多值/未命中/错误时机、
+`request` 钩子的目标执行、变量即时可见性、传输失败与未选择目标。
+
+## 8. UI
 
 - 请求面板 → `Hooks`：配置请求级钩子，查看继承的全局钩子并逐条启用/禁用；
 - 项目设置 → `Hooks`：配置全局钩子；

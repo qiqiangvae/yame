@@ -1,0 +1,557 @@
+/**
+ * Hook regression suite for the real hook pipeline.
+ *
+ * `scripts/hooks-e2e.mjs` bundles `src/lib/hooks.ts` and
+ * `src/lib/hookWorker.ts` with esbuild, stubs the Tauri API/i18n modules and
+ * runs this file in Node. Script hooks execute in the real worker; `request`
+ * hooks hit a local mock server through a fetch-backed `api.sendRequest`.
+ */
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Worker as NodeWorker } from 'node:worker_threads';
+import {
+  environmentVariables,
+  executeHook,
+  orderedHooks,
+  secretVariableKeys,
+  type HookRuntime,
+  type OrderedHook,
+} from '../src/lib/hooks';
+import type {
+  Environment,
+  EnvironmentVariableUpdate,
+  Hook,
+  HttpResponse,
+  RequestNode,
+} from '../src/types';
+import { resetSent, sent } from './support/hooks-api';
+
+/** Browser Worker shim: runs the real hook worker bundled by the test script. */
+class ScriptWorker {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: { message?: string }) => void) | null = null;
+  private worker: NodeWorker;
+
+  constructor() {
+    const workerPath = process.env.YAME_HOOK_WORKER;
+    if (!workerPath) throw new Error('YAME_HOOK_WORKER is not set');
+    this.worker = new NodeWorker(workerPath);
+    this.worker.on('message', (data) => this.onmessage?.({ data }));
+    this.worker.on('error', (error) => this.onerror?.({ message: String(error) }));
+  }
+
+  postMessage(data: unknown): void {
+    this.worker.postMessage(data);
+  }
+
+  terminate(): void {
+    void this.worker.terminate();
+  }
+}
+
+(globalThis as unknown as { window: unknown }).window = {
+  setTimeout,
+  clearTimeout,
+};
+(globalThis as unknown as { Worker: unknown }).Worker = ScriptWorker;
+
+const server = http.createServer((request, response) => {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+  let raw = '';
+  request.on('data', (chunk) => {
+    raw += chunk;
+  });
+  request.on('end', () => {
+    const send = (status: number, payload: unknown) => {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(payload));
+    };
+    if (url.pathname.endsWith('/token')) {
+      send(200, { token: 'tok_123', user: { id: 7 } });
+      return;
+    }
+    if (url.pathname === '/echo') {
+      send(200, {
+        trace: request.headers['x-trace'] ?? null,
+        authorization: request.headers.authorization ?? null,
+      });
+      return;
+    }
+    if (url.pathname === '/items' && request.method === 'POST') {
+      let name: unknown = null;
+      try {
+        name = (JSON.parse(raw) as { name?: unknown }).name ?? null;
+      } catch {
+        name = null;
+      }
+      send(201, { id: 42, name });
+      return;
+    }
+    send(404, { error: 'not found' });
+  });
+});
+
+let base = '';
+const results: { name: string; error: unknown }[] = [];
+
+async function scenario(name: string, run: () => Promise<void>): Promise<void> {
+  resetSent();
+  try {
+    await run();
+    console.log(`  ok    ${name}`);
+  } catch (error) {
+    results.push({ name, error });
+    console.log(`  FAIL  ${name}`);
+  }
+}
+
+function makeHook(partial: Partial<Hook> & { id: string; name: string }): Hook {
+  return {
+    enabled: true,
+    timing: 'pre',
+    type: 'script',
+    script: '',
+    requestId: null,
+    extractions: [],
+    continueOnError: false,
+    ...partial,
+  };
+}
+
+function makeRequest(partial: Partial<RequestNode> & { id: string }): RequestNode {
+  return {
+    type: 'request',
+    name: partial.id,
+    method: 'GET',
+    url: 'https://example.com',
+    params: [],
+    headers: [],
+    body: { type: 'none', raw: '', form: [] },
+    auth: {
+      type: 'none',
+      token: '',
+      username: '',
+      password: '',
+      key: '',
+      value: '',
+      addTo: 'header',
+    },
+    docs: '',
+    hooks: [],
+    disabledGlobalHookIds: [],
+    order: 1,
+    createdAt: '',
+    updatedAt: '',
+    relPath: '',
+    ...partial,
+  };
+}
+
+function makeEnvironment(variables: Environment['variables']): Environment {
+  return { id: 'env_test', name: 'Test', order: 1, relPath: '', variables };
+}
+
+interface Harness {
+  runtime: HookRuntime;
+  persisted: EnvironmentVariableUpdate[];
+}
+
+function harness(allRequests: RequestNode[] = [], baseUrl = base): Harness {
+  const environment = makeEnvironment([
+    { key: 'baseUrl', value: baseUrl, enabled: true, secret: false },
+    { key: 'token', value: 'old-secret', enabled: true, secret: true },
+  ]);
+  const persisted: EnvironmentVariableUpdate[] = [];
+  const runtime: HookRuntime = {
+    workspaceId: 'ws_test',
+    environment,
+    defaults: {
+      timeoutMs: 5_000,
+      followRedirects: true,
+      maxRedirects: 5,
+      verifyTls: true,
+    },
+    allRequests,
+    variables: environmentVariables(environment),
+    secretKeys: secretVariableKeys(environment),
+    persist: async (updates) => {
+      persisted.push(...updates);
+    },
+  };
+  return { runtime, persisted };
+}
+
+function run(
+  hook: Hook,
+  context: Harness,
+  draft: RequestNode,
+  response?: HttpResponse,
+) {
+  return executeHook({
+    hook,
+    global: false,
+    timing: hook.timing,
+    runtime: context.runtime,
+    draft,
+    mainResponse: response,
+    lifecycleStart: performance.now(),
+  });
+}
+
+function jsonResponse(body: unknown): HttpResponse {
+  const text = JSON.stringify(body);
+  return {
+    requestId: 'resp',
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    httpVersion: 'HTTP/1.1',
+    headers: [['content-type', 'application/json']],
+    bodyText: text,
+    bodyBase64: null,
+    contentType: 'application/json',
+    size: Buffer.byteLength(text),
+    timeMs: 12,
+    headerTimeMs: 5,
+    finalUrl: 'https://example.com',
+    truncated: false,
+    cookies: [],
+    error: null,
+  };
+}
+
+function ids(entries: OrderedHook[]): string[] {
+  return entries.map((entry) => `${entry.global ? 'g' : 'r'}:${entry.hook.id}`);
+}
+
+async function main(): Promise<void> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  console.log(`\nHook regression · worker + pipeline · mock=${base}\n`);
+
+  await scenario('ordering · pre globals first, post request hooks first', async () => {
+    const globals = [
+      makeHook({ id: 'g_pre', name: 'Global pre' }),
+      makeHook({ id: 'g_post', name: 'Global post', timing: 'post' }),
+    ];
+    const locals = [
+      makeHook({ id: 'r_pre', name: 'Request pre' }),
+      makeHook({ id: 'r_post', name: 'Request post', timing: 'post' }),
+    ];
+    assert.deepEqual(ids(orderedHooks(globals, locals, 'pre', ['g_pre'])), ['r:r_pre']);
+    assert.deepEqual(ids(orderedHooks(globals, locals, 'post', [])), [
+      'r:r_post',
+      'g:g_post',
+    ]);
+  });
+
+  await scenario('script pre · writes env, mutates request, logs', async () => {
+    const context = harness();
+    const draft = makeRequest({
+      id: 'req_main',
+      method: 'POST',
+      url: `${base}/echo`,
+      headers: [{ key: 'Accept', value: 'application/json', enabled: true }],
+    });
+    const hook = makeHook({
+      id: 'hook_sign',
+      name: 'Sign request',
+      script: [
+        "ym.env.set('traceId', 'trace-abc');",
+        "ym.request.headers.set('X-Trace', ym.env.get('traceId'));",
+        "ym.request.url = ym.request.url + '?from=hook';",
+        "ym.request.body = JSON.stringify({ ok: true });",
+        "ym.console.log('prepared');",
+      ].join('\n'),
+    });
+
+    const result = await run(hook, context, draft);
+
+    assert.equal(result.status, 'ok');
+    assert.equal(result.mutated, true);
+    assert.deepEqual(result.logs, ['prepared']);
+    assert.equal(context.runtime.variables.get('traceId'), 'trace-abc');
+    assert.deepEqual(context.persisted, [
+      { key: 'traceId', value: 'trace-abc', enabled: true, secret: false },
+    ]);
+    assert.deepEqual(
+      draft.headers.map((header) => [header.key, header.value]),
+      [
+        ['Accept', 'application/json'],
+        ['X-Trace', 'trace-abc'],
+      ],
+    );
+    assert.equal(draft.url, `${base}/echo?from=hook`);
+    assert.equal(draft.body.type, 'text');
+    assert.equal(draft.body.raw, JSON.stringify({ ok: true }));
+    assert.deepEqual(result.writes, [
+      { key: 'traceId', value: 'trace-abc', secret: false },
+    ]);
+  });
+
+  await scenario('script pre · secret writes stay masked in the run log', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_secret',
+      name: 'Store secret',
+      script: "ym.env.set('apiKey', 's3cr3t', { secret: true });",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.writes, [
+      { key: 'apiKey', value: '••••', secret: true },
+    ]);
+    assert.equal(context.runtime.variables.get('apiKey'), 's3cr3t');
+    assert.equal(context.runtime.secretKeys.has('apiKey'), true);
+    assert.deepEqual(context.persisted, [
+      { key: 'apiKey', value: 's3cr3t', enabled: true, secret: true },
+    ]);
+  });
+
+  await scenario('script pre · thrown error fails the hook', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_boom',
+      name: 'Boom',
+      script: "throw new Error('boom');",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'error');
+    assert.match(result.error ?? '', /boom/);
+    assert.equal(context.persisted.length, 0);
+  });
+
+  await scenario('disabled hook · skipped without running the script', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_off',
+      name: 'Disabled',
+      enabled: false,
+      script: "throw new Error('should not run');",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'skipped');
+    assert.equal(result.message, 'hooks.disabled');
+    assert.equal(context.persisted.length, 0);
+    assert.equal(context.runtime.variables.has('token'), true);
+  });
+
+  await scenario('script pre · env.unset removes a secret variable', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_unset',
+      name: 'Drop token',
+      script: "ym.env.unset('token');",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'ok');
+    assert.equal(context.runtime.variables.has('token'), false);
+    assert.equal(context.runtime.secretKeys.has('token'), false);
+    assert.deepEqual(context.persisted, [
+      { key: 'token', value: '', enabled: true, secret: false, remove: true },
+    ]);
+  });
+
+  await scenario('extract post · JSON Path writes single and multiple values', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_extract',
+      name: 'Save post',
+      timing: 'post',
+      type: 'extract',
+      extractions: [
+        { jsonPath: '$.id', variable: 'postId', secret: false },
+        { jsonPath: '$.tags', variable: 'postTags', secret: false },
+      ],
+    });
+
+    const result = await run(
+      hook,
+      context,
+      makeRequest({ id: 'req_main' }),
+      jsonResponse({ id: 42, tags: ['a', 'b'] }),
+    );
+
+    assert.equal(result.status, 'ok');
+    assert.equal(context.runtime.variables.get('postId'), '42');
+    assert.equal(context.runtime.variables.get('postTags'), '["a","b"]');
+    assert.deepEqual(context.persisted, [
+      { key: 'postId', value: '42', enabled: true, secret: false },
+      { key: 'postTags', value: '["a","b"]', enabled: true, secret: false },
+    ]);
+  });
+
+  await scenario('extract post · missing path warns without failing', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_missing',
+      name: 'Missing path',
+      timing: 'post',
+      type: 'extract',
+      extractions: [{ jsonPath: '$.nope', variable: 'nope', secret: false }],
+    });
+
+    const result = await run(
+      hook,
+      context,
+      makeRequest({ id: 'req_main' }),
+      jsonResponse({ id: 42 }),
+    );
+
+    assert.equal(result.status, 'warn');
+    assert.match(result.message ?? '', /\$\.nope/);
+    assert.equal(context.runtime.variables.has('nope'), false);
+    assert.equal(context.persisted.length, 0);
+  });
+
+  await scenario('extract · pre timing and non-JSON bodies fail', async () => {
+    const context = harness();
+    const preHook = makeHook({
+      id: 'hook_pre_extract',
+      name: 'Pre extract',
+      type: 'extract',
+      extractions: [{ jsonPath: '$.id', variable: 'id', secret: false }],
+    });
+    const preResult = await run(preHook, context, makeRequest({ id: 'req_main' }));
+    assert.equal(preResult.status, 'error');
+    assert.equal(preResult.error, 'hooks.extractPostOnly');
+
+    const postHook = makeHook({
+      id: 'hook_bad_json',
+      name: 'Bad JSON',
+      timing: 'post',
+      type: 'extract',
+      extractions: [{ jsonPath: '$.id', variable: 'id', secret: false }],
+    });
+    const response = jsonResponse({ id: 1 });
+    const badResult = await run(postHook, context, makeRequest({ id: 'req_main' }), {
+      ...response,
+      bodyText: 'not json',
+    });
+    assert.equal(badResult.status, 'error');
+    assert.equal(badResult.error, 'hooks.invalidJson');
+
+    const nullResult = await run(postHook, context, makeRequest({ id: 'req_main' }), {
+      ...response,
+      bodyText: null,
+    });
+    assert.equal(nullResult.status, 'error');
+    assert.equal(nullResult.error, 'hooks.noJsonBody');
+  });
+
+  await scenario('request hook · runs the target and extracts into env', async () => {
+    const target = makeRequest({
+      id: 'req_token',
+      method: 'GET',
+      url: '{{baseUrl}}/token',
+      headers: [{ key: 'Accept', value: 'application/json', enabled: true }],
+    });
+    const context = harness([target]);
+    const hook = makeHook({
+      id: 'hook_login',
+      name: 'Login',
+      type: 'request',
+      requestId: target.id,
+      extractions: [
+        { jsonPath: '$.token', variable: 'authToken', secret: true },
+        { jsonPath: '$.user.id', variable: 'userId', secret: false },
+      ],
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'ok');
+    assert.match(result.message ?? '', /200/);
+    assert.deepEqual(sent, [
+      {
+        method: 'GET',
+        url: `${base}/token`,
+        headers: [['Accept', 'application/json']],
+        body: null,
+      },
+    ]);
+    assert.equal(context.runtime.variables.get('authToken'), 'tok_123');
+    assert.equal(context.runtime.variables.get('userId'), '7');
+    assert.equal(context.runtime.secretKeys.has('authToken'), true);
+    assert.deepEqual(result.writes, [
+      { key: 'authToken', value: '••••', secret: true },
+      { key: 'userId', value: '7', secret: false },
+    ]);
+  });
+
+  await scenario('request hook · sees variables written by an earlier hook', async () => {
+    const target = makeRequest({ id: 'req_token', url: '{{baseUrl}}/token' });
+    const context = harness([target]);
+    const setBase = makeHook({
+      id: 'hook_base',
+      name: 'Point at alt base',
+      script: `ym.env.set('baseUrl', ${JSON.stringify(`${base}/alt`)});`,
+    });
+    const login = makeHook({
+      id: 'hook_login',
+      name: 'Login',
+      type: 'request',
+      requestId: target.id,
+      extractions: [{ jsonPath: '$.token', variable: 'authToken', secret: false }],
+    });
+
+    const first = await run(setBase, context, makeRequest({ id: 'req_main' }));
+    assert.equal(first.status, 'ok');
+    const second = await run(login, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(second.status, 'ok');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, `${base}/alt/token`);
+    assert.equal(context.runtime.variables.get('authToken'), 'tok_123');
+  });
+
+  await scenario('request hook · transport failure and missing target fail', async () => {
+    const dead = makeRequest({ id: 'req_dead', url: 'http://127.0.0.1:1/nope' });
+    const context = harness([dead]);
+
+    const unreachable = makeHook({
+      id: 'hook_dead',
+      name: 'Dead target',
+      type: 'request',
+      requestId: dead.id,
+      extractions: [],
+    });
+    const deadResult = await run(unreachable, context, makeRequest({ id: 'req_main' }));
+    assert.equal(deadResult.status, 'error');
+    assert.ok(deadResult.error);
+
+    const missing = makeHook({
+      id: 'hook_missing_target',
+      name: 'No target',
+      type: 'request',
+      requestId: null,
+      extractions: [],
+    });
+    const missingResult = await run(missing, context, makeRequest({ id: 'req_main' }));
+    assert.equal(missingResult.status, 'error');
+    assert.equal(missingResult.error, 'hooks.noRequestSelected');
+  });
+
+  server.close();
+
+  const failed = results.length;
+  console.log(`\n${failed === 0 ? 'All hook scenarios passed' : `${failed} hook scenario(s) failed`}\n`);
+  if (failed > 0) {
+    for (const result of results) {
+      console.error(`\n${result.name}`);
+      console.error(result.error);
+    }
+    process.exitCode = 1;
+  }
+}
+
+await main();
