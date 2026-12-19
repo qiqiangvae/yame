@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 耗时时间线原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.52);
+    --text-4:rgba(238,238,250,.36);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --line-faint:rgba(255,255,255,.045);
+    --accent-1:#8b7bff;
+    --accent-2:#5fd8ff;
+    --accent-faint:rgba(139,123,255,.09);
+    --success:#7ee7a8;
+    --success-bg:rgba(80,230,150,.11);
+    --warning:#ffd47e;
+    --warning-bg:rgba(200,140,0,.12);
+    --danger:#ff8fa3;
+    --card-top:rgba(25,25,43,.72);
+    --card-bottom:rgba(11,11,21,.77);
+    --hero-bg:rgba(0,0,0,.12);
+    --stack-bg:rgba(255,255,255,.05);
+    --row-bg:rgba(255,255,255,.024);
+  }
+  [data-theme='light']{
+    --text:#14131e;
+    --text-2:rgba(20,19,29,.72);
+    --text-3:rgba(20,19,29,.54);
+    --text-4:rgba(20,19,29,.38);
+    --line:rgba(20,18,40,.1);
+    --line-strong:rgba(20,18,40,.16);
+    --line-faint:rgba(20,18,40,.055);
+    --accent-faint:rgba(139,123,255,.12);
+    --success:#0c7f4e;
+    --success-bg:rgba(12,150,90,.11);
+    --warning:#9a6300;
+    --warning-bg:rgba(200,140,0,.12);
+    --danger:#b02238;
+    --card-top:rgba(255,255,255,.9);
+    --card-bottom:rgba(255,255,255,.8);
+    --hero-bg:rgba(240,240,250,.5);
+    --stack-bg:rgba(20,20,50,.07);
+    --row-bg:rgba(20,20,50,.03);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:var(--font-ui);-webkit-font-smoothing:antialiased;
+    color:var(--text);
+    background:
+      radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.28),transparent 62%),
+      radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.14),transparent 62%),
+      linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%);
+  }
+  [data-theme='light'] body{
+    background:
+      radial-gradient(1000px 700px at 8% 0%,rgba(150,130,255,.2),transparent 62%),
+      radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.14),transparent 62%),
+      linear-gradient(158deg,#f3f2fa 0%,#faf9ff 46%,#eef1fb 100%);
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .toolbar{display:flex;align-items:center;gap:8px;padding:18px 22px 0}
+  .toolbar .sp{margin-left:auto}
+  .toggle{height:28px;padding:0 12px;border-radius:8px;font-size:11px;color:var(--text-2);
+    background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px var(--line)}
+  [data-theme='light'] .toggle{background:rgba(255,255,255,.6)}
+  .toggle.on{color:var(--text);background:var(--accent-faint);box-shadow:inset 0 0 0 1px rgba(139,123,255,.35)}
+  .stage{display:flex;justify-content:center;padding:20px 22px 40px}
+  .card{
+    width:960px;border-radius:18px;overflow:hidden;
+    background:linear-gradient(var(--card-top),var(--card-bottom));
+    box-shadow:0 24px 60px rgba(0,0,0,.38),inset 0 0 0 1px var(--line),inset 0 1px 0 rgba(255,255,255,.1);
+  }
+  /* head */
+  .response-head{display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .status{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 8px;border-radius:999px;
+    font-family:var(--font-mono);font-size:10px;font-weight:600;color:var(--success);background:var(--success-bg)}
+  .status i{width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+  .meta{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--text-3)}
+  .meta b{font-family:var(--font-mono);font-size:10.5px;font-weight:500;color:var(--text-2)}
+  .meta em{font-style:normal;font-size:9px;color:var(--text-4)}
+  /* tabs */
+  .tabs{display:flex;align-items:center;gap:2px;height:36px;padding:0 8px;border-bottom:1px solid var(--line-faint)}
+  .tab{height:26px;padding:0 9px;border-radius:7px;font-size:10.5px;color:var(--text-3);display:inline-flex;align-items:center;gap:5px}
+  .tab.on{color:var(--text);background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  [data-theme='light'] .tab.on{background:rgba(20,20,50,.06)}
+  .tab .count{font-family:var(--font-mono);font-size:8.5px;color:var(--text-4)}
+  /* timing tab */
+  .timing-tab{padding:16px;display:flex;flex-direction:column;gap:14px}
+  .hero{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:14px 16px;border-radius:12px;
+    background:var(--hero-bg);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .total{flex:none;min-width:120px;display:flex;flex-direction:column;gap:2px}
+  .total span{font-size:9.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
+  .total b{font-family:var(--font-mono);font-size:22px;font-weight:600;letter-spacing:-.02em}
+  .stack-wrap{flex:1 1 240px;min-width:180px;display:flex;flex-direction:column;gap:8px}
+  .stack{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--stack-bg);
+    box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .stack span{height:100%}
+  .seg-pre{background:linear-gradient(90deg,rgba(255,212,126,.55),rgba(255,212,126,.92))}
+  .seg-wait{background:linear-gradient(90deg,rgba(139,123,255,.92),rgba(139,123,255,.62))}
+  .seg-down{background:linear-gradient(90deg,rgba(95,216,255,.82),rgba(126,231,168,.82))}
+  .seg-post{background:linear-gradient(90deg,rgba(80,230,150,.62),rgba(126,231,168,.92))}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:9.5px;color:var(--text-3)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend b{font-family:var(--font-mono);font-weight:500;color:var(--text-2)}
+  .dot{width:6px;height:6px;border-radius:2px;flex:none}
+  .dot.pre{background:var(--warning)}
+  .dot.wait{background:var(--accent-1)}
+  .dot.down{background:var(--accent-2)}
+  .dot.post{background:var(--success)}
+  /* rows */
+  .rows{display:flex;flex-direction:column;gap:2px;padding:4px 0}
+  .group{display:flex;align-items:center;gap:8px;margin:8px 0 3px;font-size:9px;font-weight:600;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--text-4)}
+  .group:first-child{margin-top:0}
+  .group:after{content:"";flex:1;height:1px;background:var(--line-faint)}
+  .row{display:grid;grid-template-columns:190px minmax(0,1fr) 64px;align-items:center;gap:10px;height:26px;font-size:10.5px}
+  .label{display:flex;align-items:center;gap:6px;min-width:0}
+  .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2)}
+  .type{flex:none;font-size:8px;font-weight:600;letter-spacing:.02em;padding:1px 4px;border-radius:4px;line-height:1.4}
+  .type.script{color:#b3a7ff;background:rgba(139,123,255,.15)}
+  .type.request{color:#7fe6ff;background:rgba(56,217,255,.11)}
+  .type.extract{color:#8ef0b0;background:rgba(80,230,150,.11)}
+  [data-theme='light'] .type.script{color:#5a45c9}
+  [data-theme='light'] .type.request{color:#067b9c}
+  [data-theme='light'] .type.extract{color:#0c7f4e}
+  .row.request-row .name,.row.total-row .name{color:var(--text)}
+  .bar{height:6px;border-radius:3px;background:var(--stack-bg);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .bar i{display:block;height:100%;border-radius:3px}
+  .bar i.pre{background:linear-gradient(90deg,rgba(255,212,126,.55),rgba(255,212,126,.9))}
+  .bar i.wait{background:linear-gradient(90deg,rgba(139,123,255,.9),rgba(139,123,255,.58))}
+  .bar i.down{background:linear-gradient(90deg,rgba(95,216,255,.8),rgba(126,231,168,.82))}
+  .bar i.post{background:linear-gradient(90deg,rgba(80,230,150,.6),rgba(126,231,168,.9))}
+  .bar i.total{background:linear-gradient(90deg,rgba(139,123,255,.5),rgba(95,216,255,.55))}
+  .value{font-family:var(--font-mono);font-size:10px;color:var(--text-3);text-align:right}
+  .meta-grid{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:10px;
+    background:rgba(0,0,0,.08);box-shadow:inset 0 0 0 1px var(--line-faint);font-size:10px}
+  [data-theme='light'] .meta-grid{background:rgba(255,255,255,.5)}
+  .meta-row{display:flex;align-items:center;justify-content:space-between;gap:18px}
+  .meta-row span{color:var(--text-3)}
+  .meta-row b{font-family:var(--font-mono);font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .note{margin:0;max-width:640px;font-size:10px;line-height:1.55;color:var(--text-4)}
+  .annotation{margin:0 auto;max-width:960px;padding:0 4px;font-size:11px;line-height:1.7;color:var(--text-3)}
+  .annotation b{color:var(--text-2);font-weight:600}
+  .annotation code{font-family:var(--font-mono);font-size:10px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.06)}
+  [data-theme='light'] .annotation code{background:rgba(20,20,50,.06)}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="toggle on" id="btnHooks">有钩子</button>
+    <button class="toggle" id="btnNoHooks">无钩子</button>
+    <span class="sp"></span>
+    <button class="toggle" id="btnTheme">切换浅色</button>
+  </div>
+
+  <div class="stage">
+    <section class="card">
+      <header class="response-head">
+        <span class="status"><i></i>200 OK</span>
+        <span class="meta">⏱ <b id="headTotal">370 ms</b><em id="headExtra">其中钩子 +118 ms</em></span>
+        <span class="meta">4.2 KB</span>
+        <span class="meta">HTTP/2</span>
+      </header>
+
+      <div class="tabs">
+        <button class="tab">正文</button>
+        <button class="tab">Cookie <span class="count">1</span></button>
+        <button class="tab on">耗时</button>
+        <button class="tab">钩子 <span class="count" id="tabHookCount">5</span></button>
+      </div>
+
+      <div class="timing-tab">
+        <div class="hero">
+          <div class="total">
+            <span>总时间</span>
+            <b id="heroTotal">370 ms</b>
+          </div>
+          <div class="stack-wrap">
+            <div class="stack" id="stack">
+              <span class="seg-pre" style="width:24.3%"></span>
+              <span class="seg-wait" style="width:56.8%"></span>
+              <span class="seg-down" style="width:11.4%"></span>
+              <span class="seg-post" style="width:7.5%"></span>
+            </div>
+            <div class="legend" id="legend">
+              <span><i class="dot pre"></i>请求前钩子 <b>90 ms</b></span>
+              <span><i class="dot wait"></i>等待 <b>210 ms</b></span>
+              <span><i class="dot down"></i>下载 <b>42 ms</b></span>
+              <span><i class="dot post"></i>响应后钩子 <b>28 ms</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rows" id="rows">
+          <div class="group">请求前钩子</div>
+          <div class="row hook-row">
+            <span class="label"><span class="name">获取 Token</span><span class="type script">脚本</span></span>
+            <span class="bar"><i class="pre" style="width:14.1%"></i></span>
+            <span class="value">52 ms</span>
+          </div>
+          <div class="row hook-row">
+            <span class="label"><span class="name">刷新配额</span><span class="type request">调用用例</span></span>
+            <span class="bar"><i class="pre" style="width:10.3%"></i></span>
+            <span class="value">38 ms</span>
+          </div>
+
+          <div class="group">请求</div>
+          <div class="row request-row">
+            <span class="label"><span class="name">等待 (TTFB)</span></span>
+            <span class="bar"><i class="wait" style="width:56.8%"></i></span>
+            <span class="value">210 ms</span>
+          </div>
+          <div class="row request-row">
+            <span class="label"><span class="name">下载</span></span>
+            <span class="bar"><i class="down" style="width:11.4%"></i></span>
+            <span class="value">42 ms</span>
+          </div>
+
+          <div class="group">响应后钩子</div>
+          <div class="row hook-row">
+            <span class="label"><span class="name">保存资源 ID</span><span class="type extract">提取</span></span>
+            <span class="bar"><i class="post" style="width:2.2%"></i></span>
+            <span class="value">8 ms</span>
+          </div>
+          <div class="row hook-row">
+            <span class="label"><span class="name">记录审计</span><span class="type script">脚本</span></span>
+            <span class="bar"><i class="post" style="width:5.4%"></i></span>
+            <span class="value">20 ms</span>
+          </div>
+
+          <div class="group">总计</div>
+          <div class="row total-row">
+            <span class="label"><span class="name">全部阶段</span></span>
+            <span class="bar"><i class="total" style="width:100%"></i></span>
+            <span class="value">370 ms</span>
+          </div>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-row"><span>最终 URL</span><b>https://api.example.com/v1/customers/cus_N9x2kP</b></div>
+          <div class="meta-row"><span>HTTP 版本</span><b>HTTP/2</b></div>
+          <div class="meta-row"><span>开始时间</span><b>14:32:08</b></div>
+        </div>
+
+        <p class="note">钩子与请求按执行顺序累计；等待时间计算到首个响应字节，下载时间覆盖其余正文传输。客户端不报告 DNS 和 TLS 阶段。</p>
+      </div>
+    </section>
+  </div>
+
+  <p class="annotation">
+    <b>改动点：</b>耗时页的 hero 条形图与行列表纳入钩子。紫色为等待、青色为下载，<span style="color:var(--warning)">琥珀色</span>为请求前钩子，<span style="color:var(--success)">绿色</span>为响应后钩子。多个钩子按实际执行顺序逐行列出，条宽相对总耗时；跳过的钩子不占时间、不显示。无钩子时页面与现在完全一致。
+  </p>
+
+<script>
+  const withHooks = {
+    total: '370 ms', hero: '370 ms', extra: '其中钩子 +118 ms', hookCount: '5',
+    stack: [
+      ['seg-pre', 24.3], ['seg-wait', 56.8], ['seg-down', 11.4], ['seg-post', 7.5],
+    ],
+    legend: [
+      ['pre', '请求前钩子', '90 ms'], ['wait', '等待', '210 ms'],
+      ['down', '下载', '42 ms'], ['post', '响应后钩子', '28 ms'],
+    ],
+    groups: [
+      ['请求前钩子', [
+        ['获取 Token', 'script', '脚本', 'pre', 14.1, '52 ms'],
+        ['刷新配额', 'request', '调用用例', 'pre', 10.3, '38 ms'],
+      ]],
+      ['请求', [
+        ['等待 (TTFB)', null, null, 'wait', 56.8, '210 ms'],
+        ['下载', null, null, 'down', 11.4, '42 ms'],
+      ]],
+      ['响应后钩子', [
+        ['保存资源 ID', 'extract', '提取', 'post', 2.2, '8 ms'],
+        ['记录审计', 'script', '脚本', 'post', 5.4, '20 ms'],
+      ]],
+    ],
+  };
+  const noHooks = {
+    total: '252 ms', hero: '252 ms', extra: '', hookCount: '0',
+    stack: [['seg-wait', 83.3], ['seg-down', 16.7]],
+    legend: [['wait', '等待', '210 ms'], ['down', '下载', '42 ms']],
+    groups: [['请求', [
+      ['等待 (TTFB)', null, null, 'wait', 83.3, '210 ms'],
+      ['下载', null, null, 'down', 16.7, '42 ms'],
+    ]]],
+  };
+  const rowsEl = document.getElementById('rows');
+  function render(data){
+    document.getElementById('headTotal').textContent = data.total;
+    document.getElementById('heroTotal').textContent = data.hero;
+    document.getElementById('headExtra').textContent = data.extra;
+    document.getElementById('headExtra').style.display = data.extra ? '' : 'none';
+    document.getElementById('tabHookCount').textContent = data.hookCount;
+    document.getElementById('stack').innerHTML = data.stack
+      .map(([cls, w]) => `<span class="${cls}" style="width:${w}%"></span>`).join('');
+    document.getElementById('legend').innerHTML = data.legend
+      .map(([cls, label, value]) => `<span><i class="dot ${cls}"></i>${label} <b>${value}</b></span>`).join('');
+    let html = '';
+    for (const [title, rows] of data.groups){
+      html += `<div class="group">${title}</div>`;
+      for (const [name, typeCls, typeLabel, barCls, width, value] of rows){
+        const isRequest = title === '请求';
+        const tag = typeCls ? `<span class="type ${typeCls}">${typeLabel}</span>` : '';
+        html += `<div class="row ${isRequest ? 'request-row' : 'hook-row'}">
+          <span class="label"><span class="name">${name}</span>${tag}</span>
+          <span class="bar"><i class="${barCls}" style="width:${width}%"></i></span>
+          <span class="value">${value}</span></div>`;
+      }
+    }
+    html += `<div class="group">总计</div>
+      <div class="row total-row">
+        <span class="label"><span class="name">全部阶段</span></span>
+        <span class="bar"><i class="total" style="width:100%"></i></span>
+        <span class="value">${data.total}</span>
+      </div>`;
+    rowsEl.innerHTML = html;
+  }
+  document.getElementById('btnHooks').onclick = () => {
+    document.getElementById('btnHooks').classList.add('on');
+    document.getElementById('btnNoHooks').classList.remove('on');
+    render(withHooks);
+  };
+  document.getElementById('btnNoHooks').onclick = () => {
+    document.getElementById('btnNoHooks').classList.add('on');
+    document.getElementById('btnHooks').classList.remove('on');
+    render(noHooks);
+  };
+  document.getElementById('btnTheme').onclick = (event) => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    event.currentTarget.textContent = light ? '切换深色' : '切换浅色';
+  };
+</script>
+</body>
+</html>

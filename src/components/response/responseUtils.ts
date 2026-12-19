@@ -5,7 +5,8 @@ import {
   prettyJson,
   type ParsedCookie,
 } from '../../lib/format';
-import type { HttpResponse } from '../../types';
+import type { HookRun, HttpResponse } from '../../types';
+import { hookTimingSummary } from '../../lib/hooks';
 import { t } from '../../i18n';
 
 /**
@@ -47,12 +48,19 @@ export function timingValues(
   return { waiting, download: Math.max(0, total - waiting), total };
 }
 
-export function timingSummary(response: HttpResponse): string {
+export function timingSummary(response: HttpResponse, hookRuns: HookRun[] = []): string {
   const { waiting, download, total } = timingValues(response);
+  const { preMs, postMs, hookMs } = hookTimingSummary(hookRuns);
   return [
+    ...(preMs > 0
+      ? [t('response.summary.preHooks', { value: formatDuration(preMs) })]
+      : []),
     t('response.summary.waiting', { value: formatDuration(waiting) }),
     t('response.summary.download', { value: formatDuration(download) }),
-    t('response.summary.total', { value: formatDuration(total) }),
+    ...(postMs > 0
+      ? [t('response.summary.postHooks', { value: formatDuration(postMs) })]
+      : []),
+    t('response.summary.total', { value: formatDuration(total + hookMs) }),
   ].join('\n');
 }
 
