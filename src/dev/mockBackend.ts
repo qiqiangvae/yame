@@ -7,7 +7,13 @@
  * internals exist. It is never used by the packaged app.
  */
 import fixtureJson from './fixture.json';
-import { findNode, removeNodeFromTree, updateNodeInTree, walkRequests } from '../lib/tree';
+import {
+  findNode,
+  isDescendant,
+  removeNodeFromTree,
+  updateNodeInTree,
+  walkRequests,
+} from '../lib/tree';
 import type {
   AppConfig,
   Bootstrap,
@@ -449,8 +455,29 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       store.activeWorkspace.tree = removeNodeFromTree(store.activeWorkspace.tree, args.nodeId);
       return null;
     }
-    case 'move_node':
+    case 'move_node': {
+      const input = args.input;
+      const data = activeData();
+      const node = findNode(data.tree, input.nodeId);
+      if (!node) throw new Error('Node not found');
+      if (!input.parentId) {
+        if (node.type !== 'collection') throw new Error('Choose a destination collection or folder');
+        data.tree = [...removeNodeFromTree(data.tree, node.id), node];
+        return null;
+      }
+      const parent = findNode(data.tree, input.parentId);
+      if (!parent || parent.type === 'request') throw new Error('Parent not found');
+      if (node.type === 'collection') throw new Error('Collections must stay at the workspace root');
+      if (
+        node.type === 'folder' &&
+        (parent.id === node.id || isDescendant(data.tree, node.id, parent.id))
+      ) {
+        throw new Error('Cannot move a folder into itself or one of its children');
+      }
+      data.tree = removeNodeFromTree(data.tree, node.id);
+      insertNode(parent.id, node);
       return null;
+    }
     case 'save_environment': {
       const envInput = args.input.env;
       const data = activeData();

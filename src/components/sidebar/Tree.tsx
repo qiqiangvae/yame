@@ -16,6 +16,7 @@ import {
   ChevronRight,
   FilePlus2,
   Folder,
+  FolderInput,
   FolderPlus,
   Inbox,
   Layers,
@@ -29,6 +30,7 @@ import { findNode, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
+import { MoveDialog } from './MoveDialog';
 import { useT } from '../../i18n';
 
 type ContainerNode = CollectionNode | FolderNode;
@@ -454,6 +456,7 @@ export function Tree({ active = true }: { active?: boolean }) {
 
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
 
@@ -517,6 +520,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   useEffect(() => {
     setEditing(null);
     setMenu(null);
+    setMovingNode(null);
     setDropTargetId(null);
   }, [workspaceId]);
 
@@ -525,6 +529,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     if (active) return;
     setEditing(null);
     setMenu(null);
+    setMovingNode(null);
     setDropTargetId(null);
   }, [active]);
 
@@ -563,6 +568,11 @@ export function Tree({ active = true }: { active?: boolean }) {
   const startRename = useCallback((node: TreeNode) => {
     setMenu(null);
     setEditing({ id: node.id, draft: node.name });
+  }, []);
+
+const startMove = useCallback((node: TreeNode) => {
+    setMenu(null);
+    setMovingNode(node);
   }, []);
 
   const commitRename = useCallback(
@@ -618,6 +628,12 @@ export function Tree({ active = true }: { active?: boolean }) {
             onSelect: () => startRename(node),
           },
           {
+            id: 'move',
+            label: t('tree.moveTo'),
+            icon: <FolderInput size={14} />,
+            onSelect: () => startMove(node),
+          },
+          {
             id: 'delete',
             label: t('tree.delete'),
             icon: <Trash2 size={14} />,
@@ -648,6 +664,16 @@ export function Tree({ active = true }: { active?: boolean }) {
           separator: true,
           onSelect: () => startRename(node),
         },
+        ...(node.type === 'folder'
+          ? [
+              {
+                id: 'move',
+                label: t('tree.moveTo'),
+                icon: <FolderInput size={14} />,
+                onSelect: () => startMove(node),
+              },
+            ]
+          : []),
         {
           id: 'delete',
           label: t('tree.delete'),
@@ -657,7 +683,7 @@ export function Tree({ active = true }: { active?: boolean }) {
         },
       ];
     },
-    [beginCreate, removeNode, startRename, t],
+    [beginCreate, removeNode, startMove, startRename, t],
   );
 
   const openRowMenu = useCallback(
@@ -992,6 +1018,9 @@ const dragEnd = useCallback(() => {
         )}
       </div>
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      {movingNode ? (
+        <MoveDialog node={movingNode} onClose={() => setMovingNode(null)} />
+      ) : null}
     </>
   );
 }
