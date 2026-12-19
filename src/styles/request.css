@@ -34,6 +34,34 @@
   display: none;
 }
 
+/* Fade the side that still has hidden tabs, hinting the row can scroll. */
+.tabbar-tabs.overflow-left {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 24px);
+}
+
+.tabbar-tabs.overflow-right {
+  -webkit-mask-image: linear-gradient(270deg, transparent 0, #000 24px);
+  mask-image: linear-gradient(270deg, transparent 0, #000 24px);
+}
+
+.tabbar-tabs.overflow-left.overflow-right {
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent 100%
+  );
+}
+
 .tabbar-spacer {
   flex: 1 1 0;
   min-width: 10px;
