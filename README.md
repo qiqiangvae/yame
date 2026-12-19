@@ -12,6 +12,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
 - **Collections** — collections, nested folders, drag-and-drop, search, context menus.
+- **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
@@ -81,7 +82,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ## Verification
 
 - `npm run build` — TypeScript + Vite production build.
-- `cd src-tauri && cargo test --lib` — 46 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
+- `cd src-tauri && cargo test --lib` — 62 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
 - `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
 - `cargo check` — clean, no warnings.
@@ -138,6 +139,7 @@ repository and can auto-commit changes.
 - [QA & acceptance](docs/10-qa-acceptance.md)
 - [Public API e2e regression](docs/11-e2e-regression.md)
 - [Hooks](docs/12-hooks.md)
+- [API import](docs/13-import.md)
 
 ## Local QA API
 

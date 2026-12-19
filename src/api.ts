@@ -21,6 +21,7 @@ import type {
   HistoryInput,
   Hook,
   HttpResponse,
+  ImportSummary,
   MoveNodeInput,
   SaveEnvironmentInput,
   SendRequestInput,
@@ -73,6 +74,8 @@ export const api = {
   addHistory: (workspaceId: string, entry: HistoryInput) =>
     invoke<HistoryEntry>('add_history', { workspaceId, entry }),
   clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
+  importProject: (workspaceId: string, path: string) =>
+    invoke<ImportSummary>('import_project', { workspaceId, path }),
 
   sendRequest: (input: SendRequestInput) =>
     invoke<HttpResponse>('send_request', { input }),

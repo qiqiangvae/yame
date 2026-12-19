@@ -9,7 +9,7 @@
 两套设置界面：
 
 1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Git、Shortcuts、About。
-2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Version control、Danger zone。
+2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Import、Version control、Danger zone。
 
 两套均为居中玻璃窗口 / Sheet，覆盖在应用上；点击遮罩或 Esc 关闭；打开时焦点进入，关闭后恢复。样式参照 `prototype/index.html` 的 `.settings-window` 与 `.project-sheet`。
 
@@ -75,6 +75,12 @@
 - Resolved preview：使用当前 active env + 示例 `{{baseUrl}}` 显示解析结果（可静态示例，或读取最后一个请求的真实 URL；优先真实请求）。
 - 环境切换（active）即时影响请求发送与 URL 解析。
 
+### Import
+- 选择 Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 导出文件（`.json` / `.yaml` / `.yml`），后端自动识别格式。
+- 选中后显示文件名，可重新选择；点击 `Import` 后集合、目录、请求与环境写入当前工作区。
+- 完成后就地显示请求 / 目录 / 环境数量；失败就地显示错误，不写入部分数据（解析先于写盘）。
+- 同名集合自动加后缀，不覆盖已有数据。详见 [模块 13 · 导入](13-import.md)。
+
 ### Version control
 - Git 状态：branch、clean/N changes、ahead/behind。
 - 自动提交 toggle（与系统设置共享）。
@@ -93,7 +99,7 @@
 通过 store 使用：
 - `config`, `patchConfig`
 - `workspaces`, `data.workspace`, `data.environments`
-- `gitStatus`, `gitLog`, actions: `refreshGit`, `gitCommit`, `renameWorkspace`, `deleteWorkspace`, `saveEnvironment`, `deleteEnvironment`, `setActiveEnvironment`, `toast`, `confirm`
+- `gitStatus`, `gitLog`, actions: `refreshGit`, `gitCommit`, `renameWorkspace`, `deleteWorkspace`, `saveEnvironment`, `deleteEnvironment`, `setActiveEnvironment`, `importProject`, `toast`, `confirm`
 - overlays: `settingsOpen`, `workspaceSettingsOpen`, `closeSettings`, `closeWorkspaceSettings`
 
 不要直接 invoke；环境 secret 的真实值由后端返回并在前端仅用于显示/编辑（掩码逻辑在 UI）。
@@ -111,7 +117,7 @@
 
 - 系统设置 6 个页签均可切换并正确修改配置；重启后保留。
 - 主题/强调色/玻璃强度即时生效；requests 设置影响实际发送。
-- 项目设置 4 个页签可用；创建工作空间/环境、编辑变量、secret 掩码与保存正确；Git 提交可用。
+- 项目设置 5 个页签可用；创建工作空间/环境、编辑变量、secret 掩码与保存正确；导入成功后树与环境刷新；Git 提交可用。
 - 删除工作空间二次确认；最后一个不可删。
 - 深/浅主题、最小窗口下布局正常；Esc 关闭、焦点管理正常。
 - 无控制台错误。

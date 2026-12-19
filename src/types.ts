@@ -410,9 +410,19 @@ export type SettingsSection =
 export type WorkspaceSettingsSection =
   | 'general'
   | 'environments'
+  | 'import'
   | 'hooks'
   | 'git'
   | 'danger';
+
+export interface ImportSummary {
+  /** Detected source: Apifox, Postman, OpenAPI or Swagger. */
+  format: string;
+  project: string;
+  folders: number;
+  requests: number;
+  environments: number;
+}
 
 /* ------------------------------------------------------------------ */
 /* version history                                                     */

@@ -400,6 +400,17 @@ pub struct SaveEnvironmentInput {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    /// Detected source format: `apifox`, `postman`, `openapi` or `swagger`.
+    pub format: String,
+    pub project: String,
+    pub folders: usize,
+    pub requests: usize,
+    pub environments: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveWorkspaceHooksInput {
     pub workspace_id: String,
     pub hooks: Vec<Hook>,

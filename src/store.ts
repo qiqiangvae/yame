@@ -34,6 +34,7 @@ import type {
   HistoryEntry,
   Hook,
   HookRun,
+  ImportSummary,
   HttpResponse,
   RequestNode,
   RequestPatch,
@@ -199,6 +200,10 @@ export interface AppStoreActions {
 
   clearHistory: () => Promise<void>;
   replayHistory: (entry: HistoryEntry) => Promise<void>;
+
+  importProject: (
+    path: string,
+  ) => Promise<{ summary: ImportSummary | null; error: string | null }>;
 
   refreshGit: () => Promise<void>;
   commitGit: (message: string) => Promise<void>;
@@ -1085,6 +1090,19 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
     } catch (error) {
       get().toast('error', t('toast.clearHistory', { error: String(error) }));
+    }
+  },
+
+  async importProject(path) {
+    const data = get().data;
+    if (!data) return { summary: null, error: 'No workspace is open' };
+    try {
+      const summary = await api.importProject(data.workspace.id, path);
+      await get().reloadWorkspace();
+      queueGitRefresh(get);
+      return { summary, error: null };
+    } catch (error) {
+      return { summary: null, error: String(error) };
     }
   },
 
