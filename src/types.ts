@@ -41,6 +41,8 @@ export interface UiConfig {
   sidebarCollapsed: boolean;
   split: number;
   tabs: Record<string, TabState>;
+  /** Expanded container ids per workspace; nodes absent here start collapsed. */
+  treeExpanded: Record<string, string[]>;
   lastCollectionId: string | null;
 }
 
