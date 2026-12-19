@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 请求/响应面板缝隙对比</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 16px 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: transparent;
+    color: var(--foreground, #171717);
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; color: var(--muted-foreground, #8a8a96); }
+
+  .wrap { display: flex; flex-wrap: wrap; gap: 34px; align-items: flex-start; }
+
+  .col { width: 500px; flex: none; }
+  .cap { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; font-size: 12px; font-weight: 600; }
+  .cap span { font-size: 10.5px; font-weight: 500; color: var(--muted-foreground, #8a8a96); }
+  .cap .tag { margin-left: auto; font-size: 9.5px; font-weight: 600; letter-spacing: .06em;
+    padding: 2px 6px; border-radius: 5px; background: var(--secondary, rgba(0,0,0,.06));
+    color: var(--muted-foreground, #777); }
+  .cap .tag.good { background: rgba(90, 200, 140, .16); color: #2f9e68; }
+
+  /* ---------------- mock window ---------------- */
+  .mock {
+    position: relative;
+    width: 500px; height: 560px;
+    display: grid; grid-template-columns: 34px 168px minmax(0, 1fr);
+    border-radius: 16px; overflow: hidden; isolation: isolate;
+    color: #f4f2ff;
+    background: linear-gradient(158deg, #4b3fa0 0%, #443894 52%, #5749b6 100%);
+    box-shadow: 0 30px 70px rgba(0,0,0,.34), 0 0 0 1px rgba(255,255,255,.14),
+      inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  .mock::before {
+    content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(320px 240px at 12% -2%, rgba(170,150,255,.62), transparent 62%),
+      radial-gradient(280px 280px at 100% 18%, rgba(96,78,220,.55), transparent 66%),
+      radial-gradient(320px 320px at 52% 104%, rgba(130,100,255,.40), transparent 66%);
+  }
+
+  .rail {
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding-top: 24px;
+    background: linear-gradient(180deg, rgba(22,22,38,.44), rgba(12,12,22,.26));
+    box-shadow: inset 1px 0 0 rgba(255,255,255,.045);
+  }
+  .rail i { width: 18px; height: 18px; border-radius: 6px; background: rgba(255,255,255,.16); }
+  .rail i:first-child { background: linear-gradient(145deg, #8b7bff, #6f5ef0); }
+
+  .side {
+    position: relative; z-index: 2;
+    background: linear-gradient(180deg, rgba(22,22,38,.44), rgba(12,12,22,.26));
+    border-right: 1px solid rgba(255,255,255,.085);
+    padding: 18px 10px 10px;
+  }
+  .side .ws { display: flex; align-items: center; gap: 7px; font-size: 10px; font-weight: 600; }
+  .side .ws b { width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(145deg, #8b7bff, #6f5ef0); }
+  .side .search { height: 17px; margin: 12px 0; border-radius: 5px; background: rgba(3,3,10,.3);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+  .side .seg { display: flex; gap: 4px; margin-bottom: 12px; }
+  .side .seg u { flex: 1; height: 16px; border-radius: 5px; background: rgba(255,255,255,.08);
+    font-size: 8px; line-height: 16px; text-align: center; text-decoration: none; color: rgba(255,255,255,.6); }
+  .side .seg u:first-child { background: rgba(139,123,255,.3); color: #fff; }
+  .side .row { display: flex; align-items: center; gap: 6px; height: 20px; font-size: 9px;
+    color: rgba(238,238,250,.66); }
+  .side .row::before { content: ''; width: 5px; height: 5px; border-radius: 2px; background: rgba(255,255,255,.3); }
+
+  /* drag line living in the gutter */
+  .resizer { position: absolute; top: 0; bottom: 0; right: -14px; width: 14px; }
+  .resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
+    transform: translateX(-50%); opacity: .9;
+    background: linear-gradient(180deg, transparent, #8b7bff 18%, #5fd8ff 82%, transparent); }
+
+  .main { position: relative; z-index: 2; display: flex; flex-direction: column;
+    padding: 0 10px 7px; min-width: 0; }
+  .tabbar { height: 34px; flex: none; display: flex; align-items: center; gap: 5px; }
+  .tab { white-space: nowrap; display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px;
+    background: rgba(255,255,255,.08); font-size: 8px; color: rgba(255,255,255,.75); }
+  .tab.on { background: rgba(255,255,255,.16); color: #fff; }
+  .tab em { font-style: normal; font-size: 6.5px; font-weight: 700; color: #7ee7a8; }
+
+  .panes { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+  .card {
+    display: flex; flex-direction: column; min-height: 0;
+    border-radius: 20px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid rgba(255,255,255,.085);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 18px 40px rgba(0,0,0,.22);
+  }
+
+  /* the gap under test */
+  .panes { --gap: 14px; }
+  .gap10 .panes { --gap: 10px; }
+  .pane-request { flex: 0 0 calc((100% - var(--gap)) * .46); display: flex; min-height: 0; }
+  .pane-response { flex: 1 1 0; display: flex; min-height: 0; }
+  .pane-request > *, .pane-response > * { flex: 1; min-width: 0; min-height: 0; }
+  .split { position: relative; flex: 0 0 var(--gap); }
+  .split::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+    transform: translateY(-50%); opacity: .9;
+    background: linear-gradient(90deg, transparent, #8b7bff 18%, #5fd8ff 82%, transparent); }
+
+  /* request card contents */
+  .req-head { height: 26px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; font-size: 8.5px; color: rgba(238,238,250,.8);
+    border-bottom: 1px solid rgba(255,255,255,.06); }
+  .req-head span:last-child { color: rgba(238,238,250,.42); }
+  .url-row { display: flex; align-items: center; gap: 5px; padding: 8px 10px; }
+  .method { height: 20px; padding: 0 7px; border-radius: 6px; background: rgba(126,231,168,.12);
+    color: #7ee7a8; font-size: 7.5px; font-weight: 700; line-height: 20px; }
+  .url { flex: 1; height: 20px; border-radius: 6px; background: rgba(3,3,10,.3);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07);
+    font: 7.5px/20px ui-monospace, Menlo, monospace; color: rgba(238,238,250,.7); padding: 0 7px;
+    white-space: nowrap; overflow: hidden; }
+  .send { height: 20px; padding: 0 9px; border-radius: 6px; font-size: 8px; line-height: 20px;
+    background: linear-gradient(135deg, #8b7bff, #6f5ef0); color: #fff; }
+  .body { flex: 1; margin: 0 10px 9px; border-radius: 7px; background: rgba(3,3,10,.3);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); padding: 7px 8px;
+    font: 7.5px/14px ui-monospace, Menlo, monospace; color: rgba(238,238,250,.55); overflow: hidden; }
+
+  /* response card contents */
+  .resp { align-items: center; justify-content: center; gap: 7px; }
+  .resp .ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: rgba(139,123,255,.14); color: #8b7bff; font-size: 13px; }
+  .resp b { font-size: 9px; font-weight: 600; color: rgba(238,238,250,.86); }
+  .resp small { font-size: 7.5px; color: rgba(238,238,250,.42); }
+  .resp u { text-decoration: none; margin-top: 3px; font-size: 7px; padding: 3px 7px; border-radius: 5px;
+    background: rgba(255,255,255,.07); color: rgba(238,238,250,.6); }
+
+  .statusbar { height: 16px; flex: none; margin-top: 4px; font-size: 7px;
+    color: rgba(238,238,250,.36); display: flex; align-items: center; }
+
+  /* ---------------- zoom strip ---------------- */
+  .zoom { margin-top: 12px; border-radius: 10px; overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .zoom .band { height: 16px;
+    background: linear-gradient(180deg, rgba(25,25,43,.85), rgba(11,11,21,.9)); }
+  .zoom .gap { position: relative; }
+  .gap14 .zoom .gap { height: 56px; }
+  .gap10 .zoom .gap { height: 40px; }
+  .zoom .gap::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px;
+    transform: translateY(-50%);
+    background: linear-gradient(90deg, transparent, #8b7bff 18%, #5fd8ff 82%, transparent); }
+  .zoom .gap .amt { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    font: 600 11px/1 -apple-system, system-ui, sans-serif; color: #3a3a46;
+    padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.92);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.1); }
+  .zoom .gap .dim { position: absolute; right: 4px; top: 0; bottom: 0; width: 1px;
+    background: rgba(0,0,0,.18); }
+  .zoom .note { text-align: center; font-size: 9.5px; color: var(--muted-foreground, #8a8a96);
+    margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>请求 / 响应面板缝隙</h1>
+    <p>3× 放大下方，渐变线为拖动时的状态</p>
+  </div>
+
+  <div class="wrap">
+    <div class="col gap14">
+      <div class="cap">当前 <span>14px</span><i class="tag">现状</i></div>
+      <div class="mock">
+        <div class="rail"><i></i><i></i><i></i></div>
+        <div class="side">
+          <div class="resizer"></div>
+          <div class="ws"><b></b>Playground</div>
+          <div class="search"></div>
+          <div class="seg"><u>集合</u><u>历史</u></div>
+          <div class="row">Acme Pay API</div>
+          <div class="row">Internal tooling</div>
+        </div>
+        <div class="main">
+          <div class="tabbar">
+            <div class="tab on"><em>POST</em> Create customer</div>
+            <div class="tab"><em>GET</em> List payments</div>
+            <div class="tab">＋</div>
+          </div>
+          <div class="panes">
+            <div class="pane-request">
+              <section class="card">
+                <div class="req-head"><span>Create customer</span><span>已保存</span></div>
+                <div class="url-row">
+                  <div class="method">POST</div>
+                  <div class="url">http://127.0.0.1:8787/v1/customers</div>
+                  <div class="send">发送</div>
+                </div>
+                <div class="body">1  {<br>2    "email": "ada@example.com",<br>3    "name": "Ada Lovelace",<br>4    "plan": "pro"</div>
+              </section>
+            </div>
+            <div class="split"></div>
+            <div class="pane-response">
+              <section class="card resp">
+                <div class="ico">▤</div>
+                <b>发送请求以查看响应</b>
+                <small>响应状态、正文、请求头和耗时将显示在这里</small>
+                <u>POST {{baseUrl}}/v1/customers</u>
+              </section>
+            </div>
+          </div>
+          <div class="statusbar">本地 ~/.yame · 已保存</div>
+        </div>
+      </div>
+      <div class="zoom">
+        <div class="band"></div>
+        <div class="gap"><span class="dim"></span><span class="amt">14px</span></div>
+        <div class="band"></div>
+      </div>
+      <div class="note">线居中在缝隙里，卡片圆角之间留白更明显</div>
+    </div>
+
+    <div class="col gap10">
+      <div class="cap">收窄 <span>10px</span><i class="tag good">建议</i></div>
+      <div class="mock">
+        <div class="rail"><i></i><i></i><i></i></div>
+        <div class="side">
+          <div class="resizer"></div>
+          <div class="ws"><b></b>Playground</div>
+          <div class="search"></div>
+          <div class="seg"><u>集合</u><u>历史</u></div>
+          <div class="row">Acme Pay API</div>
+          <div class="row">Internal tooling</div>
+        </div>
+        <div class="main">
+          <div class="tabbar">
+            <div class="tab on"><em>POST</em> Create customer</div>
+            <div class="tab"><em>GET</em> List payments</div>
+            <div class="tab">＋</div>
+          </div>
+          <div class="panes">
+            <div class="pane-request">
+              <section class="card">
+                <div class="req-head"><span>Create customer</span><span>已保存</span></div>
+                <div class="url-row">
+                  <div class="method">POST</div>
+                  <div class="url">http://127.0.0.1:8787/v1/customers</div>
+                  <div class="send">发送</div>
+                </div>
+                <div class="body">1  {<br>2    "email": "ada@example.com",<br>3    "name": "Ada Lovelace",<br>4    "plan": "pro"</div>
+              </section>
+            </div>
+            <div class="split"></div>
+            <div class="pane-response">
+              <section class="card resp">
+                <div class="ico">▤</div>
+                <b>发送请求以查看响应</b>
+                <small>响应状态、正文、请求头和耗时将显示在这里</small>
+                <u>POST {{baseUrl}}/v1/customers</u>
+              </section>
+            </div>
+          </div>
+          <div class="statusbar">本地 ~/.yame · 已保存</div>
+        </div>
+      </div>
+      <div class="zoom">
+        <div class="band"></div>
+        <div class="gap"><span class="dim"></span><span class="amt">10px</span></div>
+        <div class="band"></div>
+      </div>
+      <div class="note">请求/响应卡片贴得更近，拖动热区同步收窄</div>
+    </div>
+  </div>
+</body>
+</html>
