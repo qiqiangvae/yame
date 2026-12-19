@@ -82,7 +82,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ## Verification
 
 - `npm run build` — TypeScript + Vite production build.
-- `cd src-tauri && cargo test --lib` — 61 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
+- `cd src-tauri && cargo test --lib` — 62 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
 - `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
 - `cargo check` — clean, no warnings.

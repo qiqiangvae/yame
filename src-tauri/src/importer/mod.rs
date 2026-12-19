@@ -133,25 +133,29 @@ fn write_project(
     let nodes = batch_nodes(&project.children);
     storage::import_batch(state, workspace_id, &project.name, &nodes)?;
 
+    let current = storage::load_workspace(state, workspace_id)?;
     let mut imported_env_ids = Vec::new();
     for environment in &project.environments {
+        let imported_variables = environment_variables(environment);
+        let existing = current
+            .environments
+            .iter()
+            .find(|item| item.name.trim() == environment.name.trim());
+        let (id, variables) = match existing {
+            Some(existing) => (
+                Some(existing.id.clone()),
+                merge_variables(existing, imported_variables),
+            ),
+            None => (None, imported_variables),
+        };
         let saved = storage::save_environment(
             state,
             SaveEnvironmentInput {
                 workspace_id: workspace_id.to_string(),
                 env: EnvironmentInput {
-                    id: None,
+                    id,
                     name: environment.name.clone(),
-                    variables: environment
-                        .variables
-                        .iter()
-                        .map(|(key, value)| EnvironmentVariable {
-                            key: key.clone(),
-                            value: value.clone(),
-                            enabled: true,
-                            secret: false,
-                        })
-                        .collect(),
+                    variables,
                     make_active: false,
                 },
             },
@@ -159,15 +163,53 @@ fn write_project(
         imported_env_ids.push(saved.id);
     }
 
-    let active = storage::load_workspace(state, workspace_id)?
-        .workspace
-        .active_environment_id;
-    if active.is_none() {
+    if current.workspace.active_environment_id.is_none() {
         if let Some(env_id) = imported_env_ids.first() {
             storage::set_active_environment(state, workspace_id, Some(env_id.clone()))?;
         }
     }
     Ok(())
+}
+
+fn environment_variables(environment: &ImportedEnvironment) -> Vec<EnvironmentVariable> {
+    let mut variables: Vec<EnvironmentVariable> = Vec::new();
+    for (key, value) in &environment.variables {
+        if variables.iter().any(|variable| variable.key == *key) {
+            continue;
+        }
+        variables.push(EnvironmentVariable {
+            key: key.clone(),
+            value: value.clone(),
+            enabled: true,
+            secret: false,
+        });
+    }
+    variables
+}
+
+/// Re-importing refreshes ordinary values but never overwrites secrets the
+/// user already filled in; variables missing from the import are kept.
+fn merge_variables(
+    existing: &Environment,
+    imported: Vec<EnvironmentVariable>,
+) -> Vec<EnvironmentVariable> {
+    let mut merged = existing.variables.clone();
+    let mut remaining = imported;
+    for variable in &mut merged {
+        let Some(index) = remaining
+            .iter()
+            .position(|candidate| candidate.key == variable.key)
+        else {
+            continue;
+        };
+        let imported = remaining.remove(index);
+        if variable.secret && !variable.value.trim().is_empty() {
+            continue;
+        }
+        *variable = imported;
+    }
+    merged.extend(remaining);
+    merged
 }
 
 fn batch_nodes(nodes: &[ImportedNode]) -> Vec<storage::ImportBatchNode> {
@@ -409,6 +451,115 @@ mod tests {
             node,
             TreeNode::Collection(collection) if collection.name == "Pet API"
         )));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reimport_updates_matching_environments() {
+        let root = std::env::temp_dir().join(format!(
+            "yame-import-env-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState {
+            root: root.clone(),
+            config: std::sync::Mutex::new(AppConfig::default()),
+            cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
+            fs_lock: std::sync::Mutex::new(()),
+            git: crate::state::GitRuntime::default(),
+        };
+        storage::init(&state).unwrap();
+        let workspace = storage::create_workspace(&state, "Env import").unwrap();
+        let file = root.join("apifox.json");
+
+        let write_document = |base_url: &str, token: &str, added: bool| {
+            let mut variables = vec![
+                json!({ "name": "baseUrl", "value": base_url }),
+                json!({ "name": "token", "value": token }),
+            ];
+            if added {
+                variables.push(json!({ "name": "added", "value": "new" }));
+            }
+            std::fs::write(
+                &file,
+                json!({
+                    "$schema": { "app": "apifox" },
+                    "info": { "name": "Kun" },
+                    "projectSetting": { "servers": [] },
+                    "apiCollection": [],
+                    "environments": [{ "name": "Dev", "variables": variables }]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+
+        write_document("https://one", "placeholder", false);
+        import(&state, &workspace.id, file.to_str().unwrap()).unwrap();
+
+        let data = storage::load_workspace(&state, &workspace.id).unwrap();
+        let dev = data
+            .environments
+            .iter()
+            .find(|environment| environment.name == "Dev")
+            .unwrap()
+            .clone();
+        storage::save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: workspace.id.clone(),
+                env: EnvironmentInput {
+                    id: Some(dev.id),
+                    name: "Dev".into(),
+                    variables: vec![
+                        EnvironmentVariable {
+                            key: "baseUrl".into(),
+                            value: "manual".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                        EnvironmentVariable {
+                            key: "token".into(),
+                            value: "real-secret".into(),
+                            enabled: true,
+                            secret: true,
+                        },
+                        EnvironmentVariable {
+                            key: "extra".into(),
+                            value: "keep".into(),
+                            enabled: true,
+                            secret: false,
+                        },
+                    ],
+                    make_active: false,
+                },
+            },
+        )
+        .unwrap();
+
+        write_document("https://two", "placeholder-2", true);
+        import(&state, &workspace.id, file.to_str().unwrap()).unwrap();
+
+        let data = storage::load_workspace(&state, &workspace.id).unwrap();
+        assert_eq!(
+            data.environments
+                .iter()
+                .filter(|environment| environment.name == "Dev")
+                .count(),
+            1
+        );
+        let dev = data
+            .environments
+            .iter()
+            .find(|environment| environment.name == "Dev")
+            .unwrap();
+        let variable = |key: &str| dev.variables.iter().find(|item| item.key == key).unwrap();
+        assert_eq!(variable("baseUrl").value, "https://two");
+        assert_eq!(variable("token").value, "real-secret");
+        assert!(variable("token").secret);
+        assert_eq!(variable("extra").value, "keep");
+        assert_eq!(variable("added").value, "new");
         let _ = std::fs::remove_dir_all(&root);
     }
 
