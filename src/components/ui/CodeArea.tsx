@@ -88,6 +88,20 @@ function rangeAcross(pre: Node, start: number, end: number): Range | null {
   return null;
 }
 
+function textareaRange(textarea: HTMLTextAreaElement | null, pre: Node): Range | null {
+  if (!textarea || document.activeElement !== textarea) return null;
+  const { selectionStart: start, selectionEnd: end } = textarea;
+  if (start === end) return null;
+  return rangeAcross(pre, start, end);
+}
+
+function documentRange(pre: Node): Range | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  return pre.contains(range.commonAncestorContainer) ? range : null;
+}
+
 function cursorOf(value: string, position: number) {
   const before = value.slice(0, position);
   const line = before.split('\n').length;
@@ -142,11 +156,9 @@ export function CodeArea({
     const overlay = overlayRef.current;
     if (!overlay) return;
     overlay.replaceChildren();
-    if (!textarea || !pre) return;
+    if (!pre) return;
     overlay.style.transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
-    const { selectionStart: start, selectionEnd: end } = textarea;
-    if (start === end || document.activeElement !== textarea) return;
-    const range = rangeAcross(pre, start, end);
+    const range = readOnly ? documentRange(pre) : textareaRange(textarea, pre);
     if (!range) return;
     const box = pre.getBoundingClientRect();
     const originX = box.left - pre.scrollLeft;
@@ -168,6 +180,12 @@ export function CodeArea({
   useEffect(() => {
     syncScroll();
   }, [value, wrap]);
+
+  useEffect(() => {
+    if (!readOnly) return;
+    document.addEventListener('selectionchange', syncSelection);
+    return () => document.removeEventListener('selectionchange', syncSelection);
+  }, [readOnly]);
 
   useEffect(() => {
     const clear = () => overlayRef.current?.replaceChildren();
@@ -216,7 +234,7 @@ export function CodeArea({
 
   return (
     <div
-      className={`code-area ${wrap ? 'wrap' : ''} ${showGutter ? '' : 'no-gutter'} ${readOnly ? 'readonly' : ''} ${readOnly ? '' : 'custom-selection'} ${className}`}
+      className={`code-area ${wrap ? 'wrap' : ''} ${showGutter ? '' : 'no-gutter'} ${readOnly ? 'readonly' : ''} custom-selection ${className}`}
       style={style}
     >
       {showGutter ? (
@@ -229,7 +247,7 @@ export function CodeArea({
         </div>
       ) : null}
       <div className="code-scroll">
-        {!readOnly ? <div className="code-selection" ref={overlayRef} aria-hidden="true" /> : null}
+        <div className="code-selection" ref={overlayRef} aria-hidden="true" />
         <pre
           ref={preRef}
           className={`code-pre ${readOnly ? 'is-readonly' : ''}`}
