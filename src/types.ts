@@ -7,6 +7,8 @@ export type Accent = 'aurora' | 'mint' | 'sunset' | 'rose' | 'ocean';
 export type BackgroundMode = 'ambient' | 'transparent' | 'image';
 /** `system` follows the OS language; the rest force a specific catalog. */
 export type LanguagePreference = 'system' | 'en' | 'zh';
+/** App icon glaze baked into the bundle. */
+export type AppIcon = 'ivory' | 'celadon';
 
 export interface ThemeConfig {
   mode: ThemeMode;
@@ -48,6 +50,7 @@ export interface AppConfig {
   version: number;
   activeWorkspaceId: string | null;
   language: LanguagePreference;
+  appIcon: AppIcon;
   theme: ThemeConfig;
   request: RequestDefaults;
   git: { autoCommit: boolean };

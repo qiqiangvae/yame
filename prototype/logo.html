@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Logo 方向探索</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.72);
+    --text-3: rgba(238,238,250,.46);
+    --line: rgba(255,255,255,.09);
+    --line-strong: rgba(255,255,255,.15);
+    --violet: #8b7bff;
+    --cyan: #5fd8ff;
+    --pink: #ff6bcb;
+    --card: rgba(18,18,30,.7);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--font-ui); color:var(--text); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1100px 760px at 12% -6%, rgba(110,84,255,.20), transparent 62%),
+      radial-gradient(1000px 700px at 92% 4%, rgba(40,190,255,.10), transparent 60%),
+      radial-gradient(900px 800px at 62% 108%, rgba(255,90,190,.09), transparent 62%),
+      linear-gradient(160deg,#07070d,#08080f 52%,#06060b);
+    min-height:100vh;
+  }
+  .page{max-width:1320px;margin:0 auto;padding:56px 48px 96px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3)}
+  h1{margin:10px 0 0;font-size:34px;line-height:1.14;letter-spacing:-.02em;font-weight:650}
+  h1 em{font-style:normal;color:transparent;background:linear-gradient(100deg,#d9d2ff,#8b7bff 46%,#5fd8ff);-webkit-background-clip:text;background-clip:text}
+  .lede{max-width:520px;margin:0;font-size:13.5px;line-height:1.7;color:var(--text-2)}
+  .lede b{color:var(--text);font-weight:600}
+
+  .compare{margin:-1px 0 0;padding:26px 0 0;display:flex;align-items:center;gap:34px}
+  .compare-label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);font-family:var(--font-mono);writing-mode:initial}
+  .compare-row{display:flex;align-items:center;gap:22px}
+  .compare-row .cell{display:flex;flex-direction:column;align-items:center;gap:9px}
+  .compare-row .cell span{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:.06em}
+  .compare-row svg{width:64px;height:64px;filter:drop-shadow(0 10px 22px rgba(0,0,0,.5))}
+
+  .grid{margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+  .card{
+    position:relative;border-radius:24px;overflow:hidden;
+    background:linear-gradient(170deg,rgba(24,24,40,.72),rgba(11,11,20,.82));
+    border:1px solid var(--line);
+    box-shadow:0 30px 80px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .stage{
+    position:relative;height:312px;display:grid;place-items:center;overflow:hidden;
+    background:
+      radial-gradient(420px 320px at 28% 16%, rgba(110,84,255,.20), transparent 66%),
+      radial-gradient(380px 300px at 78% 82%, rgba(40,190,255,.12), transparent 66%),
+      linear-gradient(160deg,#0c0c16,#08080f 58%,#0a0a13);
+  }
+  .stage.light{
+    background:
+      radial-gradient(420px 320px at 26% 14%, rgba(139,123,255,.16), transparent 66%),
+      radial-gradient(380px 300px at 80% 86%, rgba(95,216,255,.14), transparent 66%),
+      linear-gradient(160deg,#f6f5fb,#ecebf4 58%,#e5e4ee);
+  }
+  .stage::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.9'/%3E%3C/svg%3E");
+    opacity:.03;mix-blend-mode:overlay;
+  }
+  .stage .hero{width:236px;height:236px;filter:drop-shadow(0 28px 46px rgba(0,0,0,.55))}
+  .stage.light .hero{filter:drop-shadow(0 26px 40px rgba(40,40,70,.26))}
+  .tag{
+    position:absolute;top:16px;left:18px;z-index:2;font-family:var(--font-mono);font-size:10.5px;
+    letter-spacing:.1em;color:var(--text-3);
+  }
+  .stage.light .tag{color:rgba(30,30,60,.42)}
+
+  .body{padding:22px 24px 24px}
+  .title-row{display:flex;align-items:baseline;gap:12px}
+  .title-row h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.01em}
+  .title-row .en{font-family:var(--font-mono);font-size:11px;color:var(--text-3);letter-spacing:.08em;text-transform:uppercase}
+  .desc{margin:9px 0 0;font-size:12.5px;line-height:1.72;color:var(--text-2);min-height:64px}
+  .desc b{color:var(--text);font-weight:560}
+
+  .scales{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:10px}
+  .scale-row{display:flex;align-items:center;gap:18px}
+  .scale-row .label{width:74px;flex:none;font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-family:var(--font-mono);text-transform:uppercase}
+  .scale-row .icons{display:flex;align-items:flex-end;gap:20px}
+  .scale-row .icons svg{display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .scale-row.light .icons{background:rgba(245,244,250,.96);padding:6px 12px;border-radius:10px;filter:none}
+  .scale-row.light .icons svg{filter:drop-shadow(0 2px 4px rgba(30,30,50,.16))}
+  .scale-row.mono .icons svg{filter:grayscale(1) contrast(1.12) drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .swatches{margin-top:15px;display:flex;align-items:center;gap:8px}
+  .swatches i{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .swatches span{margin-left:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);letter-spacing:.04em}
+
+  footer{margin-top:42px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 26px;border-radius:18px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03)}
+  footer p{margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6}
+  footer code{font-family:var(--font-mono);font-size:11px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text)}
+
+  @media (max-width:1040px){ .grid{grid-template-columns:1fr} .page{padding:40px 28px 72px} header{flex-direction:column;align-items:flex-start} }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+  <!-- ============ A. Frosted Y ============ -->
+  <clipPath id="ca"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <radialGradient id="a-v" cx="28%" cy="14%" r="74%">
+    <stop offset="0" stop-color="#5c3df2" stop-opacity=".82"/>
+    <stop offset="1" stop-color="#5c3df2" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="a-c" cx="82%" cy="26%" r="66%">
+    <stop offset="0" stop-color="#10b6e6" stop-opacity=".48"/>
+    <stop offset="1" stop-color="#10b6e6" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="a-m" cx="64%" cy="100%" r="64%">
+    <stop offset="0" stop-color="#e045b4" stop-opacity=".26"/>
+    <stop offset="1" stop-color="#e045b4" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="a-plate" x1="0" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".075"/>
+    <stop offset=".5" stop-color="#ffffff" stop-opacity=".022"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity=".045"/>
+  </linearGradient>
+  <linearGradient id="a-rim" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".42"/>
+    <stop offset=".55" stop-color="#ffffff" stop-opacity=".06"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity=".24"/>
+  </linearGradient>
+  <linearGradient id="a-ink" x1=".16" y1=".08" x2=".82" y2=".96">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".38" stop-color="#fbf9ff"/>
+    <stop offset=".7" stop-color="#e8f9ff"/>
+    <stop offset="1" stop-color="#c3edff"/>
+  </linearGradient>
+  <linearGradient id="a-halo" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#8b6bff"/>
+    <stop offset=".52" stop-color="#5fd8ff"/>
+    <stop offset="1" stop-color="#ff6bcb"/>
+  </linearGradient>
+  <filter id="a-b64" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="64"/></filter>
+  <filter id="a-b34" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="a-b6" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="6"/></filter>
+
+  <!-- ============ B. Porcelain Cut ============ -->
+  <clipPath id="cb"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <linearGradient id="b-tile" x1="0" y1="0" x2=".42" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".52" stop-color="#f5f3fc"/>
+    <stop offset="1" stop-color="#e1e1ee"/>
+  </linearGradient>
+  <radialGradient id="b-sheen" cx="30%" cy="8%" r="80%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="b-y" x1=".22" y1=".06" x2=".82" y2=".96">
+    <stop offset="0" stop-color="#2a1d5e"/>
+    <stop offset=".4" stop-color="#1a2a68"/>
+    <stop offset=".72" stop-color="#0d4e60"/>
+    <stop offset="1" stop-color="#0a3546"/>
+  </linearGradient>
+  <linearGradient id="b-edge" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#8b7bff" stop-opacity=".55"/>
+    <stop offset=".5" stop-color="#5fd8ff" stop-opacity=".28"/>
+    <stop offset="1" stop-color="#7fe6ff" stop-opacity=".5"/>
+  </linearGradient>
+  <filter id="b-b30" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="30"/></filter>
+  <filter id="b-b14" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="14"/></filter>
+
+  <!-- ============ C. Signal Merge ============ -->
+  <clipPath id="cc"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <radialGradient id="c-v" cx="24%" cy="18%" r="70%">
+    <stop offset="0" stop-color="#6c4bff" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#6c4bff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="c-c" cx="82%" cy="30%" r="62%">
+    <stop offset="0" stop-color="#21c4f0" stop-opacity=".34"/>
+    <stop offset="1" stop-color="#21c4f0" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="c-vs" x1=".1" y1="0" x2=".9" y2="1">
+    <stop offset="0" stop-color="#c7b6ff"/>
+    <stop offset=".55" stop-color="#8b7bff"/>
+    <stop offset="1" stop-color="#6c50f0"/>
+  </linearGradient>
+  <linearGradient id="c-cs" x1=".9" y1="0" x2=".1" y2="1">
+    <stop offset="0" stop-color="#b9f4ff"/>
+    <stop offset=".55" stop-color="#5fd8ff"/>
+    <stop offset="1" stop-color="#2aa8e8"/>
+  </linearGradient>
+  <linearGradient id="c-ss" gradientUnits="userSpaceOnUse" x1="512" y1="500" x2="512" y2="740">
+    <stop offset="0" stop-color="#f4f1ff"/>
+    <stop offset=".62" stop-color="#cdc4ff"/>
+    <stop offset="1" stop-color="#98c8ef"/>
+  </linearGradient>
+  <radialGradient id="c-pearl" cx="38%" cy="34%" r="70%">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".6" stop-color="#e9e4ff"/>
+    <stop offset="1" stop-color="#a99aff"/>
+  </radialGradient>
+  <filter id="c-b34" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="c-b12" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="12"/></filter>
+
+  <!-- ============ D. Prism Beam ============ -->
+  <clipPath id="cd"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <radialGradient id="d-bg" cx="50%" cy="46%" r="62%">
+    <stop offset="0" stop-color="#171a3a" stop-opacity=".9"/>
+    <stop offset="1" stop-color="#07070d" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="d-stem" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" x1="512" y1="756" x2="512" y2="520">
+    <stop offset="0" stop-color="#8f86ff"/>
+    <stop offset=".45" stop-color="#e8e4ff"/>
+    <stop offset="1" stop-color="#ffffff"/>
+  </linearGradient>
+  <linearGradient id="d-left" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" x1="512" y1="500" x2="352" y2="292">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".3" stop-color="#b9a8ff"/>
+    <stop offset="1" stop-color="#7c5cff"/>
+  </linearGradient>
+  <linearGradient id="d-right" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" x1="512" y1="500" x2="672" y2="292">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".3" stop-color="#a8f0ff"/>
+    <stop offset="1" stop-color="#31c9f5"/>
+  </linearGradient>
+  <radialGradient id="d-orb" cx="38%" cy="30%" r="72%">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".32" stop-color="#eaf8ff"/>
+    <stop offset=".66" stop-color="#b9d9ff" stop-opacity=".72"/>
+    <stop offset=".88" stop-color="#8b7bff" stop-opacity=".8"/>
+    <stop offset="1" stop-color="#5fd8ff" stop-opacity=".9"/>
+  </radialGradient>
+  <filter id="d-b44" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="44"/></filter>
+  <filter id="d-b16" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="d-b4" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+
+<!-- A -->
+<symbol id="mark-a" viewBox="0 0 1024 1024">
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#07060e"/>
+  <g clip-path="url(#ca)">
+    <ellipse cx="330" cy="214" rx="430" ry="392" fill="url(#a-v)" filter="url(#a-b64)"/>
+    <ellipse cx="806" cy="330" rx="370" ry="350" fill="url(#a-c)" filter="url(#a-b64)"/>
+    <ellipse cx="648" cy="922" rx="410" ry="310" fill="url(#a-m)" filter="url(#a-b64)"/>
+    <rect x="196" y="196" width="632" height="632" rx="176" fill="url(#a-plate)" stroke="url(#a-rim)" stroke-width="2.5"/>
+    <path d="M240 244 C 372 204 652 204 784 246" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          stroke="url(#a-halo)" stroke-width="104" opacity=".5" filter="url(#a-b34)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          stroke="url(#a-ink)" stroke-width="88"/>
+    <path d="M372 334 C404 406 452 458 504 504" stroke="#ffffff" stroke-opacity=".9" stroke-width="11" filter="url(#a-b6)"/>
+    <path d="M512 568 L512 686" stroke="#ffffff" stroke-opacity=".7" stroke-width="8" filter="url(#a-b6)"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="url(#a-rim)" stroke-width="3"/>
+</symbol>
+
+<!-- B -->
+<symbol id="mark-b" viewBox="0 0 1024 1024">
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="url(#b-tile)"/>
+  <g clip-path="url(#cb)">
+    <ellipse cx="360" cy="140" rx="560" ry="300" fill="url(#b-sheen)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#7c66ff" stroke-opacity=".28" stroke-width="104" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,18)" filter="url(#b-b30)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#b-y)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#b-edge)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round" opacity=".16"/>
+    <path d="M376 344 C408 412 454 462 506 506" fill="none" stroke="#9a8cff" stroke-opacity=".5" stroke-width="7" stroke-linecap="round" filter="url(#b-b14)"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".72" stroke-width="3"/>
+  <rect x="59" y="59" width="906" height="906" rx="229" fill="none" stroke="#1a1a33" stroke-opacity=".10" stroke-width="2"/>
+</symbol>
+
+<!-- C -->
+<symbol id="mark-c" viewBox="0 0 1024 1024">
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#080a13"/>
+  <g clip-path="url(#cc)">
+    <ellipse cx="300" cy="220" rx="440" ry="400" fill="url(#c-v)" filter="url(#c-b34)"/>
+    <ellipse cx="780" cy="360" rx="390" ry="380" fill="url(#c-c)" filter="url(#c-b34)"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <path d="M326 292 C372 392 446 470 512 528" stroke="#7c5cff" stroke-width="108" opacity=".38" filter="url(#c-b34)"/>
+    <path d="M698 292 C652 392 578 470 512 528" stroke="#3fd4ff" stroke-width="108" opacity=".30" filter="url(#c-b34)"/>
+    <path d="M512 522 L512 724" stroke="#cdc4ff" stroke-width="108" opacity=".22" filter="url(#c-b34)"/>
+    <path d="M326 292 C372 392 446 470 512 528" stroke="url(#c-vs)" stroke-width="92"/>
+    <path d="M698 292 C652 392 578 470 512 528" stroke="url(#c-cs)" stroke-width="92"/>
+    <path d="M512 522 L512 724" stroke="url(#c-ss)" stroke-width="92"/>
+  </g>
+  <circle cx="512" cy="526" r="34" fill="url(#c-pearl)"/>
+  <circle cx="512" cy="526" r="34" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="3"/>
+  <circle cx="500" cy="514" r="9" fill="#ffffff" opacity=".9" filter="url(#c-b12)"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".10" stroke-width="3"/>
+</symbol>
+
+<!-- D -->
+<symbol id="mark-d" viewBox="0 0 1024 1024">
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#06060b"/>
+  <g clip-path="url(#cd)">
+    <rect x="56" y="56" width="912" height="912" fill="url(#d-bg)"/>
+    <ellipse cx="512" cy="500" rx="300" ry="300" fill="#4a58ff" opacity=".12" filter="url(#d-b44)"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <path d="M512 744 L512 526" stroke="#a99aff" stroke-width="96" opacity=".35" filter="url(#d-b16)"/>
+    <path d="M512 526 L352 306" stroke="#7c5cff" stroke-width="96" opacity=".36" filter="url(#d-b16)"/>
+    <path d="M512 526 L672 306" stroke="#31c9f5" stroke-width="96" opacity=".34" filter="url(#d-b16)"/>
+
+    <path d="M512 744 L512 526" stroke="url(#d-stem)" stroke-width="80"/>
+    <path d="M512 526 L352 306" stroke="url(#d-left)" stroke-width="80"/>
+    <path d="M512 526 L672 306" stroke="url(#d-right)" stroke-width="80"/>
+
+    <path d="M508 520 L348 300" stroke="#ff6bcb" stroke-width="6" opacity=".55" transform="translate(9,6)" filter="url(#d-b4)"/>
+    <path d="M516 520 L676 300" stroke="#7ee7a8" stroke-width="6" opacity=".45" transform="translate(-9,6)" filter="url(#d-b4)"/>
+  </g>
+  <circle cx="512" cy="522" r="66" fill="#08080f"/>
+  <circle cx="512" cy="522" r="64" fill="url(#d-orb)"/>
+  <circle cx="512" cy="522" r="64" fill="none" stroke="#ffffff" stroke-opacity=".8" stroke-width="3"/>
+  <ellipse cx="490" cy="496" rx="22" ry="14" fill="#ffffff" opacity=".92" filter="url(#d-b4)"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".10" stroke-width="3"/>
+</symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <div>
+      <div class="kicker">Yame · Icon Exploration 01</div>
+      <h1>Logo 方向 <em>重新设计</em></h1>
+    </div>
+    <p class="lede">
+      四条方向，都保留 <b>Y</b> 字母与玻璃质感，但换了造型语言与用色逻辑。<br>
+      每张卡片都给出 <b>236px 主图、128/64/32/16 缩放、浅色底与单色剪影</b>，用来看真实 Dock 下的可读性。
+    </p>
+  </header>
+
+  <div class="compare">
+    <span class="compare-label">64px 对比</span>
+    <div class="compare-row">
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#mark-a"/></svg><span>01</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#mark-b"/></svg><span>02</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#mark-c"/></svg><span>03</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#mark-d"/></svg><span>04</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- A -->
+    <article class="card">
+      <div class="stage">
+        <span class="tag">01 / DARK</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>霜白 Y</h2><span class="en">Frosted Y</span></div>
+        <p class="desc">保留现有身份，把发光字母换成<b>整块磨砂玻璃</b>：白色高光在 Y 上流动，极光退到背后做环境光。最稳，Dock 里一眼还是 Yame。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-a"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#07060e"></i><i style="background:#5c3df2"></i><i style="background:#10b6e6"></i><i style="background:#e045b4"></i><i style="background:#ffffff"></i>
+          <span>#07060E · #5C3DF2 · #10B6E6</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- B -->
+    <article class="card">
+      <div class="stage light">
+        <span class="tag">02 / LIGHT</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>白瓷刻 Y</h2><span class="en">Porcelain Cut</span></div>
+        <p class="desc">反其道而行：<b>浅色瓷面 + 镂刻的深色 Y</b>。小尺寸剪影最干净，深色 Dock 里最跳；Y 内是紫青渐层，近看才有颜色。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-b"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#ffffff"></i><i style="background:#f0eef8"></i><i style="background:#1a2a68"></i><i style="background:#0d4e60"></i><i style="background:#5fd8ff"></i>
+          <span>#FFFFFF · #F0EEF8 · #1A2A68 · #0D4E60</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- C -->
+    <article class="card">
+      <div class="stage">
+        <span class="tag">03 / DARK</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>信号汇流</h2><span class="en">Signal Merge</span></div>
+        <p class="desc">两条彩色笔触从左上、右上进入，汇成一个<b>奶白节点</b>再落到本地。紫=请求，青=响应，节点=落在 <code>~/.yame</code> 的那一次保存。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-c"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#080a13"></i><i style="background:#8b7bff"></i><i style="background:#5fd8ff"></i><i style="background:#f4f1ff"></i>
+          <span>#080A13 · #8B7BFF · #5FD8FF · #F4F1FF</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- D -->
+    <article class="card">
+      <div class="stage">
+        <span class="tag">04 / DARK</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>棱镜光束</h2><span class="en">Prism Beam</span></div>
+        <p class="desc">白光从底部升起，在<b>玻璃核心</b>处分光成紫、青两束。最有戏剧性，也最“liquid glass”；代价是细节多，16px 下会收成一颗亮点。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#mark-d"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#06060b"></i><i style="background:#7c5cff"></i><i style="background:#31c9f5"></i><i style="background:#ff6bcb"></i><i style="background:#ffffff"></i>
+          <span>#06060B · #7C5CFF · #31C9F5 · #FF6BCB</span>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <p>选定一个方向后，我会继续细化主图与浅色/深色两套，并导出 <code>icon.svg</code>、<code>icon.icns</code>、<code>16–1024 png</code> 替换现有资产。</p>
+    <p style="color:var(--text-3);white-space:nowrap">Prototype · 2026-12-19</p>
+  </footer>
+</div>
+</body>
+</html>

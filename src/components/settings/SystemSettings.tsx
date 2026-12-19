@@ -552,6 +552,31 @@ function AppearanceSection() {
           </div>
         </section>
       ) : null}
+
+      <section className="settings-section">
+        <h2>{t('settings.appIcon.heading')}</h2>
+        <div className="settings-icon-cards">
+          {(['ivory', 'celadon'] as const).map((id) => {
+            const selected = config.appIcon === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`settings-icon-card ${selected ? 'sel' : ''}`}
+                aria-pressed={selected}
+                onClick={() => patchConfig({ appIcon: id })}
+              >
+                <img src={`/app-icon-${id}.svg`} alt="" draggable={false} />
+                <span className="settings-icon-caption">
+                  {selected ? <Check size={11} /> : null}
+                  {t(`settings.appIcon.${id}`)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="settings-hint">{t('settings.appIcon.hint')}</p>
+      </section>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AppConfig,
+  AppIcon,
   Bootstrap,
   CreateNodeInput,
   Environment,
@@ -33,6 +34,7 @@ import type {
 export const api = {
   bootstrap: () => invoke<Bootstrap>('bootstrap'),
   patchConfig: (patch: unknown) => invoke<AppConfig>('patch_config', { patch }),
+  setAppIcon: (icon: AppIcon) => invoke<void>('set_app_icon', { icon }),
 
   importBackground: (path: string) =>
     invoke<string>('import_background', { path }),

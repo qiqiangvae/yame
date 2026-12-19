@@ -62,6 +62,7 @@ const defaultConfig: AppConfig = {
   version: 1,
   activeWorkspaceId: null,
   language: 'system',
+  appIcon: 'ivory',
   theme: {
     mode: 'dark',
     accent: 'aurora',
@@ -322,6 +323,7 @@ export const useApp = create<AppStore>((set, get) => ({
       const config: AppConfig = {
         ...boot.config,
         language: boot.config.language ?? 'system',
+        appIcon: boot.config.appIcon ?? 'ivory',
       };
       applyLanguage(config.language);
       applyTheme(config.theme);
@@ -369,6 +371,11 @@ export const useApp = create<AppStore>((set, get) => ({
     }
     if (previous.language !== next.language) {
       applyLanguage(next.language);
+    }
+    if (previous.appIcon !== next.appIcon) {
+      void api.setAppIcon(next.appIcon).catch((error) => {
+        get().toast('error', t('toast.saveSettings', { error: String(error) }));
+      });
     }
     queueConfigPersist(get);
   },

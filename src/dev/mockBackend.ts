@@ -321,6 +321,9 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       store.config = merge(store.config, args.patch) as AppConfig;
       return clone(store.config);
     }
+    case 'set_app_icon': {
+      return null;
+    }
     case 'load_workspace': {
       if (!store.activeWorkspace) return null;
       const meta =
@@ -524,6 +527,8 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       throw new Error('Background images are unavailable in the browser preview');
     case 'remove_background':
       return null;
+    case 'version_changes':
+      return [];
     case 'plugin:dialog|open':
       return null;
     case 'plugin:dialog|save':

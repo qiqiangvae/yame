@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Logo 材质探索 · 拟物</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.72);
+    --text-3: rgba(238,238,250,.46);
+    --line: rgba(255,255,255,.09);
+    --violet: #8b7bff;
+    --cyan: #5fd8ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--font-ui); color:var(--text); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1100px 760px at 12% -6%, rgba(110,84,255,.20), transparent 62%),
+      radial-gradient(1000px 700px at 92% 4%, rgba(40,190,255,.10), transparent 60%),
+      radial-gradient(900px 800px at 62% 108%, rgba(255,90,190,.09), transparent 62%),
+      linear-gradient(160deg,#07070d,#08080f 52%,#06060b);
+    min-height:100vh;
+  }
+  .page{max-width:1320px;margin:0 auto;padding:56px 48px 96px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3)}
+  h1{margin:10px 0 0;font-size:34px;line-height:1.14;letter-spacing:-.02em;font-weight:650}
+  h1 em{font-style:normal;color:transparent;background:linear-gradient(100deg,#ffe9cf,#d9d2ff 40%,#8b7bff 70%,#5fd8ff);-webkit-background-clip:text;background-clip:text}
+  .lede{max-width:545px;margin:0;font-size:13.5px;line-height:1.7;color:var(--text-2)}
+  .lede b{color:var(--text);font-weight:600}
+
+  .compare{margin:-1px 0 0;padding:26px 0 0;display:flex;align-items:center;gap:34px}
+  .compare-label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);font-family:var(--font-mono)}
+  .compare-row{display:flex;align-items:center;gap:22px}
+  .compare-row .cell{display:flex;flex-direction:column;align-items:center;gap:9px}
+  .compare-row .cell span{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:.06em}
+  .compare-row svg{width:64px;height:64px;filter:drop-shadow(0 10px 22px rgba(0,0,0,.5))}
+
+  .grid{margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+  .card{
+    position:relative;border-radius:24px;overflow:hidden;
+    background:linear-gradient(170deg,rgba(24,24,40,.72),rgba(11,11,20,.82));
+    border:1px solid var(--line);
+    box-shadow:0 30px 80px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .stage{
+    position:relative;height:330px;display:grid;place-items:center;overflow:hidden;
+    background:
+      radial-gradient(420px 320px at 28% 16%, rgba(110,84,255,.20), transparent 66%),
+      radial-gradient(380px 300px at 78% 82%, rgba(40,190,255,.12), transparent 66%),
+      linear-gradient(160deg,#0c0c16,#08080f 58%,#0a0a13);
+  }
+  .stage.light{
+    background:
+      radial-gradient(420px 320px at 26% 14%, rgba(139,123,255,.16), transparent 66%),
+      radial-gradient(380px 300px at 80% 86%, rgba(95,216,255,.14), transparent 66%),
+      linear-gradient(160deg,#f6f5fb,#ecebf4 58%,#e5e4ee);
+  }
+  .stage.warm{
+    background:
+      radial-gradient(420px 320px at 30% 12%, rgba(255,190,130,.10), transparent 66%),
+      radial-gradient(380px 300px at 76% 84%, rgba(120,150,255,.12), transparent 66%),
+      linear-gradient(160deg,#111015,#09090d 58%,#0b0a10);
+  }
+  .stage::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.9'/%3E%3C/svg%3E");
+    opacity:.03;mix-blend-mode:overlay;
+  }
+  .stage .hero{width:248px;height:248px;filter:drop-shadow(0 30px 50px rgba(0,0,0,.58))}
+  .stage.light .hero{filter:drop-shadow(0 28px 44px rgba(40,40,70,.28))}
+  .tag{position:absolute;top:16px;left:18px;z-index:2;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;color:var(--text-3)}
+  .stage.light .tag{color:rgba(30,30,60,.42)}
+
+  .body{padding:22px 24px 24px}
+  .title-row{display:flex;align-items:baseline;gap:12px}
+  .title-row h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.01em}
+  .title-row .en{font-family:var(--font-mono);font-size:11px;color:var(--text-3);letter-spacing:.08em;text-transform:uppercase}
+  .desc{margin:9px 0 0;font-size:12.5px;line-height:1.72;color:var(--text-2);min-height:64px}
+  .desc b{color:var(--text);font-weight:560}
+
+  .scales{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:10px}
+  .scale-row{display:flex;align-items:center;gap:18px}
+  .scale-row .label{width:74px;flex:none;font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-family:var(--font-mono);text-transform:uppercase}
+  .scale-row .icons{display:flex;align-items:flex-end;gap:20px}
+  .scale-row .icons svg{display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .scale-row.light .icons{background:rgba(245,244,250,.96);padding:6px 12px;border-radius:10px;filter:none}
+  .scale-row.light .icons svg{filter:drop-shadow(0 2px 4px rgba(30,30,50,.16))}
+  .scale-row.mono .icons svg{filter:grayscale(1) contrast(1.12) drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .swatches{margin-top:15px;display:flex;align-items:center;gap:8px}
+  .swatches i{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .swatches span{margin-left:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);letter-spacing:.04em}
+
+  footer{margin-top:42px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 26px;border-radius:18px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03)}
+  footer p{margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6}
+  footer code{font-family:var(--font-mono);font-size:11px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text)}
+
+  @media (max-width:1040px){ .grid{grid-template-columns:1fr} .page{padding:40px 28px 72px} header{flex-direction:column;align-items:flex-start} }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+  <!-- ========== shared ========== -->
+  <clipPath id="sq"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+
+  <!-- ========== 01 porcelain ========== -->
+  <clipPath id="p-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <linearGradient id="p-tile" x1="0" y1="0" x2=".35" y2="1">
+    <stop offset="0" stop-color="#fefdff"/>
+    <stop offset=".46" stop-color="#f4f2fa"/>
+    <stop offset="1" stop-color="#d9d8e6"/>
+  </linearGradient>
+  <radialGradient id="p-sheen" cx="28%" cy="0%" r="78%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+    <stop offset=".55" stop-color="#ffffff" stop-opacity=".18"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="p-groove" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" x1="512" y1="300" x2="512" y2="740">
+    <stop offset="0" stop-color="#413e54"/>
+    <stop offset=".42" stop-color="#6b6780"/>
+    <stop offset=".78" stop-color="#9692a8"/>
+    <stop offset="1" stop-color="#ada9bd"/>
+  </linearGradient>
+  <linearGradient id="p-deep" x1=".2" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#7c7894"/>
+    <stop offset=".5" stop-color="#a5a0b5" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#d8d4e2" stop-opacity=".25"/>
+  </linearGradient>
+  <filter id="p-b3" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="p-b7" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="p-b12" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="12"/></filter>
+  <filter id="p-b24" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="24"/></filter>
+  <mask id="p-ym" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#ffffff" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <linearGradient id="p-rim" x1="0" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".45" stop-color="#ffffff" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#a8a5bb"/>
+  </linearGradient>
+
+  <!-- ========== 02 frosted glass ========== -->
+  <clipPath id="g-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <radialGradient id="g-bgv" cx="26%" cy="18%" r="74%">
+    <stop offset="0" stop-color="#6742ff" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#6742ff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="g-bgc" cx="80%" cy="34%" r="66%">
+    <stop offset="0" stop-color="#22c9f2" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#22c9f2" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="g-bgp" cx="62%" cy="96%" r="62%">
+    <stop offset="0" stop-color="#ec4fc0" stop-opacity=".3"/>
+    <stop offset="1" stop-color="#ec4fc0" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="g-body" x1=".12" y1=".05" x2=".86" y2=".98">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".72"/>
+    <stop offset=".36" stop-color="#ffffff" stop-opacity=".42"/>
+    <stop offset=".68" stop-color="#d8f3ff" stop-opacity=".34"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity=".5"/>
+  </linearGradient>
+  <linearGradient id="g-tint" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#b7a4ff" stop-opacity=".45"/>
+    <stop offset=".5" stop-color="#dff8ff" stop-opacity=".18"/>
+    <stop offset="1" stop-color="#6fe6ff" stop-opacity=".4"/>
+  </linearGradient>
+  <linearGradient id="g-rim" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+    <stop offset=".5" stop-color="#c9b8ff" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#7ee7ff" stop-opacity=".85"/>
+  </linearGradient>
+  <filter id="g-b2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="g-b6" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="g-b16" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="g-b34" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="g-b64" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="64"/></filter>
+  <mask id="g-ym" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#ffffff" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+
+  <!-- ========== 03 brushed metal ========== -->
+  <clipPath id="m-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <linearGradient id="m-tile" x1=".1" y1="0" x2=".7" y2="1">
+    <stop offset="0" stop-color="#2a2c34"/>
+    <stop offset=".34" stop-color="#17181e"/>
+    <stop offset=".7" stop-color="#0e0f14"/>
+    <stop offset="1" stop-color="#1c1d24"/>
+  </linearGradient>
+  <linearGradient id="m-chrome" x1=".05" y1="0" x2=".95" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".1" stop-color="#e7ebf3"/>
+    <stop offset=".2" stop-color="#8a90a0"/>
+    <stop offset=".3" stop-color="#f7f9fd"/>
+    <stop offset=".42" stop-color="#aeb5c5"/>
+    <stop offset=".52" stop-color="#ffffff"/>
+    <stop offset=".63" stop-color="#7d8496"/>
+    <stop offset=".74" stop-color="#e2e7f0"/>
+    <stop offset=".86" stop-color="#98a0b2"/>
+    <stop offset="1" stop-color="#f3f6fb"/>
+  </linearGradient>
+  <linearGradient id="m-chrome2" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" x1="512" y1="300" x2="512" y2="740">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".55"/>
+    <stop offset=".35" stop-color="#ffffff" stop-opacity="0"/>
+    <stop offset=".62" stop-color="#0a0b10" stop-opacity=".22"/>
+    <stop offset="1" stop-color="#0a0b10" stop-opacity=".42"/>
+  </linearGradient>
+  <radialGradient id="m-bolt" cx="30%" cy="18%" r="70%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".14"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="m-brush" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <feTurbulence type="fractalNoise" baseFrequency="1.1 0.004" numOctaves="3" seed="9" result="n"/>
+    <feColorMatrix in="n" type="saturate" values="0"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.75"/></feComponentTransfer>
+    <feGaussianBlur stdDeviation="0.35"/>
+  </filter>
+  <filter id="m-b3" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="m-b8" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="8"/></filter>
+  <filter id="m-b18" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="18"/></filter>
+  <filter id="m-b40" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="40"/></filter>
+  <mask id="m-ym" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#ffffff" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+
+  <!-- ========== 04 crystal ========== -->
+  <clipPath id="x-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+  <radialGradient id="x-bgv" cx="30%" cy="24%" r="72%">
+    <stop offset="0" stop-color="#5b3df2" stop-opacity=".72"/>
+    <stop offset="1" stop-color="#5b3df2" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="x-bgc" cx="76%" cy="40%" r="64%">
+    <stop offset="0" stop-color="#18c6f0" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#18c6f0" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="x-aur" cx="50%" cy="52%" r="52%">
+    <stop offset="0" stop-color="#7f5cff" stop-opacity=".55"/>
+    <stop offset=".55" stop-color="#2fc3ff" stop-opacity=".18"/>
+    <stop offset="1" stop-color="#2fc3ff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="x-edge" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".28" stop-color="#c3b2ff"/>
+    <stop offset=".55" stop-color="#ffffff"/>
+    <stop offset=".78" stop-color="#7fe6ff"/>
+    <stop offset="1" stop-color="#ffffff"/>
+  </linearGradient>
+  <linearGradient id="x-body" x1=".2" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".3"/>
+    <stop offset=".45" stop-color="#d9f6ff" stop-opacity=".16"/>
+    <stop offset="1" stop-color="#8b7bff" stop-opacity=".24"/>
+  </linearGradient>
+  <linearGradient id="x-refr" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ff6bcb" stop-opacity=".55"/>
+    <stop offset=".5" stop-color="#ffffff" stop-opacity=".1"/>
+    <stop offset="1" stop-color="#7ee7ff" stop-opacity=".5"/>
+  </linearGradient>
+  <filter id="x-b2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="x-b5" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="5"/></filter>
+  <filter id="x-b12" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="12"/></filter>
+  <filter id="x-b26" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="26"/></filter>
+  <filter id="x-b60" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="60"/></filter>
+  <mask id="x-ym" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#ffffff" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+</defs>
+
+<!-- 01 PORCELAIN -->
+<symbol id="sk-porcelain" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#b9b6c7"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="url(#p-tile)"/>
+  <g clip-path="url(#p-clip)">
+    <ellipse cx="330" cy="96" rx="520" ry="290" fill="url(#p-sheen)"/>
+    <path d="M120 780 C 320 900 700 900 904 770" fill="none" stroke="#8d8a9e" stroke-opacity=".18" stroke-width="42" filter="url(#p-b24)"/>
+    <rect x="74" y="74" width="876" height="876" rx="216" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="3"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#514e66" stroke-opacity=".38" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,-3)" filter="url(#p-b7)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,5)" filter="url(#p-b3)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#p-groove)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+    <g mask="url(#p-ym)">
+      <rect x="56" y="56" width="912" height="912" fill="url(#p-deep)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#2f2c42" stroke-opacity=".6" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(0,-28)" filter="url(#p-b12)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(0,30)" filter="url(#p-b12)"/>
+      <path d="M512 558 L512 698" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="10"
+            stroke-linecap="round" filter="url(#p-b7)"/>
+    </g>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="url(#p-rim)" stroke-width="3"/>
+</symbol>
+
+<!-- 02 FROSTED GLASS -->
+<symbol id="sk-glass" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#030208"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#08070f"/>
+  <g clip-path="url(#g-clip)">
+    <ellipse cx="320" cy="200" rx="440" ry="400" fill="url(#g-bgv)" filter="url(#g-b64)"/>
+    <ellipse cx="812" cy="340" rx="380" ry="360" fill="url(#g-bgc)" filter="url(#g-b64)"/>
+    <ellipse cx="640" cy="930" rx="420" ry="320" fill="url(#g-bgp)" filter="url(#g-b64)"/>
+    <ellipse cx="512" cy="560" rx="300" ry="300" fill="#8b7bff" opacity=".28" filter="url(#g-b34)"/>
+
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#000000" stroke-opacity=".6" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,26)" filter="url(#g-b16)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#g-rim)" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"
+          opacity=".75" filter="url(#g-b6)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#g-body)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+    <g mask="url(#g-ym)">
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="url(#g-tint)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#0c0a18" stroke-opacity=".38" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(12,16)" filter="url(#g-b12)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#ffffff" stroke-opacity=".85" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(-9,-12)" filter="url(#g-b6)"/>
+      <path d="M392 356 C424 410 462 452 500 490" fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="10"
+            stroke-linecap="round" filter="url(#g-b2)"/>
+      <path d="M524 574 L524 690" fill="none" stroke="#ffffff" stroke-opacity=".75" stroke-width="8"
+            stroke-linecap="round" filter="url(#g-b2)"/>
+      <ellipse cx="486" cy="500" rx="26" ry="16" fill="#ffffff" opacity=".7" filter="url(#g-b6)"/>
+    </g>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="3"/>
+</symbol>
+
+<!-- 03 BRUSHED METAL -->
+<symbol id="sk-metal" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#000000"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="url(#m-tile)"/>
+  <g clip-path="url(#m-clip)">
+    <rect x="56" y="56" width="912" height="912" filter="url(#m-brush)" opacity=".16" style="mix-blend-mode:overlay"/>
+    <rect x="56" y="56" width="912" height="912" fill="url(#m-bolt)"/>
+    <rect x="74" y="74" width="876" height="876" rx="216" fill="none" stroke="#ffffff" stroke-opacity=".10" stroke-width="3"/>
+    <path d="M120 96 C 300 70 700 70 904 110" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="4" stroke-linecap="round"/>
+    <path d="M120 930 C 360 966 660 966 904 926" fill="none" stroke="#000000" stroke-opacity=".5" stroke-width="10" stroke-linecap="round"/>
+
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#000000" stroke-opacity=".72" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,24)" filter="url(#m-b18)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#0c0d12" stroke-opacity=".9" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#m-chrome)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+    <g mask="url(#m-ym)">
+      <rect x="56" y="56" width="912" height="912" fill="url(#m-chrome2)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(-10,-14)" filter="url(#m-b8)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#05060a" stroke-opacity=".75" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(12,18)" filter="url(#m-b8)"/>
+      <path d="M404 366 C434 412 466 450 500 486" fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="7"
+            stroke-linecap="round" filter="url(#m-b3)"/>
+      <path d="M516 566 L516 694" fill="none" stroke="#ffffff" stroke-opacity=".8" stroke-width="6"
+            stroke-linecap="round" filter="url(#m-b3)"/>
+    </g>
+    <path d="M372 336 C404 400 452 456 508 506" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="3"
+          stroke-linecap="round" filter="url(#m-b3)"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="3"/>
+  <rect x="59" y="59" width="906" height="906" rx="229" fill="none" stroke="#000000" stroke-opacity=".45" stroke-width="4"/>
+</symbol>
+
+<!-- 04 CRYSTAL -->
+<symbol id="sk-crystal" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#020207"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#06060d"/>
+  <g clip-path="url(#x-clip)">
+    <ellipse cx="300" cy="210" rx="440" ry="400" fill="url(#x-bgv)" filter="url(#x-b60)"/>
+    <ellipse cx="790" cy="380" rx="400" ry="380" fill="url(#x-bgc)" filter="url(#x-b60)"/>
+    <ellipse cx="512" cy="560" rx="330" ry="320" fill="url(#x-aur)" filter="url(#x-b26)"/>
+
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#000000" stroke-opacity=".7" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,26)" filter="url(#x-b12)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#x-edge)" stroke-width="98" stroke-linecap="round" stroke-linejoin="round"
+          opacity=".55" filter="url(#x-b12)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#x-edge)" stroke-width="90" stroke-linecap="round" stroke-linejoin="round"
+          opacity=".95" filter="url(#x-b2)"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="#0a0f18" stroke-opacity=".52" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+          fill="none" stroke="url(#x-body)" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/>
+    <g mask="url(#x-ym)">
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#ffffff" stroke-opacity=".26" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"
+            filter="url(#x-b12)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="url(#x-refr)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".45" transform="translate(-6,4)" filter="url(#x-b12)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#ffffff" stroke-opacity=".85" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(-10,-12)" filter="url(#x-b5)"/>
+      <path d="M356 330 C392 416 450 478 512 530 C574 478 632 416 668 330 M512 530 L512 714"
+            fill="none" stroke="#7fe6ff" stroke-opacity=".5" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(12,10)" filter="url(#x-b5)"/>
+      <path d="M398 360 C430 412 466 450 500 486" fill="none" stroke="#ffffff" stroke-opacity=".95" stroke-width="8"
+            stroke-linecap="round" filter="url(#x-b2)"/>
+      <path d="M518 568 L518 692" fill="none" stroke="#ffffff" stroke-opacity=".8" stroke-width="5"
+            stroke-linecap="round" filter="url(#x-b2)"/>
+      <ellipse cx="508" cy="620" rx="7" ry="34" fill="#ffffff" opacity=".18" filter="url(#x-b12)"/>
+    </g>
+    <ellipse cx="470" cy="790" rx="60" ry="16" fill="#7fe6ff" opacity=".16" filter="url(#x-b26)"/>
+    <ellipse cx="576" cy="810" rx="46" ry="12" fill="#b18cff" opacity=".16" filter="url(#x-b26)"/>
+    <ellipse cx="512" cy="508" rx="22" ry="14" fill="#ffffff" opacity=".85" filter="url(#x-b5)"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="3"/>
+</symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <div>
+      <div class="kicker">Yame · Material Study 02</div>
+      <h1>同一枚 Y，<em>四种拟物材质</em></h1>
+    </div>
+    <p class="lede">
+      几何不变，只换材质。<b>白瓷凹刻</b>最克制，<b>厚磨砂玻璃</b>接现有视觉，<b>拉丝金属</b>最像实体物件，<b>通透水晶</b>最亮眼。<br>
+      每张都附 128/64/32/16 缩放、浅色底与单色剪影，看小尺寸下是否还立得住。
+    </p>
+  </header>
+
+  <div class="compare">
+    <span class="compare-label">64px 对比</span>
+    <div class="compare-row">
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg><span>01</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg><span>02</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg><span>03</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg><span>04</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- 01 -->
+    <article class="card">
+      <div class="stage light">
+        <span class="tag">01 / CERAMIC</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>白瓷凹刻</h2><span class="en">Glazed Porcelain</span></div>
+        <p class="desc">釉面瓷片 + <b>压进釉下的 Y 槽</b>。上沿吃光变暗、下沿反光提亮，槽底再垫一层柔和高光，做出真实凹陷的深度。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-porcelain"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#fefdff"></i><i style="background:#e6e3ee"></i><i style="background:#b3afc3"></i><i style="background:#5c5970"></i>
+          <span>#FEFDFF · #E6E3EE · #B3AFC3 · #5C5970</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 02 -->
+    <article class="card">
+      <div class="stage">
+        <span class="tag">02 / GLASS</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>厚磨砂玻璃</h2><span class="en">Frosted Glass</span></div>
+        <p class="desc">一块有厚度的磨砂玻璃 Y：<b>背后极光透进来</b>，上缘镜面反光、下缘吃暗，底部还有一层压暗的接触阴影。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-glass"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#08070f"></i><i style="background:#6742ff"></i><i style="background:#22c9f2"></i><i style="background:#ec4fc0"></i><i style="background:#ffffff"></i>
+          <span>#08070F · #6742FF · #22C9F2 · #EC4FC0</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 03 -->
+    <article class="card">
+      <div class="stage warm">
+        <span class="tag">03 / METAL</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>拉丝金属</h2><span class="en">Brushed Metal</span></div>
+        <p class="desc">石墨色拉丝底板，Y 是<b>整块镀铬件</b>：亮暗交替的反射带、上缘镜面高光、下缘压暗，加上一圈倒角。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-metal"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#0e0f14"></i><i style="background:#2a2c34"></i><i style="background:#8a90a0"></i><i style="background:#e7ebf3"></i><i style="background:#ffffff"></i>
+          <span>#0E0F14 · #2A2C34 · #8A90A0 · #E7EBF3</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 04 -->
+    <article class="card">
+      <div class="stage">
+        <span class="tag">04 / CRYSTAL</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>通透水晶</h2><span class="en">Clear Cast</span></div>
+        <p class="desc">透明树脂浇出来的 Y：<b>几乎全透</b>，只靠紫青描边和内部折射把形立住，底部还有一点光落下来的焦散。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sk-crystal"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#06060d"></i><i style="background:#5b3df2"></i><i style="background:#18c6f0"></i><i style="background:#ff6bcb"></i><i style="background:#ffffff"></i>
+          <span>#06060D · #5B3DF2 · #18C6F0 · #FF6BCB</span>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <p>选定材质后，我会把它推进到最终稿：补齐 macOS 圆角留白、深浅两套、<code>icon.icns</code> 与 16–1024 png。也可以混搭，例如「白瓷底 + 玻璃 Y」。</p>
+    <p style="color:var(--text-3);white-space:nowrap">Prototype · 2026-12-19</p>
+  </footer>
+</div>
+</body>
+</html>

@@ -103,6 +103,10 @@ export const en = {
 
   'settings.appearance.title': 'Appearance',
   'settings.appearance.sub': 'Make Yame feel at home. Follows your Mac by default.',
+  'settings.appIcon.heading': 'App icon',
+  'settings.appIcon.hint': 'Switches the icon shown in the Dock while Yame is running. The Finder icon stays unchanged.',
+  'settings.appIcon.ivory': 'Ivory',
+  'settings.appIcon.celadon': 'Celadon',
   'settings.theme.heading': 'Theme',
   'settings.theme.system': 'System',
   'settings.theme.dark': 'Dark',

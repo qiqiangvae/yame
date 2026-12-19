@@ -97,6 +97,7 @@ pub struct AppConfig {
     pub active_workspace_id: Option<String>,
     #[serde(default = "default_language")]
     pub language: String,
+    pub app_icon: String,
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
     pub git: GitConfig,
@@ -113,6 +114,7 @@ impl Default for AppConfig {
             version: 1,
             active_workspace_id: None,
             language: default_language(),
+            app_icon: "ivory".into(),
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
@@ -135,6 +137,18 @@ mod config_tests {
     fn language_preference_is_deserialized() {
         let config: AppConfig = serde_json::from_str(r#"{"language":"zh"}"#).unwrap();
         assert_eq!(config.language, "zh");
+    }
+
+    #[test]
+    fn legacy_config_without_app_icon_uses_ivory() {
+        let config: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.app_icon, "ivory");
+    }
+
+    #[test]
+    fn app_icon_is_deserialized() {
+        let config: AppConfig = serde_json::from_str(r#"{"appIcon":"celadon"}"#).unwrap();
+        assert_eq!(config.app_icon, "celadon");
     }
 
     #[test]

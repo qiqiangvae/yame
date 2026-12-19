@@ -29,7 +29,8 @@
 - Accent：Aurora / Mint / Sunset / Rose / Ocean 圆形色板（含选中环）。
 - Glass intensity：range 0–100，实时；显示百分比。
 - Aurora background toggle；Reduce motion toggle。
-- 所有修改即时可见（主题/强调色/玻璃）。
+- App icon：象牙白 / 青瓷两张预览卡（选中 accent 描边 + check）。修改 `config.appIcon`；切换后立即替换 Dock 图标（`NSApplication.setApplicationIconImage`），Finder 中 `.app` 的图标不变，启动时按配置应用。
+- 所有修改即时可见（主题/强调色/玻璃/图标）。
 
 ### Requests
 - Timeout（秒，数字输入 1–300）。

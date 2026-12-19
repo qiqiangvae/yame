@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 物件拟物 · 弹弓 / 鲸尾</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.72);
+    --text-3: rgba(238,238,250,.46);
+    --line: rgba(255,255,255,.09);
+    --amber: #ffb45e;
+    --teal: #5fd8ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--font-ui); color:var(--text); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1100px 760px at 12% -6%, rgba(255,150,60,.10), transparent 62%),
+      radial-gradient(1000px 700px at 92% 4%, rgba(40,190,255,.10), transparent 60%),
+      radial-gradient(900px 800px at 62% 108%, rgba(90,110,255,.10), transparent 62%),
+      linear-gradient(160deg,#08070b,#07070c 52%,#060609);
+    min-height:100vh;
+  }
+  .page{max-width:1320px;margin:0 auto;padding:56px 48px 96px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3)}
+  h1{margin:10px 0 0;font-size:34px;line-height:1.14;letter-spacing:-.02em;font-weight:650}
+  h1 em{font-style:normal;color:transparent;background:linear-gradient(100deg,#ffd9a8,#ffb45e 34%,#cfd2ff 68%,#5fd8ff);-webkit-background-clip:text;background-clip:text}
+  .lede{max-width:545px;margin:0;font-size:13.5px;line-height:1.7;color:var(--text-2)}
+  .lede b{color:var(--text);font-weight:600}
+
+  .compare{margin:-1px 0 0;padding:26px 0 0;display:flex;align-items:center;gap:34px}
+  .compare-label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);font-family:var(--font-mono)}
+  .compare-row{display:flex;align-items:center;gap:26px}
+  .compare-row .cell{display:flex;flex-direction:column;align-items:center;gap:9px}
+  .compare-row .cell span{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:.06em}
+  .compare-row svg{width:72px;height:72px;filter:drop-shadow(0 12px 24px rgba(0,0,0,.55))}
+
+  .grid{margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+  .card{
+    position:relative;border-radius:24px;overflow:hidden;
+    background:linear-gradient(170deg,rgba(24,24,40,.72),rgba(11,11,20,.82));
+    border:1px solid var(--line);
+    box-shadow:0 30px 80px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .stage{position:relative;height:420px;display:grid;place-items:center;overflow:hidden;background:#070709}
+  .stage::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.9'/%3E%3C/svg%3E");
+    opacity:.028;mix-blend-mode:overlay;
+  }
+  .stage .hero{width:330px;height:330px;filter:drop-shadow(0 34px 54px rgba(0,0,0,.6))}
+  .tag{position:absolute;top:16px;left:18px;z-index:2;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;color:var(--text-3)}
+
+  .body{padding:22px 24px 24px}
+  .title-row{display:flex;align-items:baseline;gap:12px}
+  .title-row h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.01em}
+  .title-row .en{font-family:var(--font-mono);font-size:11px;color:var(--text-3);letter-spacing:.08em;text-transform:uppercase}
+  .desc{margin:9px 0 0;font-size:12.5px;line-height:1.72;color:var(--text-2);min-height:64px}
+  .desc b{color:var(--text);font-weight:560}
+
+  .scales{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:10px}
+  .scale-row{display:flex;align-items:center;gap:18px}
+  .scale-row .label{width:74px;flex:none;font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-family:var(--font-mono);text-transform:uppercase}
+  .scale-row .icons{display:flex;align-items:flex-end;gap:20px}
+  .scale-row .icons svg{display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .scale-row.light .icons{background:rgba(245,244,250,.96);padding:6px 12px;border-radius:10px;filter:none}
+  .scale-row.light .icons svg{filter:drop-shadow(0 2px 4px rgba(30,30,50,.16))}
+  .scale-row.mono .icons svg{filter:grayscale(1) contrast(1.12) drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .swatches{margin-top:15px;display:flex;align-items:center;gap:8px}
+  .swatches i{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .swatches span{margin-left:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);letter-spacing:.04em}
+
+  footer{margin-top:42px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 26px;border-radius:18px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03)}
+  footer p{margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6}
+  footer code{font-family:var(--font-mono);font-size:11px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text)}
+
+  @media (max-width:1040px){ .grid{grid-template-columns:1fr} .page{padding:40px 28px 72px} header{flex-direction:column;align-items:flex-start} }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+  <!-- shared -->
+  <clipPath id="tile-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+
+  <!-- ================= slingshot ================= -->
+  <linearGradient id="s-bg-warm" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ff9a3c" stop-opacity=".5"/>
+    <stop offset=".55" stop-color="#c2681e" stop-opacity=".16"/>
+    <stop offset="1" stop-color="#c2681e" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="s-bg-cool" x1="1" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#6c4bff" stop-opacity=".34"/>
+    <stop offset="1" stop-color="#6c4bff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="s-wood" x1=".15" y1=".05" x2=".85" y2=".95">
+    <stop offset="0" stop-color="#a06a3c"/>
+    <stop offset=".32" stop-color="#7d4c28"/>
+    <stop offset=".66" stop-color="#5c351a"/>
+    <stop offset="1" stop-color="#3d2210"/>
+  </linearGradient>
+  <linearGradient id="s-brass" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffe6b0"/>
+    <stop offset=".28" stop-color="#d9a550"/>
+    <stop offset=".5" stop-color="#8a5a1f"/>
+    <stop offset=".7" stop-color="#f0c772"/>
+    <stop offset="1" stop-color="#6d4214"/>
+  </linearGradient>
+  <linearGradient id="s-leather" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8a532a"/>
+    <stop offset=".4" stop-color="#5d3519"/>
+    <stop offset="1" stop-color="#301b0c"/>
+  </linearGradient>
+  <linearGradient id="s-pouch" x1=".2" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#8c5a30"/>
+    <stop offset=".5" stop-color="#5f3a1e"/>
+    <stop offset="1" stop-color="#35200f"/>
+  </linearGradient>
+  <radialGradient id="s-stone" cx="35%" cy="28%" r="72%">
+    <stop offset="0" stop-color="#d9dde8"/>
+    <stop offset=".55" stop-color="#8d94a6"/>
+    <stop offset="1" stop-color="#4a4f5f"/>
+  </radialGradient>
+  <filter id="s-b60" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="60"/></filter>
+  <filter id="s-b34" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="s-b12" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="12"/></filter>
+  <filter id="s-b5" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="5"/></filter>
+  <filter id="s-b2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="s-grain" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <feTurbulence type="fractalNoise" baseFrequency="0.22 0.01" numOctaves="4" seed="12" result="n"/>
+    <feColorMatrix in="n" type="saturate" values="0"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.85"/></feComponentTransfer>
+  </filter>
+  <mask id="s-y" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M352 300 C380 392 438 470 512 524" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+    <path d="M672 300 C644 392 586 470 512 524" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+    <path d="M512 512 L512 752" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+  </mask>
+
+  <!-- ================= whale tail ================= -->
+  <radialGradient id="w-bg-v" cx="26%" cy="16%" r="72%">
+    <stop offset="0" stop-color="#5b3df2" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#5b3df2" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="w-bg-c" cx="78%" cy="72%" r="68%">
+    <stop offset="0" stop-color="#18b9e0" stop-opacity=".42"/>
+    <stop offset="1" stop-color="#18b9e0" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="w-bg-glow" cx="50%" cy="46%" r="54%">
+    <stop offset="0" stop-color="#1a7fa8" stop-opacity=".42"/>
+    <stop offset="1" stop-color="#1a7fa8" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="w-skin" x1=".18" y1=".04" x2=".82" y2="1">
+    <stop offset="0" stop-color="#356780"/>
+    <stop offset=".28" stop-color="#173f52"/>
+    <stop offset=".58" stop-color="#0c2a39"/>
+    <stop offset=".82" stop-color="#051824"/>
+    <stop offset="1" stop-color="#020d15"/>
+  </linearGradient>
+  <linearGradient id="w-water" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#5fd8ff" stop-opacity=".16"/>
+    <stop offset=".3" stop-color="#5fd8ff" stop-opacity=".03"/>
+    <stop offset="1" stop-color="#5fd8ff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="w-deep" gradientUnits="userSpaceOnUse" x1="512" y1="792" x2="512" y2="968">
+    <stop offset="0" stop-color="#02070c" stop-opacity="0"/>
+    <stop offset=".45" stop-color="#02070c" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#02070c" stop-opacity=".98"/>
+  </linearGradient>
+  <linearGradient id="w-rim" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#d8f6ff" stop-opacity=".95"/>
+    <stop offset=".42" stop-color="#5fd8ff" stop-opacity=".55"/>
+    <stop offset=".72" stop-color="#8b7bff" stop-opacity=".4"/>
+    <stop offset="1" stop-color="#5fd8ff" stop-opacity=".7"/>
+  </linearGradient>
+  <linearGradient id="w-sheen" x1=".1" y1="0" x2=".7" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".5"/>
+    <stop offset=".45" stop-color="#b8f0ff" stop-opacity=".14"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="w-drop" cx="34%" cy="26%" r="72%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+    <stop offset=".45" stop-color="#cdf4ff" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#7fd2f0" stop-opacity=".12"/>
+  </radialGradient>
+  <filter id="w-b64" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="64"/></filter>
+  <filter id="w-b34" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="34"/></filter>
+  <filter id="w-b16" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="w-b6" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="w-b2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="w-mottle" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="4" seed="5" result="n"/>
+    <feColorMatrix in="n" type="saturate" values="0"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer>
+    <feGaussianBlur stdDeviation="1.2"/>
+  </filter>
+  <mask id="w-shape" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M512 470 C558 454 628 424 686 394 C724 374 754 352 772 358 C768 390 746 436 716 480 C686 526 644 576 600 620 C576 642 544 656 512 660 C480 656 448 642 424 620 C382 576 344 530 314 486 C288 446 272 410 268 392 C286 380 318 392 356 412 C414 442 470 458 512 470 Z" fill="#fff"/>
+    <path d="M512 600 C560 620 594 660 598 710 L592 790 C588 826 556 846 508 850 C462 854 436 836 434 802 L440 710 C444 660 468 620 512 600 Z" fill="#fff"/>
+  </mask>
+  <path id="w-outline" d="M512 470 C558 454 628 424 686 394 C724 374 754 352 772 358 C768 390 746 436 716 480 C686 526 644 576 600 620 C576 642 544 656 512 660 C480 656 448 642 424 620 C382 576 344 530 314 486 C288 446 272 410 268 392 C286 380 318 392 356 412 C414 442 470 458 512 470 Z M512 600 C560 620 594 660 598 710 L592 790 C588 826 556 846 508 850 C462 854 436 836 434 802 L440 710 C444 660 468 620 512 600 Z"/>
+</defs>
+
+<!-- SLINGSHOT -->
+<symbol id="obj-slingshot" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#050302"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#0a0705"/>
+  <g clip-path="url(#tile-clip)">
+    <ellipse cx="300" cy="170" rx="470" ry="410" fill="url(#s-bg-warm)" filter="url(#s-b60)"/>
+    <ellipse cx="780" cy="800" rx="420" ry="380" fill="url(#s-bg-cool)" filter="url(#s-b60)"/>
+    <ellipse cx="540" cy="520" rx="280" ry="280" fill="#ff8a2a" opacity=".10" filter="url(#s-b34)"/>
+
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#000" stroke-opacity=".78" stroke-width="100" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,30)" filter="url(#s-b34)"/>
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#1a0d05" stroke-width="104" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <g mask="url(#s-y)">
+      <rect x="56" y="56" width="912" height="912" fill="url(#s-wood)"/>
+      <rect x="56" y="56" width="912" height="912" filter="url(#s-grain)" opacity=".5" style="mix-blend-mode:overlay"/>
+      <g fill="none" stroke="#3a2110" stroke-linecap="round">
+        <path d="M380 314 C406 392 460 458 514 502" stroke-opacity=".45" stroke-width="6"/>
+        <path d="M398 318 C422 384 468 444 518 490" stroke-opacity=".3" stroke-width="3.5"/>
+        <path d="M412 330 C436 388 478 440 520 480" stroke-opacity=".18" stroke-width="2"/>
+        <path d="M644 314 C618 392 564 458 510 502" stroke-opacity=".45" stroke-width="6"/>
+        <path d="M626 318 C602 384 556 444 506 490" stroke-opacity=".3" stroke-width="3.5"/>
+        <path d="M612 330 C588 388 546 440 504 480" stroke-opacity=".18" stroke-width="2"/>
+        <path d="M488 548 C482 618 484 690 486 742" stroke-opacity=".34" stroke-width="5"/>
+        <path d="M506 552 C502 624 504 694 504 744" stroke-opacity=".22" stroke-width="3"/>
+        <path d="M532 546 C538 616 536 690 534 744" stroke-opacity=".26" stroke-width="4"/>
+      </g>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#ffcf94" stroke-opacity=".16" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(-12,-14)" filter="url(#s-b16)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#ffd9a8" stroke-opacity=".38" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(-7,-9)" filter="url(#s-b12)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#241306" stroke-opacity=".55" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"
+            transform="translate(9,12)" filter="url(#s-b12)"/>
+      <path d="M368 308 C392 386 444 452 504 506" fill="none" stroke="#ffe6bf" stroke-opacity=".55" stroke-width="5"
+            stroke-linecap="round" filter="url(#s-b2)"/>
+      <path d="M656 308 C632 386 580 452 520 506" fill="none" stroke="#ffe6bf" stroke-opacity=".34" stroke-width="4"
+            stroke-linecap="round" filter="url(#s-b2)"/>
+      <path d="M498 560 C496 630 496 700 498 740" fill="none" stroke="#ffdfae" stroke-opacity=".28" stroke-width="7"
+            stroke-linecap="round" filter="url(#s-b5)"/>
+    </g>
+
+    <!-- brass ferrules -->
+    <g transform="translate(367 337) rotate(-21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#s-brass)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".45"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#1c1104" opacity=".5"/>
+    </g>
+    <g transform="translate(657 337) rotate(21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#s-brass)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".45"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#1c1104" opacity=".5"/>
+    </g>
+
+    <!-- leather grip -->
+    <g>
+      <g transform="translate(0 590)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="url(#s-leather)"/>
+        <path d="M456 1 Q512 10 568 1" fill="none" stroke="#e0a86a" stroke-opacity=".32" stroke-width="2"/>
+      </g>
+      <g transform="translate(0 618)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="url(#s-leather)"/>
+        <path d="M456 1 Q512 10 568 1" fill="none" stroke="#e0a86a" stroke-opacity=".32" stroke-width="2"/>
+      </g>
+      <g transform="translate(0 646)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="url(#s-leather)"/>
+        <path d="M456 1 Q512 10 568 1" fill="none" stroke="#e0a86a" stroke-opacity=".32" stroke-width="2"/>
+      </g>
+      <g transform="translate(0 674)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="url(#s-leather)"/>
+        <path d="M456 1 Q512 10 568 1" fill="none" stroke="#e0a86a" stroke-opacity=".32" stroke-width="2"/>
+      </g>
+      <g transform="translate(0 702)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="url(#s-leather)"/>
+        <path d="M456 1 Q512 10 568 1" fill="none" stroke="#e0a86a" stroke-opacity=".32" stroke-width="2"/>
+      </g>
+      <g transform="translate(0 726)">
+        <path d="M456 0 Q512 9 568 0 L568 17 Q512 26 456 17 Z" fill="url(#s-brass)"/>
+        <path d="M460 1 Q512 9 564 1" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2.5"/>
+      </g>
+    </g>
+
+    <!-- rubber bands + pouch -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M356 304 C402 334 462 380 500 394" stroke="#0e0906" stroke-width="15"/>
+      <path d="M668 304 C622 334 562 380 524 394" stroke="#0e0906" stroke-width="15"/>
+      <path d="M356 304 C402 334 462 380 500 394" stroke="#5a4130" stroke-opacity=".55" stroke-width="5"/>
+      <path d="M668 304 C622 334 562 380 524 394" stroke="#5a4130" stroke-opacity=".55" stroke-width="5"/>
+    </g>
+    <g transform="translate(512 406) rotate(-6)">
+      <rect x="-42" y="-28" width="84" height="56" rx="16" fill="#1a0f08" opacity=".7" filter="url(#s-b12)"/>
+      <rect x="-42" y="-30" width="84" height="56" rx="16" fill="url(#s-pouch)"/>
+      <rect x="-34" y="-24" width="68" height="12" rx="6" fill="#ffd9a8" opacity=".18"/>
+      <path d="M-36 -8 Q0 2 36 -8" fill="none" stroke="#2a1608" stroke-opacity=".6" stroke-width="2"/>
+    </g>
+    <ellipse cx="512" cy="384" rx="18" ry="14" fill="url(#s-stone)"/>
+    <ellipse cx="506" cy="378" rx="6" ry="4" fill="#fff" opacity=".6"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffb45e" stroke-opacity=".16" stroke-width="3"/>
+</symbol>
+
+<!-- WHALE TAIL -->
+<symbol id="obj-whale" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#020509"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#050b12"/>
+  <g clip-path="url(#tile-clip)">
+    <ellipse cx="500" cy="430" rx="440" ry="400" fill="url(#w-bg-glow)" filter="url(#w-b64)"/>
+    <ellipse cx="290" cy="180" rx="440" ry="390" fill="url(#w-bg-v)" filter="url(#w-b64)"/>
+    <ellipse cx="790" cy="760" rx="430" ry="390" fill="url(#w-bg-c)" filter="url(#w-b64)"/>
+    <path d="M120 160 C 300 380 300 600 170 900" fill="none" stroke="#9fe8ff" stroke-opacity=".035" stroke-width="100" filter="url(#w-b34)"/>
+    <path d="M880 120 C 730 380 750 640 880 920" fill="none" stroke="#8b7bff" stroke-opacity=".04" stroke-width="80" filter="url(#w-b34)"/>
+
+    <g transform="rotate(-8 512 520)">
+      <use href="#w-outline" fill="#000" opacity=".75" transform="translate(0,26)" filter="url(#w-b16)"/>
+      <use href="#w-outline" fill="url(#w-skin)"/>
+      <g mask="url(#w-shape)">
+        <rect x="56" y="56" width="912" height="912" filter="url(#w-mottle)" opacity=".3" style="mix-blend-mode:overlay"/>
+        <path d="M330 420 C 390 470 440 520 480 574" fill="none" stroke="#cfefff" stroke-opacity=".07" stroke-width="70" stroke-linecap="round" filter="url(#w-b34)"/>
+        <path d="M690 400 C 656 470 612 544 566 610" fill="none" stroke="#cfefff" stroke-opacity=".05" stroke-width="56" stroke-linecap="round" filter="url(#w-b34)"/>
+        <path d="M268 398 C 314 420 404 448 504 468" fill="none" stroke="#ffffff" stroke-opacity=".62" stroke-width="6" stroke-linecap="round" filter="url(#w-b2)"/>
+        <path d="M772 366 C 724 396 640 440 520 468" fill="none" stroke="#b8f0ff" stroke-opacity=".42" stroke-width="5" stroke-linecap="round" filter="url(#w-b2)"/>
+        <ellipse cx="756" cy="378" rx="16" ry="9" fill="#ffffff" opacity=".35" filter="url(#w-b6)"/>
+        <ellipse cx="282" cy="408" rx="13" ry="8" fill="#ffffff" opacity=".28" filter="url(#w-b6)"/>
+        <path d="M330 430 C 378 500 438 570 492 640" fill="none" stroke="#04121b" stroke-opacity=".45" stroke-width="26" stroke-linecap="round" filter="url(#w-b16)"/>
+        <path d="M700 400 C 660 480 610 560 556 636" fill="none" stroke="#04121b" stroke-opacity=".4" stroke-width="30" stroke-linecap="round" filter="url(#w-b16)"/>
+        <path d="M342 452 C 388 512 442 578 490 640" fill="none" stroke="#9fe8ff" stroke-opacity=".13" stroke-width="6" stroke-linecap="round" filter="url(#w-b6)"/>
+        <path d="M690 430 C 650 498 604 566 558 630" fill="none" stroke="#9fe8ff" stroke-opacity=".1" stroke-width="5" stroke-linecap="round" filter="url(#w-b6)"/>
+        <path d="M512 482 L512 642" fill="none" stroke="#e8fbff" stroke-opacity=".22" stroke-width="5" stroke-linecap="round" filter="url(#w-b6)"/>
+        <path d="M474 660 C 472 730 476 790 484 828" fill="none" stroke="#9fe8ff" stroke-opacity=".3" stroke-width="8" stroke-linecap="round" filter="url(#w-b6)"/>
+        <path d="M570 650 C 574 720 566 790 556 836" fill="none" stroke="#031019" stroke-opacity=".55" stroke-width="20" stroke-linecap="round" filter="url(#w-b12)"/>
+        <path d="M320 440 C 366 482 404 526 438 570" fill="none" stroke="#d8f6ff" stroke-opacity=".12" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M690 460 C 652 500 622 538 600 574" fill="none" stroke="#d8f6ff" stroke-opacity=".09" stroke-width="2" stroke-linecap="round"/>
+        <ellipse cx="430" cy="450" rx="10" ry="6" fill="url(#w-drop)"/>
+        <ellipse cx="600" cy="420" rx="8" ry="5" fill="url(#w-drop)"/>
+        <ellipse cx="552" cy="540" rx="6" ry="4" fill="url(#w-drop)"/>
+        <ellipse cx="512" cy="722" rx="6" ry="4" fill="url(#w-drop)"/>
+      </g>
+    </g>
+
+    <rect x="56" y="806" width="912" height="162" fill="url(#w-deep)"/>
+    <ellipse cx="556" cy="846" rx="130" ry="20" fill="#2fc3ff" opacity=".13" filter="url(#w-b16)"/>
+    <path d="M472 842 C 492 834 512 834 528 841" fill="none" stroke="#9fe8ff" stroke-opacity=".32" stroke-width="2.5" stroke-linecap="round" filter="url(#w-b2)"/>
+    <path d="M562 840 C 580 833 598 835 612 844" fill="none" stroke="#9fe8ff" stroke-opacity=".26" stroke-width="2" stroke-linecap="round" filter="url(#w-b2)"/>
+    <ellipse cx="552" cy="840" rx="60" ry="5" fill="none" stroke="#d8f6ff" stroke-opacity=".16" stroke-width="1.5"/>
+    <ellipse cx="474" cy="830" rx="5" ry="4" fill="#d8f6ff" opacity=".5"/>
+    <ellipse cx="596" cy="838" rx="4" ry="3" fill="#d8f6ff" opacity=".42"/>
+    <ellipse cx="440" cy="848" rx="3" ry="2.5" fill="#d8f6ff" opacity=".3"/>
+    <ellipse cx="612" cy="852" rx="3" ry="2.5" fill="#d8f6ff" opacity=".26"/>
+    <ellipse cx="522" cy="846" rx="30" ry="10" fill="#d8f6ff" opacity=".18" filter="url(#w-b6)"/>
+    <ellipse cx="586" cy="848" rx="22" ry="8" fill="#d8f6ff" opacity=".15" filter="url(#w-b6)"/>
+    <ellipse cx="500" cy="841" rx="11" ry="4" fill="#ffffff" opacity=".26" filter="url(#w-b6)"/>
+    <ellipse cx="592" cy="842" rx="8" ry="3" fill="#ffffff" opacity=".22" filter="url(#w-b6)"/>
+    <ellipse cx="462" cy="838" rx="4" ry="3" fill="#ffffff" opacity=".3"/>
+    <ellipse cx="614" cy="846" rx="3" ry="2" fill="#ffffff" opacity=".26"/>
+    <ellipse cx="538" cy="826" rx="3" ry="3" fill="#ffffff" opacity=".32"/>
+    <ellipse cx="570" cy="830" rx="2" ry="2" fill="#ffffff" opacity=".24"/>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#5fd8ff" stroke-opacity=".12" stroke-width="3"/>
+</symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <div>
+      <div class="kicker">Yame · Object Study 03</div>
+      <h1>让 Y 变成<em>一件真东西</em></h1>
+    </div>
+    <p class="lede">
+      两个方向都靠<b>物体本身长成 Y</b>，不是给字母贴材质。<br>
+      <b>弹弓</b>讲“瞄准、发射请求”；<b>鲸尾</b>讲“深潜、数据留在本地”。都放了 128/64/32/16 缩放和浅底、单色。
+    </p>
+  </header>
+
+  <div class="compare">
+    <span class="compare-label">72px 对比</span>
+    <div class="compare-row">
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg><span>01 弹弓</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg><span>02 鲸尾</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <article class="card">
+      <div class="stage">
+        <span class="tag">01 / SLINGSHOT</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>胡桃木弹弓</h2><span class="en">Walnut Slingshot</span></div>
+        <p class="desc">胡桃木叉 + 黄铜箍 + 皮革缠柄，皮兜里还压着一颗石子。<b>两臂就是弹弓的叉</b>，竖笔是握柄——发请求这个动作，比任何箭头都直白。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-slingshot"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#0a0705"></i><i style="background:#7d4c28"></i><i style="background:#d9a550"></i><i style="background:#5d3519"></i><i style="background:#ffb45e"></i>
+          <span>#0A0705 · #7D4C28 · #D9A550 · #5D3519</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="stage">
+        <span class="tag">02 / WHALE</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>跃出水面</h2><span class="en">Whale Tail</span></div>
+        <p class="desc">湿润的鲸尾从深海里抬起，<b>两片尾鳍就是 Y 的两臂</b>，尾柄是竖笔。水珠、脊线和尾根的水波把“深潜 / 本地”讲得很安静。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#obj-whale"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#050b12"></i><i style="background:#2f637a"></i><i style="background:#173d52"></i><i style="background:#5fd8ff"></i><i style="background:#8b7bff"></i>
+          <span>#050B12 · #2F637A · #173D52 · #5FD8FF</span>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <p>两个都能一眼读成 Y：弹弓靠动作和材质，鲸尾靠轮廓和湿润高光。选定后我出最终稿与全套图标资产。</p>
+    <p style="color:var(--text-3);white-space:nowrap">Prototype · 2026-12-19</p>
+  </footer>
+</div>
+</body>
+</html>

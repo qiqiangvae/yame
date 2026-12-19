@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 弹弓 · 陶瓷</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.72);
+    --text-3: rgba(238,238,250,.46);
+    --line: rgba(255,255,255,.09);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--font-ui); color:var(--text); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1100px 760px at 12% -6%, rgba(255,200,140,.10), transparent 62%),
+      radial-gradient(1000px 700px at 92% 4%, rgba(60,200,170,.08), transparent 60%),
+      radial-gradient(900px 800px at 62% 108%, rgba(90,110,255,.08), transparent 62%),
+      linear-gradient(160deg,#08080b,#07070c 52%,#060607);
+    min-height:100vh;
+  }
+  .page{max-width:1320px;margin:0 auto;padding:56px 48px 96px}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3)}
+  h1{margin:10px 0 0;font-size:34px;line-height:1.14;letter-spacing:-.02em;font-weight:650}
+  h1 em{font-style:normal;color:transparent;background:linear-gradient(100deg,#fff9ee,#e7dfcd 38%,#bcd8c9 70%,#7fb39d);-webkit-background-clip:text;background-clip:text}
+  .lede{max-width:545px;margin:0;font-size:13.5px;line-height:1.7;color:var(--text-2)}
+  .lede b{color:var(--text);font-weight:600}
+
+  .compare{margin:-1px 0 0;padding:26px 0 0;display:flex;align-items:center;gap:34px}
+  .compare-label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);font-family:var(--font-mono)}
+  .compare-row{display:flex;align-items:center;gap:26px}
+  .compare-row .cell{display:flex;flex-direction:column;align-items:center;gap:9px}
+  .compare-row .cell span{font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:.06em}
+  .compare-row svg{width:72px;height:72px;filter:drop-shadow(0 12px 24px rgba(0,0,0,.55))}
+
+  .grid{margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+  .card{
+    position:relative;border-radius:24px;overflow:hidden;
+    background:linear-gradient(170deg,rgba(24,24,40,.72),rgba(11,11,20,.82));
+    border:1px solid var(--line);
+    box-shadow:0 30px 80px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .stage{position:relative;height:420px;display:grid;place-items:center;overflow:hidden;background:#080808}
+  .stage.warm{background:
+      radial-gradient(480px 340px at 26% 12%, rgba(255,190,120,.16), transparent 66%),
+      radial-gradient(420px 340px at 78% 84%, rgba(120,140,255,.07), transparent 66%),
+      linear-gradient(160deg,#12100c,#0a0908 58%,#0b0a09)}
+  .stage.cool{background:
+      radial-gradient(480px 340px at 26% 12%, rgba(90,220,180,.12), transparent 66%),
+      radial-gradient(420px 340px at 78% 84%, rgba(90,120,255,.08), transparent 66%),
+      linear-gradient(160deg,#0a100e,#070b0a 58%,#080c0b)}
+  .stage::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.9'/%3E%3C/svg%3E");
+    opacity:.03;mix-blend-mode:overlay;
+  }
+  .stage .hero{width:330px;height:330px;filter:drop-shadow(0 34px 54px rgba(0,0,0,.6))}
+  .tag{position:absolute;top:16px;left:18px;z-index:2;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;color:var(--text-3)}
+
+  .body{padding:22px 24px 24px}
+  .title-row{display:flex;align-items:baseline;gap:12px}
+  .title-row h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.01em}
+  .title-row .en{font-family:var(--font-mono);font-size:11px;color:var(--text-3);letter-spacing:.08em;text-transform:uppercase}
+  .desc{margin:9px 0 0;font-size:12.5px;line-height:1.72;color:var(--text-2);min-height:64px}
+  .desc b{color:var(--text);font-weight:560}
+
+  .scales{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:10px}
+  .scale-row{display:flex;align-items:center;gap:18px}
+  .scale-row .label{width:74px;flex:none;font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-family:var(--font-mono);text-transform:uppercase}
+  .scale-row .icons{display:flex;align-items:flex-end;gap:20px}
+  .scale-row .icons svg{display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .scale-row.light .icons{background:rgba(245,244,250,.96);padding:6px 12px;border-radius:10px;filter:none}
+  .scale-row.light .icons svg{filter:drop-shadow(0 2px 4px rgba(30,30,50,.16))}
+  .scale-row.mono .icons svg{filter:grayscale(1) contrast(1.12) drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+  .swatches{margin-top:15px;display:flex;align-items:center;gap:8px}
+  .swatches i{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+  .swatches span{margin-left:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);letter-spacing:.04em}
+
+  footer{margin-top:42px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 26px;border-radius:18px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03)}
+  footer p{margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6}
+  footer code{font-family:var(--font-mono);font-size:11px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text)}
+
+  @media (max-width:1040px){ .grid{grid-template-columns:1fr} .page{padding:40px 28px 72px} header{flex-direction:column;align-items:flex-start} }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+  <clipPath id="tile-clip"><rect x="56" y="56" width="912" height="912" rx="232"/></clipPath>
+
+  <mask id="sc-y" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+    <path d="M352 300 C380 392 438 470 512 524" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+    <path d="M672 300 C644 392 586 470 512 524" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+    <path d="M512 512 L512 752" fill="none" stroke="#fff" stroke-width="96" stroke-linecap="round"/>
+  </mask>
+
+  <g id="sc-crackle" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+    <path d="M378 316 C 402 384 448 452 502 500"/>
+    <path d="M404 330 C 426 390 464 446 508 488"/>
+    <path d="M458 386 C 470 420 488 452 508 478"/>
+    <path d="M646 316 C 622 384 576 452 522 500"/>
+    <path d="M620 330 C 598 390 560 446 516 488"/>
+    <path d="M566 386 C 554 420 536 452 516 478"/>
+    <path d="M392 420 C 412 444 424 470 428 496"/>
+    <path d="M632 420 C 612 444 600 470 596 496"/>
+    <path d="M488 552 C 484 614 486 682 488 736"/>
+    <path d="M512 548 C 510 616 510 690 512 742"/>
+    <path d="M536 552 C 540 614 538 682 536 738"/>
+    <path d="M470 590 C 486 604 492 622 490 642"/>
+    <path d="M554 620 C 570 634 576 652 574 672"/>
+    <path d="M474 680 C 490 694 496 712 494 732"/>
+    <path d="M552 700 C 568 714 574 732 572 750"/>
+  </g>
+
+  <!-- ivory -->
+  <linearGradient id="si-body" x1=".12" y1=".04" x2=".84" y2="1">
+    <stop offset="0" stop-color="#fffdf6"/>
+    <stop offset=".3" stop-color="#f8f2e5"/>
+    <stop offset=".62" stop-color="#e9e1cf"/>
+    <stop offset=".86" stop-color="#d0c7b3"/>
+    <stop offset="1" stop-color="#b2a892"/>
+  </linearGradient>
+  <linearGradient id="si-shade" x1=".2" y1=".15" x2="1" y2="1">
+    <stop offset="0" stop-color="#7a6f5b" stop-opacity="0"/>
+    <stop offset=".6" stop-color="#7a6f5b" stop-opacity=".05"/>
+    <stop offset="1" stop-color="#6a5f4b" stop-opacity=".34"/>
+  </linearGradient>
+  <linearGradient id="si-bg" x1="0" y1="0" x2=".7" y2="1">
+    <stop offset="0" stop-color="#ffd9a0" stop-opacity=".26"/>
+    <stop offset=".55" stop-color="#ffd9a0" stop-opacity=".05"/>
+    <stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>
+  </linearGradient>
+
+  <!-- celadon -->
+  <linearGradient id="scc-body" x1=".12" y1=".04" x2=".84" y2="1">
+    <stop offset="0" stop-color="#f1f7f0"/>
+    <stop offset=".3" stop-color="#dce9dc"/>
+    <stop offset=".62" stop-color="#bdd3c4"/>
+    <stop offset=".86" stop-color="#94b3a1"/>
+    <stop offset="1" stop-color="#759684"/>
+  </linearGradient>
+  <linearGradient id="scc-shade" x1=".2" y1=".15" x2="1" y2="1">
+    <stop offset="0" stop-color="#3f5a4b" stop-opacity="0"/>
+    <stop offset=".6" stop-color="#3f5a4b" stop-opacity=".06"/>
+    <stop offset="1" stop-color="#334b3e" stop-opacity=".36"/>
+  </linearGradient>
+  <linearGradient id="scc-bg" x1="0" y1="0" x2=".7" y2="1">
+    <stop offset="0" stop-color="#69e6bc" stop-opacity=".2"/>
+    <stop offset=".55" stop-color="#69e6bc" stop-opacity=".04"/>
+    <stop offset="1" stop-color="#69e6bc" stop-opacity="0"/>
+  </linearGradient>
+
+  <linearGradient id="sg-gold" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffe9bb"/>
+    <stop offset=".28" stop-color="#d9a550"/>
+    <stop offset=".5" stop-color="#8a5a1f"/>
+    <stop offset=".72" stop-color="#f0c772"/>
+    <stop offset="1" stop-color="#6d4214"/>
+  </linearGradient>
+  <linearGradient id="sg-rubber" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2a2019"/>
+    <stop offset="1" stop-color="#0b0806"/>
+  </linearGradient>
+  <linearGradient id="sg-leather" x1=".2" y1="0" x2=".8" y2="1">
+    <stop offset="0" stop-color="#6b4326"/>
+    <stop offset=".55" stop-color="#42260f"/>
+    <stop offset="1" stop-color="#241306"/>
+  </linearGradient>
+  <radialGradient id="sg-stone" cx="35%" cy="28%" r="72%">
+    <stop offset="0" stop-color="#d9dde8"/>
+    <stop offset=".55" stop-color="#8d94a6"/>
+    <stop offset="1" stop-color="#4a4f5f"/>
+  </radialGradient>
+
+  <filter id="s-b2" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="s-b6" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="s-b10" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="10"/></filter>
+  <filter id="s-b16" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="s-b30" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="30"/></filter>
+  <filter id="s-b64" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="64"/></filter>
+</defs>
+
+<!-- IVORY SLINGSHOT -->
+<symbol id="sc-ivory" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#050403"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#0c0a07"/>
+  <g clip-path="url(#tile-clip)">
+    <rect x="56" y="56" width="912" height="912" fill="url(#si-bg)"/>
+    <ellipse cx="420" cy="300" rx="420" ry="380" fill="#ffcf92" opacity=".10" filter="url(#s-b64)"/>
+    <ellipse cx="780" cy="800" rx="380" ry="320" fill="#7b8cff" opacity=".06" filter="url(#s-b64)"/>
+    <ellipse cx="568" cy="770" rx="160" ry="24" fill="#000000" opacity=".55" filter="url(#s-b30)"/>
+    <ellipse cx="568" cy="778" rx="270" ry="42" fill="#ffcf92" opacity=".05" filter="url(#s-b30)"/>
+
+    <g transform="rotate(-14 512 520)">
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#000" stroke-opacity=".55" stroke-width="100" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,26)" filter="url(#s-b30)"/>
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#211b13" stroke-opacity=".85" stroke-width="102" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <g mask="url(#sc-y)">
+      <rect x="56" y="56" width="912" height="912" fill="url(#si-body)"/>
+      <rect x="56" y="56" width="912" height="912" fill="url(#si-shade)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#cfd9d0" stroke-opacity=".3" stroke-width="50" filter="url(#s-b16)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".8" transform="translate(-6,-8)" filter="url(#s-b10)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#6b604d" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".3" transform="translate(9,12)" filter="url(#s-b16)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#e8f6ff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".3" transform="translate(4,10)" filter="url(#s-b6)"/>
+      <path d="M368 312 C392 382 442 450 502 502" fill="none" stroke="#ffffff" stroke-opacity=".8" stroke-width="10"
+            stroke-linecap="round" filter="url(#s-b2)"/>
+      <path d="M656 312 C632 382 582 450 522 502" fill="none" stroke="#ffffff" stroke-opacity=".4" stroke-width="7"
+            stroke-linecap="round" filter="url(#s-b6)"/>
+      <path d="M498 560 C496 622 496 690 498 736" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="9"
+            stroke-linecap="round" filter="url(#s-b6)"/>
+      <path d="M452 600 C 448 660 448 712 452 744" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="26"
+            stroke-linecap="round" filter="url(#s-b16)"/>
+      <ellipse cx="370" cy="314" rx="26" ry="16" fill="#ffffff" opacity=".5" filter="url(#s-b10)"/>
+      <ellipse cx="654" cy="314" rx="24" ry="15" fill="#ffffff" opacity=".42" filter="url(#s-b10)"/>
+      <use href="#sc-crackle" color="#6f6653" opacity=".18"/>
+    </g>
+
+    <g transform="translate(367 337) rotate(-21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#sg-gold)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".5"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#3a2408" opacity=".5"/>
+    </g>
+    <g transform="translate(657 337) rotate(21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#sg-gold)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".5"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#3a2408" opacity=".5"/>
+    </g>
+
+    <g>
+      <g transform="translate(0 588)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#c9bfa9"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#fffaf0" opacity=".8"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#7a6f5b" opacity=".35"/>
+      </g>
+      <g transform="translate(0 616)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#c9bfa9"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#fffaf0" opacity=".8"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#7a6f5b" opacity=".35"/>
+      </g>
+      <g transform="translate(0 644)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#c9bfa9"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#fffaf0" opacity=".8"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#7a6f5b" opacity=".35"/>
+      </g>
+      <g transform="translate(0 672)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#c9bfa9"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#fffaf0" opacity=".8"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#7a6f5b" opacity=".35"/>
+      </g>
+      <g transform="translate(0 700)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#c9bfa9"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#fffaf0" opacity=".8"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#7a6f5b" opacity=".35"/>
+      </g>
+      <g transform="translate(0 726)">
+        <path d="M456 0 Q512 9 568 0 L568 17 Q512 26 456 17 Z" fill="url(#sg-gold)"/>
+        <path d="M460 1 Q512 9 564 1" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.5"/>
+      </g>
+    </g>
+
+    <g fill="none" stroke-linecap="round">
+      <path d="M356 304 C416 364 500 470 558 542" stroke="#0e0906" stroke-width="15"/>
+      <path d="M668 304 C650 370 642 466 630 544" stroke="#0e0906" stroke-width="15"/>
+      <path d="M356 304 C416 364 500 470 558 542" stroke="#5a4130" stroke-opacity=".6" stroke-width="5"/>
+      <path d="M668 304 C650 370 642 466 630 544" stroke="#5a4130" stroke-opacity=".6" stroke-width="5"/>
+    </g>
+    <g transform="translate(593 561) rotate(20)">
+      <rect x="-42" y="-28" width="84" height="56" rx="16" fill="#1a0f08" opacity=".65" filter="url(#s-b16)"/>
+      <rect x="-42" y="-30" width="84" height="56" rx="16" fill="url(#sg-leather)"/>
+      <rect x="-34" y="-24" width="68" height="12" rx="6" fill="#ffd9a8" opacity=".16"/>
+      <path d="M-36 -8 Q0 2 36 -8" fill="none" stroke="#2a1608" stroke-opacity=".55" stroke-width="2"/>
+    </g>
+    <ellipse cx="593" cy="547" rx="18" ry="14" fill="url(#sg-stone)"/>
+    <ellipse cx="587" cy="540" rx="6" ry="4" fill="#fff" opacity=".55"/>
+    </g>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#ffe6c2" stroke-opacity=".12" stroke-width="3"/>
+</symbol>
+
+<!-- CELADON SLINGSHOT -->
+<symbol id="sc-celadon" viewBox="0 0 1024 1024">
+  <rect x="56" y="66" width="912" height="912" rx="232" fill="#030504"/>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="#070c0a"/>
+  <g clip-path="url(#tile-clip)">
+    <rect x="56" y="56" width="912" height="912" fill="url(#scc-bg)"/>
+    <ellipse cx="420" cy="300" rx="420" ry="380" fill="#5fe0b0" opacity=".10" filter="url(#s-b64)"/>
+    <ellipse cx="780" cy="800" rx="380" ry="320" fill="#7b8cff" opacity=".07" filter="url(#s-b64)"/>
+    <ellipse cx="568" cy="770" rx="160" ry="24" fill="#000000" opacity=".55" filter="url(#s-b30)"/>
+    <ellipse cx="568" cy="778" rx="270" ry="42" fill="#7fe6c0" opacity=".04" filter="url(#s-b30)"/>
+
+    <g transform="rotate(-14 512 520)">
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#000" stroke-opacity=".55" stroke-width="100" stroke-linecap="round" stroke-linejoin="round"
+          transform="translate(0,26)" filter="url(#s-b30)"/>
+    <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+          fill="none" stroke="#12211a" stroke-opacity=".9" stroke-width="102" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <g mask="url(#sc-y)">
+      <rect x="56" y="56" width="912" height="912" fill="url(#scc-body)"/>
+      <rect x="56" y="56" width="912" height="912" fill="url(#scc-shade)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#dff5ea" stroke-opacity=".3" stroke-width="50" filter="url(#s-b16)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".72" transform="translate(-6,-8)" filter="url(#s-b10)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#38503f" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".34" transform="translate(9,12)" filter="url(#s-b16)"/>
+      <path d="M352 300 C380 392 438 470 512 524 M672 300 C644 392 586 470 512 524 M512 512 L512 752"
+            fill="none" stroke="#d8fff0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"
+            opacity=".28" transform="translate(4,10)" filter="url(#s-b6)"/>
+      <path d="M368 312 C392 382 442 450 502 502" fill="none" stroke="#ffffff" stroke-opacity=".72" stroke-width="10"
+            stroke-linecap="round" filter="url(#s-b2)"/>
+      <path d="M656 312 C632 382 582 450 522 502" fill="none" stroke="#ffffff" stroke-opacity=".36" stroke-width="7"
+            stroke-linecap="round" filter="url(#s-b6)"/>
+      <path d="M498 560 C496 622 496 690 498 736" fill="none" stroke="#ffffff" stroke-opacity=".4" stroke-width="9"
+            stroke-linecap="round" filter="url(#s-b6)"/>
+      <path d="M452 600 C 448 660 448 712 452 744" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="26"
+            stroke-linecap="round" filter="url(#s-b16)"/>
+      <ellipse cx="370" cy="314" rx="26" ry="16" fill="#ffffff" opacity=".45" filter="url(#s-b10)"/>
+      <ellipse cx="654" cy="314" rx="24" ry="15" fill="#ffffff" opacity=".38" filter="url(#s-b10)"/>
+      <use href="#sc-crackle" color="#3f5c4b" opacity=".24"/>
+    </g>
+
+    <g transform="translate(367 337) rotate(-21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#sg-gold)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".5"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#3a2408" opacity=".5"/>
+    </g>
+    <g transform="translate(657 337) rotate(21.5)">
+      <rect x="-50" y="-11" width="100" height="22" rx="11" fill="url(#sg-gold)"/>
+      <rect x="-42" y="-7" width="84" height="5" rx="2.5" fill="#fff" opacity=".5"/>
+      <rect x="-48" y="6" width="96" height="3" rx="1.5" fill="#3a2408" opacity=".5"/>
+    </g>
+
+    <g>
+      <g transform="translate(0 588)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#a8c4b4"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#f2fbf5" opacity=".75"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#38503f" opacity=".35"/>
+      </g>
+      <g transform="translate(0 616)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#a8c4b4"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#f2fbf5" opacity=".75"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#38503f" opacity=".35"/>
+      </g>
+      <g transform="translate(0 644)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#a8c4b4"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#f2fbf5" opacity=".75"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#38503f" opacity=".35"/>
+      </g>
+      <g transform="translate(0 672)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#a8c4b4"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#f2fbf5" opacity=".75"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#38503f" opacity=".35"/>
+      </g>
+      <g transform="translate(0 700)">
+        <path d="M452 0 Q512 10 572 0 L572 15 Q512 25 452 15 Z" fill="#a8c4b4"/>
+        <path d="M452 0 Q512 10 572 0 L572 6 Q512 16 452 6 Z" fill="#f2fbf5" opacity=".75"/>
+        <path d="M452 14 Q512 24 572 14 L572 17 Q512 27 452 17 Z" fill="#38503f" opacity=".35"/>
+      </g>
+      <g transform="translate(0 726)">
+        <path d="M456 0 Q512 9 568 0 L568 17 Q512 26 456 17 Z" fill="url(#sg-gold)"/>
+        <path d="M460 1 Q512 9 564 1" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.5"/>
+      </g>
+    </g>
+
+    <g fill="none" stroke-linecap="round">
+      <path d="M356 304 C416 364 500 470 558 542" stroke="#0e0906" stroke-width="15"/>
+      <path d="M668 304 C650 370 642 466 630 544" stroke="#0e0906" stroke-width="15"/>
+      <path d="M356 304 C416 364 500 470 558 542" stroke="#5a4130" stroke-opacity=".6" stroke-width="5"/>
+      <path d="M668 304 C650 370 642 466 630 544" stroke="#5a4130" stroke-opacity=".6" stroke-width="5"/>
+    </g>
+    <g transform="translate(593 561) rotate(20)">
+      <rect x="-42" y="-28" width="84" height="56" rx="16" fill="#1a0f08" opacity=".65" filter="url(#s-b16)"/>
+      <rect x="-42" y="-30" width="84" height="56" rx="16" fill="url(#sg-leather)"/>
+      <rect x="-34" y="-24" width="68" height="12" rx="6" fill="#ffd9a8" opacity=".16"/>
+      <path d="M-36 -8 Q0 2 36 -8" fill="none" stroke="#2a1608" stroke-opacity=".55" stroke-width="2"/>
+    </g>
+    <ellipse cx="593" cy="547" rx="18" ry="14" fill="url(#sg-stone)"/>
+    <ellipse cx="587" cy="540" rx="6" ry="4" fill="#fff" opacity=".55"/>
+    </g>
+  </g>
+  <rect x="56" y="56" width="912" height="912" rx="232" fill="none" stroke="#a8e6cc" stroke-opacity=".12" stroke-width="3"/>
+</symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <div>
+      <div class="kicker">Yame · Material Study 05</div>
+      <h1>弹弓 · <em>陶瓷</em></h1>
+    </div>
+    <p class="lede">
+      木叉换成<b>上釉的瓷叉</b>：釉面高光、冰裂纹、瓷质握柄环。<br>
+      整把<b>歪着十四度</b>，皮筋拉满、皮兜甩向右下，像正要出手；<b>金箍</b>收口。象牙白和青瓷两版。
+    </p>
+  </header>
+
+  <div class="compare">
+    <span class="compare-label">72px 对比</span>
+    <div class="compare-row">
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg><span>01 白瓷</span></div>
+      <div class="cell"><svg viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg><span>02 青瓷</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <article class="card">
+      <div class="stage warm">
+        <span class="tag">01 / IVORY</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>象牙白釉</h2><span class="en">Ivory Porcelain</span></div>
+        <p class="desc">暖白瓷叉，金箍和黄铜色收口，握柄做成一道道<b>瓷质凸环</b>。皮筋和皮兜压成深色，是整件器物上唯一的功能件。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-ivory"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#0c0a07"></i><i style="background:#fffdf6"></i><i style="background:#e9e1cf"></i><i style="background:#b2a892"></i><i style="background:#d9a550"></i>
+          <span>#0C0A07 · #FFFDF6 · #E9E1CF · #D9A550</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="stage cool">
+        <span class="tag">02 / CELADON</span>
+        <svg class="hero" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+      </div>
+      <div class="body">
+        <div class="title-row"><h2>青瓷</h2><span class="en">Celadon</span></div>
+        <p class="desc">青灰釉和金箍撞色，冰裂纹在叉臂上更清楚；握柄环的釉光比白瓷更像真实上釉的成品。</p>
+        <div class="scales">
+          <div class="scale-row"><span class="label">Dark</span><div class="icons">
+            <svg width="128" height="128" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+          </div></div>
+          <div class="scale-row light"><span class="label">Light</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+          </div></div>
+          <div class="scale-row mono"><span class="label">Mono</span><div class="icons">
+            <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="32" height="32" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+            <svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#sc-celadon"/></svg>
+          </div></div>
+        </div>
+        <div class="swatches">
+          <i style="background:#070c0a"></i><i style="background:#f1f7f0"></i><i style="background:#bdd3c4"></i><i style="background:#759684"></i><i style="background:#d9a550"></i>
+          <span>#070C0A · #F1F7F0 · #BDD3C4 · #759684</span>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <p>陶瓷弹弓和陶瓷鲸尾可以组成一套：同一个釉色、同一种打光、同一种接触阴影。定釉色后我出全套图标。</p>
+    <p style="color:var(--text-3);white-space:nowrap">Prototype · 2026-12-19</p>
+  </footer>
+</div>
+</body>
+</html>

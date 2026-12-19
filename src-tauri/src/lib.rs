@@ -84,6 +84,51 @@ fn activate_app(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
+fn app_icon_bytes(icon: &str) -> &'static [u8] {
+    match icon {
+        "celadon" => include_bytes!("../icons/app-icon-celadon.png"),
+        _ => include_bytes!("../icons/app-icon-ivory.png"),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_app_icon(icon: &str) -> Result<(), String> {
+    use objc2::AnyThread;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let mtm = objc2::MainThreadMarker::new()
+        .ok_or_else(|| "app icon must be set on the main thread".to_string())?;
+    let data = NSData::with_bytes(app_icon_bytes(icon));
+    let image = NSImage::initWithData(NSImage::alloc(), &data)
+        .ok_or_else(|| "could not decode app icon".to_string())?;
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe { app.setApplicationIconImage(Some(&image)) };
+    Ok(())
+}
+
+/// Swap the running app icon (Dock and app switcher) between the baked-in
+/// glaze variants. The bundle icon on disk stays as configured in tauri.conf.
+#[tauri::command]
+fn set_app_icon(app: tauri::AppHandle, icon: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let icon = if icon == "celadon" { "celadon" } else { "ivory" }.to_string();
+        app.run_on_main_thread(move || {
+            if let Err(err) = apply_app_icon(&icon) {
+                eprintln!("[yame] setting app icon failed: {err}");
+            }
+        })
+        .map_err(|err| err.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, icon);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 fn capture_webview_pdf(window: &tauri::WebviewWindow, path: String) -> Result<(), String> {
     window
         .with_webview(move |platform| {
@@ -168,6 +213,14 @@ pub fn run() {
             app.manage(state);
 
             #[cfg(target_os = "macos")]
+            {
+                let icon = app.state::<AppState>().config().app_icon;
+                if let Err(err) = apply_app_icon(&icon) {
+                    eprintln!("[yame] app icon setup failed: {err}");
+                }
+            }
+
+            #[cfg(target_os = "macos")]
             if let Ok(path) = std::env::var("YAME_CAPTURE") {
                 let delay = std::env::var("YAME_CAPTURE_DELAY")
                     .ok()
@@ -212,6 +265,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::storage::bootstrap,
             commands::storage::patch_config,
+            set_app_icon,
             commands::background::import_background,
             commands::background::read_background,
             commands::background::remove_background,
@@ -253,4 +307,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Yame");
+}
+#[cfg(all(test, target_os = "macos"))]
+mod app_icon_tests {
+    use super::app_icon_bytes;
+    use objc2::AnyThread;
+    use objc2_app_kit::NSImage;
+    use objc2_foundation::NSData;
+
+    #[test]
+    fn embedded_app_icons_decode() {
+        for icon in ["ivory", "celadon"] {
+            let data = NSData::with_bytes(app_icon_bytes(icon));
+            let image = NSImage::initWithData(NSImage::alloc(), &data)
+                .unwrap_or_else(|| panic!("{icon} icon failed to decode"));
+            assert!(image.size().width > 0.0);
+        }
+    }
 }

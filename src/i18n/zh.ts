@@ -92,6 +92,10 @@ export const zh: Record<MessageKey, string> = {
 
   'settings.appearance.title': '外观',
   'settings.appearance.sub': '让 Yame 更贴合你的习惯。默认跟随 Mac。',
+  'settings.appIcon.heading': 'App 图标',
+  'settings.appIcon.hint': '切换 Yame 在 Dock 中显示的图标，立即生效；Finder 里的应用图标不变。',
+  'settings.appIcon.ivory': '白瓷',
+  'settings.appIcon.celadon': '青瓷',
   'settings.theme.heading': '主题',
   'settings.theme.system': '系统',
   'settings.theme.dark': '深色',

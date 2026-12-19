@@ -10,6 +10,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 ## Highlights
 
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
+- **App icon** — switch between the ivory and celadon glazed slingshot in Settings → Appearance; the Dock updates immediately.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
 - **Collections** — collections, nested folders, drag-and-drop, search, context menus.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
