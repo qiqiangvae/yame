@@ -340,6 +340,9 @@ export const en = {
   'tree.results': 'Results',
   'tree.searchResults': 'Search results',
   'tree.collections': 'Collections',
+  'collection.new.title': 'New collection',
+  'collection.new.placeholder': 'Collection name',
+  'collection.new.confirm': 'Create collection',
 
   /* ------------------------------------------------------------------ */
   /* History                                                             */

@@ -28,7 +28,7 @@ import {
 import { useApp } from '../../store';
 import { findNode, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
-import { EmptyState, MethodBadge } from '../ui';
+import { EmptyState, MethodBadge, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { MoveDialog } from './MoveDialog';
 import { useT } from '../../i18n';
@@ -458,6 +458,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
 
 // Containers start collapsed; only ids the user has opened are persisted.
@@ -522,6 +523,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     setMenu(null);
     setMovingNode(null);
     setDropTargetId(null);
+    setCollectionDialogOpen(false);
   }, [workspaceId]);
 
   // Close transient UI when the pane is hidden, but keep expansion state alive.
@@ -531,6 +533,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     setMenu(null);
     setMovingNode(null);
     setDropTargetId(null);
+    setCollectionDialogOpen(false);
   }, [active]);
 
   // Reveal the active request when it is opened from a tab, search, history,
@@ -564,6 +567,21 @@ export function Tree({ active = true }: { active?: boolean }) {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeTabId, workspaceId, searchMode, expandedIds, hasTree]);
+
+  const collectionDialog = (
+    <NameDialog
+      open={collectionDialogOpen}
+      inputId="new-collection-name"
+      title={t('collection.new.title')}
+      placeholder={t('collection.new.placeholder')}
+      confirmLabel={t('collection.new.confirm')}
+      onCancel={() => setCollectionDialogOpen(false)}
+      onSubmit={(name) => {
+        setCollectionDialogOpen(false);
+        void createNode(null, 'collection', name);
+      }}
+    />
+  );
 
   const startRename = useCallback((node: TreeNode) => {
     setMenu(null);
@@ -925,13 +943,15 @@ const dragEnd = useCallback(() => {
     [activeTabId, callbacks, counts, dragNodeId, dropTargetId, editing, expanded],
   );
 
+  // The sidebar `+` sits next to the tabs; it asks the tree to open the
+  // collection name dialog, which lives here with the rest of the tree state.
   const newCollectionSignal = useApp((state) => state.newCollectionSignal);
   const seenCollectionSignal = useRef(newCollectionSignal);
   useEffect(() => {
     if (newCollectionSignal === seenCollectionSignal.current) return;
     seenCollectionSignal.current = newCollectionSignal;
-    void beginCreate(null, 'collection');
-  }, [beginCreate, newCollectionSignal]);
+    setCollectionDialogOpen(true);
+  }, [newCollectionSignal]);
 
   if (!hasTree) {
     return (
@@ -954,39 +974,45 @@ const dragEnd = useCallback(() => {
 
   if (searchMode && searchHits.length === 0) {
     return (
-      <EmptyState
-        icon={<Search size={18} />}
-        title={t('tree.empty.noMatches')}
-        description={t('tree.empty.noMatchesDesc', { query })}
-        action={
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setSearchQuery('')}
-          >
-            {t('tree.empty.clearSearch')}
-          </button>
-        }
-      />
+      <>
+        <EmptyState
+          icon={<Search size={18} />}
+          title={t('tree.empty.noMatches')}
+          description={t('tree.empty.noMatchesDesc', { query })}
+          action={
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setSearchQuery('')}
+            >
+              {t('tree.empty.clearSearch')}
+            </button>
+          }
+        />
+        {collectionDialog}
+      </>
     );
   }
 
   if (!searchMode && collections.length === 0) {
     return (
-      <EmptyState
-        icon={<FolderPlus size={19} />}
-        title={t('tree.empty.noCollections')}
-        description={t('tree.empty.noCollectionsDesc')}
-        action={
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void beginCreate(null, 'collection')}
-          >
-            {t('tree.empty.newCollection')}
-          </button>
-        }
-      />
+      <>
+        <EmptyState
+          icon={<FolderPlus size={19} />}
+          title={t('tree.empty.noCollections')}
+          description={t('tree.empty.noCollectionsDesc')}
+          action={
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setCollectionDialogOpen(true)}
+            >
+              {t('tree.empty.newCollection')}
+            </button>
+          }
+        />
+        {collectionDialog}
+      </>
     );
   }
 
@@ -1021,6 +1047,7 @@ const dragEnd = useCallback(() => {
       {movingNode ? (
         <MoveDialog node={movingNode} onClose={() => setMovingNode(null)} />
       ) : null}
+      {collectionDialog}
     </>
   );
 }

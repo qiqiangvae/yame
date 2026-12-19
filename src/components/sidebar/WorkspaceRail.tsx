@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRightLeft,
   Moon,
@@ -12,101 +12,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../store';
 import type { WorkspaceMeta } from '../../types';
-import { IconButton, Modal } from '../ui';
+import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
 import { useT } from '../../i18n';
-
-interface NameDialogProps {
-  open: boolean;
-  inputId: string;
-  title: string;
-  subtitle?: string;
-  initialValue: string;
-  confirmLabel: string;
-  hint: string;
-  onCancel: () => void;
-  onSubmit: (name: string) => void;
-}
-
-function WorkspaceNameDialog({
-  open,
-  inputId,
-  title,
-  subtitle,
-  initialValue,
-  confirmLabel,
-  hint,
-  onCancel,
-  onSubmit,
-}: NameDialogProps) {
-  const t = useT();
-  const [value, setValue] = useState(initialValue);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setValue(initialValue);
-    // The shared Modal focuses its panel 20ms after opening; focus the input
-    // slightly later so typing goes straight into the name field.
-    const timer = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 60);
-    return () => window.clearTimeout(timer);
-  }, [open, initialValue]);
-
-  const submit = () => {
-    const name = value.trim();
-    if (!name) return;
-    onSubmit(name);
-  };
-
-  return (
-    <Modal
-      open={open}
-      onClose={onCancel}
-      title={title}
-      subtitle={subtitle}
-      width={420}
-      footer={
-        <>
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            {t('common.cancel')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!value.trim()}
-            onClick={submit}
-          >
-            {confirmLabel}
-          </button>
-        </>
-      }
-    >
-      <label className="sidebar-field-label" htmlFor={inputId}>
-        {t('dialog.name')}
-      </label>
-      <input
-        id={inputId}
-        ref={inputRef}
-        className="text-input"
-        value={value}
-        placeholder={t('dialog.workspaceNamePlaceholder')}
-        spellCheck={false}
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <p className="sidebar-field-hint">{hint}</p>
-    </Modal>
-  );
-}
 
 export function WorkspaceRail() {
   const t = useT();
@@ -271,11 +180,12 @@ export function WorkspaceRail() {
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
 
-      <WorkspaceNameDialog
+      <NameDialog
         open={newWorkspaceOpen}
         inputId="new-workspace-name"
         title={t('ws.new.title')}
         subtitle={t('ws.new.subtitle')}
+        placeholder={t('dialog.workspaceNamePlaceholder')}
         initialValue=""
         confirmLabel={t('ws.new.confirm')}
         hint={t('ws.new.hint')}
@@ -286,11 +196,12 @@ export function WorkspaceRail() {
         }}
       />
 
-      <WorkspaceNameDialog
+      <NameDialog
         open={renaming !== null}
         inputId="rename-workspace-name"
         title={t('ws.rename.title')}
         subtitle={renaming ? t('ws.rename.subtitle', { name: renaming.name }) : undefined}
+        placeholder={t('dialog.workspaceNamePlaceholder')}
         initialValue={renaming?.name ?? ''}
         confirmLabel={t('ws.rename.confirm')}
         hint={t('ws.rename.hint')}

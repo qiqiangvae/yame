@@ -41,7 +41,7 @@
 
 ### 3.2 树操作
 
-- 新建：Collection（根标签 `+` 或右键菜单）、Folder / Request（collection/folder 右键菜单或 hover `···`）。新建后自动展开父级、进入内联重命名（request 可直接打开）。
+- 新建：Collection（侧栏 `+` 或空状态按钮）弹出名称 Dialog，输入名称并确认后创建（名称为空时不可确认）；Folder / Request（collection/folder 右键菜单或 hover `···`）直接创建后自动展开父级、进入内联重命名（request 可直接打开）。
 - 重命名：双击名称或右键 Rename → 行内 input；Enter 提交，Esc 取消；空名不提交。调用 `renameNode`。
 - 删除：右键 Delete → 确认弹窗（共享 ConfirmDialog）；调用 `deleteNode`；若删除的是打开中的请求，closeTabs 由 store 处理。
 - 拖拽：
