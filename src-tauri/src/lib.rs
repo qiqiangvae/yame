@@ -305,6 +305,10 @@ pub fn run() {
             commands::version::version_update_preview,
             commands::version::version_apply_update,
             commands::version::version_push,
+            commands::update::update_check,
+            commands::update::update_download,
+            commands::update::update_install,
+            commands::update::update_restart,
             dev_flags,
         ])
         .run(tauri::generate_context!())

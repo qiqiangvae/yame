@@ -252,6 +252,54 @@
   background: rgba(20, 20, 50, 0.06);
 }
 
+.rail-update {
+  position: relative;
+  color: var(--accent-2);
+  background: var(--accent-2-soft);
+  box-shadow:
+    inset 0 0 0 1px rgba(95, 216, 255, 0.28),
+    0 4px 14px rgba(95, 216, 255, 0.14);
+}
+
+.rail-update::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 7px var(--accent-2);
+}
+
+.rail-update:hover {
+  color: var(--text);
+  background: rgba(95, 216, 255, 0.2);
+}
+
+.rail-update.ready {
+  color: #0a0a14;
+  background: linear-gradient(145deg, var(--accent-2), #b9f0ff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 6px 18px rgba(95, 216, 255, 0.32);
+}
+
+.rail-update.ready::after {
+  display: none;
+}
+
+.rail-update-spin {
+  animation: rail-update-spin 1s linear infinite;
+}
+
+@keyframes rail-update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .rail-avatar {
   position: relative;
   width: 32px;

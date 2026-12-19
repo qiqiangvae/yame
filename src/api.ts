@@ -15,6 +15,7 @@ import type {
   RestoreOutcome,
   SensitiveFinding,
   SnapshotInfo,
+  UpdateInfo,
   UpdateOutcome,
   UpdatePreview,
   UpdateResolution,
@@ -115,4 +116,11 @@ export const api = {
   versionApplyUpdate: (workspaceId: string, resolutions: UpdateResolution[]) =>
     invoke<UpdateOutcome>('version_apply_update', { workspaceId, resolutions }),
   versionPush: (force: boolean) => invoke<PushOutcome>('version_push', { force }),
+
+  updateCheck: () => invoke<UpdateInfo>('update_check'),
+  updateDownload: (version: string, assetName: string, assetUrl: string) =>
+    invoke<string>('update_download', { version, assetName, assetUrl }),
+  updateInstall: (path: string) =>
+    invoke<{ installed: boolean }>('update_install', { path }),
+  updateRestart: () => invoke<void>('update_restart'),
 };

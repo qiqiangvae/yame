@@ -63,6 +63,12 @@ pub struct GitConfig {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct UpdateConfig {
+    pub auto_download: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct TabState {
     pub open: Vec<String>,
     pub active: Option<String>,
@@ -103,6 +109,7 @@ pub struct AppConfig {
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
     pub git: GitConfig,
+    pub updates: UpdateConfig,
     pub ui: UiConfig,
 }
 
@@ -120,6 +127,7 @@ impl Default for AppConfig {
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
+            updates: UpdateConfig::default(),
             ui: UiConfig::default(),
         }
     }

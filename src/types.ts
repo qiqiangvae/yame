@@ -56,7 +56,31 @@ export interface AppConfig {
   theme: ThemeConfig;
   request: RequestDefaults;
   git: { autoCommit: boolean };
+  updates: { autoDownload: boolean };
   ui: UiConfig;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string | null;
+  available: boolean;
+  assetName: string | null;
+  assetUrl: string | null;
+  downloadedPath: string | null;
+}
+
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdateStatus {
+  phase: UpdatePhase;
+  info: UpdateInfo | null;
+  error: string | null;
 }
 
 export interface WorkspaceMeta {
