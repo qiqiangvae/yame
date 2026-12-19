@@ -705,6 +705,64 @@
   color: var(--text-3);
 }
 
+/* light theme */
+
+[data-theme='light'] .version-scrim {
+  background: rgba(235, 235, 248, 0.36);
+}
+
+[data-theme='light'] .version-drawer {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(248, 248, 255, 0.93));
+  box-shadow: -30px 0 80px rgba(30, 30, 80, 0.16);
+}
+
+[data-theme='light'] .version-head-icon {
+  color: #5b47cf;
+  background: linear-gradient(145deg, rgba(139, 123, 255, 0.2), rgba(95, 216, 255, 0.12));
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.22);
+}
+
+[data-theme='light'] .version-state.warn {
+  box-shadow: inset 0 0 0 1px rgba(200, 140, 0, 0.22);
+}
+
+[data-theme='light'] .version-banner,
+[data-theme='light'] .version-finding {
+  border-color: rgba(200, 140, 0, 0.22);
+}
+
+[data-theme='light'] .version-tab-count {
+  background: rgba(20, 20, 50, 0.06);
+}
+
+[data-theme='light'] .version-finding-mark,
+[data-theme='light'] .version-tab-count.hot {
+  color: #fff8e8;
+}
+
+[data-theme='light'] .version-body {
+  scrollbar-color: rgba(20, 20, 50, 0.18) transparent;
+}
+
+[data-theme='light'] .version-note,
+[data-theme='light'] .version-callout,
+[data-theme='light'] .version-conflict,
+[data-theme='light'] .version-choice {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+[data-theme='light'] .version-group {
+  background: rgba(20, 20, 50, 0.025);
+}
+
+[data-theme='light'] .version-foot {
+  background: rgba(20, 20, 50, 0.025);
+}
+
+[data-theme='light'] .version-snapshot:hover {
+  background: rgba(20, 20, 50, 0.05);
+}
+
 @media (max-width: 640px) {
   .version-drawer {
     width: 100vw;
