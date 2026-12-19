@@ -340,7 +340,7 @@ export function Sidebar() {
                   </span>
                   <span className="sidebar-ws-name">
                     <b>{workspaceName}</b>
-                    <span>{data ? t('sidebar.personalLocal') : t('sidebar.noWorkspaceOpen')}</span>
+                    {data ? null : <span>{t('sidebar.noWorkspaceOpen')}</span>}
                   </span>
                   <ChevronDown size={12} className="sidebar-ws-chevron" aria-hidden="true" />
                 </button>

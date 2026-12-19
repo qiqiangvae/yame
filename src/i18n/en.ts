@@ -252,7 +252,6 @@ export const en = {
   'sidebar.view': 'Sidebar view',
   'sidebar.collections': 'Collections',
   'sidebar.history': 'History',
-  'sidebar.personalLocal': 'Personal · local',
   'sidebar.noWorkspaceOpen': 'No workspace open',
   'sidebar.noWorkspace': 'No workspace',
   'sidebar.noEnvironment': 'No environment',
