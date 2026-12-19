@@ -1,8 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, Eye, EyeOff, ShieldOff } from 'lucide-react';
-import type { AuthConfig } from '../../types';
-import { Dropdown, EmptyState } from '../ui';
-import { t, useT } from '../../i18n';
+import { ChevronDown, Eye, EyeOff, Info, ShieldOff } from 'lucide-react';
+import type { AuthConfig, AuthType } from '../../types';
+import { Dropdown, EmptyState, Segmented } from '../ui';
+import { t, useT, type MessageKey } from '../../i18n';
+
+const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
+  { id: 'none', labelKey: 'request.authTypes.none' },
+  { id: 'bearer', labelKey: 'request.authTypes.bearer' },
+  { id: 'basic', labelKey: 'request.authTypes.basic' },
+  { id: 'apiKey', labelKey: 'request.authTypes.apiKey' },
+];
 
 interface SecretFieldProps {
   id: string;
@@ -67,22 +74,24 @@ interface AuthEditorProps {
 
 export function AuthEditor({ auth, update }: AuthEditorProps) {
   const t = useT();
-  if (auth.type === 'none') {
-    return (
-      <div className="auth-editor auth-none">
+
+  return (
+    <div className="auth-editor">
+      <Segmented
+        value={auth.type}
+        options={AUTH_TYPES.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
+        onChange={(type) => update({ type })}
+        ariaLabel={t('request.authTypeAria')}
+      />
+
+      {auth.type === 'none' ? (
         <EmptyState
           compact
           icon={<ShieldOff size={20} />}
           title={t('auth.noAuth.title')}
           description={t('auth.noAuth.desc')}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="auth-editor">
-      <div className="auth-layout">
+      ) : (
         <div className="auth-fields">
           {auth.type === 'bearer' ? (
             <SecretField
@@ -179,13 +188,13 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
               </div>
             </>
           ) : null}
-        </div>
 
-        <aside className="auth-note">
-          <h4>{t('auth.howApplied')}</h4>
-          <p>{authNote(auth)}</p>
-        </aside>
-      </div>
+          <p className="auth-note">
+            <Info size={12} />
+            <span>{authNote(auth)}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }

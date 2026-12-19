@@ -2,11 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
-  Braces,
   Check,
-  ChevronDown,
   Cloud,
-  KeyRound,
   MoreHorizontal,
   Plus,
   Save,
@@ -15,12 +12,12 @@ import {
   Wand2,
   WrapText,
 } from 'lucide-react';
-import type { AuthType, BodyType, KeyValue, RequestPatch } from '../../types';
+import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { missingVariables } from '../../lib/wire';
 import { prettyJson, relativeTime } from '../../lib/format';
-import { Dropdown, EmptyState, IconButton, Spinner, type DropdownItem } from '../ui';
+import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
 import { KeyValueTable } from './KeyValueTable';
@@ -40,13 +37,6 @@ const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
   { id: 'x-www-form-urlencoded', labelKey: 'request.bodyTypes.formUrlEncoded' },
   { id: 'form-data', labelKey: 'request.bodyTypes.formData' },
   { id: 'binary', labelKey: 'request.bodyTypes.binary' },
-];
-
-const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
-  { id: 'none', labelKey: 'request.authTypes.none' },
-  { id: 'bearer', labelKey: 'request.authTypes.bearer' },
-  { id: 'basic', labelKey: 'request.authTypes.basic' },
-  { id: 'apiKey', labelKey: 'request.authTypes.apiKey' },
 ];
 
 function countRows(rows: KeyValue[]): number {
@@ -156,12 +146,6 @@ export function RequestPanel() {
   const path = data ? nodePathNames(data.tree, request.id).join(' / ') : '';
   const paramsCount = countRows(request.params);
   const headersCount = countRows(request.headers);
-  const bodyTypeLabel = request.body.type
-    ? t(BODY_TYPES.find((item) => item.id === request.body.type)?.labelKey ?? 'request.bodyTypes.none')
-    : t('request.bodyTypes.none');
-  const authTypeLabel = request.auth.type
-    ? t(AUTH_TYPES.find((item) => item.id === request.auth.type)?.labelKey ?? 'request.authTypes.none')
-    : t('request.authTypes.none');
   const isCodeBody = request.body.type === 'json' || request.body.type === 'text' || request.body.type === 'xml';
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
   const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
@@ -172,19 +156,7 @@ export function RequestPanel() {
       ? t('request.unsaved')
       : t('request.saved', { ago: savedAgo || t('time.justNow') });
 
-  const bodyTypeItems: DropdownItem[] = BODY_TYPES.map((item) => ({
-    id: item.id,
-    label: t(item.labelKey),
-    selected: request.body.type === item.id,
-    onSelect: () => patch({ body: { ...request.body, type: item.id } }),
-  }));
-
-  const authTypeItems: DropdownItem[] = AUTH_TYPES.map((item) => ({
-    id: item.id,
-    label: t(item.labelKey),
-    selected: request.auth.type === item.id,
-    onSelect: () => patch({ auth: { ...request.auth, type: item.id } }),
-  }));
+  const bodyTypeOptions = BODY_TYPES.map((item) => ({ id: item.id, label: t(item.labelKey) }));
 
   const globalHooks = data?.hooks ?? [];
   const disabledGlobalHooks = new Set(request.disabledGlobalHookIds ?? []);
@@ -345,31 +317,6 @@ export function RequestPanel() {
             ) : null}
           </button>
         ))}
-
-        <div className="request-subtabs-right">
-          {editorTab === 'auth' ? (
-            <Dropdown
-              align="right"
-              width={172}
-              items={authTypeItems}
-              trigger={({ open, toggle }) => (
-                <button
-                  type="button"
-                  className="request-type-btn"
-                  onClick={toggle}
-                  aria-haspopup="menu"
-                  aria-expanded={open}
-                  aria-label={t('request.authTypeAria', { type: authTypeLabel })}
-                  title={t('request.changeAuthType')}
-                >
-                  <KeyRound size={11} />
-                  <span>{authTypeLabel}</span>
-                  <ChevronDown size={10} className="chev" />
-                </button>
-              )}
-            />
-          ) : null}
-        </div>
       </div>
 
       <div className="request-content" role="tabpanel">
@@ -396,25 +343,12 @@ export function RequestPanel() {
         {editorTab === 'body' ? (
           <div className="body-panel">
             <div className="body-toolbar">
-              <Dropdown
-                align="left"
-                width={208}
-                items={bodyTypeItems}
-                trigger={({ open, toggle }) => (
-                  <button
-                    type="button"
-                    className="request-type-btn"
-                    onClick={toggle}
-                    aria-haspopup="menu"
-                    aria-expanded={open}
-                    aria-label={t('request.bodyTypeAria', { type: bodyTypeLabel })}
-                    title={t('request.changeBodyType')}
-                  >
-                    <Braces size={11} />
-                    <span>{bodyTypeLabel}</span>
-                    <ChevronDown size={10} className="chev" />
-                  </button>
-                )}
+              <Segmented
+                value={request.body.type}
+                options={bodyTypeOptions}
+                onChange={(type) => patch({ body: { ...request.body, type } })}
+                ariaLabel={t('request.bodyTypeAria')}
+                scroll
               />
               <div className="body-toolbar-right">
                 {isCodeBody ? (
