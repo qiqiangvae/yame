@@ -1004,6 +1004,35 @@
     0 0 16px var(--accent-glow);
 }
 
+/* Drag feedback must track the cursor without easing. */
+.tree-row.is-drop-target,
+.tree-row.is-drop-before,
+.tree-row.is-drop-after {
+  transition: none;
+}
+
+/* Insertion line shown when a drop reorders siblings instead of nesting. */
+.tree-row.is-drop-before::after,
+.tree-row.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: calc(4px + var(--depth, 0) * 16px);
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  box-shadow: 0 0 8px var(--accent-glow);
+  pointer-events: none;
+}
+
+.tree-row.is-drop-before::after {
+  top: -1px;
+}
+
+.tree-row.is-drop-after::after {
+  bottom: -1px;
+}
+
 .tree-children {
   display: flex;
   flex-direction: column;

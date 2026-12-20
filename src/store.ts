@@ -199,7 +199,7 @@ export interface AppStoreActions {
   ) => Promise<TreeNode | null>;
   renameNode: (id: string, name: string) => Promise<void>;
   deleteNode: (id: string) => Promise<void>;
-  moveNode: (nodeId: string, parentId: string | null) => Promise<void>;
+  moveNode: (nodeId: string, parentId: string | null, index?: number) => Promise<void>;
 
   updateRequest: (id: string, patch: RequestPatch) => void;
   saveRequestNow: (id: string) => Promise<void>;
@@ -675,7 +675,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async moveNode(nodeId, parentId) {
+  async moveNode(nodeId, parentId, index) {
     const data = get().data;
     if (!data) return;
     try {
@@ -683,7 +683,7 @@ export const useApp = create<AppStore>((set, get) => ({
         workspaceId: data.workspace.id,
         nodeId,
         parentId,
-        index: 9999,
+        index,
       });
       await get().reloadWorkspace();
       queueGitRefresh(get);

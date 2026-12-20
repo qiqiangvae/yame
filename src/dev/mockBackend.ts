@@ -156,15 +156,20 @@ function defaultRequest(id: string, name: string): RequestNode {
   };
 }
 
-function insertNode(parentId: string | null, node: TreeNode): void {
+function insertAt<T>(list: T[], item: T, index?: number): T[] {
+  const at = index == null ? list.length : Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+function insertNode(parentId: string | null, node: TreeNode, index?: number): void {
   const data = activeData();
   if (!parentId) {
-    data.tree.push(node);
+    data.tree = insertAt(data.tree, node, index);
     return;
   }
   data.tree = updateNodeInTree(data.tree, parentId, (parent) => {
     if (parent.type === 'request') return parent;
-    return { ...parent, children: [...parent.children, node] };
+    return { ...parent, children: insertAt(parent.children, node, index) };
   });
 }
 
@@ -464,7 +469,8 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       if (!node) throw new Error('Node not found');
       if (!input.parentId) {
         if (node.type !== 'collection') throw new Error('Choose a destination collection or folder');
-        data.tree = [...removeNodeFromTree(data.tree, node.id), node];
+        const rest = removeNodeFromTree(data.tree, node.id);
+        data.tree = insertAt(rest, node, input.index);
         return null;
       }
       const parent = findNode(data.tree, input.parentId);
@@ -477,7 +483,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         throw new Error('Cannot move a folder into itself or one of its children');
       }
       data.tree = removeNodeFromTree(data.tree, node.id);
-      insertNode(parent.id, node);
+      insertNode(parent.id, node, input.index);
       return null;
     }
     case 'save_environment': {
