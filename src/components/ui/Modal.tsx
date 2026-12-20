@@ -28,15 +28,21 @@ export function Modal({
   const t = useT();
   const panelRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<Element | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement;
-    const timer = window.setTimeout(() => panelRef.current?.focus(), 20);
+    // 输入框的 autoFocus 已经在内层，别把焦点抢到面板上
+    const timer = window.setTimeout(() => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus();
+    }, 20);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
       if (event.key === 'Tab') {
         const panel = panelRef.current;
@@ -62,7 +68,7 @@ export function Modal({
       document.removeEventListener('keydown', onKeyDown, true);
       if (previousFocus.current instanceof HTMLElement) previousFocus.current.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
