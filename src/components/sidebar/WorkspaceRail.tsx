@@ -344,7 +344,6 @@ export function WorkspaceRail() {
             }
             aria-expanded={!sidebarCollapsed}
             aria-controls="app-sidebar"
-            active={sidebarCollapsed}
             onClick={toggleSidebar}
           />
           <IconButton
