@@ -4,6 +4,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { motion } from 'motion/react';
 import {
   ChevronDown,
   CircleOff,
@@ -396,6 +397,13 @@ export function Sidebar() {
                 onClick={() => setSidebarMode('collections')}
               >
                 <span>{t('sidebar.collections')}</span>
+                {sidebarMode === 'collections' ? (
+                  <motion.span
+                    layoutId="sidebar-tab-underline"
+                    className="sidebar-tab-underline"
+                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                  />
+                ) : null}
               </button>
               <button
                 type="button"
@@ -404,6 +412,13 @@ export function Sidebar() {
                 onClick={() => setSidebarMode('history')}
               >
                 <span>{t('sidebar.history')}</span>
+                {sidebarMode === 'history' ? (
+                  <motion.span
+                    layoutId="sidebar-tab-underline"
+                    className="sidebar-tab-underline"
+                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                  />
+                ) : null}
               </button>
             </div>
             {sidebarMode === 'collections' ? (
