@@ -17,6 +17,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
+- **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request and extract JSON Path values into the active environment.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
