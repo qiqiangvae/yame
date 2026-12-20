@@ -1,0 +1,145 @@
+# Yame
+
+[English](README.md) | 简体中文
+
+本地优先的 macOS REST 工作区，带液态玻璃质感。基于 Tauri v2、React 和 Rust 构建。
+
+集合、请求、环境和历史都以纯 YAML 保存在 `~/.yame` 下——可直接用 Git 管理、可以手写、完全离线。
+
+![Yame](docs/screenshots/main-dark.png)
+
+## 功能
+
+- **液态玻璃外壳** — 原生 macOS 振动效果、极光背景、分层磨砂面板、五套强调色。
+- **背景** — 氛围渐变、透出桌面，或使用自己的图片；可调暗化和模糊。
+- **App 图标** — 在设置 → 外观中切换白瓷 / 青瓷弹弓图标，Dock 立即生效。
+- **工作区与标签页** — 每个工作区有独立的集合树、环境、历史和标签页；侧边轨道可拖动排序，右键可隐藏或删除。
+- **集合** — 集合、嵌套文件夹、拖拽排序、搜索、右键菜单；单击标签可预览。
+- **导入** — Apifox（含接口用例）、Postman v2.1、OpenAPI 3.0/3.1 和 Swagger 2.0 导出会还原为集合、文件夹、请求和环境。
+- **请求构建** — 方法、参数、请求头，JSON / 文本 / XML / URL 编码 / 表单 / 文件 / 二进制请求体，Bearer / Basic / API Key 认证，`{{name}}` 环境变量即时解析。
+- **响应** — pretty / raw JSON、请求头、Cookie、分阶段耗时、二进制预览、复制与保存。
+- **钩子** — 工作区和单请求的前置 / 后置钩子：沙箱 JavaScript、调用另一个请求、用 JSON Path 提取值写回当前环境。
+- **Agent** — 设置 → Agent 安装 `yame-cli` 命令及其 skill；CLI 修改数据后应用自动重载，保存中的编辑不会被覆盖。
+- **环境** — 按工作区管理变量，机密值在界面中遮蔽，并保存在 Git 忽略的文件中。
+- **Git** — 状态、历史、手动快照和延迟自动提交。
+- **自动更新** — 每 6 小时检查一次，可后台下载，完成后在侧边栏提示；也可在设置 → 通用中手动检查。
+- **命令面板** — `⌘K` 搜索请求、工作区、环境和操作。
+- **语言** — 简体中文和 English，默认跟随 macOS，可在设置 → 通用 → 语言中切换（`config.yaml` 中的 `language`）。
+
+## 环境要求
+
+- macOS 13+（完整液态玻璃效果需要 macOS 26+；其他版本回退到原生振动效果）
+- Node.js 20+
+- Rust stable
+- Xcode Command Line Tools
+
+## 开发
+
+```bash
+npm install
+npm run tauri:dev
+```
+
+应用读写 `~/.yame`。调试时可覆盖数据目录：
+
+```bash
+YAME_HOME=/tmp/yame-dev npm run tauri:dev
+```
+
+### CLI
+
+`yame-cli` 读写同一份 `~/.yame` 数据，面向脚本和 agent：请求、环境、导入、Git 和更新检查。在**设置 → Agent** 中安装命令和 agent skill；启动器写入 `~/.local/bin/yame-cli`，skill 写入你选择的目录（默认 `~/agents/skills`）。应用二进制本身即 CLI，没有第二个可执行文件。应用会监听数据目录，CLI 写入后自动重载，除非还有未保存的请求编辑。
+
+```bash
+yame-cli --help
+yame-cli ls
+yame-cli run "Collection/Request"
+```
+
+在仓库中开发时，`npm run cli:install` 会构建应用二进制并写入同样的启动器。skill 源码在 `skills/yame-cli`，设计见 [docs/14-cli.md](docs/14-cli.md)。
+
+### 浏览器预览（设计走查）
+
+React 界面可以在普通浏览器中运行，使用内存 IPC mock 和内置演示数据：
+
+```bash
+npm run dev
+open "http://localhost:1420/?mock=1"
+```
+
+常用 URL 参数：`autosend=1&request=Create%20customer`、`state=settings`、`state=palette`、`state=workspace-settings`、`theme=light`、`sidebar=history`。截图可通过 Chrome DevTools Protocol 捕获：`node scripts/capture-preview.mjs <out.png> "<query>"`（需要 9222 端口上的无头 Chrome 和 1420 端口上的 Vite）。
+
+## 构建
+
+```bash
+npm run tauri:build -- --bundles app
+```
+
+macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
+
+## 验证
+
+- `npm run build` — TypeScript + Vite 生产构建。
+- `cargo test --manifest-path src-tauri/Cargo.toml` — 存储、钩子、HTTP、Git、版本、文件监听和 CLI 参数的 Rust 测试。
+- `npm run test:e2e` — 23 个文件驱动的 Public API Lab 用例（存储 → HTTP → 历史 → Git）。
+- `npm run test:hooks` — 12 个钩子场景，跑在真实 worker 和钩子流水线上（脚本 → 提取 → 请求），带本地 mock 服务。
+- `npm run test:cli` — 构建 `yame-cli`，在临时 `YAME_HOME` 和本地 HTTP 服务上覆盖树、请求、环境、运行、历史、移动和删除。
+- `npm run test:cli:api` — 通过 `yame-cli run` 跑 23 个 Public API Lab 用例。
+- `cargo check` — 无警告。
+- 应用包已在全新的 `YAME_HOME` 中构建并启动：创建工作区、初始化 Git、完成首次提交并发送真实 HTTP 请求。`src-tauri/src/lib.rs` 的 `YAME_CAPTURE` 快照流程不需要 macOS 屏幕录制权限。
+
+## 存储结构
+
+```
+~/.yame/
+  config.yaml                  # 主题、语言、请求默认值、界面状态
+  workspaces/<slug>/
+    workspace.yaml
+    .secrets.yaml              # 被 Git 忽略
+    collections/<collection>/
+      collection.yaml
+      <folder>/folder.yaml
+      <request>.req.yaml
+    environments/<env>.yaml
+    history.yaml
+```
+
+除 `.secrets.yaml` 外，所有内容都设计为可提交到 Git。Yame 会初始化仓库并自动提交变更。
+
+## 快捷键
+
+| 快捷键 | 操作 |
+| --- | --- |
+| `⌘K` | 命令面板 |
+| `⌘↵` | 发送请求 |
+| `⌘S` | 保存请求 |
+| `⌘T` | 新建请求 |
+| `⌘W` | 关闭标签页 |
+| `⇧⌘L` | 切换外观 |
+| `⇧⌘N` | 新建工作区 |
+| `⌘,` | 设置 |
+| `Esc` | 关闭浮层 |
+
+## 文档
+
+- [架构](docs/00-architecture.md)
+- [存储](docs/01-storage.md)
+- [HTTP 引擎](docs/02-http-engine.md)
+- [Git](docs/03-git.md)
+- [外壳与主题](docs/04-shell-theme.md)
+- [侧边栏与树](docs/05-sidebar-tree.md)
+- [标签页与请求构建](docs/06-tabs-request.md)
+- [响应面板](docs/07-response.md)
+- [设置与环境](docs/08-settings-environments.md)
+- [命令面板与快捷键](docs/09-palette-shortcuts.md)
+- [QA 与验收](docs/10-qa-acceptance.md)
+- [Public API e2e 回归](docs/11-e2e-regression.md)
+- [钩子](docs/12-hooks.md)
+- [API 导入](docs/13-import.md)
+- [CLI](docs/14-cli.md)
+
+## 本地 QA API
+
+```bash
+python3 scripts/mock-server.py   # http://127.0.0.1:8787/json
+```
