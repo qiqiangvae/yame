@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 侧边栏「工作区设置」图标</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 24px 24px 32px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d; -webkit-font-smoothing: antialiased;
+  }
+  .head { max-width: 1080px; margin: 0 auto 16px; }
+  .head h1 { margin: 0 0 5px; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; color: #7b7b88; }
+  .grid { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .card { border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(20,18,50,.06), 0 8px 24px rgba(20,18,50,.06); overflow: hidden; }
+  .card-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
+  .tag { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    color: #4a3fb0; background: rgba(110,92,240,.12); }
+  .card-head b { font-size: 12.5px; font-weight: 600; }
+  .card-head span { font-size: 11px; color: #8a8a96; }
+  .previews { display: grid; grid-template-columns: 1fr 1fr; }
+  .preview { padding: 0 0 0; }
+  .preview + .preview { border-left: 1px solid rgba(20,18,40,.07); }
+  .preview-label { padding: 0 14px 8px; font-size: 10px; letter-spacing: .02em; color: #9a9aa6; }
+
+  /* ---- mini sidebar ---- */
+  .side {
+    margin: 0 10px 12px; padding: 8px 10px 10px; border-radius: 12px; min-height: 132px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52);
+    color: var(--text);
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #221d52 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.1);
+  }
+  .side.light {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54);
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: inset 0 0 0 1px rgba(20,18,40,.06);
+  }
+  .side-head { display: flex; align-items: center; gap: 4px; height: 38px; }
+  .ws { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; padding-right: 4px; border-radius: 10px; text-align: left; }
+  .mark { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 9px;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, #b9a8ff, #7fe0ff);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.62); }
+  .ws-name { flex: 1; min-width: 0; line-height: 1.15; }
+  .ws-name b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-name span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--text-3); }
+  .chev { color: var(--text-3); flex: none; }
+  .set-btn { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; color: var(--text-2); }
+  .set-btn:hover { background: rgba(255,255,255,.08); color: var(--text); }
+  .side.light .set-btn:hover { background: rgba(20,20,50,.06); }
+  .rows { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+  .row { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12px; color: var(--text-2); }
+  .row.active { background: rgba(255,255,255,.07); color: var(--text); }
+  .side.light .row.active { background: rgba(20,20,50,.05); }
+  .row i { width: 13px; height: 13px; flex: none; opacity: .75; }
+  .ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.sm { width: 13px; height: 13px; }
+  .note { max-width: 1080px; margin: 18px auto 0; font-size: 11.5px; line-height: 1.7; color: #6d6d7a; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>侧边栏「工作区设置」按钮：图标候选</h1>
+    <p>鼠标悬停时按钮显示，点击打开工作区设置面板。A 为现状，其余为替换方案。图标尺寸 15px，与现状一致。</p>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <p class="note">
+    推荐 C（滑块）：齿轮已用于左下角的全局设置，滑块能让「工作区设置」和它一眼区分；齿轮（B）最直观但会出现两个齿轮。
+  </p>
+
+<script>
+  const icons = {
+    dots: '<circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/><circle cx="5" cy="12" r="1.4"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+    gear2: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  };
+
+  const opts = [
+    ['A', '三点（现状）', 'dots', '含义模糊，看不出是设置'],
+    ['B', '齿轮', 'gear', '最直观，但左下角已有齿轮'],
+    ['C', '滑块', 'sliders', '设置语义清晰，与全局齿轮区分'],
+    ['D', '齿轮+滑块', 'gear2', '介于两者之间，线条更轻'],
+  ];
+
+  const historyIco = '<svg class="ico sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>';
+  const homeIco = '<svg class="ico sm" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>';
+
+  const sidebar = (light, icon) => `
+    <div class="side${light ? ' light' : ''}">
+      <div class="side-head">
+        <button class="ws">
+          <span class="mark">Y</span>
+          <span class="ws-name"><b>yame</b><span>3 个工作区</span></span>
+          <svg class="ico sm chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <button class="set-btn" title="工作区设置">
+          <svg class="ico" viewBox="0 0 24 24">${icons[icon]}</svg>
+        </button>
+      </div>
+      <div class="rows">
+        <div class="row active">${historyIco} 历史记录</div>
+        <div class="row">${homeIco} Collections</div>
+      </div>
+    </div>`;
+
+  document.getElementById('grid').innerHTML = opts.map(([tag, name, icon, desc]) => `
+    <div class="card">
+      <div class="card-head"><span class="tag">${tag}</span><b>${name}</b><span>${desc}</span></div>
+      <div class="previews">
+        <div class="preview"><div class="preview-label">深色</div>${sidebar(false, icon)}</div>
+        <div class="preview"><div class="preview-label">浅色</div>${sidebar(true, icon)}</div>
+      </div>
+    </div>`).join('');
+</script>
+</body>
+</html>
