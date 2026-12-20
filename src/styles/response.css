@@ -227,13 +227,12 @@
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
-  box-shadow: 0 0 10px rgba(139, 123, 255, 0.6);
+  background: var(--accent-1);
 }
 
 .response-tab-count {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   line-height: 1.35;
   padding: 1px 4px;
   border-radius: 4px;

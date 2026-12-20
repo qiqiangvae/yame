@@ -373,7 +373,15 @@ export default function App() {
           scrim={backgroundScrim}
           blur={backgroundBlur}
         />
-      ) : null}
+      ) : (
+        <div
+          className="desktop-backdrop"
+          style={
+            { '--bg-scrim': (backgroundScrim / 100).toFixed(2) } as CSSProperties
+          }
+          aria-hidden="true"
+        />
+      )}
       <div
         className={`app-grid ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
         style={gridStyle}

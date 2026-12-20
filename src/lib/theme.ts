@@ -53,7 +53,10 @@ export function applyTheme(theme: ThemeConfig): void {
   root.style.setProperty('--accent-faint', hexToRgba(accent.one, mode === 'dark' ? 0.09 : 0.07));
   root.style.setProperty('--accent-glow', hexToRgba(accent.one, 0.35));
   root.style.setProperty('--accent-2-soft', hexToRgba(accent.two, mode === 'dark' ? 0.14 : 0.1));
-  root.style.setProperty('--accent-contrast', mode === 'dark' ? '#0a0a14' : '#ffffff');
+  root.style.setProperty('--accent-wash', hexToRgba(accent.one, mode === 'dark' ? 0.34 : 0.22));
+  root.style.setProperty('--accent-2-wash', hexToRgba(accent.two, mode === 'dark' ? 0.16 : 0.12));
+  // Accent fills are light in both themes, so their text stays dark.
+  root.style.setProperty('--accent-contrast', '#0a0a14');
 
   root.style.setProperty('--glass-blur', `${(10 + strength * 30).toFixed(1)}px`);
   root.style.setProperty('--glass-sat', `${(1.08 + strength * 0.5).toFixed(2)}`);
