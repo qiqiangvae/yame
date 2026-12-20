@@ -17,7 +17,6 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api } from '../../api';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
-import { hookTimingSummary } from '../../lib/hooks';
 import { HookRunLog } from '../hooks/HookRunLog';
 import {
   contentTypeKind,
@@ -72,7 +71,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const request = data ? findRequest(data.tree, tabId) : null;
   const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
-  const hookTiming = useMemo(() => hookTimingSummary(hookRuns), [hookRuns]);
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const loading = status === 'loading';
@@ -319,17 +317,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         ) : response ? (
           <>
             {status === 'success' || response.timeMs > 0 ? (
-              <span
-                className="response-meta"
-                title={`${response.timeMs} ms request + ${Math.round(hookTiming.hookMs)} ms hooks`}
-              >
+              <span className="response-meta" title={`${response.timeMs} ms`}>
                 <Clock size={11} aria-hidden="true" />
-                <b>{formatDuration(response.timeMs + hookTiming.hookMs)}</b>
-                {hookTiming.hookMs > 0 ? (
-                  <em className="response-hook-time">
-                    {t('response.hooksIncluded', { ms: Math.round(hookTiming.hookMs) })}
-                  </em>
-                ) : null}
+                <b>{formatDuration(response.timeMs)}</b>
               </span>
             ) : null}
             {status === 'success' ? (

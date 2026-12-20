@@ -32,6 +32,15 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - Rust stable
 - Xcode Command Line Tools
 
+## Install
+
+Download the DMG from [Releases](https://github.com/qiqiangvae/yame/releases) and drag Yame into Applications.
+Builds are not notarized yet, so the first launch may report the app as damaged. Clear the quarantine flag once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Yame.app
+```
+
 ## Develop
 
 ```bash
@@ -165,6 +174,7 @@ repository and can auto-commit changes.
 - [Hooks](docs/12-hooks.md)
 - [API import](docs/13-import.md)
 - [CLI](docs/14-cli.md)
+- [UI design](docs/15-ui-design.md)
 
 ## Local QA API
 

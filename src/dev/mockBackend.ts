@@ -635,7 +635,10 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         error: args.entry.error ?? null,
         hasSnapshot: false,
       };
-      activeData().history = [entry, ...activeData().history].slice(0, 150);
+      activeData().history = [entry, ...activeData().history].slice(
+        0,
+        Math.max(1, Math.min(1000, store.config.history.limit)),
+      );
       return clone(entry);
     }
     case 'read_history_snapshot':
@@ -662,7 +665,10 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         hasSnapshot: true,
       };
       mockSnapshots.set(entry.id, { request: clone(input), response: clone(response) });
-      activeData().history = [entry, ...activeData().history].slice(0, 150);
+      activeData().history = [entry, ...activeData().history].slice(
+        0,
+        Math.max(1, Math.min(1000, store.config.history.limit)),
+      );
       return { response, history: clone(entry) };
     }
     case 'cancel_request':

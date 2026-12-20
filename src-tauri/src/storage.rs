@@ -33,7 +33,8 @@ use std::sync::MutexGuard;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
-const MAX_HISTORY: usize = 150;
+/// Upper bound for the configurable history limit, keeps the YAML small.
+const MAX_HISTORY_LIMIT: u32 = 1000;
 /// Response snapshots kept per workspace, oldest evicted first.
 const MAX_SNAPSHOT_BYTES: u64 = 500 * 1024 * 1024;
 const SNAPSHOTS_DIR: &str = "snapshots";
@@ -420,7 +421,7 @@ pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceD
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
     let tree = scan_collections(&record.dir)?;
     let environments = load_environments(&record.dir)?;
-    let history = read_history(&record.dir)?;
+    let history = read_history(&record.dir, history_limit(&state.config()))?;
     Ok(WorkspaceData {
         workspace: record.meta(),
         tree,
@@ -2013,9 +2014,10 @@ pub fn add_history(
             error: input.error,
             has_snapshot: false,
         };
-        let mut history = read_history(&ws_dir)?;
+        let limit = history_limit(&state.config());
+        let mut history = read_history(&ws_dir, limit)?;
         history.insert(0, entry.clone());
-        history.truncate(MAX_HISTORY);
+        history.truncate(limit);
         cleanup_orphan_snapshots(&ws_dir, &history)?;
         trim_snapshots_to_budget(&ws_dir, &mut history);
         write_history(&ws_dir, &history)?;
@@ -2026,7 +2028,7 @@ pub fn add_history(
 }
 
 /// Persist the resolved request and its response, then prepend the matching
-/// history entry. Keeps at most 150 entries and 500 MB of snapshots.
+/// history entry. Honors the configured history limit and 500 MB of snapshots.
 pub fn record_send(
     state: &AppState,
     workspace_id: &str,
@@ -2067,9 +2069,10 @@ pub fn record_send(
             has_snapshot: true,
         };
 
-        let mut history = read_history(&ws_dir)?;
+        let limit = history_limit(&state.config());
+        let mut history = read_history(&ws_dir, limit)?;
         history.insert(0, entry.clone());
-        history.truncate(MAX_HISTORY);
+        history.truncate(limit);
         cleanup_orphan_snapshots(&ws_dir, &history)?;
         trim_snapshots_to_budget(&ws_dir, &mut history);
         write_history(&ws_dir, &history)?;
@@ -2103,7 +2106,11 @@ pub fn clear_history(state: &AppState, workspace_id: &str) -> Result<(), String>
     Ok(())
 }
 
-fn read_history(ws_dir: &Path) -> Result<Vec<HistoryEntry>, String> {
+fn history_limit(config: &AppConfig) -> usize {
+    config.history.limit.clamp(1, MAX_HISTORY_LIMIT) as usize
+}
+
+fn read_history(ws_dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>, String> {
     let file: HistoryFile = read_yaml_or_default(&ws_dir.join("history.yaml"))?;
     let mut history: Vec<HistoryEntry> = file
         .history
@@ -2116,7 +2123,7 @@ fn read_history(ws_dir: &Path) -> Result<Vec<HistoryEntry>, String> {
             entry
         })
         .collect();
-    history.truncate(MAX_HISTORY);
+    history.truncate(limit);
     Ok(history)
 }
 
@@ -3312,10 +3319,13 @@ mod tests {
     }
 
     #[test]
-    fn history_is_prepended_and_capped() {
+    fn history_is_prepended_and_capped_by_config() {
         let state = test_state("history");
         let boot = bootstrap(&state).unwrap();
         let ws_id = boot.active_workspace.as_ref().unwrap().workspace.id.clone();
+        let mut config = state.config();
+        config.history.limit = 5;
+        state.set_config(config);
 
         for index in 0..160u16 {
             add_history(
@@ -3335,7 +3345,7 @@ mod tests {
             .unwrap();
         }
         let data = load_workspace(&state, &ws_id).unwrap();
-        assert_eq!(data.history.len(), MAX_HISTORY);
+        assert_eq!(data.history.len(), 5);
         assert_eq!(data.history[0].url, "https://example.com/159");
         assert!(data.history[0].id.starts_with("hist_"));
 

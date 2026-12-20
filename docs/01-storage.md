@@ -121,13 +121,13 @@ history:
     }
 ```
 
-最多保留 150 条，新记录在最前。清空写空数组并删除 `snapshots/` 目录。
+保留条数由 `config.yaml` 的 `history.limit` 控制（默认 150，范围 1–1000），新记录在最前。清空写空数组并删除 `snapshots/` 目录。
 
 ### snapshots/<hist-id>.json
 
 每次发送完成后，`record_send` 把该次请求的已解析内容（`SendRequestInput`，含 method、最终 URL、headers、body）和完整 `HttpResponse` 写入 `snapshots/<hist-id>.json`，文件名与历史条目 id 一致。历史条目读取时按文件是否存在填充 `hasSnapshot`；文件缺失的旧记录不能打开快照。
 
-- 历史截断到 150 条、`clear_history` 或文件不再被任何历史条目引用时删除对应快照。
+- 历史按配置截断、`clear_history` 或文件不再被任何历史条目引用时删除对应快照。
 - 每个工作区的快照总量上限为 500MB，超出时从最旧的历史条目开始淘汰并删除文件。
 - `snapshots/` 必须加入 `.gitignore` 与版本变更过滤；快照可能包含已解析的密钥。
 
@@ -176,8 +176,8 @@ clear_history(workspace_id: String) -> ()
   - v1 只要求“移入目录 + 放到末尾”，前端拖拽排序在同类内由 `order` 重排；接受 index 参数但允许忽略精确序号。
 - `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 workspace.yaml；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
 - `delete_environment`：删除文件与 secret；若为 active，自动选下一个；返回新的 activeEnvironmentId。
-- `add_history`：prepend，截断 150；只写元数据，不生成快照。
-- `record_send`（供 `send_request`、CLI、e2e 调用）：写 `snapshots/<hist-id>.json`，prepend 历史并截断 150，清理不再引用的快照，再按 500MB 上限淘汰最旧记录。
+- `add_history`：prepend，按 `history.limit` 截断；只写元数据，不生成快照。
+- `record_send`（供 `send_request`、CLI、e2e 调用）：写 `snapshots/<hist-id>.json`，prepend 历史并按 `history.limit` 截断，清理不再引用的快照，再按 500MB 上限淘汰最旧记录。
 - `read_history_snapshot`：按历史 id 读取快照；id 非法或文件不存在时返回 `None`。取消的请求不写历史与快照。
 - 所有命令不得 panic；IO / YAML 错误转为中文或英文的可读错误字符串。
 - 互斥：storage 内部用 `Mutex` 保护写操作；读取可并行。

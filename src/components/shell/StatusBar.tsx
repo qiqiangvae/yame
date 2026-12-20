@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { History } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
-import { formatDuration, statusClass } from '../../lib/format';
+import { statusClass } from '../../lib/format';
 import type { HttpResponse } from '../../types';
 import { t, useT } from '../../i18n';
 
@@ -116,12 +116,7 @@ export function StatusBar() {
                 {t('status.sending')}
               </span>
             ) : responseLabel ? (
-              <>
-                <span className={`status-code ${responseTone}`}>{responseLabel}</span>
-                {response && response.timeMs > 0 ? (
-                  <span className="status-time">{formatDuration(response.timeMs)}</span>
-                ) : null}
-              </>
+              <span className={`status-code ${responseTone}`}>{responseLabel}</span>
             ) : null}
           </span>
         ) : null}

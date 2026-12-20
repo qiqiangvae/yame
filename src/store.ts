@@ -81,6 +81,7 @@ const defaultConfig: AppConfig = {
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
   updates: { autoDownload: false },
+  history: { limit: 150 },
   agent: { skillsDir: '~/agents/skills' },
   ui: {
     sidebarWidth: 286,
@@ -426,7 +427,7 @@ export const useApp = create<AppStore>((set, get) => ({
     settings: false,
     settingsSection: 'appearance',
     workspaceSettings: false,
-    workspaceSettingsSection: 'environments',
+    workspaceSettingsSection: 'general',
     newWorkspace: false,
   },
   cursor: null,
@@ -1258,7 +1259,10 @@ export const useApp = create<AppStore>((set, get) => ({
             ? {
                 data: {
                   ...current.data,
-                  history: [saved, ...current.data.history].slice(0, 150),
+                  history: [saved, ...current.data.history].slice(
+                    0,
+                    Math.max(1, Math.min(1000, current.config.history.limit)),
+                  ),
                 },
               }
             : current,
@@ -1610,7 +1614,7 @@ export const useApp = create<AppStore>((set, get) => ({
                 history: [
                   createdEntry,
                   ...current.data.history.filter((item) => item.id !== newId),
-                ].slice(0, 150),
+                ].slice(0, Math.max(1, Math.min(1000, current.config.history.limit))),
               }
             : current.data,
         };
@@ -1922,7 +1926,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set((state) => ({ overlays: { ...state.overlays, settingsSection: section } }));
   },
 
-  openWorkspaceSettings(section = 'environments') {
+  openWorkspaceSettings(section = 'general') {
     set((state) => ({
       overlays: {
         ...state.overlays,
