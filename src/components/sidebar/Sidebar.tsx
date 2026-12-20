@@ -9,9 +9,9 @@ import {
   CircleOff,
   Droplet,
   History,
-  MoreHorizontal,
   Plus,
   Search,
+  Settings2,
   SlidersHorizontal,
   Trash2,
   X,
@@ -350,7 +350,7 @@ export function Sidebar() {
               className="sidebar-settings-btn"
               label={t('sidebar.workspaceSettings')}
               title={t('sidebar.workspaceSettings')}
-              icon={<MoreHorizontal size={15} />}
+              icon={<Settings2 size={15} />}
               disabled={!data}
               onClick={() => openWorkspaceSettings()}
             />
