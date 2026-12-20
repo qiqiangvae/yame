@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   ArrowDownToLine,
   ArrowRightLeft,
@@ -17,8 +17,13 @@ import { useApp } from '../../store';
 import type { WorkspaceMeta } from '../../types';
 import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
-import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { workspaceInitial } from './workspacePalette';
 import { useT } from '../../i18n';
+
+interface DropTarget {
+  id: string;
+  position: 'before' | 'after';
+}
 
 export function WorkspaceRail() {
   const t = useT();
@@ -45,10 +50,11 @@ export function WorkspaceRail() {
   const [renaming, setRenaming] = useState<WorkspaceMeta | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{
-    id: string;
-    position: 'before' | 'after';
-  } | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  // Drag events can arrive before React commits the state update, so reads for
+  // the drop decision go through refs.
+  const draggingRef = useRef<string | null>(null);
+  const dropTargetRef = useRef<DropTarget | null>(null);
   const [systemDark, setSystemDark] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -143,21 +149,32 @@ export function WorkspaceRail() {
     setMenu({ x, y, items: visibilityItems(x, y) });
   };
 
+  const setDrop = (target: DropTarget | null) => {
+    const current = dropTargetRef.current;
+    if (current?.id === target?.id && current?.position === target?.position) return;
+    dropTargetRef.current = target;
+    setDropTarget(target);
+  };
+
   const startDrag = (event: DragEvent<HTMLButtonElement>, workspace: WorkspaceMeta) => {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', workspace.id);
     setMenu(null);
+    draggingRef.current = workspace.id;
     setDraggingId(workspace.id);
+    setDrop(null);
   };
 
   const endDrag = () => {
+    draggingRef.current = null;
+    dropTargetRef.current = null;
     setDraggingId(null);
     setDropTarget(null);
   };
 
   const dragOver = (event: DragEvent<HTMLButtonElement>, workspace: WorkspaceMeta) => {
-    if (!draggingId || draggingId === workspace.id) {
-      setDropTarget(null);
+    if (!draggingRef.current || draggingRef.current === workspace.id) {
+      setDrop(null);
       return;
     }
     event.preventDefault();
@@ -165,17 +182,39 @@ export function WorkspaceRail() {
     const rect = event.currentTarget.getBoundingClientRect();
     const position: 'before' | 'after' =
       (event.clientY - rect.top) / rect.height < 0.5 ? 'before' : 'after';
-    setDropTarget((current) =>
-      current?.id === workspace.id && current.position === position
-        ? current
-        : { id: workspace.id, position },
-    );
+    setDrop({ id: workspace.id, position });
   };
 
-  const drop = (event: DragEvent<HTMLButtonElement>) => {
+  /**
+   * The gap between icons has no row handler, so dropping exactly on the
+   * insertion line would otherwise be rejected. Map the cursor to the nearest
+   * icon edge from the list container.
+   */
+  const dragOverList = (event: DragEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    if ((event.target as HTMLElement).closest('[data-ws-id]')) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[data-ws-id]'),
+    );
+    if (!items.length) return;
     event.preventDefault();
-    const target = dropTarget;
-    const dragged = draggingId;
+    event.dataTransfer.dropEffect = 'move';
+    const next = items.find((item) => {
+      const rect = item.getBoundingClientRect();
+      return event.clientY < rect.top + rect.height / 2;
+    });
+    const target = next ?? items[items.length - 1];
+    const id = target.dataset.wsId ?? '';
+    if (!id || id === draggingRef.current) {
+      setDrop(null);
+      return;
+    }
+    setDrop({ id, position: next ? 'before' : 'after' });
+  };
+
+  const performDrop = () => {
+    const target = dropTargetRef.current;
+    const dragged = draggingRef.current;
     endDrag();
     if (!target || !dragged) return;
     // Hidden workspaces keep their slots, so the index counts the full list.
@@ -183,6 +222,11 @@ export function WorkspaceRail() {
     const targetIndex = rest.findIndex((workspace) => workspace.id === target.id);
     if (targetIndex < 0) return;
     void moveWorkspace(dragged, targetIndex + (target.position === 'after' ? 1 : 0));
+  };
+
+  const drop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    performDrop();
   };
 
   return (
@@ -200,8 +244,14 @@ export function WorkspaceRail() {
           data-tauri-drag-region=""
           aria-hidden="true"
         />
-        <div className="rail-workspaces" role="group" aria-label={t('rail.list')}>
-          {workspaces.map((workspace, index) => {
+        <div
+          className="rail-workspaces"
+          role="group"
+          aria-label={t('rail.list')}
+          onDragOver={dragOverList}
+          onDrop={drop}
+        >
+          {workspaces.map((workspace) => {
             const active = workspace.id === activeId;
             if (!active && hiddenIds.includes(workspace.id)) return null;
             return (
@@ -213,7 +263,8 @@ export function WorkspaceRail() {
                 } ${
                   dropTarget?.id === workspace.id ? `is-drop-${dropTarget.position}` : ''
                 }`}
-                data-color={workspaceColor(index)}
+                data-color={workspace.color}
+                data-ws-id={workspace.id}
                 draggable
                 aria-current={active ? 'page' : undefined}
                 aria-label={t('rail.workspaceAria', { name: workspace.name })}

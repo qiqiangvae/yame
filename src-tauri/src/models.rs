@@ -203,6 +203,7 @@ pub struct WorkspaceMeta {
     pub slug: String,
     pub created_at: String,
     pub active_environment_id: Option<String>,
+    pub color: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

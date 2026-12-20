@@ -45,21 +45,24 @@
       "name": "Playground",
       "slug": "playground",
       "createdAt": "2026-12-19T00:00:00Z",
-      "activeEnvironmentId": "env_default"
+      "activeEnvironmentId": "env_default",
+      "color": "violet"
     },
     {
       "id": "ws_sandbox",
       "name": "Sandbox",
       "slug": "sandbox",
       "createdAt": "2026-12-18T20:00:00Z",
-      "activeEnvironmentId": "env_sandbox"
+      "activeEnvironmentId": "env_sandbox",
+      "color": "mint"
     },
     {
       "id": "ws_prod",
       "name": "Acme Prod",
       "slug": "acme-prod",
       "createdAt": "2026-12-17T09:00:00Z",
-      "activeEnvironmentId": "env_prod"
+      "activeEnvironmentId": "env_prod",
+      "color": "amber"
     }
   ],
   "activeWorkspace": {
@@ -68,7 +71,8 @@
       "name": "Playground",
       "slug": "playground",
       "createdAt": "2026-12-19T00:00:00Z",
-      "activeEnvironmentId": "env_default"
+      "activeEnvironmentId": "env_default",
+      "color": "violet"
     },
     "tree": [
       {

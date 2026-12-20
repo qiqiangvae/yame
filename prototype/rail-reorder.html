@@ -225,27 +225,26 @@
 
   <p class="foot">
     <b>插入线：</b>目标图标上方或下方 2px 强调色细线，落点落在两项目之间。<br />
-    <b>规则：</b>颜色跟随位置（与现有实现一致）；当前项目也可拖动，活动指示条随之移动。<br />
+    <b>规则：</b>颜色是项目属性，创建项目时写入 workspace.yaml，排序后不变；当前项目也可拖动，活动指示条随之移动。<br />
     <b>参考：</b>沿用 Tree 拖拽排序的 before / after 判定与按索引写 <code>order</code> 的方式。
   </p>
 
 <script>
   // 前四项为可见项目；顺序即 rail 顺序。当前项目标记 active。
   const workspaces = [
-    { id: 'playground', name: 'Playground', initial: 'P', active: true },
-    { id: 'sandbox', name: 'Sandbox', initial: 'S' },
-    { id: 'acme', name: 'Acme Prod', initial: 'A' },
-    { id: 'legacy', name: 'Legacy 服务', initial: 'L' },
+    { id: 'playground', name: 'Playground', initial: 'P', color: 'violet', active: true },
+    { id: 'sandbox', name: 'Sandbox', initial: 'S', color: 'mint' },
+    { id: 'acme', name: 'Acme Prod', initial: 'A', color: 'amber' },
+    { id: 'legacy', name: 'Legacy 服务', initial: 'L', color: 'ocean' },
   ];
-  // 与 workspaceColor(index) 一致：颜色跟随位置。
-  const colors = [
-    'linear-gradient(145deg, #d3c8ff, #8f7bff)',
-    'linear-gradient(145deg, #9af2cd, #3fd3a0)',
-    'linear-gradient(145deg, #ffd79a, #e09a3e)',
-    'linear-gradient(145deg, #a6d8ff, #4b8ee6)',
-    'linear-gradient(145deg, #ffc0d1, #e56b95)',
-  ];
-  const colorAt = (index) => colors[index % colors.length];
+  // 颜色是项目身份，固定在创建顺序上，排序后不变。
+  const colorMap = {
+    violet: 'linear-gradient(145deg, #d3c8ff, #8f7bff)',
+    mint: 'linear-gradient(145deg, #9af2cd, #3fd3a0)',
+    amber: 'linear-gradient(145deg, #ffd79a, #e09a3e)',
+    ocean: 'linear-gradient(145deg, #a6d8ff, #4b8ee6)',
+    rose: 'linear-gradient(145deg, #ffc0d1, #e56b95)',
+  };
 
   const list = document.getElementById('ws-list');
   const orderList = document.getElementById('order-list');
@@ -254,7 +253,7 @@
   let dropTarget = null; // { id, position }
 
   function renderRail() {
-    list.innerHTML = workspaces.map((ws, index) => {
+    list.innerHTML = workspaces.map((ws) => {
       const drop = dropTarget?.id === ws.id ? dropTarget.position : null;
       return `
         <div class="ava ${ws.active ? 'active' : ''}
@@ -262,7 +261,7 @@
           ${drop === 'before' ? 'is-drop-before' : ''}
           ${drop === 'after' ? 'is-drop-after' : ''}"
           data-ws="${ws.id}" draggable="true" title="${ws.name}"
-          style="background:${colorAt(index)}">
+          style="background:${colorMap[ws.color]}">
           ${ws.initial}${ws.active ? '<span class="bar"></span>' : ''}
         </div>`;
     }).join('');
@@ -272,7 +271,7 @@
     orderList.innerHTML = workspaces.map((ws, index) => `
       <div class="order-row">
         <span class="order-index">${index + 1}</span>
-        <span class="order-dot" style="background:${colorAt(index)}"></span>
+        <span class="order-dot" style="background:${colorMap[ws.color]}"></span>
         <span class="order-name">${ws.name}</span>
         ${ws.active ? '<span class="order-hint">当前</span>' : ''}
       </div>`).join('');

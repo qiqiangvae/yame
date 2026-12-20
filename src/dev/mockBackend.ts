@@ -389,6 +389,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         slug: (args.name || 'new-workspace').toLowerCase().replace(/\s+/g, '-'),
         createdAt: now(),
         activeEnvironmentId: null,
+        color: ['violet', 'mint', 'amber', 'ocean', 'rose'][store.workspaces.length % 5],
       };
       store.workspaces = [...store.workspaces, meta];
       return clone(meta);
