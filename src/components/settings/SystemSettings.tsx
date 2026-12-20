@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
   ChevronRight,
   Command,
+  Copy,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  Image as ImageIcon,
   Info,
   Lock,
   Palette,
@@ -16,6 +19,7 @@ import {
   Send,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   X,
 } from 'lucide-react';
 import { useApp } from '../../store';
@@ -25,6 +29,7 @@ import { loadBackgroundUrl, releaseBackgroundUrl } from '../../lib/background';
 import { pickFile } from '../request/filePicker';
 import type {
   Accent,
+  AgentStatus,
   BackgroundMode,
   SettingsSection,
   ThemeMode,
@@ -44,6 +49,7 @@ const NAV_ITEMS: {
   { id: 'appearance', labelKey: 'settings.nav.appearance', icon: Palette, keywordsKey: 'settings.keywords.appearance' },
   { id: 'requests', labelKey: 'settings.nav.requests', icon: Send, keywordsKey: 'settings.keywords.requests' },
   { id: 'git', labelKey: 'settings.nav.git', icon: GitBranch, keywordsKey: 'settings.keywords.git' },
+  { id: 'agent', labelKey: 'settings.nav.agent', icon: Sparkles, keywordsKey: 'settings.keywords.agent' },
   { id: 'shortcuts', labelKey: 'settings.nav.shortcuts', icon: Command, keywordsKey: 'settings.keywords.shortcuts' },
   { id: 'about', labelKey: 'settings.nav.about', icon: BookOpen, keywordsKey: 'settings.keywords.about' },
 ];
@@ -216,6 +222,7 @@ export function SystemSettings() {
             {section === 'appearance' ? <AppearanceSection /> : null}
             {section === 'requests' ? <RequestsSection /> : null}
             {section === 'git' ? <GitSection /> : null}
+            {section === 'agent' ? <AgentSection /> : null}
             {section === 'shortcuts' ? <ShortcutsSection /> : null}
             {section === 'about' ? <AboutSection /> : null}
           </div>
@@ -255,19 +262,19 @@ function AppearanceSection() {
   const scrim = Math.min(100, Math.max(0, config.theme.backgroundScrim));
   const blur = Math.min(24, Math.max(0, config.theme.backgroundBlur));
   const [preview, setPreview] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
 
   useEffect(() => {
-    if (!imageRel) {
-      setPreview(null);
-      return;
-    }
+    setPreview(null);
+    setPreviewError(false);
+    if (!imageRel) return undefined;
     let cancelled = false;
     loadBackgroundUrl(imageRel).then(
       (url) => {
         if (!cancelled) setPreview(url);
       },
       () => {
-        if (!cancelled) setPreview(null);
+        if (!cancelled) setPreviewError(true);
       },
     );
     return () => {
@@ -435,6 +442,162 @@ function AppearanceSection() {
               </div>
             </div>
           </div>
+          {background === 'transparent' ? (
+            <div className="settings-bg-panel">
+              <div className="settings-bg-head">
+                <div className="settings-row-text">
+                  <b>{t('settings.background.desktopDim')}</b>
+                  <span>{t('settings.background.desktopDimDesc')}</span>
+                </div>
+                <span className="settings-slider-value">{scrim}%</span>
+              </div>
+              <input
+                className="settings-range"
+                type="range"
+                min={0}
+                max={80}
+                value={scrim}
+                aria-label={t('settings.background.desktopDim')}
+                onChange={(event) =>
+                  setTheme({ backgroundScrim: Number(event.target.value) })
+                }
+                style={{
+                  background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(scrim / 80) * 100}%, var(--line-strong) ${(scrim / 80) * 100}%, var(--line-strong) 100%)`,
+                }}
+              />
+            </div>
+          ) : null}
+
+          {background === 'image' ? (
+            <div className="settings-bg-panel">
+              {!imageRel ? (
+                <div className="settings-bg-file">
+                  <span className="settings-bg-icon" aria-hidden="true">
+                    <ImageIcon size={15} />
+                  </span>
+                  <div className="settings-row-text">
+                    <b>{t('settings.background.emptyTitle')}</b>
+                    <span>{t('settings.background.emptyDesc')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn settings-bg-cta"
+                    onClick={() => void chooseImage()}
+                  >
+                    {t('settings.background.choose')}
+                  </button>
+                </div>
+              ) : previewError ? (
+                <>
+                  <div className="settings-bg-file">
+                    <span className="settings-bg-icon is-error" aria-hidden="true">
+                      <AlertTriangle size={15} />
+                    </span>
+                    <div className="settings-row-text">
+                      <b>{t('settings.background.unreadable')}</b>
+                      <span className="settings-bg-path">
+                        {imageRel} · {t('settings.background.retained')}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void chooseImage()}
+                    >
+                      {t('settings.background.retry')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-subtle"
+                      onClick={removeImage}
+                    >
+                      {t('settings.background.remove')}
+                    </button>
+                  </div>
+                  <p className="settings-bg-hint">
+                    {t('settings.background.retainedHint')}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="settings-bg-file">
+                    {preview ? (
+                      <img
+                        className="settings-background-thumb"
+                        src={preview}
+                        alt=""
+                        draggable={false}
+                        onError={() => setPreviewError(true)}
+                      />
+                    ) : (
+                      <span className="settings-bg-icon" aria-hidden="true">
+                        <ImageIcon size={15} />
+                      </span>
+                    )}
+                    <div className="settings-row-text">
+                      <b>{t('settings.background.imageSelected')}</b>
+                      <span className="settings-bg-path">{imageRel}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void chooseImage()}
+                    >
+                      {t('settings.background.change')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-subtle"
+                      onClick={removeImage}
+                    >
+                      {t('settings.background.remove')}
+                    </button>
+                  </div>
+                  <div className="settings-slider-row">
+                    <span className="settings-slider-label">
+                      {t('settings.background.scrim')}
+                    </span>
+                    <input
+                      className="settings-range"
+                      type="range"
+                      min={0}
+                      max={80}
+                      value={scrim}
+                      aria-label={t('settings.background.scrim')}
+                      onChange={(event) =>
+                        setTheme({ backgroundScrim: Number(event.target.value) })
+                      }
+                      style={{
+                        background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(scrim / 80) * 100}%, var(--line-strong) ${(scrim / 80) * 100}%, var(--line-strong) 100%)`,
+                      }}
+                    />
+                    <span className="settings-slider-value">{scrim}%</span>
+                  </div>
+                  <div className="settings-slider-row">
+                    <span className="settings-slider-label">
+                      {t('settings.background.blur')}
+                    </span>
+                    <input
+                      className="settings-range"
+                      type="range"
+                      min={0}
+                      max={24}
+                      value={blur}
+                      aria-label={t('settings.background.blur')}
+                      onChange={(event) =>
+                        setTheme({ backgroundBlur: Number(event.target.value) })
+                      }
+                      style={{
+                        background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(blur / 24) * 100}%, var(--line-strong) ${(blur / 24) * 100}%, var(--line-strong) 100%)`,
+                      }}
+                    />
+                    <span className="settings-slider-value">{blur}px</span>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.aurora')}</b>
@@ -464,94 +627,6 @@ function AppearanceSection() {
           </div>
         </div>
       </section>
-
-      {background === 'image' ? (
-        <section className="settings-section">
-          <h2>{t('settings.background.imageHeading')}</h2>
-          <div className="settings-rows">
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <b>{t('settings.background.imageLabel')}</b>
-                <span>
-                  {imageRel
-                    ? t('settings.background.imageSelected')
-                    : t('settings.background.imageHint')}
-                </span>
-              </div>
-              <div className="settings-row-control">
-                {preview ? (
-                  <img
-                    className="settings-background-thumb"
-                    src={preview}
-                    alt=""
-                    draggable={false}
-                  />
-                ) : null}
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => void chooseImage()}
-                >
-                  {imageRel
-                    ? t('settings.background.change')
-                    : t('settings.background.choose')}
-                </button>
-                {imageRel ? (
-                  <button
-                    type="button"
-                    className="btn btn-subtle"
-                    onClick={removeImage}
-                  >
-                    {t('settings.background.remove')}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="settings-slider-row" style={{ marginTop: 12 }}>
-            <span className="settings-slider-label">
-              {t('settings.background.scrim')}
-            </span>
-            <input
-              className="settings-range"
-              type="range"
-              min={0}
-              max={80}
-              value={scrim}
-              aria-label={t('settings.background.scrim')}
-              onChange={(event) =>
-                setTheme({ backgroundScrim: Number(event.target.value) })
-              }
-              style={{
-                background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(scrim / 80) * 100}%, var(--line-strong) ${(scrim / 80) * 100}%, var(--line-strong) 100%)`,
-              }}
-            />
-            <span className="settings-slider-value">{scrim}%</span>
-          </div>
-
-          <div className="settings-slider-row" style={{ marginTop: 10 }}>
-            <span className="settings-slider-label">
-              {t('settings.background.blur')}
-            </span>
-            <input
-              className="settings-range"
-              type="range"
-              min={0}
-              max={24}
-              value={blur}
-              aria-label={t('settings.background.blur')}
-              onChange={(event) =>
-                setTheme({ backgroundBlur: Number(event.target.value) })
-              }
-              style={{
-                background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${(blur / 24) * 100}%, var(--line-strong) ${(blur / 24) * 100}%, var(--line-strong) 100%)`,
-              }}
-            />
-            <span className="settings-slider-value">{blur}px</span>
-          </div>
-        </section>
-      ) : null}
 
       <section className="settings-section">
         <h2>{t('settings.appIcon.heading')}</h2>
@@ -588,8 +663,44 @@ function GeneralSection() {
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const versionChanges = useApp((state) => state.versionChanges);
   const language = useApp((state) => state.config.language);
+  const autoDownload = useApp((state) => state.config.updates.autoDownload);
   const patchConfig = useApp((state) => state.patchConfig);
+  const update = useApp((state) => state.update);
+  const checkUpdate = useApp((state) => state.checkUpdate);
+  const downloadUpdate = useApp((state) => state.downloadUpdate);
+  const installUpdate = useApp((state) => state.installUpdate);
   const effectiveLocale = resolveLocale(language);
+  const updateVersion = update.info?.latestVersion ?? '';
+  const updateBusy = update.phase === 'checking' || update.phase === 'downloading';
+  const updateStatus =
+    update.phase === 'checking'
+      ? { label: t('settings.update.checking'), tone: '' }
+      : update.phase === 'downloading'
+        ? { label: t('settings.update.downloading'), tone: '' }
+        : update.phase === 'available'
+          ? {
+              label: t('settings.update.available', { version: updateVersion }),
+              tone: 'warn',
+            }
+          : update.phase === 'downloaded'
+            ? { label: t('settings.update.downloaded'), tone: 'success' }
+            : update.phase === 'error'
+              ? { label: t('settings.update.failed'), tone: 'danger' }
+              : { label: t('settings.update.upToDate'), tone: 'success' };
+  const updateAction =
+    update.phase === 'downloaded'
+      ? { label: t('settings.update.install'), run: () => void installUpdate() }
+      : update.phase === 'available'
+        ? { label: t('settings.update.download'), run: () => void downloadUpdate() }
+        : updateBusy
+          ? {
+              label:
+                update.phase === 'checking'
+                  ? t('settings.update.checking')
+                  : t('settings.update.downloading'),
+              run: () => {},
+            }
+          : { label: t('settings.update.check'), run: () => void checkUpdate(true) };
 
   const changeCount = versionChanges.reduce(
     (total, entity) => total + 1 + entity.cascade.length,
@@ -661,6 +772,45 @@ function GeneralSection() {
                 <Check size={10} />
                 {t('settings.alwaysOn')}
               </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.update.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.update.autoDownload')}</b>
+              <span>{t('settings.update.autoDownloadDesc')}</span>
+            </div>
+            <div className="settings-row-control">
+              <Switch
+                checked={autoDownload}
+                label={t('settings.update.autoDownload')}
+                onChange={(checked) => {
+                  patchConfig({ updates: { autoDownload: checked } });
+                  if (checked && update.phase === 'available') void downloadUpdate();
+                }}
+              />
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.update.current')}</b>
+              <span>Yame {update.info?.currentVersion ?? '0.1.0'}</span>
+            </div>
+            <div className="settings-row-control">
+              <span className={`pill ${updateStatus.tone}`}>{updateStatus.label}</span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={updateBusy}
+                onClick={updateAction.run}
+              >
+                {updateAction.label}
+              </button>
             </div>
           </div>
         </div>
@@ -947,6 +1097,299 @@ function GitSection() {
         <Lock size={13} />
         <span>{t('version.sensitiveCallout')}</span>
       </div>
+    </div>
+  );
+}
+
+const DEFAULT_SKILLS_DIR = '~/agents/skills';
+
+function validSkillDir(dir: string): boolean {
+  return dir === '~' || dir.startsWith('~/') || dir.startsWith('/');
+}
+
+function AgentSection() {
+  const t = useT();
+  const config = useApp((state) => state.config);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const toast = useApp((state) => state.toast);
+  const [status, setStatus] = useState<AgentStatus | null>(null);
+  const [skillDir, setSkillDir] = useState(config.agent.skillsDir);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async (dir: string) => {
+    try {
+      setStatus(await api.agentStatus(dir));
+    } catch (error) {
+      toast('error', t('toast.agentFailed', { error: String(error) }));
+    }
+  };
+
+  useEffect(() => {
+    setSkillDir(config.agent.skillsDir);
+    void refresh(config.agent.skillsDir);
+  }, [config.agent.skillsDir]);
+
+  const commitDir = () => {
+    const dir = skillDir.trim();
+    if (!validSkillDir(dir)) {
+      toast('error', t('settings.agent.invalidDir'));
+      setSkillDir(config.agent.skillsDir);
+      return;
+    }
+    setSkillDir(dir);
+    if (dir !== config.agent.skillsDir) patchConfig({ agent: { skillsDir: dir } });
+  };
+
+  const resetDir = () => {
+    setSkillDir(DEFAULT_SKILLS_DIR);
+    if (config.agent.skillsDir !== DEFAULT_SKILLS_DIR) {
+      patchConfig({ agent: { skillsDir: DEFAULT_SKILLS_DIR } });
+    }
+  };
+
+  const run = async (
+    action: () => Promise<unknown>,
+    success: MessageKey,
+    dir: string,
+  ) => {
+    setBusy(true);
+    try {
+      await action();
+      toast('success', t(success));
+      await refresh(dir);
+    } catch (error) {
+      toast('error', t('toast.agentFailed', { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installSkill = () => {
+    const dir = skillDir.trim();
+    if (!validSkillDir(dir)) {
+      toast('error', t('settings.agent.invalidDir'));
+      return;
+    }
+    if (dir !== config.agent.skillsDir) patchConfig({ agent: { skillsDir: dir } });
+    void run(() => api.installSkill(dir), 'toast.agentSkillInstalled', dir);
+  };
+
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      toast('error', t('shared.clipboardUnavailable'));
+    }
+  };
+
+  const cli = status?.cli;
+  const skill = status?.skill;
+  const cliPath = cli?.path ?? '~/.local/bin/yame-cli';
+  const cliPill = cli?.installed
+    ? t('settings.agent.installed')
+    : t('settings.agent.notInstalled');
+  const skillPill = !skill?.installed
+    ? t('settings.agent.notInstalled')
+    : skill.upToDate
+      ? t('settings.agent.installed')
+      : t('settings.agent.updateAvailable');
+  const cliAction = cli?.installed
+    ? t('settings.agent.reinstall')
+    : t('settings.agent.install');
+  const skillAction = !skill?.installed
+    ? t('settings.agent.install')
+    : skill.upToDate
+      ? t('settings.agent.reinstall')
+      : t('settings.agent.update');
+
+  return (
+    <div className="settings-section-view">
+      <h1>{t('settings.agent.title')}</h1>
+      <p className="settings-sub">{t('settings.agent.sub')}</p>
+
+      <section className="settings-section">
+        <h2>{t('settings.agent.cli')}</h2>
+        <div className="settings-agent-card">
+          <div className="settings-agent-head">
+            <span className="settings-agent-icon">
+              <Terminal size={16} />
+            </span>
+            <div className="settings-agent-text">
+              <div className="settings-agent-title">
+                <b>{t('settings.agent.cli')}</b>
+                <span className={`settings-agent-pill${cli?.installed ? ' ok' : ''}`}>
+                  {cliPill}
+                </span>
+                {cli?.installed ? (
+                  <span className="settings-agent-version">{cli.version}</span>
+                ) : null}
+              </div>
+              <p>
+                {cli?.installed
+                  ? t('settings.agent.cliInstalled')
+                  : t('settings.agent.cliMissing')}
+              </p>
+              <div className="settings-agent-path">
+                <code>{cliPath}</code>
+                <button
+                  type="button"
+                  className="settings-icon-btn"
+                  aria-label={t('settings.agent.copyPath')}
+                  onClick={() => void copy(cliPath)}
+                >
+                  <Copy size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="settings-agent-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => api.installCli(),
+                  'toast.agentCliInstalled',
+                  config.agent.skillsDir,
+                )
+              }
+            >
+              {cliAction}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!cli?.installed}
+              onClick={() => void revealPath(cli?.target ?? '', t('settings.agent.cli'))}
+            >
+              {t('settings.agent.reveal')}
+            </button>
+            <span className="settings-agent-spacer" />
+            {cli?.installed ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () => api.uninstallCli(),
+                    'toast.agentCliRemoved',
+                    config.agent.skillsDir,
+                  )
+                }
+              >
+                {t('settings.agent.uninstall')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.agent.skill')}</h2>
+        <div className="settings-agent-card">
+          <div className="settings-agent-head">
+            <span className="settings-agent-icon">
+              <Sparkles size={16} />
+            </span>
+            <div className="settings-agent-text">
+              <div className="settings-agent-title">
+                <b>{t('settings.agent.skill')}</b>
+                <span
+                  className={`settings-agent-pill${skill?.installed ? (skill.upToDate ? ' ok' : ' warn') : ''}`}
+                >
+                  {skillPill}
+                </span>
+              </div>
+              <p>
+                {!skill?.installed
+                  ? t('settings.agent.skillMissing')
+                  : skill.upToDate
+                    ? t('settings.agent.skillInstalled')
+                    : t('settings.agent.skillUpdate')}
+              </p>
+              <div className="settings-agent-path">
+                <input
+                  className="settings-agent-input"
+                  value={skillDir}
+                  spellCheck={false}
+                  aria-label={t('settings.agent.skillDir')}
+                  onChange={(event) => setSkillDir(event.target.value)}
+                  onBlur={commitDir}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost settings-agent-default"
+                  onClick={resetDir}
+                >
+                  {t('settings.agent.skillDefault')}
+                </button>
+                <button
+                  type="button"
+                  className="settings-icon-btn"
+                  aria-label={t('settings.agent.copyPath')}
+                  onClick={() => void copy(skillDir)}
+                >
+                  <Copy size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="settings-agent-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={installSkill}
+            >
+              {skillAction}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!skill?.installed}
+              onClick={() => void revealPath(skill?.path ?? '', t('settings.agent.skill'))}
+            >
+              {t('settings.agent.reveal')}
+            </button>
+            <span className="settings-agent-spacer" />
+            {skill?.installed ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () => api.uninstallSkill(config.agent.skillsDir),
+                    'toast.agentSkillRemoved',
+                    config.agent.skillsDir,
+                  )
+                }
+              >
+                {t('settings.agent.uninstall')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <div className="settings-agent-hint">
+        <Info size={12} />
+        <span>{t('settings.agent.pathHint')}</span>
+        <button
+          type="button"
+          className="settings-icon-btn"
+          aria-label={t('settings.agent.copyCommand')}
+          onClick={() => void copy('export PATH="$HOME/.local/bin:$PATH"')}
+        >
+          <Copy size={12} />
+        </button>
+      </div>
+      <p className="settings-hint">{t('settings.agent.footer')}</p>
     </div>
   );
 }

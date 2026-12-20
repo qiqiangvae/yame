@@ -26,7 +26,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { findNode, isDescendant } from '../../lib/tree';
+import { findNode, findParentId, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
@@ -43,6 +43,20 @@ interface SearchHit {
 interface EditingState {
   id: string;
   draft: string;
+}
+
+type DropPosition = 'before' | 'after' | 'inside';
+
+interface DropTarget {
+  id: string;
+  position: DropPosition;
+}
+
+interface DropPlan extends DropTarget {
+  draggedId: string;
+  parentId: string | null;
+  index: number;
+  openId?: string;
 }
 
 const EMPTY_IDS: string[] = [];
@@ -103,6 +117,94 @@ function collectRequestCounts(tree: TreeNode[]): Map<string, number> {
   };
   visit(tree);
   return counts;
+}
+
+function siblingsOf(tree: TreeNode[], parentId: string | null): TreeNode[] {
+  if (!parentId) return tree;
+  const parent = findNode(tree, parentId);
+  return parent && parent.type !== 'request' ? parent.children : [];
+}
+
+/** Collections stay at the root; everything else can nest in a container. */
+function canDropInside(tree: TreeNode[], dragged: TreeNode, target: TreeNode): boolean {
+  if (target.type === 'request' || dragged.type === 'collection') return false;
+  if (target.id === dragged.id) return false;
+  return !(dragged.type === 'folder' && isDescendant(tree, dragged.id, target.id));
+}
+
+function siblingIndex(
+  tree: TreeNode[],
+  parentId: string | null,
+  target: TreeNode,
+  position: DropPosition,
+  dragged: TreeNode,
+): number | null {
+  const siblings = siblingsOf(tree, parentId);
+  const targetIndex = siblings.findIndex((node) => node.id === target.id);
+  if (targetIndex < 0) return null;
+  let index = position === 'after' ? targetIndex + 1 : targetIndex;
+  // The scanned list still holds the dragged node when it stays in this parent.
+  const draggedIndex = siblings.findIndex((node) => node.id === dragged.id);
+  if (draggedIndex >= 0 && draggedIndex < index) index -= 1;
+  return index;
+}
+
+function planDrop(
+  tree: TreeNode[],
+  dragged: TreeNode,
+  target: TreeNode,
+  position: DropPosition,
+): DropPlan | null {
+  if (target.id === dragged.id) return null;
+  if (dragged.type === 'collection') {
+    if (position === 'inside' || target.type !== 'collection') return null;
+    const index = siblingIndex(tree, null, target, position, dragged);
+    return index == null
+      ? null
+      : { draggedId: dragged.id, id: target.id, position, parentId: null, index };
+  }
+  if (position === 'inside') {
+    if (!canDropInside(tree, dragged, target) || target.type === 'request') return null;
+    let index = target.children.length;
+    const draggedIndex = target.children.findIndex((node) => node.id === dragged.id);
+    if (draggedIndex >= 0 && draggedIndex < index) index -= 1;
+    return {
+      draggedId: dragged.id,
+      id: target.id,
+      position,
+      parentId: target.id,
+      index,
+      openId: target.id,
+    };
+  }
+  const parentId = findParentId(tree, target.id);
+  if (!parentId) return null;
+  if (
+    dragged.type === 'folder' &&
+    (parentId === dragged.id || isDescendant(tree, dragged.id, parentId))
+  ) {
+    return null;
+  }
+  const index = siblingIndex(tree, parentId, target, position, dragged);
+  return index == null
+    ? null
+    : { draggedId: dragged.id, id: target.id, position, parentId, index };
+}
+
+function dropPositionFor(
+  event: DragEvent<HTMLDivElement>,
+  tree: TreeNode[],
+  dragged: TreeNode,
+  target: TreeNode,
+): DropPosition {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = rect.height ? (event.clientY - rect.top) / rect.height : 0.5;
+  if (canDropInside(tree, dragged, target)) {
+    if (ratio < 0.3) return 'before';
+    if (ratio > 0.7) return 'after';
+    return 'inside';
+  }
+  return ratio < 0.5 ? 'before' : 'after';
 }
 
 function InlineNameInput({
@@ -177,9 +279,8 @@ interface TreeCallbacks {
   ) => void;
   dragStart: (event: DragEvent<HTMLDivElement>, node: TreeNode) => void;
   dragEnd: () => void;
-  dragOver: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
-  dragLeave: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
-  drop: (event: DragEvent<HTMLDivElement>, node: ContainerNode) => void;
+  dragOver: (event: DragEvent<HTMLDivElement>, node: TreeNode) => void;
+  drop: (event: DragEvent<HTMLDivElement>) => void;
   containerClick: (
     event: MouseEvent<HTMLDivElement>,
     node: ContainerNode,
@@ -189,7 +290,6 @@ interface TreeCallbacks {
     event: MouseEvent<HTMLSpanElement>,
     node: ContainerNode,
   ) => void;
-  canDropOn: (target: TreeNode) => boolean;
 }
 
 interface TreeContextValue {
@@ -197,7 +297,7 @@ interface TreeContextValue {
   activeTabId: string | null;
   editing: EditingState | null;
   dragNodeId: string | null;
-  dropTargetId: string | null;
+  dropTarget: DropTarget | null;
   expanded: Set<string>;
   counts: Map<string, number>;
 }
@@ -242,13 +342,16 @@ const ContainerRow = memo(function ContainerRow({
   const t = useT();
   const open = ctx.expanded.has(node.id);
   const isEditing = ctx.editing?.id === node.id;
-  const isDropTarget = ctx.dropTargetId === node.id && ctx.callbacks.canDropOn(node);
+  const drop =
+    ctx.dropTarget?.id === node.id ? ctx.dropTarget.position : null;
   return (
     <Fragment>
       <div
         className={`tree-row ${node.type} ${
           ctx.dragNodeId === node.id ? 'is-dragging' : ''
-        } ${isDropTarget ? 'is-drop-target' : ''}`}
+        } ${drop === 'inside' ? 'is-drop-target' : ''} ${
+          drop === 'before' ? 'is-drop-before' : ''
+        } ${drop === 'after' ? 'is-drop-after' : ''}`}
         style={{ '--depth': depth } as CSSProperties}
         role="treeitem"
         aria-level={depth + 1}
@@ -257,15 +360,14 @@ const ContainerRow = memo(function ContainerRow({
         data-tree-row
         data-node-id={node.id}
         title={node.name}
-        draggable={node.type === 'folder' && !isEditing}
+        draggable={!isEditing}
         onClick={(event) => ctx.callbacks.containerClick(event, node, open)}
         onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
         onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node, open)}
         onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
         onDragEnd={ctx.callbacks.dragEnd}
         onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
-        onDragLeave={(event) => ctx.callbacks.dragLeave(event, node)}
-        onDrop={(event) => ctx.callbacks.drop(event, node)}
+        onDrop={ctx.callbacks.drop}
       >
         <span className="tree-chevron" aria-hidden="true">
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -335,10 +437,14 @@ interface RequestRowProps {
 const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProps) {
   const active = node.id === ctx.activeTabId;
   const isEditing = ctx.editing?.id === node.id;
+  const drop =
+    ctx.dropTarget?.id === node.id ? ctx.dropTarget.position : null;
   return (
     <div
       className={`tree-row request ${active ? 'is-active' : ''} ${
         ctx.dragNodeId === node.id ? 'is-dragging' : ''
+      } ${drop === 'before' ? 'is-drop-before' : ''} ${
+        drop === 'after' ? 'is-drop-after' : ''
       }`}
       style={{ '--depth': depth } as CSSProperties}
       role="treeitem"
@@ -356,6 +462,8 @@ const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProp
       onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
       onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
       onDragEnd={ctx.callbacks.dragEnd}
+      onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
+      onDrop={ctx.callbacks.drop}
     >
       <MethodBadge method={node.method} size="xs" className="tree-method" />
       {isEditing ? (
@@ -457,7 +565,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
 
@@ -473,6 +581,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   dragNodeRef.current = dragNodeId;
   const treeRef = useRef(tree);
   treeRef.current = tree;
+  const dropPlanRef = useRef<DropPlan | null>(null);
 
   const query = searchQuery.trim();
   const searchMode = query.length > 0;
@@ -522,7 +631,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     setEditing(null);
     setMenu(null);
     setMovingNode(null);
-    setDropTargetId(null);
+    setDropTarget(null);
     setCollectionDialogOpen(false);
   }, [workspaceId]);
 
@@ -532,7 +641,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     setEditing(null);
     setMenu(null);
     setMovingNode(null);
-    setDropTargetId(null);
+    setDropTarget(null);
     setCollectionDialogOpen(false);
   }, [active]);
 
@@ -800,22 +909,9 @@ const startMove = useCallback((node: TreeNode) => {
     [buildMenu, focusRelativeRow, openRequest, setNodeOpen, startRename],
   );
 
-  const canDropOn = useCallback((target: TreeNode): boolean => {
-    const draggedId = dragNodeRef.current;
-    const currentTree = treeRef.current;
-    if (!draggedId || !currentTree || target.type === 'request') return false;
-    if (target.id === draggedId) return false;
-    const dragged = findNode(currentTree, draggedId);
-    if (!dragged || dragged.type === 'collection') return false;
-    if (dragged.type === 'folder' && isDescendant(currentTree, dragged.id, target.id)) {
-      return false;
-    }
-    return true;
-  }, []);
-
   const dragStart = useCallback(
     (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
-      if (node.type === 'collection' || editingRef.current?.id === node.id) {
+      if (editingRef.current?.id === node.id) {
         event.preventDefault();
         return;
       }
@@ -827,45 +923,58 @@ const startMove = useCallback((node: TreeNode) => {
     [setDragNode],
   );
 
-const dragEnd = useCallback(() => {
+  const clearDrop = useCallback(() => {
+    dropPlanRef.current = null;
+    setDropTarget((current) => (current ? null : current));
+  }, []);
+
+  const dragEnd = useCallback(() => {
     setDragNode(null);
-    setDropTargetId(null);
-  }, [setDragNode]);
+    clearDrop();
+  }, [clearDrop, setDragNode]);
 
   const dragOver = useCallback(
-    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
-      if (!canDropOn(node)) {
-        setDropTargetId((current) => (current ? null : current));
+    (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
+      const draggedId = dragNodeRef.current;
+      const currentTree = treeRef.current;
+      if (!draggedId || !currentTree) return;
+      const dragged = findNode(currentTree, draggedId);
+      if (!dragged) return;
+      const plan = planDrop(
+        currentTree,
+        dragged,
+        node,
+        dropPositionFor(event, currentTree, dragged, node),
+      );
+      if (!plan) {
+        clearDrop();
         return;
       }
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer.dropEffect = 'move';
-      setDropTargetId((current) => (current === node.id ? current : node.id));
+      dropPlanRef.current = plan;
+      setDropTarget((current) =>
+        current?.id === plan.id && current.position === plan.position
+          ? current
+          : { id: plan.id, position: plan.position },
+      );
     },
-    [canDropOn],
-  );
-
-  const dragLeave = useCallback(
-    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
-      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-      setDropTargetId((current) => (current === node.id ? null : current));
-    },
-    [],
+    [clearDrop],
   );
 
   const drop = useCallback(
-    (event: DragEvent<HTMLDivElement>, node: ContainerNode) => {
+    (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
       event.stopPropagation();
-      const dragged = dragNodeRef.current ?? event.dataTransfer.getData('text/plain');
-      setDropTargetId(null);
+      const plan = dropPlanRef.current;
+      clearDrop();
       setDragNode(null);
-      if (!dragged || !canDropOn(node)) return;
-      setNodeOpen(node.id, true);
-      void moveNode(dragged, node.id);
+      if (!plan) return;
+      if (plan.openId) setNodeOpen(plan.openId, true);
+      void moveNode(plan.draggedId, plan.parentId, plan.index);
     },
-    [canDropOn, moveNode, setDragNode, setNodeOpen],
+    [clearDrop, moveNode, setDragNode, setNodeOpen],
   );
 
   const containerClick = useCallback(
@@ -904,20 +1013,16 @@ const dragEnd = useCallback(() => {
       dragStart,
       dragEnd,
       dragOver,
-      dragLeave,
       drop,
       containerClick,
       containerNameDoubleClick,
-      canDropOn,
     }),
     [
-      canDropOn,
       cancelRename,
       commitRename,
       containerClick,
       containerNameDoubleClick,
       dragEnd,
-      dragLeave,
       dragOver,
       dragStart,
       drop,
@@ -936,11 +1041,11 @@ const dragEnd = useCallback(() => {
       activeTabId,
       editing,
       dragNodeId,
-      dropTargetId,
+      dropTarget,
       expanded,
       counts,
     }),
-    [activeTabId, callbacks, counts, dragNodeId, dropTargetId, editing, expanded],
+    [activeTabId, callbacks, counts, dragNodeId, dropTarget, editing, expanded],
   );
 
   // The sidebar `+` sits next to the tabs; it asks the tree to open the
@@ -1018,7 +1123,20 @@ const dragEnd = useCallback(() => {
 
   return (
     <>
-      <div className="tree-scroll" ref={scrollRef}>
+      <div
+        className="tree-scroll"
+        ref={scrollRef}
+        onDragOver={() => clearDrop()}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            clearDrop();
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          clearDrop();
+        }}
+      >
         {searchMode ? (
           <div className="tree" role="tree" aria-label={t('tree.searchResults')}>
             <div className="tree-label">

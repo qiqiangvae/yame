@@ -13,8 +13,8 @@ interface CustomBackgroundProps {
 }
 
 /**
- * Renders the user's picture behind the workspace and restores the ambient
- * backdrop if the file has gone missing.
+ * Renders the user's picture behind the workspace. A missing file is reported
+ * once and keeps the configured picture so Settings can offer a re-select.
  */
 export function CustomBackground({ rel, scrim, blur }: CustomBackgroundProps) {
   const [url, setUrl] = useState<string | null>(null);
@@ -26,19 +26,17 @@ export function CustomBackground({ rel, scrim, blur }: CustomBackgroundProps) {
     setUrl(null);
     if (!rel) return undefined;
 
-    const fallback = () => {
+    const report = () => {
       if (cancelled || failed.current) return;
       failed.current = true;
-      const state = useApp.getState();
-      state.toast('error', t('toast.backgroundMissing'));
-      state.setTheme({ background: 'ambient', backgroundImage: null });
+      useApp.getState().toast('error', t('toast.backgroundMissing'));
     };
 
     loadBackgroundUrl(rel).then(
       (next) => {
         if (!cancelled) setUrl(next);
       },
-      fallback,
+      report,
     );
 
     return () => {
@@ -63,9 +61,7 @@ export function CustomBackground({ rel, scrim, blur }: CustomBackgroundProps) {
           onError={() => {
             if (failed.current) return;
             failed.current = true;
-            const state = useApp.getState();
-            state.toast('error', t('toast.backgroundMissing'));
-            state.setTheme({ background: 'ambient', backgroundImage: null });
+            useApp.getState().toast('error', t('toast.backgroundMissing'));
           }}
         />
       ) : null}

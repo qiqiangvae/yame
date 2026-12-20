@@ -63,9 +63,31 @@ pub struct GitConfig {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct UpdateConfig {
+    pub auto_download: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentConfig {
+    pub skills_dir: String,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            skills_dir: "~/agents/skills".into(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct TabState {
     pub open: Vec<String>,
     pub active: Option<String>,
+    /// Tab currently shown as a preview; null once it is kept.
+    pub preview: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -105,6 +127,8 @@ pub struct AppConfig {
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
     pub git: GitConfig,
+    pub updates: UpdateConfig,
+    pub agent: AgentConfig,
     pub ui: UiConfig,
 }
 
@@ -122,6 +146,8 @@ impl Default for AppConfig {
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
+            updates: UpdateConfig::default(),
+            agent: AgentConfig::default(),
             ui: UiConfig::default(),
         }
     }

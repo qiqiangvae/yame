@@ -18,6 +18,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, headers, cookies, timing, binary previews, copy and save.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request and extract JSON Path values into the active environment.
+- **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
 - **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
@@ -43,6 +44,26 @@ The app reads and writes `~/.yame`. Override for testing:
 ```bash
 YAME_HOME=/tmp/yame-dev npm run tauri:dev
 ```
+
+### CLI
+
+`yame-cli` reads and writes the same `~/.yame` tree for scripts and agents:
+requests, environments, import, Git and update checks. Install it together with
+the agent skill from **Settings → Agent**; a small launcher is written to
+`~/.local/bin/yame-cli` and the skill goes to the directory you choose (default
+`~/agents/skills`). The app binary doubles as the CLI, so there is no second
+binary. The app watches the data directory and reloads after CLI writes, unless
+a request still has unsaved edits.
+
+```bash
+yame-cli --help
+yame-cli ls
+yame-cli run "Collection/Request"
+```
+
+For a repo checkout, `npm run cli:install` builds the app binary and writes the
+same launcher. The skill source is `skills/yame-cli`; the design is in
+[docs/14-cli.md](docs/14-cli.md).
 
 ### Browser preview (design QA)
 
@@ -83,9 +104,11 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ## Verification
 
 - `npm run build` — TypeScript + Vite production build.
-- `cd src-tauri && cargo test --lib` — 62 Rust tests (storage incl. hooks, HTTP, Git parsing + e2e module).
+- `cargo test --manifest-path src-tauri/Cargo.toml` — Rust tests for storage, hooks, HTTP, Git, version, file watching and CLI arguments.
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
 - `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
+- `npm run test:cli` — builds `yame-cli` and drives a temp `YAME_HOME` plus a local HTTP server through tree, request, environment, run, history, move and delete.
+- `npm run test:cli:api` — runs the 23 Public API Lab cases through `yame-cli run` against the checked-in fixture.
 - `cargo check` — clean, no warnings.
 - The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
   Playground workspace, initialized Git, made an initial commit, and sent a real
@@ -141,6 +164,7 @@ repository and can auto-commit changes.
 - [Public API e2e regression](docs/11-e2e-regression.md)
 - [Hooks](docs/12-hooks.md)
 - [API import](docs/13-import.md)
+- [CLI](docs/14-cli.md)
 
 ## Local QA API
 

@@ -1,0 +1,1092 @@
+//! `yame-cli` — file operations, requests and updates for Yame data.
+//!
+//! Every command works directly on the same `~/.yame` (or `YAME_HOME`) tree
+//! the app uses, through the storage, HTTP, import and Git modules. Node paths
+//! are display-name paths such as `Collection/Folder/Request`; a bare name is
+//! accepted when it is unique in the workspace.
+
+use crate::models::*;
+use crate::state::AppState;
+use crate::wire::{self, WireOverrides};
+use crate::{git, http, importer, storage, update};
+use serde::Serialize;
+use std::io::Read;
+use std::path::Path;
+
+const HELP: &str = "\
+yame-cli — operate a Yame data directory
+
+Usage: yame-cli [--home DIR] [--workspace NAME] [--json] <command> [args]
+
+Global options:
+  --home DIR          data root (default $YAME_HOME or ~/.yame)
+  --workspace NAME    workspace name, slug or id (default: active)
+  --json              machine-readable output
+
+Workspaces:
+  ws list
+  ws current
+  ws create <name>
+  ws use <name|id>
+
+Tree:
+  ls [path] [-r]                  list one level, or the whole subtree with -r
+  show <path>                     print a request, collection or folder
+  col create <name>
+  folder create <path>
+  req create <path> [--method M] [--url U]
+  req update <path> --patch <json|@file|->
+  mv <path> <parent-path>
+  rm <path>
+
+Requests:
+  run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]
+  history [--limit N]
+
+Environments:
+  env list
+  env show <name> [--show-secrets]
+  env set <name> KEY=VALUE... [--secret] [--disabled]
+
+Import and Git:
+  import <file>
+  git status
+  git commit [-m message]
+
+Updates:
+  update check
+  update download [version asset-name asset-url]
+  update install <dmg>
+";
+
+struct Globals {
+    home: Option<String>,
+    workspace: Option<String>,
+    json: bool,
+}
+
+enum Parsed {
+    Run(Globals, String, Vec<String>),
+    Help,
+    Version,
+}
+
+/// True when the app binary is called as the CLI: either through a `yame-cli`
+/// symlink or with a leading `--cli`.
+pub fn is_cli_invocation() -> bool {
+    let via_name = std::env::args_os()
+        .next()
+        .and_then(|arg| {
+            Path::new(&arg)
+                .file_name()
+                .map(|name| name.to_string_lossy() == "yame-cli")
+        })
+        .unwrap_or(false);
+    via_name || std::env::args().nth(1).as_deref() == Some("--cli")
+}
+
+pub fn run_cli() {
+    if let Err(error) = run() {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn cli_args() -> Vec<String> {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--cli") {
+        args.remove(0);
+    }
+    args
+}
+
+#[tokio::main]
+async fn run() -> Result<(), String> {
+    let parsed = parse(cli_args())?;
+    let (globals, command, mut args) = match parsed {
+        Parsed::Help => {
+            print!("{HELP}");
+            return Ok(());
+        }
+        Parsed::Version => {
+            println!("yame-cli {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Parsed::Run(globals, command, args) => (globals, command, args),
+    };
+
+    match command.as_str() {
+        "ws" => ws(&globals, &mut args),
+        "ls" => ls(&globals, &mut args),
+        "show" => show(&globals, &mut args),
+        "col" => create_collection(&globals, &mut args),
+        "folder" => create_folder(&globals, &mut args),
+        "req" => request_command(&globals, &mut args),
+        "mv" => move_node(&globals, &mut args),
+        "rm" => remove_node(&globals, &mut args),
+        "run" => run_request(&globals, &mut args).await,
+        "history" => history(&globals, &mut args),
+        "env" => env_command(&globals, &mut args),
+        "import" => import_project(&globals, &mut args),
+        "git" => git_command(&globals, &mut args).await,
+        "update" => update_command(&globals, &mut args).await,
+        other => Err(format!("Unknown command: {other}\n\n{HELP}")),
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* arguments                                                           */
+/* ------------------------------------------------------------------ */
+
+fn parse(args: Vec<String>) -> Result<Parsed, String> {
+    let mut globals = Globals {
+        home: None,
+        workspace: None,
+        json: false,
+    };
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--home" => globals.home = Some(next_value(&mut iter, "--home")?),
+            "--workspace" => {
+                globals.workspace = Some(next_value(&mut iter, "--workspace")?)
+            }
+            "--json" => globals.json = true,
+            "-h" | "--help" => return Ok(Parsed::Help),
+            "-V" | "--version" => return Ok(Parsed::Version),
+            other if other.starts_with('-') => {
+                return Err(format!("Unknown global option: {other}"))
+            }
+            other => {
+                return Ok(Parsed::Run(globals, other.to_string(), iter.collect()));
+            }
+        }
+    }
+    Ok(Parsed::Help)
+}
+
+fn next_value(
+    iter: &mut impl Iterator<Item = String>,
+    flag: &str,
+) -> Result<String, String> {
+    iter.next()
+        .ok_or_else(|| format!("{flag} needs a value"))
+}
+
+fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    if let Some(index) = args.iter().position(|arg| arg == flag) {
+        if index + 1 >= args.len() {
+            return Err(format!("{flag} needs a value"));
+        }
+        args.remove(index);
+        return Ok(Some(args.remove(index)));
+    }
+    Ok(None)
+}
+
+fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
+    if let Some(index) = args.iter().position(|arg| arg == flag) {
+        args.remove(index);
+        return true;
+    }
+    false
+}
+
+fn positionals(args: Vec<String>) -> Result<Vec<String>, String> {
+    if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-') && *arg != "-") {
+        return Err(format!("Unknown option: {unknown}"));
+    }
+    Ok(args)
+}
+
+/* ------------------------------------------------------------------ */
+/* context                                                             */
+/* ------------------------------------------------------------------ */
+
+fn open_state(globals: &Globals) -> AppState {
+    if let Some(home) = &globals.home {
+        std::env::set_var("YAME_HOME", home);
+    }
+    AppState::new()
+}
+
+fn open(globals: &Globals) -> Result<(AppState, Bootstrap), String> {
+    let state = open_state(globals);
+    let boot = storage::bootstrap(&state)?;
+    Ok((state, boot))
+}
+
+fn workspace(
+    globals: &Globals,
+    state: &AppState,
+    boot: &Bootstrap,
+) -> Result<WorkspaceData, String> {
+    let Some(selector) = &globals.workspace else {
+        return boot
+            .active_workspace
+            .clone()
+            .ok_or_else(|| "No workspace yet; run `yame-cli ws create <name>`".into());
+    };
+    let meta = find_workspace(boot, selector)?;
+    if boot
+        .active_workspace
+        .as_ref()
+        .is_some_and(|data| data.workspace.id == meta.id)
+    {
+        return Ok(boot.active_workspace.clone().expect("checked above"));
+    }
+    storage::load_workspace(state, &meta.id)
+}
+
+fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a WorkspaceMeta, String> {
+    boot.workspaces
+        .iter()
+        .find(|item| item.name == selector || item.slug == selector || item.id == selector)
+        .ok_or_else(|| format!("Workspace not found: {selector}"))
+}
+
+/* ------------------------------------------------------------------ */
+/* workspace + tree                                                    */
+/* ------------------------------------------------------------------ */
+
+fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let (action, name) = match rest.as_slice() {
+        [action] => (action.as_str(), None),
+        [action, name] => (action.as_str(), Some(name.as_str())),
+        _ => return Err("Usage: yame-cli ws list|current|create <name>|use <name>".into()),
+    };
+    let (state, boot) = open(globals)?;
+    match action {
+        "list" => {
+            if globals.json {
+                return print_json(&boot.workspaces);
+            }
+            for item in &boot.workspaces {
+                let active = boot
+                    .config
+                    .active_workspace_id
+                    .as_deref()
+                    .is_some_and(|id| id == item.id);
+                println!(
+                    "{} {:<24} {}",
+                    if active { "*" } else { " " },
+                    item.name,
+                    item.id
+                );
+            }
+            Ok(())
+        }
+        "current" => {
+            let meta = match &globals.workspace {
+                Some(selector) => find_workspace(&boot, selector)?,
+                None => boot
+                    .workspaces
+                    .iter()
+                    .find(|item| boot.config.active_workspace_id.as_deref() == Some(item.id.as_str()))
+                    .ok_or("No active workspace")?,
+            };
+            if globals.json {
+                print_json(meta)
+            } else {
+                println!("{} {}", meta.name, meta.id);
+                Ok(())
+            }
+        }
+        "create" => {
+            let name = name.ok_or("Usage: yame-cli ws create <name>")?;
+            let meta = storage::create_workspace(&state, name)?;
+            if globals.json {
+                print_json(&meta)
+            } else {
+                println!("{} {}", meta.name, meta.id);
+                Ok(())
+            }
+        }
+        "use" => {
+            let name = name.ok_or("Usage: yame-cli ws use <name|id>")?;
+            let meta = find_workspace(&boot, name)?;
+            let meta = storage::set_active_workspace(&state, &meta.id)?;
+            if globals.json {
+                print_json(&meta)
+            } else {
+                println!("Active workspace: {}", meta.name);
+                Ok(())
+            }
+        }
+        other => Err(format!("Unknown ws action: {other}")),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NodeSummary {
+    #[serde(rename = "type")]
+    node_type: String,
+    name: String,
+    path: String,
+    id: String,
+    method: Option<String>,
+    url: Option<String>,
+}
+
+fn summarize(path: &str, node: &TreeNode) -> NodeSummary {
+    match node {
+        TreeNode::Collection(item) => NodeSummary {
+            node_type: "collection".into(),
+            name: item.name.clone(),
+            path: path.into(),
+            id: item.id.clone(),
+            method: None,
+            url: None,
+        },
+        TreeNode::Folder(item) => NodeSummary {
+            node_type: "folder".into(),
+            name: item.name.clone(),
+            path: path.into(),
+            id: item.id.clone(),
+            method: None,
+            url: None,
+        },
+        TreeNode::Request(item) => NodeSummary {
+            node_type: "request".into(),
+            name: item.name.clone(),
+            path: path.into(),
+            id: item.id.clone(),
+            method: Some(item.method.clone()),
+            url: Some(item.url.clone()),
+        },
+    }
+}
+
+fn node_name(node: &TreeNode) -> &str {
+    match node {
+        TreeNode::Collection(item) => &item.name,
+        TreeNode::Folder(item) => &item.name,
+        TreeNode::Request(item) => &item.name,
+    }
+}
+
+fn node_id(node: &TreeNode) -> &str {
+    match node {
+        TreeNode::Collection(item) => &item.id,
+        TreeNode::Folder(item) => &item.id,
+        TreeNode::Request(item) => &item.id,
+    }
+}
+
+fn node_rel_path(node: &TreeNode) -> &str {
+    match node {
+        TreeNode::Collection(item) => &item.rel_path,
+        TreeNode::Folder(item) => &item.rel_path,
+        TreeNode::Request(item) => &item.rel_path,
+    }
+}
+
+fn children(node: &TreeNode) -> Option<&[TreeNode]> {
+    match node {
+        TreeNode::Collection(item) => Some(&item.children),
+        TreeNode::Folder(item) => Some(&item.children),
+        TreeNode::Request(_) => None,
+    }
+}
+
+fn walk<'a>(nodes: &'a [TreeNode], prefix: &str, out: &mut Vec<(String, &'a TreeNode)>) {
+    for node in nodes {
+        let path = if prefix.is_empty() {
+            node_name(node).to_string()
+        } else {
+            format!("{prefix}/{}", node_name(node))
+        };
+        out.push((path.clone(), node));
+        if let Some(nodes) = children(node) {
+            walk(nodes, &path, out);
+        }
+    }
+}
+
+fn all_nodes(data: &WorkspaceData) -> Vec<(String, &TreeNode)> {
+    let mut out = Vec::new();
+    walk(&data.tree, "", &mut out);
+    out
+}
+
+fn resolve<'a>(
+    data: &'a WorkspaceData,
+    path: &str,
+) -> Result<(String, &'a TreeNode), String> {
+    let nodes = all_nodes(data);
+    if path.contains('/') {
+        return nodes
+            .into_iter()
+            .find(|(candidate, _)| candidate == path)
+            .ok_or_else(|| format!("Node not found: {path}"));
+    }
+    let matches: Vec<_> = nodes
+        .into_iter()
+        .filter(|(_, node)| node_name(node) == path)
+        .collect();
+    match matches.len() {
+        0 => Err(format!("Node not found: {path}")),
+        1 => Ok(matches.into_iter().next().expect("one match")),
+        _ => {
+            let candidates: Vec<_> = matches
+                .iter()
+                .map(|(candidate, _)| candidate.as_str())
+                .collect();
+            Err(format!(
+                "Ambiguous name: {path}. Use a full path: {}",
+                candidates.join(", ")
+            ))
+        }
+    }
+}
+
+fn split_parent(path: &str) -> Result<(&str, &str), String> {
+    path.rsplit_once('/')
+        .ok_or_else(|| format!("Use a full path with a parent: {path}"))
+}
+
+/* ------------------------------------------------------------------ */
+/* commands                                                            */
+/* ------------------------------------------------------------------ */
+
+fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let mut recursive = take_switch(args, "--recursive");
+    recursive |= take_switch(args, "-r");
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().map(String::as_str);
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let listed: Vec<(String, &TreeNode)> = match path {
+        None if recursive => all_nodes(&data),
+        None => data
+            .tree
+            .iter()
+            .map(|node| (node_name(node).to_string(), node))
+            .collect(),
+        Some(path) => {
+            let (resolved, node) = resolve(&data, path)?;
+            let Some(children) = children(node) else {
+                return Err(format!("{resolved} is a request, not a container"));
+            };
+            if recursive {
+                let mut out = Vec::new();
+                walk(children, &resolved, &mut out);
+                out
+            } else {
+                children
+                    .iter()
+                    .map(|child| (format!("{resolved}/{}", node_name(child)), child))
+                    .collect()
+            }
+        }
+    };
+    if globals.json {
+        let summaries: Vec<_> = listed
+            .iter()
+            .map(|(path, node)| summarize(path, node))
+            .collect();
+        return print_json(&summaries);
+    }
+    for (path, node) in listed {
+        let (kind, suffix) = match node {
+            TreeNode::Collection(_) => ("col", String::new()),
+            TreeNode::Folder(_) => ("dir", String::new()),
+            TreeNode::Request(item) => ("req", format!("  {} {}", item.method, item.url)),
+        };
+        println!("{kind:<4} {path}{suffix}");
+    }
+    Ok(())
+}
+
+fn show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli show <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    if globals.json {
+        return print_json(node);
+    }
+    print!("{}", serde_yaml::to_string(node).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn create_collection(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let [action, name] = rest.as_slice() else {
+        return Err("Usage: yame-cli col create <name>".into());
+    };
+    if action.as_str() != "create" {
+        return Err(format!("Unknown col action: {action}"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let node = storage::create_node(
+        &state,
+        CreateNodeInput {
+            workspace_id: data.workspace.id,
+            parent_id: None,
+            node_type: "collection".into(),
+            name: name.clone(),
+        },
+    )?;
+    print_node(globals, &node)
+}
+
+fn create_folder(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let [action, path] = rest.as_slice() else {
+        return Err("Usage: yame-cli folder create <path>".into());
+    };
+    if action.as_str() != "create" {
+        return Err(format!("Unknown folder action: {action}"));
+    }
+    let (parent, name) = split_parent(path)?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, parent) = resolve(&data, parent)?;
+    let node = storage::create_node(
+        &state,
+        CreateNodeInput {
+            workspace_id: data.workspace.id.clone(),
+            parent_id: Some(node_id(parent).to_string()),
+            node_type: "folder".into(),
+            name: name.to_string(),
+        },
+    )?;
+    print_node(globals, &node)
+}
+
+fn request_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli req create|update <path>".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "create" => req_create(globals, args),
+        "update" => req_update(globals, args),
+        other => Err(format!("Unknown req action: {other}")),
+    }
+}
+
+fn req_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let method = take_value(args, "--method")?;
+    let url = take_value(args, "--url")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli req create <path>")?;
+    let (parent, name) = split_parent(path)?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, parent_node) = resolve(&data, parent)?;
+    let node = storage::create_node(
+        &state,
+        CreateNodeInput {
+            workspace_id: data.workspace.id.clone(),
+            parent_id: Some(node_id(parent_node).to_string()),
+            node_type: "request".into(),
+            name: name.to_string(),
+        },
+    )?;
+    if method.is_some() || url.is_some() {
+        let (rel_path, id) = (node_rel_path(&node).to_string(), node_id(&node).to_string());
+        let patch = RequestPatch {
+            method,
+            url,
+            ..Default::default()
+        };
+        let node =
+            storage::update_request_with_hint(&state, &data.workspace.id, &id, Some(&rel_path), patch)?;
+        return print_node(globals, &node);
+    }
+    print_node(globals, &node)
+}
+
+fn req_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let patch_source = take_value(args, "--patch")?
+        .ok_or("Usage: yame-cli req update <path> --patch <json|@file|->")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli req update <path> --patch ...")?;
+    let raw = read_patch(&patch_source)?;
+    let patch: RequestPatch =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Request(request) = node else {
+        return Err(format!("{path} is not a request"));
+    };
+    let updated = storage::update_request_with_hint(
+        &state,
+        &data.workspace.id,
+        &request.id,
+        Some(&request.rel_path),
+        patch,
+    )?;
+    print_node(globals, &updated)
+}
+
+fn read_patch(source: &str) -> Result<String, String> {
+    match source {
+        "-" => {
+            let mut raw = String::new();
+            std::io::stdin()
+                .read_to_string(&mut raw)
+                .map_err(|e| format!("Could not read stdin: {e}"))?;
+            Ok(raw)
+        }
+        value if value.starts_with('@') => std::fs::read_to_string(&value[1..])
+            .map_err(|e| format!("Could not read {}: {e}", &value[1..])),
+        value => Ok(value.to_string()),
+    }
+}
+
+fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, parent] = rest.as_slice() else {
+        return Err("Usage: yame-cli mv <path> <parent-path>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    if matches!(node, TreeNode::Collection(_)) {
+        return Err("Collections stay at the workspace root".into());
+    }
+    let (_, parent_node) = resolve(&data, parent)?;
+    storage::move_node(
+        &state,
+        MoveNodeInput {
+            workspace_id: data.workspace.id.clone(),
+            node_id: node_id(node).to_string(),
+            parent_id: Some(node_id(parent_node).to_string()),
+            index: None,
+        },
+    )?;
+    println!("Moved {path} into {parent}");
+    Ok(())
+}
+
+fn remove_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli rm <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    storage::delete_node(&state, &data.workspace.id, node_id(node))?;
+    println!("Deleted {path}");
+    Ok(())
+}
+
+async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let env_name = take_value(args, "--env")?;
+    let timeout = take_value(args, "--timeout")?
+        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
+        .transpose()?;
+    let no_redirects = take_switch(args, "--no-follow-redirects");
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Request(request) = node else {
+        return Err(format!("{path} is not a request"));
+    };
+    let env = match env_name {
+        Some(name) => Some(
+            data.environments
+                .iter()
+                .find(|item| item.name == name || item.id == name)
+                .ok_or_else(|| format!("Environment not found: {name}"))?,
+        ),
+        None => wire::active_environment(&data),
+    };
+    let (input, missing) = wire::build_send_input(
+        request,
+        env,
+        &state.config(),
+        &request.id,
+        WireOverrides {
+            timeout_ms: timeout,
+            follow_redirects: no_redirects.then_some(false),
+        },
+    )?;
+    if !missing.is_empty() {
+        eprintln!("unresolved variables: {}", missing.join(", "));
+    }
+    let response = http::execute(&state, input).await;
+    storage::add_history(
+        &state,
+        &data.workspace.id,
+        HistoryInput {
+            method: request.method.clone(),
+            url: response.final_url.clone(),
+            status: Some(response.status),
+            time_ms: Some(response.time_ms),
+            size: Some(response.size),
+            request_id: Some(request.id.clone()),
+            request_name: Some(request.name.clone()),
+            error: response.error.as_ref().map(|error| error.message.clone()),
+        },
+    )?;
+    if globals.json {
+        return print_json(&response);
+    }
+    match &response.error {
+        Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
+        None => println!(
+            "{} {}  {}ms  {}",
+            response.status,
+            response.status_text,
+            response.time_ms,
+            response.size
+        ),
+    }
+    if let Some(body) = &response.body_text {
+        println!("{body}");
+    } else if response.body_base64.is_some() {
+        println!(
+            "[binary {} bytes: {}]",
+            response.size,
+            response.content_type.as_deref().unwrap_or("unknown")
+        );
+    }
+    Ok(())
+}
+
+fn history(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let limit = take_value(args, "--limit")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
+        .transpose()?
+        .unwrap_or(20);
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let entries: Vec<_> = data.history.iter().take(limit).collect();
+    if globals.json {
+        return print_json(&entries);
+    }
+    for entry in entries {
+        println!(
+            "{}  {} {:<6} {}  {}",
+            entry.at,
+            entry.status.map(|s| s.to_string()).unwrap_or_else(|| "---".into()),
+            entry.method,
+            entry.url,
+            entry.time_ms.map(|ms| format!("{ms}ms")).unwrap_or_default()
+        );
+    }
+    Ok(())
+}
+
+fn env_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli env list|show <name>|set <name> KEY=VALUE...".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "list" => env_list(globals, args),
+        "show" => env_show(globals, args),
+        "set" => env_set(globals, args),
+        other => Err(format!("Unknown env action: {other}")),
+    }
+}
+
+fn env_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    if globals.json {
+        return print_json(&data.environments);
+    }
+    for env in &data.environments {
+        let active = data.workspace.active_environment_id.as_deref() == Some(&env.id);
+        println!(
+            "{} {:<20} {:>2} vars  {}",
+            if active { "*" } else { " " },
+            env.name,
+            env.variables.len(),
+            env.id
+        );
+    }
+    Ok(())
+}
+
+fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let show_secrets = take_switch(args, "--show-secrets");
+    let rest = positionals(std::mem::take(args))?;
+    let name = rest.first().ok_or("Usage: yame-cli env show <name>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = data
+        .environments
+        .iter()
+        .find(|item| item.name == *name || item.id == *name)
+        .ok_or_else(|| format!("Environment not found: {name}"))?;
+    let mut env = env.clone();
+    if !show_secrets {
+        for variable in &mut env.variables {
+            if variable.secret {
+                variable.value = "********".into();
+            }
+        }
+    }
+    if globals.json {
+        return print_json(&env);
+    }
+    print!("{}", serde_yaml::to_string(&env).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let secret = take_switch(args, "--secret");
+    let disabled = take_switch(args, "--disabled");
+    let rest = positionals(std::mem::take(args))?;
+    let mut rest = rest.into_iter();
+    let name = rest
+        .next()
+        .ok_or("Usage: yame-cli env set <name> KEY=VALUE...")?;
+    let assignments: Vec<(String, String)> = rest
+        .map(|pair| {
+            pair.split_once('=')
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .ok_or_else(|| format!("Expected KEY=VALUE, got {pair}"))
+        })
+        .collect::<Result<_, _>>()?;
+    if assignments.is_empty() {
+        return Err("Provide at least one KEY=VALUE".into());
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = data
+        .environments
+        .iter()
+        .find(|item| item.name == name || item.id == name)
+        .ok_or_else(|| format!("Environment not found: {name}"))?;
+    let updates = assignments
+        .into_iter()
+        .map(|(key, value)| EnvironmentVariableUpdate {
+            key,
+            value,
+            enabled: !disabled,
+            secret,
+            remove: false,
+        })
+        .collect();
+    let env = storage::set_environment_variables(
+        &state,
+        SetEnvironmentVariablesInput {
+            workspace_id: data.workspace.id.clone(),
+            env_id: env.id.clone(),
+            updates,
+        },
+    )?;
+    if globals.json {
+        return print_json(&env);
+    }
+    println!("Updated {} variables in {}", env.variables.len(), env.name);
+    Ok(())
+}
+
+fn import_project(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli import <file>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let summary = importer::import(&state, &data.workspace.id, path)?;
+    if globals.json {
+        return print_json(&summary);
+    }
+    println!(
+        "Imported {} from {}: {} requests, {} folders, {} environments",
+        summary.project, summary.format, summary.requests, summary.folders, summary.environments
+    );
+    Ok(())
+}
+
+async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli git status|commit".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "status" => {
+            positionals(std::mem::take(args))?;
+            let (state, _) = open(globals)?;
+            let status = git::status(&state);
+            if globals.json {
+                return print_json(&status);
+            }
+            if !status.available {
+                println!("git is not installed");
+                return Ok(());
+            }
+            if !status.initialized {
+                println!("not a git repository");
+                return Ok(());
+            }
+            println!(
+                "{}{}",
+                status.branch.unwrap_or_else(|| "-".into()),
+                if status.clean { "  clean" } else { "" }
+            );
+            for change in &status.changes {
+                println!("{} {}", change.status, change.path);
+            }
+            Ok(())
+        }
+        "commit" => {
+            let message = take_value(args, "-m")?.unwrap_or_else(|| "chore: update workspace".into());
+            positionals(std::mem::take(args))?;
+            let (state, _) = open(globals)?;
+            let result = git::commit(&state, &message).await?;
+            if globals.json {
+                return print_json(&result);
+            }
+            println!("{}", result.message);
+            Ok(())
+        }
+        other => Err(format!("Unknown git action: {other}")),
+    }
+}
+
+async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli update check|download|install".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "check" => {
+            positionals(std::mem::take(args))?;
+            let state = open_state(globals);
+            let info = update::check(&state.root, env!("CARGO_PKG_VERSION")).await?;
+            if globals.json {
+                return print_json(&info);
+            }
+            println!(
+                "current {}  latest {}  {}",
+                info.current_version,
+                info.latest_version.as_deref().unwrap_or("-"),
+                if info.available { "update available" } else { "up to date" }
+            );
+            if let Some(path) = info.downloaded_path {
+                println!("downloaded: {path}");
+            }
+            Ok(())
+        }
+        "download" => {
+            let rest = positionals(std::mem::take(args))?;
+            let state = open_state(globals);
+            let path = match rest.as_slice() {
+                [] => {
+                    let info = update::check(&state.root, env!("CARGO_PKG_VERSION")).await?;
+                    if let Some(path) = info.downloaded_path {
+                        println!("{path}");
+                        return Ok(());
+                    }
+                    if !info.available {
+                        return Err("No update available".into());
+                    }
+                    let (version, name, url) = match (
+                        info.latest_version,
+                        info.asset_name,
+                        info.asset_url,
+                    ) {
+                        (Some(version), Some(name), Some(url)) => (version, name, url),
+                        _ => return Err("The latest release has no matching installer".into()),
+                    };
+                    update::download(&state.root, &version, &name, &url).await?
+                }
+                [version, name, url] => update::download(&state.root, version, name, url).await?,
+                _ => {
+                    return Err(
+                        "Usage: yame-cli update download [version asset-name asset-url]".into(),
+                    )
+                }
+            };
+            println!("{path}");
+            Ok(())
+        }
+        "install" => {
+            let rest = positionals(std::mem::take(args))?;
+            let path = rest.first().ok_or("Usage: yame-cli update install <dmg>")?;
+            let state = open_state(globals);
+            let result = update::install(&state.root, path)?;
+            if globals.json {
+                return print_json(&result);
+            }
+            if result.installed {
+                println!("Installed. Restart Yame to use the new version.");
+            } else {
+                println!("The update image was opened; drag Yame into Applications.");
+            }
+            Ok(())
+        }
+        other => Err(format!("Unknown update action: {other}")),
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* output                                                              */
+/* ------------------------------------------------------------------ */
+
+fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
+fn print_node(globals: &Globals, node: &TreeNode) -> Result<(), String> {
+    if globals.json {
+        return print_json(node);
+    }
+    println!("{} {} ({})", node_kind(node), node_name(node), node_id(node));
+    Ok(())
+}
+
+fn node_kind(node: &TreeNode) -> &'static str {
+    match node {
+        TreeNode::Collection(_) => "collection",
+        TreeNode::Folder(_) => "folder",
+        TreeNode::Request(_) => "request",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse, split_parent, take_switch, take_value, Parsed};
+
+    #[test]
+    fn global_options_stop_at_the_command() {
+        let parsed = parse(
+            ["--home", "/tmp/yame", "--json", "ls", "Demo"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        let Parsed::Run(globals, command, args) = parsed else {
+            panic!("expected a command");
+        };
+        assert_eq!(globals.home.as_deref(), Some("/tmp/yame"));
+        assert!(globals.json);
+        assert_eq!(command, "ls");
+        assert_eq!(args, ["Demo"]);
+    }
+
+    #[test]
+    fn flags_are_removed_before_positionals() {
+        let mut args = vec!["Demo/Req".to_string(), "--method".into(), "POST".into()];
+        assert_eq!(take_value(&mut args, "--method").unwrap().as_deref(), Some("POST"));
+        assert!(!take_switch(&mut args, "--secret"));
+        assert_eq!(args, ["Demo/Req"]);
+    }
+
+    #[test]
+    fn parent_paths_split_on_the_last_slash() {
+        assert_eq!(split_parent("Demo/Inner/Req").unwrap(), ("Demo/Inner", "Req"));
+        assert!(split_parent("Req").is_err());
+    }
+}

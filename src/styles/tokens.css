@@ -23,6 +23,8 @@
   --accent-faint: rgba(139, 123, 255, 0.09);
   --accent-glow: rgba(139, 123, 255, 0.35);
   --accent-2-soft: rgba(95, 216, 255, 0.14);
+  --accent-wash: rgba(139, 123, 255, 0.34);
+  --accent-2-wash: rgba(95, 216, 255, 0.16);
   --accent-contrast: #0a0a14;
 
   --glass-blur: 31px;
@@ -73,7 +75,6 @@
   --shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.38);
   --shadow-window: 0 60px 140px rgba(0, 0, 0, 0.68);
   --backdrop-dim: rgba(4, 4, 10, 0.46);
-  --aurora-opacity: 0.6;
 
   --sidebar-width: 286px;
   --split: 0.46;
@@ -96,6 +97,8 @@
   --card-bg-bottom: rgba(255, 255, 255, 0.8);
   --field-bg: rgba(255, 255, 255, 0.62);
   --field-bg-strong: rgba(255, 255, 255, 0.8);
+  --accent-wash: rgba(139, 123, 255, 0.22);
+  --accent-2-wash: rgba(95, 216, 255, 0.12);
 
   --success: #0c7f4e;
   --success-bg: rgba(12, 150, 90, 0.11);
@@ -134,7 +137,6 @@
   --shadow-panel: 0 24px 50px rgba(30, 30, 80, 0.13);
   --shadow-window: 0 60px 140px rgba(30, 30, 80, 0.3);
   --backdrop-dim: rgba(235, 235, 248, 0.46);
-  --aurora-opacity: 0.5;
 }
 
 @media (prefers-contrast: more) {

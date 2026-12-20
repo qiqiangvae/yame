@@ -6,7 +6,7 @@
 
 /* The hooks tab needs a little more vertical room than params/body. */
 .pane-request:has(.hooks-panel) {
-  flex-basis: calc((100% - 14px) * max(var(--split), 0.58));
+  flex-basis: calc((100% - var(--split-gap)) * max(var(--split), 0.58));
 }
 
 .hooks-panel {

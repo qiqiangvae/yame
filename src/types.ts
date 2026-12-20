@@ -35,6 +35,8 @@ export interface RequestDefaults {
 export interface TabState {
   open: string[];
   active: string | null;
+  /** The tab that is only previewed and will be replaced by the next single click. */
+  preview: string | null;
 }
 
 export interface UiConfig {
@@ -58,7 +60,50 @@ export interface AppConfig {
   theme: ThemeConfig;
   request: RequestDefaults;
   git: { autoCommit: boolean };
+  updates: { autoDownload: boolean };
+  agent: { skillsDir: string };
   ui: UiConfig;
+}
+
+export interface AgentCliStatus {
+  installed: boolean;
+  path: string;
+  target: string | null;
+  version: string;
+}
+
+export interface AgentSkillStatus {
+  installed: boolean;
+  upToDate: boolean;
+  path: string;
+}
+
+export interface AgentStatus {
+  cli: AgentCliStatus;
+  skill: AgentSkillStatus;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string | null;
+  available: boolean;
+  assetName: string | null;
+  assetUrl: string | null;
+  downloadedPath: string | null;
+}
+
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdateStatus {
+  phase: UpdatePhase;
+  info: UpdateInfo | null;
+  error: string | null;
 }
 
 export interface WorkspaceMeta {
@@ -412,6 +457,7 @@ export type SettingsSection =
   | 'appearance'
   | 'requests'
   | 'git'
+  | 'agent'
   | 'shortcuts'
   | 'about';
 export type WorkspaceSettingsSection =

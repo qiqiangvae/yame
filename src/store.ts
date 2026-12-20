@@ -47,6 +47,7 @@ import type {
   ThemeConfig,
   ToastItem,
   TreeNode,
+  UpdateStatus,
   WorkspaceData,
   VersionTab,
   WorkspaceMeta,
@@ -77,6 +78,8 @@ const defaultConfig: AppConfig = {
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
   git: { autoCommit: true },
+  updates: { autoDownload: false },
+  agent: { skillsDir: '~/agents/skills' },
   ui: {
     sidebarWidth: 286,
     sidebarCollapsed: false,
@@ -118,6 +121,8 @@ let gitRefreshQueued = false;
 let versionRefresh: Promise<void> | null = null;
 let versionRefreshId: string | null = null;
 let versionRefreshFull = false;
+let updateTimer: ReturnType<typeof setInterval> | null = null;
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export interface ConfirmState {
   options: ConfirmOptions;
@@ -144,6 +149,8 @@ export interface AppStoreState {
   data: WorkspaceData | null;
   tabs: string[];
   activeTabId: string | null;
+  /** Single-click preview tab; replaced in place by the next preview open. */
+  previewTabId: string | null;
   dirty: Record<string, boolean>;
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
@@ -164,6 +171,7 @@ export interface AppStoreState {
   /** Incremented when the sidebar `+` asks the tree to start a new collection. */
   newCollectionSignal: number;
   revealedSecrets: Record<string, boolean>;
+  update: UpdateStatus;
   toasts: ToastItem[];
   confirmState: ConfirmState | null;
   overlays: Overlays;
@@ -184,6 +192,7 @@ export interface AppStoreActions {
   deleteWorkspace: (id: string) => Promise<void>;
 
   reloadWorkspace: (autoOpen?: boolean) => Promise<void>;
+  applyExternalChange: () => Promise<void>;
   createNode: (
     parentId: string | null,
     type: 'collection' | 'folder' | 'request',
@@ -191,13 +200,14 @@ export interface AppStoreActions {
   ) => Promise<TreeNode | null>;
   renameNode: (id: string, name: string) => Promise<void>;
   deleteNode: (id: string) => Promise<void>;
-  moveNode: (nodeId: string, parentId: string | null) => Promise<void>;
+  moveNode: (nodeId: string, parentId: string | null, index?: number) => Promise<void>;
 
   updateRequest: (id: string, patch: RequestPatch) => void;
   saveRequestNow: (id: string) => Promise<void>;
   flushSaves: () => Promise<void>;
 
-  openRequest: (id: string) => void;
+  openRequest: (id: string, pinned?: boolean) => void;
+  promoteTab: (id: string) => void;
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
   closeAllTabs: () => void;
@@ -230,6 +240,10 @@ export interface AppStoreActions {
   refreshVersion: (full?: boolean) => Promise<void>;
   openVersionSnapshot: (snapshot: SnapshotInfo) => Promise<void>;
   closeVersionSnapshot: () => void;
+
+  checkUpdate: (manual?: boolean) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  installUpdate: () => Promise<void>;
 
   toast: (kind: ToastItem['kind'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -316,6 +330,7 @@ export const useApp = create<AppStore>((set, get) => ({
   data: null,
   tabs: [],
   activeTabId: null,
+  previewTabId: null,
   dirty: {},
   saving: {},
   sending: {},
@@ -335,6 +350,7 @@ export const useApp = create<AppStore>((set, get) => ({
   searchQuery: '',
   newCollectionSignal: 0,
   revealedSecrets: {},
+  update: { phase: 'idle', info: null, error: null },
   toasts: [],
   confirmState: null,
   overlays: {
@@ -355,17 +371,21 @@ export const useApp = create<AppStore>((set, get) => ({
         ...boot.config,
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
+        updates: boot.config.updates ?? { autoDownload: false },
+        agent: boot.config.agent ?? { skillsDir: '~/agents/skills' },
       });
       applyLanguage(config.language);
       applyTheme(config.theme);
       const ws = boot.activeWorkspace;
       let tabs: string[] = [];
       let active: string | null = null;
+      let preview: string | null = null;
       if (ws) {
         const saved = config.ui.tabs[ws.workspace.id];
         const ids = allRequestIds(ws.tree);
         tabs = (saved?.open ?? []).filter((id) => ids.has(id));
         active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
+        preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
         if (!saved && !tabs.length) {
           const first = firstRequest(ws.tree);
           if (first) {
@@ -385,10 +405,22 @@ export const useApp = create<AppStore>((set, get) => ({
         data: ws,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
       });
       if (ws) indexBodySizes(ws.tree);
       if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
       void get().refreshGit();
+      const native =
+        typeof window !== 'undefined' &&
+        '__TAURI_INTERNALS__' in window &&
+        !(window as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
+      if (native && !updateTimer) {
+        updateTimer = setInterval(
+          () => void get().checkUpdate(false),
+          UPDATE_INTERVAL_MS,
+        );
+        void get().checkUpdate(false);
+      }
     } catch (error) {
       set({ ready: true, bootError: String(error) });
     }
@@ -421,10 +453,14 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   persistTabs() {
-    const { data, tabs, activeTabId } = get();
+    const { data, tabs, activeTabId, previewTabId } = get();
     if (!data) return;
     get().patchConfig({
-      ui: { tabs: { [data.workspace.id]: { open: tabs, active: activeTabId } } },
+      ui: {
+        tabs: {
+          [data.workspace.id]: { open: tabs, active: activeTabId, preview: previewTabId },
+        },
+      },
     });
   },
 
@@ -439,6 +475,7 @@ export const useApp = create<AppStore>((set, get) => ({
       const tabs = (saved?.open ?? []).filter((rid) => ids.has(rid));
       let active =
         saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
+      const preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
       if (!saved && !tabs.length) {
         const first = firstRequest(data.tree);
         if (first) {
@@ -450,6 +487,7 @@ export const useApp = create<AppStore>((set, get) => ({
         data,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
         workspaces: state.workspaces.map((w) => (w.id === data.workspace.id ? data.workspace : w)),
         config: { ...state.config, activeWorkspaceId: id },
         searchQuery: '',
@@ -501,7 +539,7 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ workspaces: remaining });
       if (activeId === id) {
         if (remaining[0]) await get().switchWorkspace(remaining[0].id);
-        else set({ data: null, tabs: [], activeTabId: null });
+        else set({ data: null, tabs: [], activeTabId: null, previewTabId: null });
       }
       get().toast('success', t('toast.workspaceDeleted'));
       queueGitRefresh(get);
@@ -518,6 +556,8 @@ export const useApp = create<AppStore>((set, get) => ({
       const ids = allRequestIds(data.tree);
       let tabs = get().tabs.filter((id) => ids.has(id));
       let active = get().activeTabId;
+      const previewTabId = get().previewTabId;
+      const preview = previewTabId && tabs.includes(previewTabId) ? previewTabId : null;
       if (active && !tabs.includes(active)) active = tabs[0] ?? null;
       if (autoOpen && !tabs.length) {
         const first = firstRequest(data.tree);
@@ -530,6 +570,7 @@ export const useApp = create<AppStore>((set, get) => ({
         data,
         tabs,
         activeTabId: active,
+        previewTabId: preview,
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? data.workspace : w,
         ),
@@ -537,6 +578,26 @@ export const useApp = create<AppStore>((set, get) => ({
       indexBodySizes(data.tree);
       get().persistTabs();
       void get().refreshGit();
+    } catch (error) {
+      get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
+    }
+  },
+
+  async applyExternalChange() {
+    try {
+      const boot = await api.bootstrap();
+      set({ workspaces: boot.workspaces });
+      const activeId =
+        boot.activeWorkspace?.workspace.id ?? boot.config.activeWorkspaceId;
+      if (activeId && activeId !== get().data?.workspace.id) {
+        // switchWorkspace flushes local request edits before loading.
+        await get().switchWorkspace(activeId);
+        return;
+      }
+      const pending =
+        Object.values(get().dirty).some(Boolean) ||
+        Object.values(get().saving).some(Boolean);
+      if (!pending) await get().reloadWorkspace();
     } catch (error) {
       get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
     }
@@ -560,7 +621,7 @@ export const useApp = create<AppStore>((set, get) => ({
       });
       await get().reloadWorkspace();
       if (parentId) get().patchConfig({ ui: { lastCollectionId: parentId } });
-      if (node.type === 'request') get().openRequest(node.id);
+      if (node.type === 'request') get().openRequest(node.id, true);
       queueGitRefresh(get);
       return node;
     } catch (error) {
@@ -615,7 +676,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async moveNode(nodeId, parentId) {
+  async moveNode(nodeId, parentId, index) {
     const data = get().data;
     if (!data) return;
     try {
@@ -623,7 +684,7 @@ export const useApp = create<AppStore>((set, get) => ({
         workspaceId: data.workspace.id,
         nodeId,
         parentId,
-        index: 9999,
+        index,
       });
       await get().reloadWorkspace();
       queueGitRefresh(get);
@@ -648,6 +709,9 @@ export const useApp = create<AppStore>((set, get) => ({
         dirty: { ...state.dirty, [id]: true },
       };
     });
+    // Editing a preview means the user wants to keep it; don't let the next
+    // single click replace the tab and lose sight of their edits.
+    if (get().previewTabId === id) get().promoteTab(id);
     editVersions.set(id, (editVersions.get(id) ?? 0) + 1);
     if (patch.body) bodySizes.set(id, patch.body.raw?.length ?? 0);
     // Very large bodies are expensive to serialise and write; save them less
@@ -714,38 +778,77 @@ export const useApp = create<AppStore>((set, get) => ({
     await Promise.all(ids.map((id) => get().saveRequestNow(id)));
   },
 
-  openRequest(id) {
+  openRequest(id, pinned = false) {
     const state = get();
     if (!state.data || !findRequest(state.data.tree, id)) return;
-    set((current) => ({
-      tabs: current.tabs.includes(id) ? current.tabs : [...current.tabs, id],
+    const isOpen = state.tabs.includes(id);
+    // Opening the current preview a second time keeps it for good.
+    if (isOpen && state.previewTabId === id) {
+      get().promoteTab(id);
+      return;
+    }
+    if (isOpen || pinned) {
+      set((current) => ({
+        tabs: current.tabs.includes(id) ? current.tabs : [...current.tabs, id],
+        activeTabId: id,
+      }));
+    } else if (state.previewTabId && state.tabs.includes(state.previewTabId)) {
+      // Reuse the preview slot so browsing never grows the tab row.
+      set((current) => ({
+        tabs: current.tabs.map((tabId) => (tabId === current.previewTabId ? id : tabId)),
+        previewTabId: id,
+        activeTabId: id,
+      }));
+    } else {
+      set((current) => ({
+        tabs: [...current.tabs, id],
+        previewTabId: id,
+        activeTabId: id,
+      }));
+    }
+    get().persistTabs();
+  },
+
+  promoteTab(id) {
+    const state = get();
+    if (!state.tabs.includes(id)) return;
+    set({
       activeTabId: id,
-    }));
+      previewTabId: state.previewTabId === id ? null : state.previewTabId,
+    });
     get().persistTabs();
   },
 
   closeTab(id) {
-    const { tabs, activeTabId } = get();
+    const { tabs, activeTabId, previewTabId } = get();
     const index = tabs.indexOf(id);
     if (index < 0) return;
     const next = tabs.filter((tabId) => tabId !== id);
     let active = activeTabId;
     if (active === id) active = next[Math.min(index, next.length - 1)] ?? null;
-    set({ tabs: next, activeTabId: active });
+    set({
+      tabs: next,
+      activeTabId: active,
+      previewTabId: previewTabId === id ? null : previewTabId,
+    });
     get().persistTabs();
   },
 
   closeOtherTabs(id) {
-    const { tabs, activeTabId } = get();
+    const { tabs, activeTabId, previewTabId } = get();
     if (!tabs.includes(id)) return;
     if (tabs.length === 1 && activeTabId === id) return;
-    set({ tabs: [id], activeTabId: id });
+    set({
+      tabs: [id],
+      activeTabId: id,
+      previewTabId: previewTabId === id ? previewTabId : null,
+    });
     get().persistTabs();
   },
 
   closeAllTabs() {
     if (!get().tabs.length) return;
-    set({ tabs: [], activeTabId: null });
+    set({ tabs: [], activeTabId: null, previewTabId: null });
     get().persistTabs();
   },
 
@@ -784,6 +887,7 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     const request = findRequest(data.tree, id);
     if (!request || state.sending[id]) return;
+    if (state.previewTabId === id) get().promoteTab(id);
     const environment = activeEnvironmentOf(state);
     const workspaceId = data.workspace.id;
     const lifecycleStart = performance.now();
@@ -1351,6 +1455,85 @@ export const useApp = create<AppStore>((set, get) => ({
       await get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.commitFailed', { error: String(error) }));
+    }
+  },
+
+  async checkUpdate(manual = false) {
+    const phase = get().update.phase;
+    if (phase === 'checking' || phase === 'downloading') return;
+    set((state) => ({ update: { ...state.update, phase: 'checking', error: null } }));
+    try {
+      const info = await api.updateCheck();
+      const downloaded = info.downloadedPath !== null;
+      set({
+        update: {
+          phase: downloaded ? 'downloaded' : info.available ? 'available' : 'idle',
+          info,
+          error: null,
+        },
+      });
+      if (manual && !info.available) get().toast('info', t('update.latest'));
+      if (info.available && !downloaded && get().config.updates.autoDownload) {
+        await get().downloadUpdate();
+      }
+    } catch (error) {
+      set((state) => {
+        const previous = state.update;
+        const phase = previous.info?.downloadedPath
+          ? 'downloaded'
+          : previous.info?.available
+            ? 'available'
+            : 'error';
+        return { update: { ...previous, phase, error: String(error) } };
+      });
+      if (manual) {
+        get().toast('error', t('update.checkFailed', { error: String(error) }));
+      }
+    }
+  },
+
+  async downloadUpdate() {
+    const { info, phase } = get().update;
+    if (phase === 'downloading' || !info?.available || info.downloadedPath) return;
+    const { latestVersion, assetName, assetUrl } = info;
+    if (!latestVersion || !assetName || !assetUrl) return;
+    set((state) => ({ update: { ...state.update, phase: 'downloading' } }));
+    try {
+      const path = await api.updateDownload(latestVersion, assetName, assetUrl);
+      set((state) => ({
+        update: {
+          phase: 'downloaded',
+          info: state.update.info ? { ...state.update.info, downloadedPath: path } : null,
+          error: null,
+        },
+      }));
+      get().toast('success', t('update.downloaded', { version: latestVersion }));
+    } catch (error) {
+      set((state) => ({ update: { ...state.update, phase: 'available', error: String(error) } }));
+      get().toast('error', t('update.downloadFailed', { error: String(error) }));
+    }
+  },
+
+  async installUpdate() {
+    const { info, phase } = get().update;
+    if (phase !== 'downloaded' || !info?.downloadedPath) return;
+    const version = info.latestVersion ?? '';
+    const ok = await get().askConfirm({
+      title: t('update.install.title', { version }),
+      message: t('update.install.message'),
+      confirmLabel: t('update.install.confirm'),
+    });
+    if (!ok) return;
+    try {
+      const result = await api.updateInstall(info.downloadedPath);
+      if (result.installed) {
+        get().toast('success', t('update.installing'));
+        setTimeout(() => void api.updateRestart(), 800);
+      } else {
+        get().toast('info', t('update.fallback'));
+      }
+    } catch (error) {
+      get().toast('error', t('update.installFailed', { error: String(error) }));
     }
   },
 

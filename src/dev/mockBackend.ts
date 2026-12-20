@@ -34,6 +34,8 @@ interface Fixture extends Bootstrap {
 }
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
+let mockCliInstalled = false;
+let mockSkillInstalled = false;
 
 /**
  * Mirrors the Rust storage rule: a key that is secret anywhere is secret in
@@ -154,15 +156,20 @@ function defaultRequest(id: string, name: string): RequestNode {
   };
 }
 
-function insertNode(parentId: string | null, node: TreeNode): void {
+function insertAt<T>(list: T[], item: T, index?: number): T[] {
+  const at = index == null ? list.length : Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+function insertNode(parentId: string | null, node: TreeNode, index?: number): void {
   const data = activeData();
   if (!parentId) {
-    data.tree.push(node);
+    data.tree = insertAt(data.tree, node, index);
     return;
   }
   data.tree = updateNodeInTree(data.tree, parentId, (parent) => {
     if (parent.type === 'request') return parent;
-    return { ...parent, children: [...parent.children, node] };
+    return { ...parent, children: insertAt(parent.children, node, index) };
   });
 }
 
@@ -462,7 +469,8 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       if (!node) throw new Error('Node not found');
       if (!input.parentId) {
         if (node.type !== 'collection') throw new Error('Choose a destination collection or folder');
-        data.tree = [...removeNodeFromTree(data.tree, node.id), node];
+        const rest = removeNodeFromTree(data.tree, node.id);
+        data.tree = insertAt(rest, node, input.index);
         return null;
       }
       const parent = findNode(data.tree, input.parentId);
@@ -475,7 +483,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         throw new Error('Cannot move a folder into itself or one of its children');
       }
       data.tree = removeNodeFromTree(data.tree, node.id);
-      insertNode(parent.id, node);
+      insertNode(parent.id, node, input.index);
       return null;
     }
     case 'save_environment': {
@@ -656,6 +664,54 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return null;
     case 'plugin:opener|reveal_item_in_dir':
       return null;
+    case 'agent_status': {
+      const dir = args.skillsDir || '~/agents/skills';
+      return {
+        cli: {
+          installed: mockCliInstalled,
+          path: '~/.local/bin/yame-cli',
+          target: mockCliInstalled
+            ? '/Applications/Yame.app/Contents/Resources/resources/yame-cli'
+            : null,
+          version: '0.1.0',
+        },
+        skill: {
+          installed: mockSkillInstalled,
+          upToDate: mockSkillInstalled,
+          path: `${dir}/yame-cli/SKILL.md`,
+        },
+      };
+    }
+    case 'install_cli':
+      mockCliInstalled = true;
+      return {
+        installed: true,
+        path: '~/.local/bin/yame-cli',
+        target: '/Applications/Yame.app/Contents/Resources/resources/yame-cli',
+        version: '0.1.0',
+      };
+    case 'uninstall_cli':
+      mockCliInstalled = false;
+      return {
+        installed: false,
+        path: '~/.local/bin/yame-cli',
+        target: null,
+        version: '0.1.0',
+      };
+    case 'install_skill':
+      mockSkillInstalled = true;
+      return {
+        installed: true,
+        upToDate: true,
+        path: `${args.skillsDir}/yame-cli/SKILL.md`,
+      };
+    case 'uninstall_skill':
+      mockSkillInstalled = false;
+      return {
+        installed: false,
+        upToDate: false,
+        path: `${args.skillsDir}/yame-cli/SKILL.md`,
+      };
     default:
       console.warn('[yame mock] unhandled command', command, args);
       return null;

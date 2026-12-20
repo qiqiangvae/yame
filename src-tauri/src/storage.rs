@@ -30,10 +30,28 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::MutexGuard;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
 const MAX_HISTORY: usize = 150;
 const DEFAULT_BASE_URL: &str = "http://localhost:8080";
+
+/// Millisecond timestamp of the last write made by this process. The file
+/// watcher uses it to ignore the app's own autosaves; CLI writes do not touch
+/// this value because they run in another process.
+static LAST_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn last_write_ms() -> u64 {
+    LAST_WRITE_MS.load(Ordering::Relaxed)
+}
+
+fn mark_write() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    LAST_WRITE_MS.store(now, Ordering::Relaxed);
+}
 
 /* ------------------------------------------------------------------ */
 /* lifecycle                                                           */
@@ -1192,7 +1210,7 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
             if input.parent_id.is_some() {
                 return Err("Collections must stay at the workspace root".into());
             }
-            reorder_collections(&ws_dir, Some(&node_path))?;
+            reorder_collections(&ws_dir, Some(&node_path), input.index)?;
         }
         TreeNode::Folder(_) | TreeNode::Request(_) => {
             let parent_id = input
@@ -1219,7 +1237,7 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
                 .ok_or_else(|| "Invalid node path".to_string())?;
 
             if source_dir == parent_dir {
-                reorder_children(&ws_dir, source_dir, Some(&node_path))?;
+                reorder_children(&ws_dir, source_dir, Some(&node_path), input.index)?;
             } else {
                 let name = node_name(&node);
                 let target = match &node {
@@ -1235,15 +1253,19 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
                 };
                 fs::rename(&node_path, &target)
                     .map_err(|e| format!("Failed to move node: {e}"))?;
-                reorder_children(&ws_dir, source_dir, None)?;
-                reorder_children(&ws_dir, &parent_dir, Some(&target))?;
+                reorder_children(&ws_dir, source_dir, None, None)?;
+                reorder_children(&ws_dir, &parent_dir, Some(&target), input.index)?;
             }
         }
     }
     Ok(())
 }
 
-fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String> {
+fn reorder_collections(
+    ws_dir: &Path,
+    moved: Option<&Path>,
+    index: Option<i64>,
+) -> Result<(), String> {
     let collections_dir = ws_dir.join("collections");
     let mut entries = Vec::new();
     if collections_dir.exists() {
@@ -1259,7 +1281,7 @@ fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String>
         }
     }
     entries.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
-    move_to_end(&mut entries, last, |entry| entry.0.as_path());
+    place_moved(&mut entries, moved, index, |entry| entry.0.as_path());
     for (index, (path, mut file)) in entries.into_iter().enumerate() {
         let order = index as i64 + 1;
         if file.order == order {
@@ -1271,9 +1293,14 @@ fn reorder_collections(ws_dir: &Path, last: Option<&Path>) -> Result<(), String>
     Ok(())
 }
 
-fn reorder_children(ws_dir: &Path, dir: &Path, last: Option<&Path>) -> Result<(), String> {
+fn reorder_children(
+    ws_dir: &Path,
+    dir: &Path,
+    moved: Option<&Path>,
+    index: Option<i64>,
+) -> Result<(), String> {
     let mut entries = scan_child_entries(ws_dir, dir)?;
-    move_to_end(&mut entries, last, ChildEntry::path);
+    place_moved(&mut entries, moved, index, ChildEntry::path);
     for (index, entry) in entries.iter_mut().enumerate() {
         let order = index as i64 + 1;
         match entry {
@@ -1296,13 +1323,24 @@ fn reorder_children(ws_dir: &Path, dir: &Path, last: Option<&Path>) -> Result<()
     Ok(())
 }
 
-fn move_to_end<T>(items: &mut Vec<T>, last: Option<&Path>, path_of: impl Fn(&T) -> &Path) {
-    if let Some(last_path) = last {
-        if let Some(index) = items.iter().position(|item| path_of(item) == last_path) {
-            let item = items.remove(index);
-            items.push(item);
-        }
-    }
+/// Moves `moved` to `index` (clamped; end when absent) after removing it from
+/// the scanned order. The frontend sends indices for the list without `moved`.
+fn place_moved<T>(
+    items: &mut Vec<T>,
+    moved: Option<&Path>,
+    index: Option<i64>,
+    path_of: impl Fn(&T) -> &Path,
+) {
+    let Some(moved_path) = moved else { return };
+    let Some(current) = items.iter().position(|item| path_of(item) == moved_path) else {
+        return;
+    };
+    let item = items.remove(current);
+    let at = match index {
+        Some(index) if index >= 0 => (index as usize).min(items.len()),
+        _ => items.len(),
+    };
+    items.insert(at, item);
 }
 
 fn path_is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
@@ -2364,6 +2402,7 @@ fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to save {}: {e}", path.display()));
     }
+    mark_write();
     Ok(())
 }
 
@@ -2740,6 +2779,73 @@ mod tests {
         delete_node(&state, &ws_id, &request_id(moved)).unwrap();
         let after_delete = load_workspace(&state, &ws_id).unwrap();
         assert!(find_node(&after_delete.tree, "Fetch todo").is_none());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn move_node_reorders_siblings_at_index() {
+        let state = test_state("reorder");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let create_id = request_id(find_node(&data.tree, "Create post").unwrap());
+        let examples_id = match find_node(&data.tree, "Examples").unwrap() {
+            TreeNode::Collection(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+
+        // Index 0 puts the dragged request first among its siblings.
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: create_id,
+                parent_id: Some(examples_id),
+                index: Some(0),
+            },
+        )
+        .unwrap();
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let names: Vec<String> = match find_node(&loaded.tree, "Examples").unwrap() {
+            TreeNode::Collection(node) => {
+                node.children.iter().map(|node| node_name(node).to_string()).collect()
+            }
+            _ => unreachable!(),
+        };
+        assert_eq!(names, ["Create post", "List posts"]);
+
+        // Collections reorder at the workspace root.
+        let second = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: None,
+                node_type: "collection".into(),
+                name: "Second".into(),
+            },
+        )
+        .unwrap();
+        let second_id = match second {
+            TreeNode::Collection(node) => node.id,
+            _ => unreachable!(),
+        };
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: second_id,
+                parent_id: None,
+                index: Some(0),
+            },
+        )
+        .unwrap();
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let roots: Vec<String> = loaded
+            .tree
+            .iter()
+            .map(|node| node_name(node).to_string())
+            .collect();
+        assert_eq!(roots, ["Second", "Examples"]);
 
         fs::remove_dir_all(&state.root).unwrap();
     }

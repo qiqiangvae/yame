@@ -311,6 +311,22 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        unlisten = await listen('yame://data-changed', () => {
+          void useApp.getState().applyExternalChange();
+        });
+      } catch (error) {
+        console.warn('[yame] data change listener unavailable', error);
+      }
+    })();
+    return () => unlisten?.();
+  }, []);
+
   if (!ready) {
     return (
       <div className="app-loading">
@@ -357,7 +373,15 @@ export default function App() {
           scrim={backgroundScrim}
           blur={backgroundBlur}
         />
-      ) : null}
+      ) : (
+        <div
+          className="desktop-backdrop"
+          style={
+            { '--bg-scrim': (backgroundScrim / 100).toFixed(2) } as CSSProperties
+          }
+          aria-hidden="true"
+        />
+      )}
       <div
         className={`app-grid ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
         style={gridStyle}

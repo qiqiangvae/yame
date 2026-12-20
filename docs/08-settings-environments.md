@@ -8,7 +8,7 @@
 
 两套设置界面：
 
-1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Git、Shortcuts、About。
+1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Git、Agent、Shortcuts、About。
 2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Import、Version control、Danger zone。
 
 两套均为居中玻璃窗口 / Sheet，覆盖在应用上；点击遮罩或 Esc 关闭；打开时焦点进入，关闭后恢复。样式参照 `prototype/index.html` 的 `.settings-window` 与 `.project-sheet`。
@@ -23,6 +23,14 @@
 - Data folder：`~/.yame` 路径（mono）+ Reveal in Finder（opener plugin）。
 - Default request timeout? 放到 Requests 页。
 - Git repository status 摘要（branch、clean/changes）+ 打开 Version control。
+
+### Updates
+- 检查：启动时与每 6 小时请求 GitHub Releases `latest`，与当前版本比较；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 时才视为可用。
+- 设置：本页提供 `自动下载更新`（`config.updates.autoDownload`，默认关闭）、当前版本、状态与手动按钮；按钮随状态切换为 `检查更新` / `下载更新` / `安装并重启`。
+- 下载：`update_download` 写入 `~/.yame/updates/<version>/`；已下载的安装包在下次启动时仍能被识别。
+- 入口：有新版本或安装包已下载时，rail 在收起 / 展开按钮上方显示更新按钮；可更新时点击下载，已下载时点击进入安装确认。
+- 安装：`update_install` 挂载 DMG，用 `ditto` 暂存新包并替换当前 `.app`，成功后 `update_restart` 重启；开发态、App Translocation 或只读位置无法替换时，回退为打开 DMG 让用户拖入 Applications。
+- 失败：后台检查失败静默；手动检查、下载或安装失败以 toast 提示。
 
 ### Appearance
 - Theme：System / Light / Dark 三张预览卡（选中 accent 描边 + check）。修改 `config.theme.mode`。
@@ -43,6 +51,12 @@
 - 当前分支、最近状态、最近一次提交。
 - 打开数据目录 / 在 Finder 显示。
 - 提示：secrets 文件已被忽略。
+
+### Agent
+- CLI：`agent_status` 读取 `~/.local/bin/yame-cli` 是否为带生成标记的启动脚本；安装写入 `exec <app>/Contents/MacOS/yame --cli "$@"`，随 app 更新自动同版本。已有普通文件时拒绝覆盖，旧软链会迁移为脚本；DMG / App Translocation 下禁止安装。
+- Skill：目录来自 `config.agent.skillsDir`（默认 `~/agents/skills`），输入框可改成 `~/...` 或绝对路径，回车或失焦保存；“默认”恢复默认目录。安装把内置 `SKILL.md` 写到 `<目录>/yame-cli/SKILL.md`，内容与内置版本不同时显示“可更新”。
+- 状态：两张卡片分别显示已安装 / 未安装 / 可更新、版本与路径；安装、更新、卸载后立即刷新。PATH 提示只提供可复制的命令，不改 shell 配置。
+- 只写当前用户目录，不使用管理员权限。
 
 ### Shortcuts
 - 只读列表：⌘K、⌘↵、⌘S、⌘T、⌘W、⌘⇧L、⌘,、Esc。

@@ -1,5 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AgentCliStatus,
+  AgentSkillStatus,
+  AgentStatus,
   AppConfig,
   AppIcon,
   Bootstrap,
@@ -15,6 +18,7 @@ import type {
   RestoreOutcome,
   SensitiveFinding,
   SnapshotInfo,
+  UpdateInfo,
   UpdateOutcome,
   UpdatePreview,
   UpdateResolution,
@@ -115,4 +119,20 @@ export const api = {
   versionApplyUpdate: (workspaceId: string, resolutions: UpdateResolution[]) =>
     invoke<UpdateOutcome>('version_apply_update', { workspaceId, resolutions }),
   versionPush: (force: boolean) => invoke<PushOutcome>('version_push', { force }),
+
+  updateCheck: () => invoke<UpdateInfo>('update_check'),
+  updateDownload: (version: string, assetName: string, assetUrl: string) =>
+    invoke<string>('update_download', { version, assetName, assetUrl }),
+  updateInstall: (path: string) =>
+    invoke<{ installed: boolean }>('update_install', { path }),
+  updateRestart: () => invoke<void>('update_restart'),
+
+  agentStatus: (skillsDir: string) =>
+    invoke<AgentStatus>('agent_status', { skillsDir }),
+  installCli: () => invoke<AgentCliStatus>('install_cli'),
+  uninstallCli: () => invoke<AgentCliStatus>('uninstall_cli'),
+  installSkill: (skillsDir: string) =>
+    invoke<AgentSkillStatus>('install_skill', { skillsDir }),
+  uninstallSkill: (skillsDir: string) =>
+    invoke<AgentSkillStatus>('uninstall_skill', { skillsDir }),
 };

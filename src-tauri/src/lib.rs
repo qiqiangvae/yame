@@ -1,3 +1,5 @@
+mod agent;
+pub mod cli;
 mod commands;
 #[cfg(test)]
 mod e2e;
@@ -7,7 +9,10 @@ mod importer;
 mod models;
 mod state;
 mod storage;
+mod update;
 mod version;
+mod watcher;
+mod wire;
 
 use state::AppState;
 use tauri::menu::{MenuBuilder, SubmenuBuilder};
@@ -212,6 +217,10 @@ pub fn run() {
                 eprintln!("[yame] git init skipped: {err}");
             }
             app.manage(state);
+            watcher::start(
+                app.handle().clone(),
+                app.state::<AppState>().root.clone(),
+            );
 
             #[cfg(target_os = "macos")]
             {
@@ -305,6 +314,15 @@ pub fn run() {
             commands::version::version_update_preview,
             commands::version::version_apply_update,
             commands::version::version_push,
+            commands::update::update_check,
+            commands::update::update_download,
+            commands::update::update_install,
+            commands::update::update_restart,
+            commands::agent::agent_status,
+            commands::agent::install_cli,
+            commands::agent::uninstall_cli,
+            commands::agent::install_skill,
+            commands::agent::uninstall_skill,
             dev_flags,
         ])
         .run(tauri::generate_context!())

@@ -13,12 +13,9 @@
 
 use crate::git;
 use crate::http;
-use crate::models::{
-    AppConfig, Environment, FormField, HistoryInput, KeyValue, RequestNode, SendRequestInput,
-    TreeNode, WireBody, WorkspaceData,
-};
+use crate::models::{AppConfig, HistoryInput, RequestNode, TreeNode};
 use crate::state::{AppState, GitRuntime};
-use base64::Engine as _;
+use crate::wire::{self, WireOverrides};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -75,196 +72,6 @@ fn collect_requests(nodes: &[TreeNode], out: &mut Vec<RequestNode>) {
     }
 }
 
-fn interpolate(
-    text: &str,
-    variables: &HashMap<String, String>,
-    missing: &mut Vec<String>,
-) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("{{") {
-        output.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        if let Some(end) = after.find("}}") {
-            let name = after[..end].trim();
-            if let Some(value) = variables.get(name) {
-                output.push_str(value);
-            } else {
-                if !name.is_empty() && !missing.iter().any(|item| item == name) {
-                    missing.push(name.to_string());
-                }
-                output.push_str(&rest[start..start + 2 + end + 2]);
-            }
-            rest = &after[end + 2..];
-        } else {
-            output.push_str(rest);
-            rest = "";
-        }
-    }
-    output.push_str(rest);
-    output
-}
-
-fn resolved_headers(
-    headers: &[KeyValue],
-    variables: &HashMap<String, String>,
-    missing: &mut Vec<String>,
-) -> Vec<KeyValue> {
-    headers
-        .iter()
-        .filter(|header| header.enabled && !header.key.trim().is_empty())
-        .map(|header| KeyValue {
-            key: interpolate(&header.key, variables, missing),
-            value: interpolate(&header.value, variables, missing),
-            enabled: true,
-            description: None,
-        })
-        .collect()
-}
-
-fn resolved_form(
-    fields: &[FormField],
-    variables: &HashMap<String, String>,
-    missing: &mut Vec<String>,
-) -> Vec<FormField> {
-    fields
-        .iter()
-        .map(|field| FormField {
-            key: interpolate(&field.key, variables, missing),
-            value: interpolate(&field.value, variables, missing),
-            enabled: field.enabled,
-            field_type: field.field_type.clone(),
-            file_path: field.file_path.clone(),
-            file_name: field.file_name.clone(),
-        })
-        .collect()
-}
-
-fn build_input(
-    request: &RequestNode,
-    case: &E2ECase,
-    env: Option<&Environment>,
-    config: &AppConfig,
-    request_id: &str,
-) -> Result<(SendRequestInput, Vec<String>), String> {
-    let mut variables = HashMap::new();
-    if let Some(environment) = env {
-        for variable in &environment.variables {
-            if variable.enabled && !variable.key.is_empty() {
-                variables.insert(variable.key.clone(), variable.value.clone());
-            }
-        }
-    }
-    let mut missing = Vec::new();
-
-    let mut url = interpolate(&request.url, &variables, &mut missing);
-    let mut query_pairs = Vec::new();
-    for param in &request.params {
-        if !param.enabled || param.key.trim().is_empty() {
-            continue;
-        }
-        query_pairs.push((
-            interpolate(&param.key, &variables, &mut missing),
-            interpolate(&param.value, &variables, &mut missing),
-        ));
-    }
-    let mut headers = resolved_headers(&request.headers, &variables, &mut missing);
-    let auth = &request.auth;
-    match auth.auth_type.as_str() {
-        "bearer" => {
-            let token = interpolate(&auth.token, &variables, &mut missing);
-            if !token.is_empty() {
-                headers.push(KeyValue {
-                    key: "Authorization".into(),
-                    value: format!("Bearer {token}"),
-                    enabled: true,
-                    description: None,
-                });
-            }
-        }
-        "basic" => {
-            let username = interpolate(&auth.username, &variables, &mut missing);
-            let password = interpolate(&auth.password, &variables, &mut missing);
-            let encoded = base64::engine::general_purpose::STANDARD
-                .encode(format!("{username}:{password}"));
-            headers.push(KeyValue {
-                key: "Authorization".into(),
-                value: format!("Basic {encoded}"),
-                enabled: true,
-                description: None,
-            });
-        }
-        "apiKey" => {
-            let key = interpolate(&auth.key, &variables, &mut missing);
-            let value = interpolate(&auth.value, &variables, &mut missing);
-            if !key.is_empty() {
-                if auth.add_to == "query" {
-                    query_pairs.push((key, value));
-                } else {
-                    headers.push(KeyValue {
-                        key,
-                        value,
-                        enabled: true,
-                        description: None,
-                    });
-                }
-            }
-        }
-        _ => {}
-    }
-
-    if !query_pairs.is_empty() {
-        let mut parsed =
-            url::Url::parse(&url).map_err(|error| format!("invalid URL before params: {error}"))?;
-        {
-            let mut query = parsed.query_pairs_mut();
-            for (key, value) in &query_pairs {
-                query.append_pair(key, value);
-            }
-        }
-        url = parsed.to_string();
-    }
-
-    let raw = interpolate(&request.body.raw, &variables, &mut missing);
-    let form = resolved_form(&request.body.form, &variables, &mut missing);
-    let body = WireBody {
-        kind: request.body.body_type.clone(),
-        raw: Some(raw),
-        form,
-        file_path: request.body.file_path.clone(),
-        file_name: request.body.file_name.clone(),
-    };
-
-    let timeout_ms = case
-        .timeout_ms
-        .unwrap_or(config.request.timeout_ms)
-        .clamp(1_000, 300_000);
-    let follow_redirects = case
-        .follow_redirects
-        .unwrap_or(config.request.follow_redirects);
-
-    let input = SendRequestInput {
-        request_id: request_id.to_string(),
-        method: request.method.clone(),
-        url,
-        headers,
-        body,
-        timeout_ms,
-        follow_redirects,
-        max_redirects: config.request.max_redirects,
-        verify_tls: config.request.verify_tls,
-    };
-    Ok((input, missing))
-}
-
-fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
-    let active = data.workspace.active_environment_id.as_deref();
-    data.environments
-        .iter()
-        .find(|environment| Some(environment.id.as_str()) == active)
-        .or_else(|| data.environments.first())
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "network access: file-driven Public API Lab e2e"]
 async fn public_api_regression() {
@@ -293,7 +100,7 @@ async fn public_api_regression() {
     let boot = crate::storage::bootstrap(&state).expect("bootstrap");
     let data = boot.active_workspace.expect("active workspace");
     let workspace_id = data.workspace.id.clone();
-    let env = active_environment(&data);
+    let env = wire::active_environment(&data);
     let config = state.config();
     let mut requests = Vec::new();
     collect_requests(&data.tree, &mut requests);
@@ -319,7 +126,12 @@ async fn public_api_regression() {
         };
 
         let request_id = format!("e2e-{index}-{}", case.id);
-        let (input, missing) = match build_input(request, case, env, &config, &request_id) {
+        let overrides = WireOverrides {
+            timeout_ms: case.timeout_ms,
+            follow_redirects: case.follow_redirects,
+        };
+        let (input, missing) =
+            match wire::build_send_input(request, env, &config, &request_id, overrides) {
             Ok(result) => result,
             Err(error) => {
                 failures.push(format!("{}: {error}", case.name));
