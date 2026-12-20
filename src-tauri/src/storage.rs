@@ -115,7 +115,7 @@ fn ensure_gitignore(root: &Path) -> Result<(), String> {
 pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
     ensure_layout(state)?;
 
-    let (config, records, seeded) = {
+    let (config, records, seeded, backfilled) = {
         let _guard = lock_fs(state)?;
         let mut config = load_config(&state.root)?;
         let mut records = list_workspaces(&state.root)?;
@@ -124,6 +124,18 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
             create_workspace_inner(state, "Playground", true)?;
             records = list_workspaces(&state.root)?;
             seeded = true;
+        }
+
+        // Workspaces created before colours were stored get one once, fixed
+        // to their current rail position.
+        let mut backfilled = false;
+        for (index, record) in records.iter_mut().enumerate() {
+            if !record.file.color.is_empty() {
+                continue;
+            }
+            record.file.color = workspace_color(index);
+            write_workspace_file(&record.dir, &record.file)?;
+            backfilled = true;
         }
 
         let active_is_valid = config
@@ -136,7 +148,7 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
             write_config_file(&state.root, &config)?;
         }
         state.set_config(config.clone());
-        (config, records, seeded)
+        (config, records, seeded, backfilled)
     };
 
     let active_workspace = match config.active_workspace_id.as_deref() {
@@ -146,6 +158,8 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
 
     if seeded {
         schedule(state, "Initialize Yame data");
+    } else if backfilled {
+        schedule(state, "Set workspace colors");
     }
 
     Ok(Bootstrap {
@@ -262,6 +276,7 @@ fn create_workspace_inner(
         order,
         active_environment_id: Some(env_id),
         hooks: Vec::new(),
+        color: workspace_color(records.len()),
     };
     write_workspace_file(&dir, &file)?;
     if with_examples {
@@ -428,6 +443,7 @@ fn workspace_meta(dir: &Path, file: &WorkspaceFile) -> WorkspaceMeta {
             .unwrap_or_default(),
         created_at: file.created_at.clone(),
         active_environment_id: file.active_environment_id.clone(),
+        color: file.color.clone(),
     }
 }
 
@@ -2037,6 +2053,14 @@ pub(crate) struct WorkspaceFile {
     pub(crate) order: i64,
     pub(crate) active_environment_id: Option<String>,
     pub(crate) hooks: Vec<Hook>,
+    pub(crate) color: String,
+}
+
+/// Identity hues for the workspace rail; mirrors `workspacePalette.ts`.
+const WORKSPACE_COLORS: [&str; 5] = ["violet", "mint", "amber", "ocean", "rose"];
+
+fn workspace_color(index: usize) -> String {
+    WORKSPACE_COLORS[index % WORKSPACE_COLORS.len()].to_string()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -2887,7 +2911,24 @@ mod tests {
         assert_eq!(ids, [&third, &first, &second]);
         let orders: Vec<i64> = records.iter().map(|record| record.file.order).collect();
         assert_eq!(orders, [1, 2, 3]);
+        // Colours belong to the project and survive reordering.
+        let colors: Vec<&str> = records.iter().map(|record| record.file.color.as_str()).collect();
+        assert_eq!(colors, ["amber", "violet", "mint"]);
 
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn bootstrap_assigns_colors_to_legacy_workspaces() {
+        let state = test_state("color-backfill");
+        bootstrap(&state).unwrap();
+        let record = list_workspaces(&state.root).unwrap().remove(0);
+        let mut file = record.file.clone();
+        file.color = String::new();
+        write_workspace_file(&record.dir, &file).unwrap();
+
+        let boot = bootstrap(&state).unwrap();
+        assert_eq!(boot.workspaces[0].color, "violet");
         fs::remove_dir_all(&state.root).unwrap();
     }
 

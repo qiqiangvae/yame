@@ -112,6 +112,8 @@ export interface WorkspaceMeta {
   slug: string;
   createdAt: string;
   activeEnvironmentId: string | null;
+  /** Identity hue assigned once at creation, e.g. `violet`. */
+  color: string;
 }
 
 export interface KeyValue {
