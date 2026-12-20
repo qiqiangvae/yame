@@ -868,6 +868,7 @@ function RequestsSection() {
     String(Math.round(config.request.timeoutMs / 1000)),
   );
   const [redirectValue, setRedirectValue] = useState(String(config.request.maxRedirects));
+  const [historyValue, setHistoryValue] = useState(String(config.history.limit));
 
   const commitTimeout = () => {
     const parsed = Number(timeoutValue);
@@ -876,6 +877,15 @@ function RequestsSection() {
       : Math.round(config.request.timeoutMs / 1000);
     setTimeoutValue(String(seconds));
     patchConfig({ request: { timeoutMs: seconds * 1000 } });
+  };
+
+  const commitHistoryLimit = () => {
+    const parsed = Number(historyValue);
+    const count = Number.isFinite(parsed)
+      ? Math.min(1000, Math.max(1, Math.round(parsed)))
+      : config.history.limit;
+    setHistoryValue(String(count));
+    patchConfig({ history: { limit: count } });
   };
 
   const commitRedirects = () => {
@@ -989,6 +999,42 @@ function RequestsSection() {
             </div>
           </div>
         ) : null}
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.history.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.historyLimit')}</b>
+              <span>{t('settings.historyLimitDesc')}</span>
+            </div>
+            <div className="settings-row-control">
+              <input
+                className="settings-input settings-input-number"
+                type="number"
+                min={1}
+                max={1000}
+                value={historyValue}
+                aria-label={t('settings.historyLimitAria')}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setHistoryValue(value);
+                  const parsed = Number(value);
+                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 1000) {
+                    patchConfig({ history: { limit: Math.round(parsed) } });
+                  }
+                }}
+                onBlur={commitHistoryLimit}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+              />
+              <span className="settings-input-suffix">{t('common.entries')}</span>
+            </div>
+          </div>
+        </div>
+        <p className="settings-hint">{t('settings.historyLimitHint')}</p>
       </section>
     </div>
   );

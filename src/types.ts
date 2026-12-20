@@ -61,6 +61,7 @@ export interface AppConfig {
   request: RequestDefaults;
   git: { autoCommit: boolean };
   updates: { autoDownload: boolean };
+  history: { limit: number };
   agent: { skillsDir: string };
   ui: UiConfig;
 }
