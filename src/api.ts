@@ -54,6 +54,8 @@ export const api = {
     invoke<WorkspaceMeta>('rename_workspace', { workspaceId, name }),
   deleteWorkspace: (workspaceId: string) =>
     invoke<void>('delete_workspace', { workspaceId }),
+  moveWorkspace: (workspaceId: string, index: number) =>
+    invoke<void>('move_workspace', { workspaceId, index }),
   setActiveWorkspace: (workspaceId: string) =>
     invoke<WorkspaceMeta>('set_active_workspace', { workspaceId }),
   saveWorkspaceHooks: (workspaceId: string, hooks: Hook[]) =>

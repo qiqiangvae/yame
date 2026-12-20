@@ -58,6 +58,15 @@ pub fn save_workspace_hooks(
 }
 
 #[tauri::command(async)]
+pub fn move_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    index: i64,
+) -> Result<(), String> {
+    storage::move_workspace(&state, &workspace_id, index)
+}
+
+#[tauri::command(async)]
 pub fn set_active_workspace(
     state: State<'_, AppState>,
     workspace_id: String,

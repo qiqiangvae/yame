@@ -283,6 +283,7 @@ pub fn run() {
             commands::storage::create_workspace,
             commands::storage::rename_workspace,
             commands::storage::delete_workspace,
+            commands::storage::move_workspace,
             commands::storage::set_active_workspace,
             commands::storage::save_workspace_hooks,
             commands::storage::create_node,

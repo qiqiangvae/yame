@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 
 export interface ContextMenuItem {
   id: string;
@@ -17,6 +18,10 @@ export interface ContextMenuItem {
   disabled?: boolean;
   /** Draw a hairline above this item. */
   separator?: boolean;
+  /** Render the item as a checkbox; undefined means a plain action item. */
+  checked?: boolean;
+  /** Keep the menu open after selecting, for toggling several items in a row. */
+  keepOpen?: boolean;
   onSelect: () => void;
 }
 
@@ -127,15 +132,22 @@ function ContextMenuPanel({ menu, onClose }: { menu: ContextMenuState } & Contex
           {item.separator ? <div className="context-sep" role="separator" /> : null}
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={item.checked}
             disabled={item.disabled}
             className={`dropdown-item ${item.danger ? 'danger' : ''}`}
             onClick={() => {
-              closeRef.current();
+              if (!item.keepOpen) closeRef.current();
               item.onSelect();
             }}
           >
-            {item.icon ? <span className="dropdown-icon">{item.icon}</span> : null}
+            {item.checked === undefined ? (
+              item.icon ? <span className="dropdown-icon">{item.icon}</span> : null
+            ) : (
+              <span className="dropdown-icon">
+                {item.checked ? <Check size={13} className="dropdown-check" /> : null}
+              </span>
+            )}
             <span className="dropdown-label">{item.label}</span>
             {item.hint ? <span className="dropdown-hint">{item.hint}</span> : null}
           </button>

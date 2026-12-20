@@ -189,6 +189,41 @@
   box-shadow: 0 0 12px var(--accent-glow), 0 0 6px var(--accent-1);
 }
 
+/* Drag feedback must track the cursor without easing. */
+.rail-ws.is-dragging,
+.rail-ws.is-drop-before,
+.rail-ws.is-drop-after {
+  transition: none;
+}
+
+.rail-ws.is-dragging {
+  opacity: 0.35;
+  transform: scale(0.94);
+  cursor: grabbing;
+}
+
+/* Insertion line between rail icons. */
+.rail-ws.is-drop-before::after,
+.rail-ws.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  box-shadow: 0 0 8px var(--accent-glow);
+  pointer-events: none;
+}
+
+.rail-ws.is-drop-before::after {
+  top: -6px;
+}
+
+.rail-ws.is-drop-after::after {
+  bottom: -6px;
+}
+
 .rail-ws-add {
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.035);

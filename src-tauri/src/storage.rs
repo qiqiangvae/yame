@@ -330,6 +330,30 @@ pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), Stri
     Ok(())
 }
 
+pub fn move_workspace(state: &AppState, workspace_id: &str, index: i64) -> Result<(), String> {
+    {
+        let _guard = lock_fs(state)?;
+        let mut records = list_workspaces(&state.root)?;
+        let current = records
+            .iter()
+            .position(|record| record.file.id == workspace_id)
+            .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+        let record = records.remove(current);
+        let at = (index.max(0) as usize).min(records.len());
+        records.insert(at, record);
+        for (position, record) in records.iter_mut().enumerate() {
+            let order = position as i64 + 1;
+            if record.file.order == order {
+                continue;
+            }
+            record.file.order = order;
+            write_workspace_file(&record.dir, &record.file)?;
+        }
+    }
+    schedule(state, "Reorder workspaces");
+    Ok(())
+}
+
 pub fn set_active_workspace(
     state: &AppState,
     workspace_id: &str,
@@ -2846,6 +2870,23 @@ mod tests {
             .map(|node| node_name(node).to_string())
             .collect();
         assert_eq!(roots, ["Second", "Examples"]);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn move_workspace_reorders_and_persists_order() {
+        let state = test_state("workspace-reorder");
+        let first = bootstrap(&state).unwrap().workspaces[0].id.clone();
+        let second = create_workspace(&state, "Second").unwrap().id;
+        let third = create_workspace(&state, "Third").unwrap().id;
+
+        move_workspace(&state, &third, 0).unwrap();
+        let records = list_workspaces(&state.root).unwrap();
+        let ids: Vec<&str> = records.iter().map(|record| record.file.id.as_str()).collect();
+        assert_eq!(ids, [&third, &first, &second]);
+        let orders: Vec<i64> = records.iter().map(|record| record.file.order).collect();
+        assert_eq!(orders, [1, 2, 3]);
 
         fs::remove_dir_all(&state.root).unwrap();
     }
