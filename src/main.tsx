@@ -25,7 +25,7 @@ function showFatal(title: string, detail: string) {
   mark.className = 'mark';
   mark.textContent = '!';
   mark.style.cssText =
-    'width:52px;height:52px;border-radius:17px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#15122a;background:linear-gradient(145deg,#d4c9ff,#9de9ff);';
+    'width:52px;height:52px;border-radius:18px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#15122a;background:linear-gradient(145deg,#d4c9ff,#9de9ff);';
   const heading = document.createElement('h1');
   heading.textContent = title;
   heading.style.cssText = 'margin:0;font-size:16px;font-weight:600;';

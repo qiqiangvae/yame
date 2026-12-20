@@ -39,7 +39,7 @@
 .hooks-phase {
   flex: none;
   padding: 3px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -70,7 +70,7 @@
   flex: none;
   height: 26px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -78,7 +78,7 @@
   color: var(--text-2);
   background: var(--field-bg);
   box-shadow: inset 0 0 0 1px var(--line);
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .hooks-add-btn:hover {
@@ -97,11 +97,11 @@
   align-items: flex-start;
   gap: 8px;
   padding: 6px 9px;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.028);
   box-shadow: inset 0 0 0 1px var(--line-faint);
   text-align: left;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 [data-theme='light'] .hook-row {
@@ -144,7 +144,7 @@
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   font-family: var(--font-mono);
@@ -201,7 +201,7 @@
 .hook-tag {
   flex: none;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -236,7 +236,7 @@
   font-size: 9px;
   color: var(--text-4);
   white-space: nowrap;
-  transition: color 0.16s ease;
+  transition: color var(--dur-fast) ease;
 }
 
 .hook-inherited-pill:hover {
@@ -246,7 +246,7 @@
 .hook-row-action {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   display: grid;
   place-items: center;
   color: var(--text-3);
@@ -262,7 +262,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 1px dashed var(--line);
   font-size: 10.5px;
   color: var(--text-3);
@@ -299,7 +299,7 @@
 
 .hooks-count {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--text-3);
@@ -331,7 +331,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 7px 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -359,7 +359,7 @@
   width: 14px;
   height: 14px;
   margin-top: 1px;
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   display: grid;
   place-items: center;
   font-size: 9px;
@@ -494,7 +494,7 @@
 }
 
 .hook-script-field .code-area {
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 
 .hook-api-hint {
@@ -521,7 +521,7 @@
 }
 
 .hook-extract-table {
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--line-faint);
 }
@@ -561,7 +561,7 @@
 
 .hook-empty-extract {
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -626,7 +626,7 @@
 
 .request-picker-pop {
   margin-top: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--glass-bg-strong);
   box-shadow: inset 0 0 0 1px var(--line), 0 18px 40px rgba(0, 0, 0, 0.35);
@@ -676,7 +676,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-3);
@@ -711,7 +711,7 @@
   align-items: center;
   gap: 6px;
   padding-right: 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   text-align: left;
   color: var(--text-2);
 }
@@ -783,7 +783,7 @@
   gap: 7px;
   margin: 14px 0 4px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   font-size: 10px;
   line-height: 1.5;
   color: var(--text-3);
@@ -888,7 +888,7 @@
   display: flex;
   gap: 2px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-2xs);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.04);
 }
@@ -977,7 +977,7 @@
   gap: 7px;
   padding: 7px 8px;
   margin-bottom: 4px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   text-align: left;
   background: rgba(255, 255, 255, 0.024);
   box-shadow: inset 0 0 0 1px var(--line-faint);
@@ -1140,7 +1140,7 @@
   gap: 7px;
   margin-top: 9px;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 9.5px;
   line-height: 1.45;
   color: var(--text-2);
@@ -1174,7 +1174,7 @@
   gap: 8px;
   margin-bottom: 3px;
   padding: 5px 7px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.028);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -1198,7 +1198,7 @@
   padding: 8px 9px;
   max-height: 150px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.6;
