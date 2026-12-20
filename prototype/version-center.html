@@ -1,0 +1,1402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame · 版本中心 · P0 原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .34);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --violet: #8b7bff;
+    --cyan: #5fd8ff;
+    --green: #7ee7a8;
+    --green-bg: rgba(80, 230, 150, .11);
+    --green-line: rgba(80, 230, 150, .2);
+    --amber: #ffd47e;
+    --amber-bg: rgba(255, 200, 80, .1);
+    --amber-line: rgba(255, 200, 80, .22);
+    --red: #ff8fa3;
+    --red-bg: rgba(255, 105, 125, .1);
+    --red-line: rgba(255, 105, 125, .24);
+    --blue: #7fe6ff;
+    --blue-bg: rgba(56, 217, 255, .1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #08080f;
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    padding: 24px 24px 40px;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; }
+  ::selection { background: rgba(139, 123, 255, .35); }
+  .ico { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+  .stage { max-width: 1360px; margin: 0 auto; }
+  .page-head { display: flex; align-items: baseline; gap: 12px; margin: 0 2px 12px; }
+  .page-head h1 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .01em; }
+  .page-head p { margin: 0; font-size: 11px; color: var(--text-3); }
+
+  /* ================================================================
+     app mock
+     ================================================================ */
+  .yame {
+    position: relative;
+    height: 792px;
+    display: grid;
+    grid-template-columns: 64px 248px minmax(0, 1fr);
+    border-radius: 22px;
+    overflow: hidden;
+    background: #08080f;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .14);
+    isolation: isolate;
+  }
+  .rail, .side, .main { position: relative; z-index: 2; }
+  .ambient {
+    position: absolute; inset: 0; z-index: 0; overflow: hidden;
+    background:
+      radial-gradient(900px 640px at 4% 0%, rgba(120, 88, 255, .34), transparent 62%),
+      radial-gradient(800px 560px at 96% 8%, rgba(45, 205, 255, .18), transparent 62%),
+      radial-gradient(760px 660px at 58% 108%, rgba(255, 96, 190, .14), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+  }
+  .blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; }
+  .b1 { width: 520px; height: 520px; left: -150px; top: -180px; background: radial-gradient(circle, rgba(124, 92, 255, .85), transparent 65%); }
+  .b2 { width: 460px; height: 460px; right: -100px; top: 0; background: radial-gradient(circle, rgba(56, 217, 255, .5), transparent 65%); }
+  .b3 { width: 520px; height: 520px; left: 40%; bottom: -280px; background: radial-gradient(circle, rgba(255, 92, 190, .38), transparent 65%); }
+  .traffic { position: absolute; top: 16px; left: 15px; display: flex; gap: 8px; z-index: 5; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
+  .traffic .r { background: #ff5f57; } .traffic .y { background: #febc2e; } .traffic .g { background: #28c840; }
+
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 50px 0 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .024));
+    border-right: 1px solid var(--line);
+  }
+  .ws {
+    position: relative; width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 650;
+    color: rgba(255, 255, 255, .88); background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  }
+  .ws[data-c="violet"] { background: linear-gradient(145deg, rgba(139, 123, 255, .92), rgba(99, 72, 220, .78)); }
+  .ws[data-c="mint"] { background: linear-gradient(145deg, rgba(62, 230, 176, .78), rgba(20, 160, 150, .62)); }
+  .ws.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 0 1.5px rgba(255, 255, 255, .26); }
+  .ws.active::before { content: ""; position: absolute; left: -13px; top: 50%; transform: translateY(-50%); width: 3px; height: 18px; border-radius: 3px; background: linear-gradient(180deg, var(--cyan), var(--violet)); }
+  .rail-spacer { flex: 1; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #171428; background: linear-gradient(140deg, #d5ccff, #9fe8ff); }
+
+  .side {
+    display: flex; flex-direction: column; min-height: 0;
+    padding: 46px 12px 12px;
+    background: linear-gradient(180deg, rgba(22, 22, 38, .42), rgba(12, 12, 22, .24));
+    border-right: 1px solid var(--line);
+  }
+  .side-head { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 6px; }
+  .side-mark { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #17132c; background: linear-gradient(145deg, #cfc4ff, #9de9ff); }
+  .side-name b { display: block; font-size: 12.5px; font-weight: 600; }
+  .side-name span { display: block; font-size: 10px; color: var(--text-3); margin-top: 2px; }
+  .side-search {
+    margin-top: 10px; height: 32px; border-radius: 9px; display: flex; align-items: center; gap: 7px;
+    padding: 0 9px; background: rgba(4, 4, 10, .3); border: 1px solid rgba(255, 255, 255, .07);
+    color: var(--text-3); font-size: 11.5px;
+  }
+  .side-search .kbd { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; padding: 2px 5px; border-radius: 4px; background: rgba(255, 255, 255, .055); }
+  .segmented { margin-top: 9px; display: flex; height: 28px; padding: 2.5px; border-radius: 8px; background: rgba(0, 0, 0, .18); }
+  .segmented button { flex: 1; border-radius: 6px; font-size: 11px; font-weight: 550; color: var(--text-3); }
+  .segmented button.on { color: var(--text); background: rgba(255, 255, 255, .08); }
+  .tree { margin-top: 10px; flex: 1; }
+  .tree-label { display: flex; align-items: center; padding: 0 8px; height: 22px; font-size: 9.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+  .tree-label span { margin-left: auto; font-family: var(--font-mono); }
+  .node { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px; border-radius: 7px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+  .node.req { padding-left: 22px; }
+  .node.active { background: rgba(139, 123, 255, .16); color: var(--text); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .24); }
+  .node .name { overflow: hidden; text-overflow: ellipsis; }
+  .node .meta { margin-left: auto; font-size: 9.5px; font-family: var(--font-mono); color: var(--text-3); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 8px rgba(139, 123, 255, .7); }
+  .dot.cyan { background: var(--cyan); box-shadow: 0 0 8px rgba(95, 216, 255, .7); }
+  .dot.green { background: var(--green); box-shadow: 0 0 8px rgba(126, 231, 168, .7); }
+  .side-foot { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .mini-chip { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-radius: 8px; font-size: 10.5px; color: var(--text-2); background: rgba(255, 255, 255, .035); border: 1px solid var(--line-faint); }
+  .mini-chip b { font-weight: 550; }
+  .mini-chip .spacer { flex: 1; }
+  .mini-git { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 8px; font-size: 10.5px; color: var(--text-2); background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+  .mini-git b { color: var(--amber); font-weight: 600; }
+  .mini-git .ico { width: 12px; height: 12px; color: var(--text-3); }
+
+  .main { padding: 50px 24px 24px; min-width: 0; overflow: hidden; }
+  .req-tabs { display: flex; align-items: center; gap: 4px; height: 32px; }
+  .req-tab { padding: 0 10px; height: 26px; border-radius: 7px; font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; }
+  .req-tab.on { color: var(--text); background: rgba(255, 255, 255, .06); }
+  .req-line { margin-top: 20px; display: flex; align-items: center; gap: 10px; }
+  .req-url { flex: 1; height: 38px; border-radius: 10px; display: flex; align-items: center; padding: 0 12px; background: rgba(4, 4, 10, .34); border: 1px solid rgba(255, 255, 255, .075); font-family: var(--font-mono); font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
+  .req-url em { color: var(--cyan); font-style: normal; }
+  .send { height: 34px; padding: 0 16px; border-radius: 9px; font-size: 11.5px; font-weight: 600; color: #0a0a14; background: linear-gradient(145deg, #d4c9ff, #9de9ff); }
+  .req-sub { margin-top: 22px; display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .req-sub span { padding: 0 10px 9px; font-size: 11px; color: var(--text-3); }
+  .req-sub .on { color: var(--text); box-shadow: inset 0 -2px 0 var(--violet); }
+  .req-panel { margin-top: 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(10, 10, 18, .42); overflow: hidden; }
+  .req-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--line-faint); font-size: 11px; }
+  .req-row:last-child { border-bottom: 0; }
+  .req-row .k { width: 90px; font-family: var(--font-mono); color: var(--text-2); }
+  .req-row .v { font-family: var(--font-mono); color: var(--text-3); }
+  .req-row .on-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .resp { margin-top: 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(10, 10, 18, .34); height: 210px; }
+  .resp-head { display: flex; align-items: center; gap: 9px; padding: 11px 13px; border-bottom: 1px solid var(--line-faint); font-size: 10.5px; color: var(--text-3); }
+  .resp-code { color: var(--green); font-family: var(--font-mono); font-weight: 600; }
+  .resp-body { padding: 13px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.7; color: var(--text-3); }
+  .resp-body .s { color: #a8f0c8; }
+  .resp-body .n { color: #ffd28f; }
+
+  /* ================================================================
+     version center
+     ================================================================ */
+  .vc-scrim {
+    position: absolute; inset: 0; z-index: 20;
+    background: rgba(4, 4, 10, .48);
+    -webkit-backdrop-filter: blur(7px) saturate(.92);
+    backdrop-filter: blur(7px) saturate(.92);
+  }
+  .vc-window {
+    position: absolute; z-index: 30;
+    top: 22px; right: 22px; bottom: 22px; left: 88px;
+    display: grid; grid-template-rows: 58px auto minmax(0, 1fr);
+    border-radius: 20px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(33, 33, 53, .97), rgba(15, 15, 27, .985));
+    border: 1px solid rgba(255, 255, 255, .15);
+    box-shadow: 0 50px 120px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .16);
+    -webkit-backdrop-filter: blur(44px) saturate(1.4);
+    backdrop-filter: blur(44px) saturate(1.4);
+  }
+  .vc-head {
+    grid-row: 1;
+    display: flex; align-items: center; gap: 11px;
+    padding: 0 14px 0 18px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .015);
+  }
+  .vc-icon {
+    width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
+    color: #d9d2ff;
+    background: linear-gradient(145deg, rgba(139, 123, 255, .3), rgba(95, 216, 255, .12));
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .28);
+  }
+  .vc-icon .ico { width: 16px; height: 16px; }
+  .vc-title { min-width: 0; flex: 1; line-height: 1.2; }
+  .vc-title b { display: block; font-size: 13.5px; font-weight: 650; }
+  .vc-title span { display: block; margin-top: 3px; font-size: 10px; color: var(--text-3); }
+  .state-pill { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 8px; border-radius: 999px; font-size: 10px; font-weight: 550; white-space: nowrap; }
+  .state-pill .ico { width: 11px; height: 11px; }
+  .state-pill.warn { color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-line); }
+  .state-pill.ok { color: var(--green); background: var(--green-bg); border: 1px solid var(--green-line); }
+  .backup-pill { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-size: 10.5px; color: var(--text-2); white-space: nowrap; }
+  .backup-pill .ico { width: 13px; height: 13px; color: var(--text-3); }
+  .backup-pill b { font-weight: 600; color: var(--text); }
+  .backup-pill .behind-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px rgba(255, 212, 126, .5); }
+  .backup-pill.clean { color: var(--text-3); }
+  .icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .icon-btn:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+  .icon-btn .ico { width: 14px; height: 14px; }
+
+  .vc-cols { grid-row: 3; display: grid; grid-template-columns: 266px 336px minmax(0, 1fr); min-height: 0; }
+
+  /* commit bar (current changes only) */
+  .commit-bar { grid-row: 2; display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, .018); }
+  .commit-bar.hidden { display: none; }
+  .commit-state { display: flex; align-items: baseline; gap: 6px; flex: none; font-size: 10.5px; white-space: nowrap; }
+  .commit-state b { color: var(--text); font-weight: 600; }
+  .commit-state span { color: var(--text-3); font-size: 9.5px; }
+  .commit-alert { display: flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--amber-bg); border: 1px solid var(--amber-line); color: var(--amber); font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+  .commit-alert .ico { width: 11px; height: 11px; }
+  .commit-msg { flex: 1; min-width: 120px; height: 32px; padding: 0 11px; border-radius: 8px; background: rgba(4, 4, 10, .34); border: 1px solid var(--line); color: var(--text); font-size: 10.5px; }
+  .commit-msg::placeholder { color: var(--text-4); }
+  .commit-msg:focus { outline: none; border-color: rgba(139, 123, 255, .5); }
+  .commit-save { height: 32px; padding: 0 16px; }
+
+  /* ---------------- timeline ---------------- */
+  .vc-tl { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: rgba(255, 255, 255, .012); }
+  .tl-search { margin: 12px 12px 8px; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 8px; background: rgba(4, 4, 10, .32); border: 1px solid var(--line); color: var(--text-3); font-size: 10.5px; }
+  .tl-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font-size: 10.5px; }
+  .tl-search input::placeholder { color: var(--text-4); }
+  .tl-search .ico { width: 12px; height: 12px; }
+  .tl-search .kbd { font-family: var(--font-mono); font-size: 9px; padding: 2px 4px; border-radius: 4px; background: rgba(255, 255, 255, .055); color: var(--text-3); }
+  .filter-chip { margin: 0 12px 6px; display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 8px; border-radius: 7px; background: rgba(139, 123, 255, .13); border: 1px solid rgba(139, 123, 255, .25); color: #c9c2ff; font-size: 10px; }
+  .filter-chip .ico { width: 11px; height: 11px; }
+  .filter-chip span { margin-left: auto; color: var(--text-3); }
+  .tl-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
+  .tl-group { padding: 12px 9px 5px; font-size: 9px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-4); }
+  .tl-item { position: relative; display: block; width: 100%; text-align: left; padding: 9px 10px 9px 12px; border-radius: 9px; color: var(--text); }
+  .tl-item:hover { background: rgba(255, 255, 255, .04); }
+  .tl-item.on { background: rgba(139, 123, 255, .13); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .22); }
+  .tl-item.on::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: linear-gradient(180deg, var(--cyan), var(--violet)); }
+  .tl-subject { display: block; font-size: 11.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 9.5px; color: var(--text-3); }
+  .tl-meta .sep { color: var(--text-4); }
+  .tl-meta .hash { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .tl-now { margin: 2px 4px 4px; }
+  .tl-now .tl-item { background: rgba(255, 255, 255, .035); border: 1px solid var(--line-faint); }
+  .tl-now .tl-item.on { background: rgba(139, 123, 255, .14); border-color: rgba(139, 123, 255, .24); }
+  .tl-now .tl-subject { display: flex; align-items: center; gap: 7px; }
+  .tl-now-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px rgba(255, 212, 126, .55); }
+  .tl-item .count-badge { flex: none; margin-left: auto; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 9px; font-weight: 700; color: #241a06; background: var(--amber); }
+  .tl-foot { border-top: 1px solid var(--line); padding: 9px 12px; display: flex; align-items: center; gap: 8px; font-size: 9.5px; color: var(--text-4); }
+  .tl-foot button { margin-left: auto; color: var(--text-3); font-size: 9.5px; }
+  .tl-foot button:hover { color: var(--text); }
+
+  /* ---------------- middle ---------------- */
+  .vc-mid { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .mid-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 10px; }
+  .mid-head { padding: 14px 14px 11px; border-bottom: 1px solid var(--line); }
+  .mid-title { font-size: 13px; font-weight: 650; line-height: 1.35; }
+  .mid-meta { margin-top: 5px; display: flex; align-items: center; gap: 6px; font-size: 9.5px; color: var(--text-3); }
+  .mid-meta .hash { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .mid-label { display: flex; align-items: center; gap: 7px; padding: 12px 14px 6px; font-size: 9.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-4); }
+  .mid-label span { font-family: var(--font-mono); letter-spacing: 0; }
+  .entity-group { margin: 2px 8px 8px; }
+  .entity-group-label { padding: 6px 6px 4px; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .entity { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; padding: 7px 8px; border-radius: 8px; color: var(--text-2); }
+  .entity:hover { background: rgba(255, 255, 255, .04); }
+  .entity.on { color: var(--text); background: rgba(139, 123, 255, .12); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .22); }
+  .entity-name { min-width: 0; flex: 1; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entity-context { flex: none; max-width: 92px; font-size: 9px; color: var(--text-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entity .alert-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 7px rgba(255, 212, 126, .55); flex: none; }
+  .change-kind { width: 17px; height: 17px; border-radius: 5px; display: grid; place-items: center; font-size: 9px; font-weight: 700; flex: none; }
+  .change-kind.add { color: var(--green); background: var(--green-bg); }
+  .change-kind.mod { color: var(--amber); background: var(--amber-bg); }
+  .change-kind.del { color: var(--red); background: var(--red-bg); }
+  .change-kind.ren { color: var(--blue); background: var(--blue-bg); }
+  .entity-icon { width: 17px; height: 17px; display: grid; place-items: center; color: var(--text-3); flex: none; }
+  .entity-icon .ico { width: 13px; height: 13px; }
+  .method { font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: .02em; padding: 2px 4px; border-radius: 4px; flex: none; }
+  .method.get { color: #7fe6ff; background: rgba(56, 217, 255, .11); }
+  .method.post { color: #8ef0b0; background: rgba(80, 230, 150, .12); }
+  .method.del { color: #ff9daa; background: rgba(255, 105, 125, .12); }
+  .method.other { color: var(--text-2); background: rgba(255, 255, 255, .06); }
+  .cascade-row { padding-left: 24px; opacity: .82; }
+  .sensitive-banner { display: flex; align-items: flex-start; gap: 8px; margin: 10px 12px 6px; padding: 9px 10px; border-radius: 9px; background: var(--amber-bg); border: 1px solid var(--amber-line); }
+  .sensitive-banner > .ico { color: var(--amber); width: 14px; height: 14px; margin-top: 1px; }
+  .sensitive-banner-main { min-width: 0; flex: 1; line-height: 1.35; }
+  .sensitive-banner-main b { display: block; font-size: 10.5px; font-weight: 620; color: var(--text); }
+  .sensitive-banner-main span { display: block; margin-top: 2px; font-size: 9px; color: var(--text-3); white-space: normal; line-height: 1.45; }
+  .sensitive-banner .link { flex: none; color: var(--amber); font-size: 9.5px; font-weight: 600; }
+  .restore-banner { display: flex; align-items: center; gap: 8px; margin: 10px 12px 6px; padding: 9px 10px; border-radius: 9px; background: var(--green-bg); border: 1px solid var(--green-line); font-size: 10px; color: var(--text-2); }
+  .restore-banner .ico { width: 13px; height: 13px; color: var(--green); }
+  .restore-banner button { margin-left: auto; color: var(--cyan); font-size: 10px; font-weight: 600; }
+
+  .mid-foot { border-top: 1px solid var(--line); padding: 10px 12px 13px; background: rgba(0, 0, 0, .12); }
+  .composer-row { display: flex; gap: 7px; }
+  .composer { flex: 1; min-width: 0; height: 31px; padding: 0 10px; border-radius: 8px; background: rgba(4, 4, 10, .34); border: 1px solid var(--line); color: var(--text); font-size: 10.5px; }
+  .composer::placeholder { color: var(--text-4); }
+  .composer:focus { outline: none; border-color: rgba(139, 123, 255, .5); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 31px; padding: 0 12px; border-radius: 8px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+  .btn .ico { width: 12px; height: 12px; }
+  .btn.primary { color: #0a0a14; background: linear-gradient(145deg, #d4c9ff, #9de9ff); box-shadow: 0 4px 14px rgba(139, 123, 255, .2); }
+  .btn.ghost { color: var(--text-2); background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+  .btn.danger { color: var(--red); background: var(--red-bg); border: 1px solid var(--red-line); }
+  .btn.ghost.red { color: var(--red); border-color: var(--red-line); }
+  .btn.wide { width: 100%; }
+  .foot-note { margin-top: 7px; font-size: 9px; color: var(--text-4); line-height: 1.45; }
+
+  /* ---------------- diff ---------------- */
+  .vc-diffpane { display: flex; flex-direction: column; min-height: 0; background: rgba(0, 0, 0, .1); }
+  .diff-head { display: flex; align-items: center; gap: 8px; padding: 13px 16px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, .012); }
+  .diff-title { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+  .diff-title b { flex: none; max-width: 260px; font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .diff-path { flex: 1; min-width: 0; font-size: 9.5px; color: var(--text-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .diff-compare { flex: none; font-size: 9px; color: var(--text-3); padding: 3px 6px; border-radius: 5px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line-faint); }
+  .diff-summary { flex: none; font-size: 9.5px; color: var(--amber); }
+  .diff-nav { display: flex; gap: 2px; flex: none; }
+  .diff-nav button { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--text-3); }
+  .diff-nav button:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+  .diff-nav .ico { width: 11px; height: 11px; }
+  .diff-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 22px; }
+  .diff-section { margin-bottom: 14px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: rgba(255, 255, 255, .014); }
+  .diff-section-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line-faint); font-size: 9px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+  .diff-section-head span { margin-left: auto; font-family: var(--font-mono); letter-spacing: 0; color: var(--text-4); }
+  .diff-line { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; padding: 3px 10px 3px 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.65; }
+  .diff-line .sign { text-align: center; color: var(--text-4); user-select: none; }
+  .diff-line code { white-space: pre-wrap; word-break: break-word; color: var(--text-3); }
+  .diff-line.add { background: rgba(80, 230, 150, .065); }
+  .diff-line.add .sign, .diff-line.add code { color: #a8f0c8; }
+  .diff-line.del { background: rgba(255, 105, 125, .06); }
+  .diff-line.del .sign, .diff-line.del code { color: #ffb3c0; }
+  .diff-line.ctx code.masked { color: var(--amber); }
+  .kv-ctx { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 5px; align-items: start; padding: 4px 10px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55; color: var(--text-3); }
+  .kv-ctx .k { color: var(--text-4); }
+  .kv-chg { display: grid; grid-template-columns: 92px minmax(0, 1fr) 14px minmax(0, 1fr); gap: 5px; align-items: start; padding: 4px 10px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55; }
+  .kv-chg .k { color: var(--text-3); }
+  .kv-chg .old { color: #ffb3c0; text-decoration: line-through; text-decoration-color: rgba(255, 143, 163, .5); word-break: break-word; }
+  .kv-chg .arrow { color: var(--text-4); text-align: center; }
+  .kv-chg .new { color: #a8f0c8; word-break: break-word; }
+  .diff-alert { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 11px; border-radius: 9px; background: var(--amber-bg); border: 1px solid var(--amber-line); }
+  .diff-alert > .ico { width: 14px; height: 14px; color: var(--amber); margin-top: 1px; }
+  .diff-alert-main { flex: 1; min-width: 0; }
+  .diff-alert-main b { display: block; font-size: 10.5px; font-weight: 620; }
+  .diff-alert-main span { display: block; margin-top: 2px; font-size: 9px; line-height: 1.5; color: var(--text-3); }
+  .diff-alert .btn { flex: none; height: 26px; padding: 0 9px; font-size: 9.5px; }
+  .diff-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-3); text-align: center; }
+  .diff-empty .ring { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); color: var(--text-3); }
+  .diff-empty b { font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .diff-empty p { margin: 0; max-width: 220px; font-size: 10px; line-height: 1.55; color: var(--text-4); }
+
+  /* ---------------- modal ---------------- */
+  .overlay { position: absolute; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(4, 4, 10, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .overlay.show { display: flex; }
+  .sheet { width: 100%; max-width: 560px; border-radius: 16px; padding: 18px 18px 16px; background: linear-gradient(180deg, rgba(31, 31, 50, .99), rgba(16, 16, 27, .99)); border: 1px solid var(--line-strong); box-shadow: 0 30px 80px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .1); }
+  .sheet h4 { margin: 0; font-size: 14px; font-weight: 650; }
+  .sheet-sub { margin: 7px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--text-3); }
+  .restore-card { margin-top: 13px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .restore-card-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--line-faint); font-size: 9.5px; color: var(--text-3); }
+  .restore-card-head .ico { width: 12px; height: 12px; }
+  .restore-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line-faint); font-size: 10.5px; }
+  .restore-row:last-child { border-bottom: 0; }
+  .restore-row .change-kind { width: 16px; height: 16px; }
+  .restore-row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .restore-row .hint { flex: none; font-size: 9px; color: var(--text-4); }
+  .restore-warn { margin-top: 12px; padding: 10px 11px; border-radius: 10px; background: var(--amber-bg); border: 1px solid var(--amber-line); }
+  .restore-warn-head { display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 620; }
+  .restore-warn-head .ico { width: 14px; height: 14px; color: var(--amber); }
+  .restore-warn p { margin: 5px 0 0; font-size: 9.5px; line-height: 1.55; color: var(--text-3); }
+  .restore-warn-actions { display: flex; gap: 7px; margin-top: 9px; }
+  .restore-warn-actions .btn { height: 27px; font-size: 9.5px; }
+  .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .sheet-note { margin-top: 10px; font-size: 9px; line-height: 1.5; color: var(--text-4); }
+
+  /* ---------------- backup popover ---------------- */
+  .popover { position: absolute; z-index: 45; top: 66px; right: 52px; width: 328px; display: none; padding: 14px; border-radius: 13px; background: linear-gradient(180deg, rgba(32, 32, 52, .99), rgba(17, 17, 29, .99)); border: 1px solid var(--line-strong); box-shadow: 0 28px 70px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1); }
+  .popover.show { display: block; }
+  .bp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; }
+  .bp-head b { font-size: 12px; font-weight: 650; }
+  .bp-head span { margin-left: auto; font-size: 9px; color: var(--text-4); }
+  .bp-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: 10px; border-bottom: 1px solid var(--line-faint); }
+  .bp-row > span { width: 64px; flex: none; color: var(--text-4); }
+  .bp-row > b, .bp-row code { font-weight: 550; color: var(--text-2); word-break: break-all; }
+  .bp-row code { font-family: var(--font-mono); font-size: 9.5px; }
+  .bp-row .warn { color: var(--amber); }
+  .bp-warn { margin-top: 10px; padding: 8px 9px; border-radius: 8px; background: var(--amber-bg); border: 1px solid var(--amber-line); font-size: 9.5px; line-height: 1.55; color: var(--text-2); }
+  .bp-actions { display: flex; gap: 7px; margin-top: 11px; }
+  .bp-actions .btn { flex: 1; height: 30px; }
+  .bp-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 9px; color: var(--text-4); }
+  .bp-foot button { margin-left: auto; color: var(--text-3); font-size: 9px; }
+  .bp-foot button:hover { color: var(--text); }
+
+  /* ---------------- toast ---------------- */
+  .toast { position: absolute; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 14px); display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; font-size: 10.5px; color: var(--text); background: rgba(24, 24, 40, .96); border: 1px solid var(--line-strong); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; transition: .2s; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .toast .ico { width: 13px; height: 13px; color: var(--green); }
+  .toast .undo { color: var(--cyan); font-weight: 650; }
+  .toast .undo:hover { text-decoration: underline; }
+  .toast .toast-sub { color: var(--text-3); }
+
+  /* ---------------- scenario bar ---------------- */
+  .scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 2px 12px; font-size: 12px; color: var(--text-3); }
+  .scenarios .label { margin-right: 2px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+  .scenarios button { height: 28px; padding: 0 10px; border-radius: 7px; color: var(--text-2); background: rgba(255, 255, 255, .045); border: 1px solid var(--line); font-size: 11px; }
+  .scenarios button:hover { border-color: var(--line-strong); color: var(--text); }
+  .scenarios button.on { color: #0a0a14; background: linear-gradient(145deg, #d4c9ff, #9de9ff); border-color: transparent; }
+
+  @media (max-width: 1150px) {
+    .diff-compare { display: none; }
+    .commit-sub { display: none; }
+    .yame { grid-template-columns: 64px minmax(0, 1fr); }
+    .side, .main { display: none; }
+    .vc-window { left: 78px; }
+    .vc-cols { grid-template-columns: 238px 312px minmax(0, 1fr); }
+  }
+  @media (max-width: 960px) {
+    body { padding: 12px; }
+    .page-head { display: none; }
+    .commit-state, .commit-alert { display: none; }
+    .yame { height: 780px; }
+    .vc-window { top: 12px; right: 12px; bottom: 12px; left: 12px; }
+    .vc-cols { grid-template-columns: 224px 290px minmax(340px, 1fr); overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.7-6.4"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.5"/><path d="m10.8 12.2 7.7-7.7"/><path d="m15 5.5 2.5 2.5"/><path d="m17.5 3 3 3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17 18Z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.7-6.4"/><path d="M3 4v5h5"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4"/><path d="M12 17.2v.1"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16"/><path d="M7 12h10"/><path d="M10 19h4"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="page-head">
+    <h1>版本中心 · P0 交互原型</h1>
+    <p>侧边抽屉装不下「时间线 + 变更列表 + 字段对比」，改为居中的版本中心窗口。</p>
+  </div>
+
+  <div class="scenarios" id="scenarios">
+    <span class="label">原型场景 · 点击切换</span>
+    <button data-scenario="current">当前更改</button>
+    <button data-scenario="history" class="on">历史 + 字段 diff</button>
+    <button data-scenario="restore">恢复预览</button>
+    <button data-scenario="undo">恢复后撤销</button>
+    <button data-scenario="request">单接口历史</button>
+    <button data-scenario="backup">备份状态</button>
+  </div>
+
+  <div class="yame" id="app">
+    <div class="ambient"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
+    <div class="traffic"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail">
+      <div class="ws active" data-c="violet">A</div>
+      <div class="ws" data-c="mint">P</div>
+      <div class="ws">S</div>
+      <div class="rail-spacer"></div>
+      <div class="avatar">我</div>
+    </aside>
+
+    <aside class="side">
+      <div class="side-head">
+        <div class="side-mark">A</div>
+        <div class="side-name"><b>Acme APIs</b><span>本机 · 编辑自动保存</span></div>
+      </div>
+      <div class="side-search">搜索请求…<span class="kbd">⌘K</span></div>
+      <div class="segmented"><button class="on">集合</button><button>历史</button></div>
+      <div class="tree">
+        <div class="tree-label">集合 <span>3</span></div>
+        <div class="node"><span class="dot"></span><span class="name">Billing</span><span class="meta">4</span></div>
+        <div class="node req active"><span class="method get">GET</span><span class="name">Get invoices</span></div>
+        <div class="node req"><span class="method post">POST</span><span class="name">Create refund</span></div>
+        <div class="node req"><span class="method del">DEL</span><span class="name">Delete invoice</span></div>
+        <div class="node"><span class="dot cyan"></span><span class="name">Auth</span><span class="meta">2</span></div>
+        <div class="node"><span class="dot green"></span><span class="name">Webhooks</span><span class="meta">2</span></div>
+      </div>
+      <div class="side-foot">
+        <div class="mini-chip"><span class="dot green"></span><b>Production</b><span class="spacer"></span><span>3 个变量</span></div>
+        <div class="mini-git"><svg class="ico"><use href="#i-history"/></svg>版本历史 · <b>5 项更改</b></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="req-tabs">
+        <div class="req-tab on">Get invoices</div>
+        <div class="req-tab">Create refund</div>
+        <div class="req-tab">+</div>
+      </div>
+      <div class="req-line">
+        <span class="method get" style="font-size:10px;padding:5px 7px">GET</span>
+        <div class="req-url"><em>{{baseUrl}}</em>/v1/invoices?limit=100</div>
+        <button class="send">Send</button>
+      </div>
+      <div class="req-sub"><span class="on">Params</span><span>Headers</span><span>Body</span><span>Auth</span></div>
+      <div class="req-panel">
+        <div class="req-row"><span class="on-dot"></span><span class="k">limit</span><span class="v">100</span></div>
+        <div class="req-row"><span class="on-dot"></span><span class="k">status</span><span class="v">paid</span></div>
+        <div class="req-row"><span class="on-dot" style="opacity:.3"></span><span class="k">cursor</span><span class="v">—</span></div>
+      </div>
+      <div class="resp">
+        <div class="resp-head"><span class="resp-code">200 OK</span><span>124 ms</span><span>1.2 KB</span></div>
+        <div class="resp-body">{
+  <span class="s">"data"</span>: [
+    { <span class="s">"id"</span>: <span class="s">"inv_8f2a"</span>, <span class="s">"status"</span>: <span class="s">"paid"</span>, <span class="s">"amount"</span>: <span class="n">4200</span> },
+    { <span class="s">"id"</span>: <span class="s">"inv_8f2b"</span>, <span class="s">"status"</span>: <span class="s">"paid"</span>, <span class="s">"amount"</span>: <span class="n">1800</span> }
+  ],
+  <span class="s">"has_more"</span>: <span class="n">false</span>
+}</div>
+      </div>
+    </main>
+
+    <div class="vc-scrim"></div>
+
+    <section class="vc-window" aria-label="版本历史">
+      <header class="vc-head" id="vcHead"></header>
+      <div class="commit-bar hidden" id="commitBar"></div>
+      <div class="vc-cols">
+        <aside class="vc-tl">
+          <div class="tl-search">
+            <svg class="ico"><use href="#i-search"/></svg>
+            <input id="tlSearch" placeholder="搜索快照或接口…" spellcheck="false" />
+            <span class="kbd">⌘F</span>
+          </div>
+          <div id="tlFilter"></div>
+          <div class="tl-scroll" id="tlScroll"></div>
+          <div class="tl-foot"><span>共 12 个快照 · 显示最近 6 个</span><button data-act="folder">打开数据文件夹</button></div>
+        </aside>
+
+        <section class="vc-mid">
+          <div class="mid-scroll" id="midScroll"></div>
+          <div class="mid-foot" id="midFoot"></div>
+        </section>
+
+        <section class="vc-diffpane">
+          <div class="diff-head" id="diffHead"></div>
+          <div class="diff-body" id="diffBody"></div>
+        </section>
+      </div>
+    </section>
+
+    <div class="popover" id="backupPop"></div>
+    <div class="toast" id="toast"></div>
+    <div class="overlay" id="overlay"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  };
+
+  var CURRENT = [
+    { id: 'c1', level: 'request', kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET', sensitive: true },
+    { id: 'c2', level: 'request', kind: 'add', name: 'Create refund', collection: 'Billing', method: 'POST' },
+    { id: 'c3', level: 'request', kind: 'del', name: 'Delete invoice', collection: 'Billing', method: 'DEL' },
+    { id: 'c4', level: 'collection', kind: 'mod', name: 'Billing' },
+    { id: 'c5', level: 'project', kind: 'mod', name: 'Production 环境', detail: '3 个变量' }
+  ];
+
+  var HISTORY = [
+    {
+      id: 'h1', subject: '新增退款接口与示例数据', day: '今天', time: '14:32', author: '我', hash: 'a1b2c3d',
+      entities: [
+        { id: 'h1e1', level: 'request', kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET' },
+        { id: 'h1e2', level: 'request', kind: 'add', name: 'Create refund', collection: 'Billing', method: 'POST' },
+        { id: 'h1e3', level: 'collection', kind: 'mod', name: 'Billing' },
+        { id: 'h1e4', level: 'project', kind: 'mod', name: 'Production 环境', detail: '3 个变量' }
+      ]
+    },
+    {
+      id: 'h2', subject: '更新生产环境地址', day: '今天', time: '11:06', author: '我', hash: 'b2c3d4e',
+      entities: [
+        { id: 'h2e1', level: 'project', kind: 'mod', name: 'Production 环境', detail: '3 个变量' }
+      ]
+    },
+    {
+      id: 'h3', subject: '重命名发票列表接口', day: '昨天', time: '18:40', author: '我', hash: 'c3d4e5f',
+      entities: [
+        { id: 'h3e1', level: 'request', kind: 'ren', name: 'Get invoices', collection: 'Billing', method: 'GET', detail: '原 List invoices' }
+      ]
+    },
+    {
+      id: 'h4', subject: '补充 webhook 签名说明', day: '昨天', time: '09:15', author: '我', hash: 'd4e5f6a',
+      entities: [
+        { id: 'h4e1', level: 'request', kind: 'mod', name: 'Verify signature', collection: 'Webhooks', method: 'POST' },
+        { id: 'h4e2', level: 'collection', kind: 'mod', name: 'Webhooks' }
+      ]
+    },
+    {
+      id: 'h5', subject: '初始化项目', day: '更早', time: '12 月 17 日', author: '我', hash: 'e5f6a7b',
+      entities: [
+        { id: 'h5e1', level: 'collection', kind: 'add', name: 'Billing' },
+        { id: 'h5e2', level: 'request', kind: 'add', name: 'Get invoices', collection: 'Billing', method: 'GET' }
+      ]
+    },
+    {
+      id: 'h6', subject: '清理旧版接口', day: '更早', time: '12 月 15 日', author: '我', hash: 'f6a7b8c',
+      entities: [
+        {
+          id: 'h6e1', level: 'collection', kind: 'del', name: 'Legacy', detail: '含 2 个接口',
+          cascade: [
+            { kind: 'del', name: 'Delete customer', method: 'DEL' },
+            { kind: 'del', name: 'List legacy orders', method: 'GET' }
+          ]
+        }
+      ]
+    }
+  ];
+
+  var DIFFS = {
+    'current:request:Get invoices': {
+      summary: '3 处变化',
+      sections: [
+        { title: '请求地址', count: '1', rows: [
+          { t: 'del', text: '{{baseUrl}}/v1/invoices?limit=50&status=paid' },
+          { t: 'add', text: '{{baseUrl}}/v1/invoices?limit=100&status=paid' }
+        ] },
+        { title: '请求头', count: '2', rows: [
+          { t: 'ctx', text: 'Accept: application/json' },
+          { t: 'chg', k: 'X-Trace-Id', old: '{{traceId}}', new: 'req-9f2c' },
+          { t: 'add', text: 'Accept-Language: zh-CN' },
+          { t: 'ctx', text: 'Authorization: Bearer •••• 8f2a', sensitive: true }
+        ] }
+      ],
+      alert: {
+        title: 'Authorization 头可能包含明文 Token',
+        body: '标记为敏感值后，这个值只会保存在本机，不会进入任何快照。'
+      }
+    },
+    'h1:request:Get invoices': {
+      summary: '5 处变化',
+      sections: [
+        { title: '请求地址', count: '1', rows: [
+          { t: 'del', text: '{{baseUrl}}/v1/invoices?limit=20' },
+          { t: 'add', text: '{{baseUrl}}/v1/invoices?limit=50&status=paid' }
+        ] },
+        { title: '查询参数', count: '2', rows: [
+          { t: 'ctx', k: 'offset', text: '0' },
+          { t: 'chg', k: 'limit', old: '20', new: '50' },
+          { t: 'add', text: 'status: paid' },
+          { t: 'ctx', k: 'cursor', text: '—' }
+        ] },
+        { title: '请求头', count: '2', rows: [
+          { t: 'ctx', text: 'Accept: application/json' },
+          { t: 'add', text: 'X-Trace-Id: {{traceId}}' },
+          { t: 'del', text: 'X-Debug: 1' }
+        ] }
+      ]
+    },
+    'h1:request:Create refund': {
+      summary: '新增接口',
+      sections: [
+        { title: '基本信息', count: '1', rows: [
+          { t: 'add', text: 'POST {{baseUrl}}/v1/refunds' }
+        ] },
+        { title: '请求头', count: '1', rows: [
+          { t: 'add', text: 'Content-Type: application/json' }
+        ] },
+        { title: '请求体', count: '5', rows: [
+          { t: 'add', text: '{' },
+          { t: 'add', text: '  "invoice_id": "inv_8f2a",' },
+          { t: 'add', text: '  "amount": 1200,' },
+          { t: 'add', text: '  "reason": "duplicate"' },
+          { t: 'add', text: '}' }
+        ] }
+      ]
+    },
+    'h1:collection:Billing': {
+      summary: '1 处变化',
+      sections: [
+        { title: '集合说明', count: '1', rows: [
+          { t: 'chg', k: '说明', old: '账单相关接口', new: '账单、退款与订阅接口' }
+        ] }
+      ]
+    },
+    'h1:project:Production 环境': {
+      summary: '2 处变化',
+      sections: [
+        { title: '环境变量', count: '2', rows: [
+          { t: 'chg', k: 'baseUrl', old: 'https://api.acme.com', new: 'https://api.acme.com/v2' },
+          { t: 'chg', k: 'REGION', old: 'us-east-1', new: 'ap-southeast-1' }
+        ] }
+      ]
+    },
+    'h2:project:Production 环境': {
+      summary: '1 处变化',
+      sections: [
+        { title: '环境变量', count: '1', rows: [
+          { t: 'chg', k: 'baseUrl', old: 'https://api.acme.com', new: 'https://api.acme.com/v2' }
+        ] }
+      ]
+    },
+    'h4:request:Verify signature': {
+      summary: '2 处变化',
+      sections: [
+        { title: '请求头', count: '1', rows: [
+          { t: 'add', text: 'X-Signature: {{signature}}' }
+        ] },
+        { title: '说明', count: '1', rows: [
+          { t: 'chg', k: '说明', old: '验证 webhook 来源', new: '验证 webhook 来源与时间戳' }
+        ] }
+      ]
+    },
+    'h4:collection:Webhooks': {
+      summary: '1 处变化',
+      sections: [
+        { title: '集合说明', count: '1', rows: [
+          { t: 'chg', k: '说明', old: 'webhook 接口', new: 'webhook 接收与验签' }
+        ] }
+      ]
+    },
+    'h3:request:Get invoices': {
+      summary: '1 处变化',
+      sections: [
+        { title: '接口名称', count: '1', rows: [
+          { t: 'chg', k: '名称', old: 'List invoices', new: 'Get invoices' }
+        ] },
+        { title: '请求地址', count: '0', rows: [
+          { t: 'ctx', text: '{{baseUrl}}/v1/invoices?limit=20' }
+        ] }
+      ]
+    },
+    'h5:request:Get invoices': {
+      summary: '新增接口',
+      sections: [
+        { title: '基本信息', count: '1', rows: [
+          { t: 'add', text: 'GET {{baseUrl}}/v1/invoices' }
+        ] },
+        { title: '查询参数', count: '1', rows: [
+          { t: 'add', text: 'limit: 20' }
+        ] }
+      ]
+    },
+    'current:project:Production 环境': {
+      summary: '2 处变化',
+      sections: [
+        { title: '环境变量', count: '2', rows: [
+          { t: 'chg', k: 'baseUrl', old: 'https://api.acme.com/v2', new: 'https://api.acme.com/v2' },
+          { t: 'ctx', text: 'STRIPE_KEY = sk_live_••••（未标记为敏感值）', sensitive: true }
+        ] }
+      ],
+      alert: {
+        title: 'STRIPE_KEY 还没有标记为敏感值',
+        body: '标记后这个变量只会保存在本机，不会进入快照或备份。'
+      }
+    }
+  };
+
+  var S = {
+    scenario: 'history',
+    mode: 'snapshot',
+    selectedId: 'h1',
+    selectedKey: 'request:Get invoices',
+    filterRequest: null,
+    search: '',
+    popover: null,
+    modal: null,
+    toast: null,
+    justRestored: false,
+    backup: 'behind'
+  };
+
+  function totalChanges() {
+    var n = 0;
+    CURRENT.forEach(function (e) { n += 1 + ((e.cascade && e.cascade.length) || 0); });
+    return n;
+  }
+
+  function kindLetter(kind) {
+    return kind === 'add' ? '增' : kind === 'ren' ? '移' : kind === 'del' ? '删' : '改';
+  }
+
+  function methodClass(method) {
+    method = (method || '').toUpperCase();
+    if (method === 'GET') return 'get';
+    if (method === 'POST') return 'post';
+    if (method === 'DELETE' || method === 'DEL') return 'del';
+    return 'other';
+  }
+
+  function entityKey(e) { return e.level + ':' + e.name; }
+
+  function visibleHistory() {
+    var list = HISTORY;
+    if (S.filterRequest) {
+      list = list.filter(function (h) {
+        return h.entities.some(function (e) {
+          return e.level === 'request' && e.name === S.filterRequest;
+        });
+      });
+    }
+    var q = S.search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(function (h) {
+        if (h.subject.toLowerCase().indexOf(q) >= 0) return true;
+        return h.entities.some(function (e) { return e.name.toLowerCase().indexOf(q) >= 0; });
+      });
+    }
+    return list;
+  }
+
+  function currentEntities() {
+    if (!S.filterRequest) return CURRENT;
+    return CURRENT.filter(function (e) {
+      return e.level === 'request' && e.name === S.filterRequest;
+    });
+  }
+
+  function snapshotEntities(snap) {
+    if (!S.filterRequest) return snap.entities;
+    return snap.entities.filter(function (e) {
+      return e.level === 'request' && e.name === S.filterRequest;
+    });
+  }
+
+  function selectedSnapshot() {
+    return HISTORY.filter(function (h) { return h.id === S.selectedId; })[0] || null;
+  }
+
+  function activeEntities() {
+    if (S.mode === 'current') return currentEntities();
+    var snap = selectedSnapshot();
+    return snap ? snapshotEntities(snap) : [];
+  }
+
+  function activeEntity() {
+    var list = activeEntities();
+    return list.filter(function (e) { return entityKey(e) === S.selectedKey; })[0] || list[0] || null;
+  }
+
+  function ensureSelection() {
+    var list = activeEntities();
+    if (!list.length) { S.selectedKey = ''; return; }
+    var found = list.some(function (e) { return entityKey(e) === S.selectedKey; });
+    if (!found) S.selectedKey = entityKey(list[0]);
+  }
+
+  /* ---------------- header ---------------- */
+  function renderHeader() {
+    var behind = S.backup === 'behind';
+    var statePill = S.mode === 'current'
+      ? ''
+      : '<span class="state-pill warn"><svg class="ico"><use href="#i-history"/></svg>' + totalChanges() + ' 项更改待快照</span>';
+    $('vcHead').innerHTML =
+      '<div class="vc-icon"><svg class="ico"><use href="#i-history"/></svg></div>' +
+      '<div class="vc-title"><b>版本历史</b><span>Acme APIs · 编辑已自动保存到磁盘</span></div>' +
+      statePill +
+      '<button class="backup-pill" data-act="backup">' +
+        '<svg class="ico"><use href="#i-cloud"/></svg>' +
+        (behind
+          ? '<span class="behind-dot"></span><b>2 个快照未备份</b>'
+          : '<span>已备份 · 刚刚</span>') +
+      '</button>' +
+      '<button class="icon-btn" data-act="close" title="关闭"><svg class="ico"><use href="#i-close"/></svg></button>';
+  }
+
+  /* ---------------- timeline ---------------- */
+  function timelineItem(h) {
+    var on = S.mode === 'snapshot' && S.selectedId === h.id;
+    var count = h.entities.reduce(function (n, e) { return n + 1 + ((e.cascade && e.cascade.length) || 0); }, 0);
+    return '<button class="tl-item' + (on ? ' on' : '') + '" data-act="snapshot" data-id="' + h.id + '">' +
+      '<span class="tl-subject">' + esc(h.subject) + '</span>' +
+      '<span class="tl-meta">' + esc(h.time) + '<span class="sep">·</span>' + count + ' 项' +
+        '<span class="sep">·</span><span class="hash">' + esc(h.hash) + '</span></span>' +
+    '</button>';
+  }
+
+  function renderTimeline() {
+    var out = '';
+    out += '<div class="tl-now">' +
+      '<button class="tl-item' + (S.mode === 'current' ? ' on' : '') + '" data-act="current">' +
+        '<span class="tl-subject"><span class="tl-now-dot"></span>当前更改<span class="count-badge">' + totalChanges() + '</span></span>' +
+        '<span class="tl-meta">编辑已保存到磁盘<span class="sep">·</span>与上次快照比较</span>' +
+      '</button>' +
+    '</div>';
+
+    var list = visibleHistory();
+    var day = null;
+    list.forEach(function (h) {
+      if (h.day !== day) {
+        day = h.day;
+        out += '<div class="tl-group">' + esc(day) + '</div>';
+      }
+      out += timelineItem(h);
+    });
+    if (!list.length) {
+      out += '<div style="padding:22px 10px;text-align:center;font-size:10px;color:var(--text-4)">没有匹配的快照</div>';
+    }
+    $('tlScroll').innerHTML = out;
+
+    $('tlFilter').innerHTML = S.filterRequest
+      ? '<button class="filter-chip" data-act="clear-filter">' +
+          '<svg class="ico"><use href="#i-filter"/></svg>只看 · ' + esc(S.filterRequest) +
+          '<span>×</span>' +
+        '</button>'
+      : '';
+  }
+
+  /* ---------------- middle ---------------- */
+  function entityRow(e) {
+    var on = entityKey(e) === S.selectedKey;
+    var ctx = e.level === 'request' ? e.collection : (e.level === 'collection' ? (e.detail || '') : (e.detail || '项目设置'));
+    var icon = e.level === 'request'
+      ? '<span class="method ' + methodClass(e.method) + '">' + esc(e.method || 'REQ') + '</span>'
+      : '<span class="entity-icon"><svg class="ico"><use href="#i-' + (e.level === 'collection' ? 'folder' : 'layers') + '"/></svg></span>';
+    var out = '<button class="entity' + (on ? ' on' : '') + '" data-act="entity" data-key="' + esc(entityKey(e)) + '">' +
+      '<span class="change-kind ' + e.kind + '">' + kindLetter(e.kind) + '</span>' +
+      icon +
+      '<span class="entity-name">' + esc(e.name) + '</span>' +
+      (e.sensitive ? '<span class="alert-dot"></span>' : '') +
+      (ctx ? '<span class="entity-context">' + esc(ctx) + '</span>' : '') +
+    '</button>';
+    (e.cascade || []).forEach(function (c) {
+      out += '<div class="entity cascade-row">' +
+        '<span class="change-kind ' + (c.kind || 'del') + '">' + kindLetter(c.kind || 'del') + '</span>' +
+        '<span class="method ' + methodClass(c.method) + '">' + esc(c.method || 'REQ') + '</span>' +
+        '<span class="entity-name">' + esc(c.name) + '</span>' +
+        '<span class="entity-context">随集合删除</span>' +
+      '</div>';
+    });
+    return out;
+  }
+
+  function groupedEntities(entities) {
+    var labels = { request: '接口', collection: '集合', project: '项目' };
+    var out = '';
+    ['request', 'collection', 'project'].forEach(function (level) {
+      var items = entities.filter(function (e) { return e.level === level; });
+      if (!items.length) return;
+      out += '<div class="entity-group">' +
+        '<div class="entity-group-label">' + labels[level] + ' <span>' + items.length + '</span></div>' +
+        items.map(entityRow).join('') +
+      '</div>';
+    });
+    return out;
+  }
+
+  function renderMid() {
+    var scroll = $('midScroll');
+    var foot = $('midFoot');
+    ensureSelection();
+
+    var banner = '';
+    if (S.justRestored) {
+      banner = '<div class="restore-banner">' +
+        '<svg class="ico"><use href="#i-check"/></svg>' +
+        '<span>已恢复到 14:32 的快照</span>' +
+        '<button data-act="undo">撤销</button>' +
+      '</div>';
+    }
+
+    if (S.mode === 'current') {
+      var list = currentEntities();
+      var sensitive = S.filterRequest ? 1 : 2;
+      scroll.innerHTML =
+        '<div class="mid-head">' +
+          '<div class="mid-title">当前更改</div>' +
+          '<div class="mid-meta">与上次快照比较<span class="sep">·</span>编辑已自动保存到磁盘</div>' +
+        '</div>' +
+        banner +
+        (sensitive
+          ? '<div class="sensitive-banner">' +
+              '<svg class="ico"><use href="#i-shield"/></svg>' +
+              '<div class="sensitive-banner-main"><b>' + sensitive + ' 处敏感值可能被提交</b>' +
+                '<span>' + (S.filterRequest ? 'Get invoices · Authorization' : 'Get invoices · Authorization；Production 环境 · STRIPE_KEY') + '</span>' +
+              '</div>' +
+              '<button class="link" data-act="review">检查</button>' +
+            '</div>'
+          : '') +
+        '<div class="mid-label">待保存的变更 <span>' + list.length + '</span></div>' +
+        groupedEntities(list);
+      foot.style.display = 'none';
+      foot.innerHTML = '';
+      return;
+    }
+
+    var snap = selectedSnapshot();
+    if (!snap) {
+      scroll.innerHTML = '';
+      foot.style.display = 'none';
+      foot.innerHTML = '';
+      return;
+    }
+    var entities = snapshotEntities(snap);
+    foot.style.display = '';
+    var meta = snap.day + (snap.day === '更早' ? ' · ' : ' ') + snap.time + ' · ' + snap.author + ' · ';
+    scroll.innerHTML =
+      '<div class="mid-head">' +
+        '<div class="mid-title">' + esc(snap.subject) + '</div>' +
+        '<div class="mid-meta">' + esc(meta) + '<span class="hash">' + esc(snap.hash) + '</span></div>' +
+      '</div>' +
+      banner +
+      (S.filterRequest
+        ? '<div class="mid-label">这个接口在快照中的变更 <span>' + entities.length + '</span></div>'
+        : '<div class="mid-label">本快照的变更 <span>' + entities.length + '</span></div>') +
+      groupedEntities(entities);
+
+    foot.innerHTML =
+      '<button class="btn primary wide" data-act="restore">' +
+        '<svg class="ico"><use href="#i-restore"/></svg>恢复到此快照' +
+      '</button>' +
+      '<div class="foot-note">恢复前会自动保存当前状态，并生成一个新快照。</div>';
+  }
+
+  /* ---------------- diff ---------------- */
+  function diffFor(entity) {
+    if (!entity) return null;
+    var modeKey = S.mode === 'current' ? 'current' : S.selectedId;
+    var custom = DIFFS[modeKey + ':' + entity.level + ':' + entity.name];
+    if (custom) return custom;
+    if (entity.kind === 'add') {
+      return {
+        summary: '新增',
+        sections: [{ title: '新增内容', count: '', rows: [{ t: 'add', text: entity.level === 'request' ? '新接口已加入当前项目' : '新' + (entity.level === 'collection' ? '集合' : '项目设置') + '已加入当前项目' }] }]
+      };
+    }
+    if (entity.kind === 'del') {
+      return {
+        summary: '删除',
+        sections: [{ title: '删除内容', count: '', rows: [{ t: 'del', text: '这项内容已从当前项目移除' }] }]
+      };
+    }
+    return {
+      summary: '1 处变化',
+      sections: [{ title: '变更', count: '1', rows: [{ t: 'chg', k: '内容', old: '修改前', new: '修改后' }] }]
+    };
+  }
+
+  function renderDiff() {
+    var entity = activeEntity();
+    var head = $('diffHead');
+    var body = $('diffBody');
+
+    if (!entity) {
+      head.innerHTML = '';
+      body.innerHTML = '<div class="diff-empty">' +
+        '<div class="ring"><svg class="ico"><use href="#i-layers"/></svg></div>' +
+        '<b>选择一个变更</b><p>从中间列表选择接口、集合或项目设置，查看字段级对比。</p>' +
+      '</div>';
+      return;
+    }
+
+    var diff = diffFor(entity);
+    var path = entity.level === 'request'
+      ? (entity.collection || '') + ' / ' + entity.name
+      : (entity.level === 'collection' ? '集合 / ' + entity.name : '项目设置 / ' + entity.name);
+    var icon = entity.level === 'request'
+      ? '<span class="method ' + methodClass(entity.method) + '">' + esc(entity.method || 'REQ') + '</span>'
+      : '<span class="entity-icon"><svg class="ico"><use href="#i-' + (entity.level === 'collection' ? 'folder' : 'layers') + '"/></svg></span>';
+
+    head.innerHTML =
+      '<div class="diff-title">' +
+        '<span class="change-kind ' + entity.kind + '">' + kindLetter(entity.kind) + '</span>' +
+        icon +
+        '<b>' + esc(entity.name) + '</b>' +
+        '<span class="diff-path">' + esc(path) + '</span>' +
+      '</div>' +
+      '<span class="diff-compare">' + (S.mode === 'current' ? '与上次快照比较' : '与上一快照比较') + '</span>' +
+      '<span class="diff-summary">' + esc(diff.summary) + '</span>' +
+      '<div class="diff-nav">' +
+        '<button data-act="prev" title="上一项"><svg class="ico" style="transform:rotate(180deg)"><use href="#i-chevron"/></svg></button>' +
+        '<button data-act="next" title="下一项"><svg class="ico"><use href="#i-chevron"/></svg></button>' +
+      '</div>';
+
+    var sections = diff.sections.map(function (section) {
+      var rows = section.rows.map(function (row) {
+        if (row.t === 'chg') {
+          return '<div class="kv-chg"><span class="k">' + esc(row.k) + '</span>' +
+            '<span class="old">' + esc(row.old) + '</span>' +
+            '<span class="arrow">→</span>' +
+            '<span class="new">' + esc(row.new) + '</span></div>';
+        }
+        if (row.t === 'add') {
+          return '<div class="diff-line add"><span class="sign">+</span><code>' + esc(row.text) + '</code></div>';
+        }
+        if (row.t === 'del') {
+          return '<div class="diff-line del"><span class="sign">−</span><code>' + esc(row.text) + '</code></div>';
+        }
+        if (row.k) {
+          return '<div class="kv-ctx"><span class="k">' + esc(row.k) + '</span><span>' + esc(row.text) + '</span></div>';
+        }
+        return '<div class="diff-line ctx"><span class="sign"></span><code class="' + (row.sensitive ? 'masked' : '') + '">' + esc(row.text) + '</code></div>';
+      }).join('');
+      return '<div class="diff-section">' +
+        '<div class="diff-section-head">' + esc(section.title) + (section.count ? '<span>' + esc(section.count) + '</span>' : '') + '</div>' +
+        '<div>' + rows + '</div>' +
+      '</div>';
+    }).join('');
+
+    var alert = diff.alert
+      ? '<div class="diff-alert">' +
+          '<svg class="ico"><use href="#i-alert"/></svg>' +
+          '<div class="diff-alert-main"><b>' + esc(diff.alert.title) + '</b><span>' + esc(diff.alert.body) + '</span></div>' +
+          '<button class="btn ghost" data-act="fix">处理</button>' +
+        '</div>'
+      : '';
+
+    body.innerHTML = sections + alert;
+  }
+
+  /* ---------------- modal ---------------- */
+  function restoreModal() {
+    var snap = selectedSnapshot();
+    if (!snap) return;
+    S.modal = 'restore';
+    var rows = [
+      { kind: 'mod', name: 'Get invoices', hint: '3 处字段变化' },
+      { kind: 'del', name: 'Create refund', hint: '当前新增，恢复后移除' },
+      { kind: 'add', name: 'Delete invoice', hint: '当前删除，恢复后找回' },
+      { kind: 'mod', name: 'Billing', hint: '集合说明' }
+    ].map(function (row) {
+      return '<div class="restore-row">' +
+        '<span class="change-kind ' + row.kind + '">' + kindLetter(row.kind) + '</span>' +
+        '<span class="name">' + esc(row.name) + '</span>' +
+        '<span class="hint">' + esc(row.hint) + '</span>' +
+      '</div>';
+    }).join('');
+
+    $('overlay').innerHTML =
+      '<div class="sheet">' +
+        '<h4>恢复到「' + esc(snap.subject) + '」？</h4>' +
+        '<p class="sheet-sub">只会影响当前项目，其他工作区不受影响。恢复前会自动保存当前状态，并生成一个新快照。</p>' +
+        '<div class="restore-card">' +
+          '<div class="restore-card-head"><svg class="ico"><use href="#i-restore"/></svg>当前状态 → ' + esc(snap.day + ' ' + snap.time) + ' 的快照</div>' +
+          rows +
+        '</div>' +
+        '<div class="restore-warn">' +
+          '<div class="restore-warn-head"><svg class="ico"><use href="#i-alert"/></svg>恢复前的自动保存会包含 2 处敏感值</div>' +
+          '<p>Get invoices · Authorization；Production 环境 · STRIPE_KEY。标记为敏感值后，它们只会保存在本机。</p>' +
+          '<div class="restore-warn-actions">' +
+            '<button class="btn primary" data-act="fix">先处理这 2 处</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sheet-note">恢复不会改写历史；完成后会生成一个新快照，随时可以再回来。</div>' +
+        '<div class="sheet-actions">' +
+          '<button class="btn ghost" data-act="modal-close">取消</button>' +
+          '<button class="btn ghost red" data-act="restore-confirm">仍然恢复</button>' +
+        '</div>' +
+      '</div>';
+    $('overlay').classList.add('show');
+  }
+
+  /* ---------------- backup popover ---------------- */
+  function renderBackup() {
+    var behind = S.backup === 'behind';
+    $('backupPop').innerHTML =
+      '<div class="bp-head"><b>备份与同步</b><span>整个仓库</span></div>' +
+      '<div class="bp-row"><span>备份位置</span><code>origin · github.com/acme/api-backup</code></div>' +
+      '<div class="bp-row"><span>上次备份</span><b>今天 09:12</b></div>' +
+      '<div class="bp-row"><span>未备份</span><b class="' + (behind ? 'warn' : '') + '">' + (behind ? '2 个快照' : '0 个快照') + '</b></div>' +
+      (behind
+        ? '<div class="bp-row"><span>远端领先</span><b class="warn">3 个快照</b></div>' +
+          '<div class="bp-warn">远端有新快照。先获取更新，再备份，避免推送被拒绝。</div>' +
+          '<div class="bp-actions">' +
+            '<button class="btn primary" data-act="fetch">先获取更新</button>' +
+            '<button class="btn ghost" data-act="pop-close">稍后</button>' +
+          '</div>'
+        : '<div class="bp-warn" style="background:var(--green-bg);border-color:var(--green-line)">已是最新，2 个本地快照已备份。</div>' +
+          '<div class="bp-actions"><button class="btn primary" data-act="push">备份整个仓库</button></div>') +
+      '<div class="bp-foot"><span>会同步 3 个工作区</span><button data-act="remote">更换备份位置</button></div>';
+  }
+
+  function openPopover() {
+    S.popover = 'backup';
+    renderBackup();
+    $('backupPop').classList.add('show');
+  }
+
+  function closePopover() {
+    S.popover = null;
+    $('backupPop').classList.remove('show');
+  }
+
+  /* ---------------- toast ---------------- */
+  function showToast(html) {
+    S.toast = html;
+    $('toast').innerHTML = html;
+    $('toast').classList.add('show');
+    clearTimeout(showToast.timer);
+    if (!html) return;
+    if (html.indexOf('data-act="undo"') < 0) {
+      showToast.timer = setTimeout(function () {
+        $('toast').classList.remove('show');
+      }, 2600);
+    }
+  }
+
+  function restoreToast() {
+    showToast(
+      '<svg class="ico"><use href="#i-check"/></svg>' +
+      '<span>已恢复到「新增退款接口与示例数据」</span>' +
+      '<span class="toast-sub">已生成新快照</span>' +
+      '<button class="undo" data-act="undo">撤销</button>'
+    );
+  }
+
+  /* ---------------- commit bar ---------------- */
+  function renderCommitBar() {
+    var bar = $('commitBar');
+    if (S.mode !== 'current' || !currentEntities().length) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    var sensitive = S.filterRequest ? 1 : 2;
+    bar.classList.remove('hidden');
+    bar.innerHTML =
+      '<div class="commit-state"><b>' + totalChanges() + ' 项更改待保存</b><span class="commit-sub">编辑已自动保存到磁盘</span></div>' +
+      (sensitive
+        ? '<span class="commit-alert"><svg class="ico"><use href="#i-shield"/></svg>' + sensitive + ' 处敏感值</span>'
+        : '') +
+      '<input class="commit-msg" id="commitMsg" placeholder="给这次保存写个说明（可选）" spellcheck="false" />' +
+      '<button class="btn primary commit-save" data-act="save">保存快照</button>';
+  }
+
+  /* ---------------- render ---------------- */
+  function render() {
+    ensureSelection();
+    renderHeader();
+    renderTimeline();
+    renderMid();
+    renderDiff();
+    renderCommitBar();
+    if (S.popover === 'backup') { renderBackup(); $('backupPop').classList.add('show'); }
+    else { $('backupPop').classList.remove('show'); }
+    Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-scenario') === S.scenario);
+    });
+  }
+
+  /* ---------------- scenarios ---------------- */
+  function scenario(name) {
+    S.scenario = name;
+    S.modal = null;
+    S.popover = null;
+    S.justRestored = false;
+    S.filterRequest = null;
+    S.search = '';
+    $('tlSearch').value = '';
+    $('overlay').classList.remove('show');
+    $('backupPop').classList.remove('show');
+    $('toast').classList.remove('show');
+
+    if (name === 'current') {
+      S.mode = 'current';
+      S.selectedKey = 'request:Get invoices';
+    } else if (name === 'history') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+    } else if (name === 'restore') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      restoreModal();
+      return;
+    } else if (name === 'undo') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      S.justRestored = true;
+      render();
+      restoreToast();
+      return;
+    } else if (name === 'request') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      S.filterRequest = 'Get invoices';
+    } else if (name === 'backup') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      openPopover();
+      return;
+    }
+    render();
+  }
+
+  /* ---------------- events ---------------- */
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest('[data-act]');
+    if (!target) {
+      if (!event.target.closest('#backupPop')) closePopover();
+      return;
+    }
+    var act = target.getAttribute('data-act');
+
+    if (act === 'snapshot') {
+      S.mode = 'snapshot';
+      S.selectedId = target.getAttribute('data-id');
+      S.selectedKey = '';
+      S.justRestored = false;
+      render();
+    } else if (act === 'current') {
+      S.mode = 'current';
+      S.selectedKey = 'request:Get invoices';
+      S.justRestored = false;
+      render();
+    } else if (act === 'entity') {
+      S.selectedKey = target.getAttribute('data-key');
+      renderMid();
+      renderDiff();
+    } else if (act === 'restore') {
+      restoreModal();
+    } else if (act === 'restore-confirm') {
+      S.modal = null;
+      $('overlay').classList.remove('show');
+      S.justRestored = true;
+      render();
+      restoreToast();
+    } else if (act === 'undo') {
+      S.justRestored = false;
+      render();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已撤销恢复，回到恢复前的状态</span>');
+    } else if (act === 'modal-close') {
+      S.modal = null;
+      $('overlay').classList.remove('show');
+    } else if (act === 'backup') {
+      openPopover();
+    } else if (act === 'pop-close') {
+      closePopover();
+    } else if (act === 'fetch') {
+      S.backup = 'clean';
+      closePopover();
+      render();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已获取远端 3 个快照 · 现在可以备份了</span>');
+    } else if (act === 'push') {
+      closePopover();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已备份 2 个快照到远端</span>');
+    } else if (act === 'review') {
+      S.selectedKey = 'request:Get invoices';
+      renderMid();
+      renderDiff();
+      showToast('<svg class="ico"><use href="#i-shield"/></svg><span>已定位到 Get invoices · Authorization</span>');
+    } else if (act === 'fix') {
+      showToast('<svg class="ico"><use href="#i-key"/></svg><span>原型：打开敏感值设置</span>');
+    } else if (act === 'clear-filter') {
+      S.filterRequest = null;
+      S.selectedKey = '';
+      render();
+    } else if (act === 'save') {
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已保存快照 · 5 项变更</span>');
+    } else if (act === 'prev' || act === 'next') {
+      var list = activeEntities();
+      if (list.length < 2) return;
+      var index = list.findIndex(function (e) { return entityKey(e) === S.selectedKey; });
+      var next = act === 'next' ? index + 1 : index - 1;
+      if (next < 0) next = list.length - 1;
+      if (next >= list.length) next = 0;
+      S.selectedKey = entityKey(list[next]);
+      renderMid();
+      renderDiff();
+    } else if (act === 'folder') {
+      showToast('<svg class="ico"><use href="#i-folder"/></svg><span>原型：在 Finder 打开数据文件夹</span>');
+    } else if (act === 'remote') {
+      closePopover();
+      showToast('<svg class="ico"><use href="#i-cloud"/></svg><span>原型：打开备份位置设置</span>');
+    } else if (act === 'close') {
+      showToast('<svg class="ico"><use href="#i-close"/></svg><span>原型：关闭版本中心</span>');
+    }
+  });
+
+  $('tlSearch').addEventListener('input', function (event) {
+    S.search = event.target.value;
+    renderTimeline();
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
+    b.addEventListener('click', function () { scenario(b.getAttribute('data-scenario')); });
+  });
+
+  scenario('history');
+})();
+</script>
+</body>
+</html>

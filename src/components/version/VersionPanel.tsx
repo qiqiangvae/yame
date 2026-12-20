@@ -1,27 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Check,
+  ChevronLeft,
   ChevronRight,
+  Cloud,
+  Download,
+  Filter,
   Folder,
   History,
-  KeyRound,
   Layers,
-  Lock,
+  Search,
+  Shield,
   Upload,
-  Download,
   X,
 } from 'lucide-react';
 import { api } from '../../api';
+import { findNode } from '../../lib/tree';
 import { useApp } from '../../store';
-import { useT, type MessageKey } from '../../i18n';
+import { getLanguageTag, useT, type MessageKey } from '../../i18n';
 import { IconButton, MethodBadge, Modal, Spinner } from '../ui';
 import type {
   ChangeEntity,
   ChangeKind,
   ChangeLevel,
-  ConflictEntity,
+  DiffRow,
+  EntityDiff,
+  RestorePreview,
   SensitiveFinding,
   SnapshotInfo,
   UpdatePreview,
@@ -49,24 +54,164 @@ const REASON_KEY: Record<SensitiveFinding['code'], MessageKey> = {
   'unmarked-secret': 'version.reasonUnmarkedSecret',
 };
 
+const SECTION_KEY: Record<string, MessageKey> = {
+  基本信息: 'version.diffBasic',
+  查询参数: 'version.diffParams',
+  请求头: 'version.diffHeaders',
+  请求体: 'version.diffBody',
+  认证: 'version.diffAuth',
+  Hooks: 'version.diffHooks',
+  环境信息: 'version.diffEnvInfo',
+  环境变量: 'version.diffEnvVars',
+  集合信息: 'version.diffCollection',
+  文件夹信息: 'version.diffFolder',
+  项目设置: 'version.diffWorkspace',
+  文件内容: 'version.diffFile',
+};
+
+const FIELD_KEY: Record<string, MessageKey> = {
+  名称: 'version.fieldName',
+  方法: 'version.fieldMethod',
+  地址: 'version.fieldUrl',
+  说明: 'version.fieldDocs',
+  类型: 'version.fieldType',
+  文件路径: 'version.fieldFilePath',
+  文件名: 'version.fieldFileName',
+  用户名: 'version.fieldUsername',
+  密码: 'version.fieldPassword',
+  添加到: 'version.fieldAddTo',
+  排序: 'version.fieldOrder',
+  颜色: 'version.fieldColor',
+  停用的全局Hooks: 'version.fieldDisabledHooks',
+  '停用的全局 Hooks': 'version.fieldDisabledHooks',
+  当前环境: 'version.fieldActiveEnvironment',
+  Token: 'version.fieldToken',
+  Key: 'version.fieldKey',
+  Value: 'version.fieldValue',
+};
+
+const SUFFIX_KEY: Record<string, MessageKey> = {
+  启用: 'version.fieldEnabled',
+  敏感值: 'version.fieldSecret',
+  类型: 'version.fieldType',
+  文件路径: 'version.fieldFilePath',
+  文件名: 'version.fieldFileName',
+  脚本: 'version.fieldScript',
+  时机: 'version.fieldTiming',
+  请求: 'version.fieldRequest',
+  提取: 'version.fieldExtractions',
+  失败继续: 'version.fieldContinueOnError',
+};
+
 type Choice = 'mine' | 'theirs' | 'merge';
+type Mode = 'current' | 'snapshot';
 
 type PanelModal =
-  | { kind: 'sensitive'; findings: SensitiveFinding[] }
+  | { kind: 'restore'; preview: RestorePreview }
+  | {
+      kind: 'sensitive';
+      findings: SensitiveFinding[];
+      mode: 'save' | 'restore';
+      after: (() => void) | null;
+    }
   | { kind: 'push'; workspaces: string[] }
   | { kind: 'update'; preview: UpdatePreview; choices: Record<string, Choice> }
   | { kind: 'remote'; url: string }
-  | { kind: 'restore'; snapshot: SnapshotInfo }
   | null;
 
-function entityName(entity: ChangeEntity, t: ReturnType<typeof useT>): string {
-  return entity.name === 'project' ? t('version.projectSettings') : entity.name;
+function countEntities(entities: ChangeEntity[]): number {
+  return entities.reduce((total, entity) => total + 1 + entity.cascade.length, 0);
+}
+
+function matchesPath(path: string | null, filterPath: string): boolean {
+  if (!path) return false;
+  return path === filterPath || path.endsWith('/' + filterPath);
+}
+
+function filterEntityList(
+  entities: ChangeEntity[],
+  filterPath: string | null,
+): ChangeEntity[] {
+  if (!filterPath) return entities;
+  const output: ChangeEntity[] = [];
+  for (const entity of entities) {
+    if (matchesPath(entity.path, filterPath) || matchesPath(entity.oldPath, filterPath)) {
+      output.push(entity);
+      continue;
+    }
+    const cascade = entity.cascade.filter(
+      (child) =>
+        matchesPath(child.path, filterPath) || matchesPath(child.oldPath, filterPath),
+    );
+    if (cascade.length) output.push({ ...entity, cascade });
+  }
+  return output;
+}
+
+function dayKey(timestamp: number): string {
+  const date = new Date(timestamp * 1000);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function dayLabel(
+  timestamp: number,
+  t: ReturnType<typeof useT>,
+  languageTag: string,
+): string {
+  const date = new Date(timestamp * 1000);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  if (day === today) return t('version.today');
+  if (day === today - 86_400_000) return t('version.yesterday');
+  return new Intl.DateTimeFormat(languageTag, {
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
+function timeLabel(timestamp: number, languageTag: string): string {
+  if (!timestamp) return '';
+  return new Intl.DateTimeFormat(languageTag, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp * 1000));
+}
+
+function dateTimeLabel(timestamp: number, languageTag: string): string {
+  if (!timestamp) return '';
+  return new Intl.DateTimeFormat(languageTag, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp * 1000));
+}
+
+function diffLabel(key: string | null, t: ReturnType<typeof useT>): string {
+  if (!key) return '';
+  const [base, ...rest] = key.split(' · ');
+  const label = FIELD_KEY[base] ? t(FIELD_KEY[base]) : base;
+  if (!rest.length) return label;
+  const suffix = rest.join(' · ');
+  return `${label} · ${SUFFIX_KEY[suffix] ? t(SUFFIX_KEY[suffix]) : suffix}`;
+}
+
+function findingReason(finding: SensitiveFinding, t: ReturnType<typeof useT>): string {
+  return t(REASON_KEY[finding.code] ?? 'version.reasonUnmarkedSecret');
+}
+
+function diffSummary(summary: string, t: ReturnType<typeof useT>): string {
+  if (summary === '新增') return t('version.diffAdd');
+  if (summary === '删除') return t('version.diffDel');
+  if (summary === '没有变化') return t('version.diffNoChanges');
+  const match = /^(\d+) 处变化$/.exec(summary);
+  if (match) return t('version.diffChanges', { count: Number(match[1]) });
+  return summary;
 }
 
 function entityContext(entity: ChangeEntity, t: ReturnType<typeof useT>): string {
-  if (entity.level === 'request') {
-    return entity.collection ?? '';
-  }
+  if (entity.level === 'request') return entity.collection ?? '';
   if (entity.level === 'collection') {
     if (entity.cascade.length) {
       return t('version.containsRequests', { count: entity.cascade.length });
@@ -76,129 +221,324 @@ function entityContext(entity: ChangeEntity, t: ReturnType<typeof useT>): string
   return entity.detail === 'environment' ? t('version.environment') : '';
 }
 
-function EntityRow({
-  entity,
-  cascade = false,
-}: {
-  entity: ChangeEntity;
-  cascade?: boolean;
-}) {
-  const t = useT();
-  const context = entityContext(entity, t);
-  return (
-    <div className={`version-entity${cascade ? ' cascade' : ''}`}>
-      <span className={`version-kind ${entity.kind}`}>{t(KIND_KEY[entity.kind] ?? 'version.kindMod')}</span>
-      {entity.level === 'request' && entity.method ? (
-        <MethodBadge method={entity.method} size="xs" />
-      ) : entity.level === 'collection' ? (
-        <Folder size={13} className="version-entity-icon" />
-      ) : (
-        <Layers size={13} className="version-entity-icon" />
-      )}
-      <span className="version-entity-name">{entityName(entity, t)}</span>
-      {cascade ? (
-        <span className="version-entity-context">{t('version.cascadeTag')}</span>
-      ) : context ? (
-        <span className="version-entity-context">{context}</span>
-      ) : null}
-    </div>
-  );
-}
-
-function EntityGroups({ entities }: { entities: ChangeEntity[] }) {
-  const t = useT();
-  return (
-    <>
-      {GROUPS.map((group) => {
-        const items = entities.filter((entity) => entity.level === group.level);
-        if (!items.length) return null;
-        return (
-          <section className="version-group" key={group.level}>
-            <div className="version-group-head">
-              <span>{t(group.key)}</span>
-              <span className="version-group-count">{items.length}</span>
-            </div>
-            {items.map((entity) => (
-              <div key={entity.id}>
-                <EntityRow entity={entity} />
-                {entity.cascade.map((child) => (
-                  <EntityRow key={child.id} entity={child} cascade />
-                ))}
-              </div>
-            ))}
-          </section>
-        );
-      })}
-    </>
-  );
-}
-
-function findingReason(finding: SensitiveFinding, t: ReturnType<typeof useT>) {
-  return t(REASON_KEY[finding.code] ?? 'version.reasonUnmarkedSecret');
-}
-
 export function VersionPanel() {
   const t = useT();
+  const languageTag = getLanguageTag();
   const open = useApp((state) => state.versionOpen);
-  const tab = useApp((state) => state.versionTab);
+  const initialTab = useApp((state) => state.versionTab);
+  const filter = useApp((state) => state.versionFilter);
   const changes = useApp((state) => state.versionChanges);
   const findings = useApp((state) => state.versionFindings);
   const snapshots = useApp((state) => state.versionSnapshots);
   const remote = useApp((state) => state.versionRemote);
-  const loading = useApp((state) => state.versionLoading);
   const detail = useApp((state) => state.versionDetail);
+  const loading = useApp((state) => state.versionLoading);
   const data = useApp((state) => state.data);
   const root = useApp((state) => state.root);
+  const workspaceCount = useApp((state) => state.workspaces.length);
 
   const closeVersionPanel = useApp((state) => state.closeVersionPanel);
-  const setVersionTab = useApp((state) => state.setVersionTab);
   const refreshVersion = useApp((state) => state.refreshVersion);
   const refreshGit = useApp((state) => state.refreshGit);
   const openVersionSnapshot = useApp((state) => state.openVersionSnapshot);
-  const closeVersionSnapshot = useApp((state) => state.closeVersionSnapshot);
+  const setVersionFilter = useApp((state) => state.setVersionFilter);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const openRequest = useApp((state) => state.openRequest);
   const reloadWorkspace = useApp((state) => state.reloadWorkspace);
-  const askConfirm = useApp((state) => state.askConfirm);
   const toast = useApp((state) => state.toast);
 
+  const [mode, setMode] = useState<Mode>('current');
+  const [selectedHash, setSelectedHash] = useState<string | null>(null);
+  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<PanelModal>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [diff, setDiff] = useState<EntityDiff | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [detailFailedHash, setDetailFailedHash] = useState<string | null>(null);
+  const [restoreNote, setRestoreNote] = useState<{
+    name: string;
+    backupHash: string | null;
+    path?: string | null;
+    file?: boolean;
+  } | null>(null);
+  const [fileRestore, setFileRestore] = useState<{
+    entity: ChangeEntity;
+    targetPath: string;
+  } | null>(null);
+  const detailRequest = useRef<string | null>(null);
 
   const workspaceId = data?.workspace.id;
-  const changeCount = useMemo(
-    () => changes.reduce((total, entity) => total + 1 + entity.cascade.length, 0),
-    [changes],
+  const filterPath = filter?.path ?? null;
+
+  const filteredChanges = useMemo(
+    () => filterEntityList(changes, filterPath),
+    [changes, filterPath],
   );
-  const findingCount = findings.length;
+  const currentFindings = useMemo(
+    () =>
+      filterPath
+        ? findings.filter((finding) => matchesPath(finding.path, filterPath))
+        : findings,
+    [findings, filterPath],
+  );
+  const snapshotFilter = useMemo(() => {
+    if (!detail || detail.hash !== selectedHash) {
+      return { entities: [] as ChangeEntity[], fallback: false };
+    }
+    const filtered = filterEntityList(detail.entities, filterPath);
+    const fallback = Boolean(filterPath && !filtered.length && detail.entities.length);
+    return {
+      entities: fallback ? detail.entities : filtered,
+      fallback,
+    };
+  }, [detail, selectedHash, filterPath]);
+  const snapshotEntities = snapshotFilter.entities;
+  const snapshotFilterFallback = snapshotFilter.fallback;
+  const activeEntities = useMemo(
+    () => (mode === 'current' ? filteredChanges : snapshotEntities),
+    [mode, filteredChanges, snapshotEntities],
+  );
+  const selectedEntity = useMemo(
+    () =>
+      activeEntities.find((entity) => entity.id === selectedEntityId) ??
+      activeEntities[0] ??
+      null,
+    [activeEntities, selectedEntityId],
+  );
+  const selectedSnapshot = useMemo(
+    () => snapshots.find((snapshot) => snapshot.hash === selectedHash) ?? null,
+    [snapshots, selectedHash],
+  );
+  const changeCount = countEntities(filteredChanges);
+  const totalChangeCount = countEntities(changes);
+  const snapshotCount = countEntities(snapshotEntities);
+
+  const visibleSnapshots = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return snapshots;
+    return snapshots.filter(
+      (snapshot) =>
+        snapshot.subject.toLowerCase().includes(query) ||
+        snapshot.author.toLowerCase().includes(query) ||
+        snapshot.shortHash.toLowerCase().includes(query),
+    );
+  }, [snapshots, search]);
+
+  const timelineGroups = useMemo(() => {
+    const groups: { key: string; label: string; items: SnapshotInfo[] }[] = [];
+    for (const snapshot of visibleSnapshots) {
+      const key = dayKey(snapshot.timestamp);
+      const last = groups[groups.length - 1];
+      if (last && last.key === key) last.items.push(snapshot);
+      else
+        groups.push({
+          key,
+          label: dayLabel(snapshot.timestamp, t, languageTag),
+          items: [snapshot],
+        });
+    }
+    return groups;
+  }, [visibleSnapshots, t, languageTag]);
 
   useEffect(() => {
-    if (open) return;
-    setMessage('');
-    setBusy(false);
+    if (!open) return;
+    setMode(initialTab === 'history' ? 'snapshot' : 'current');
+    setSelectedHash(null);
+    setSelectedEntityId(null);
+    setSearch('');
     setModal(null);
-  }, [open]);
+    setBackupOpen(false);
+    setRestoreNote(null);
+    setDetailFailedHash(null);
+    detailRequest.current = null;
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (!open || !filterPath) return;
+    setMode('snapshot');
+    setSelectedHash(null);
+    setSelectedEntityId(null);
+    setModal(null);
+    setRestoreNote(null);
+    setDetailFailedHash(null);
+    detailRequest.current = null;
+  }, [open, filterPath]);
+
+  useEffect(() => {
+    if (!open) return;
+    void refreshVersion(true);
+  }, [open, workspaceId, filterPath, refreshVersion]);
+
+  useEffect(() => {
+    if (mode !== 'snapshot') return;
+    if (!snapshots.length) {
+      setSelectedHash(null);
+      return;
+    }
+    if (!selectedHash || !snapshots.some((snapshot) => snapshot.hash === selectedHash)) {
+      setSelectedHash(snapshots[0].hash);
+    }
+  }, [mode, snapshots, selectedHash]);
+
+  useEffect(() => {
+    if (mode !== 'snapshot' || loading || snapshots.length || !filteredChanges.length) {
+      return;
+    }
+    setMode('current');
+  }, [mode, loading, snapshots.length, filteredChanges.length]);
+
+  useEffect(() => {
+    if (mode !== 'snapshot' || !selectedHash) {
+      detailRequest.current = null;
+      return;
+    }
+    if (detail?.hash === selectedHash || detailRequest.current === selectedHash) return;
+    const snapshot = snapshots.find((item) => item.hash === selectedHash);
+    if (!snapshot) return;
+    detailRequest.current = selectedHash;
+    void openVersionSnapshot(snapshot).then((ok) => {
+      if (!ok) setDetailFailedHash(snapshot.hash);
+    });
+  }, [mode, selectedHash, snapshots, detail?.hash, openVersionSnapshot]);
+
+  useEffect(() => {
+    if (!activeEntities.length) {
+      setSelectedEntityId(null);
+      return;
+    }
+    if (
+      !selectedEntityId ||
+      !activeEntities.some((entity) => entity.id === selectedEntityId)
+    ) {
+      setSelectedEntityId(activeEntities[0].id);
+    }
+  }, [activeEntities, selectedEntityId]);
+
+  useEffect(() => {
+    if (!open || !workspaceId || !selectedEntity) {
+      setDiff(null);
+      return;
+    }
+    let cancelled = false;
+    setDiffLoading(true);
+    api
+      .versionEntityDiff(
+        workspaceId,
+        selectedEntity.id,
+        mode === 'snapshot' ? selectedHash : null,
+      )
+      .then((result) => {
+        if (!cancelled) setDiff(result);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setDiff(null);
+          toast('error', t('version.diffFailed', { error: String(error) }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDiffLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    workspaceId,
+    selectedEntity,
+    mode,
+    selectedHash,
+    changes,
+    detail,
+    t,
+    toast,
+  ]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || modal) return;
+      if (event.key !== 'Escape') return;
+      if (modal || fileRestore) return;
+      if (backupOpen) {
+        setBackupOpen(false);
+        return;
+      }
       event.stopPropagation();
       closeVersionPanel();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, modal, closeVersionPanel]);
+  }, [open, modal, fileRestore, backupOpen, closeVersionPanel]);
 
-  useEffect(() => {
-    if (!open || !workspaceId) return;
-    void refreshVersion(true);
-  }, [open, workspaceId, refreshVersion]);
+  const entityFindings = useMemo(() => {
+    if (mode !== 'current' || !selectedEntity?.path) return [];
+    return currentFindings.filter((finding) => finding.path === selectedEntity.path);
+  }, [mode, selectedEntity, currentFindings]);
 
-  if (!open || !data || !workspaceId) return null;
+  const hasFinding = (entity: ChangeEntity) =>
+    mode === 'current' &&
+    Boolean(entity.path) &&
+    currentFindings.some((finding) => finding.path === entity.path);
+
+  const currentPathFor = (entity: ChangeEntity): string | null => {
+    if (!entity.stableId) return null;
+    if (entity.level === 'request') {
+      const node = findNode(data?.tree ?? [], entity.stableId);
+      return node?.type === 'request' ? node.relPath : null;
+    }
+    if (entity.level === 'project' && entity.detail === 'environment') {
+      return (
+        data?.environments.find((environment) => environment.id === entity.stableId)
+          ?.relPath ?? null
+      );
+    }
+    return null;
+  };
+
+  const canRestoreFile = (entity: ChangeEntity | null): boolean => {
+    if (!entity || mode !== 'snapshot' || !selectedHash || !entity.path) return false;
+    if (entity.kind === 'del') return false;
+    if (
+      entity.level !== 'request' &&
+      !(entity.level === 'project' && entity.detail === 'environment')
+    ) {
+      return false;
+    }
+    return Boolean(currentPathFor(entity));
+  };
+
+  const selectCurrent = () => {
+    setMode('current');
+    setSelectedHash(null);
+    setSelectedEntityId(null);
+  };
+
+  const selectSnapshot = (snapshot: SnapshotInfo) => {
+    detailRequest.current = null;
+    setDetailFailedHash(null);
+    setMode('snapshot');
+    setSelectedHash(snapshot.hash);
+    setSelectedEntityId(null);
+  };
+
+  const selectFirstFindingEntity = () => {
+    const finding = currentFindings[0];
+    if (!finding) return;
+    const match = filteredChanges.find(
+      (entity) => entity.path && entity.path === finding.path,
+    );
+    if (match) {
+      setSelectedEntityId(match.id);
+      return;
+    }
+    fixFinding(finding);
+  };
 
   const fixFinding = (finding?: SensitiveFinding) => {
+    setModal(null);
     closeVersionPanel();
     if (finding?.requestId) {
       openRequest(finding.requestId);
@@ -217,7 +557,7 @@ export function VersionPanel() {
   };
 
   const saveSnapshot = async (force = false) => {
-    if (busy) return;
+    if (!workspaceId || busy) return;
     setBusy(true);
     try {
       const outcome = await api.versionCommit(
@@ -226,7 +566,12 @@ export function VersionPanel() {
         force,
       );
       if (outcome.blocked) {
-        setModal({ kind: 'sensitive', findings: outcome.findings });
+        setModal({
+          kind: 'sensitive',
+          findings: outcome.findings,
+          mode: 'save',
+          after: () => void saveSnapshot(true),
+        });
         return;
       }
       toast(
@@ -245,42 +590,170 @@ export function VersionPanel() {
     }
   };
 
-  const restoreSnapshot = async (snapshot: SnapshotInfo) => {
-    if (busy) return;
+  const askRestore = async (snapshot: SnapshotInfo) => {
+    if (!workspaceId || busy) return;
     setBusy(true);
     try {
-      const outcome = await api.versionRestore(workspaceId, snapshot.hash);
-      if (outcome.restored) {
-        toast('success', t('version.restored'));
-      } else {
-        toast('info', t('version.nothing'));
-      }
-      closeVersionSnapshot();
-      await reloadWorkspace();
-      void refreshVersion(true);
+      const preview = await api.versionRestorePreview(workspaceId, snapshot.hash);
+      setModal({ kind: 'restore', preview });
     } catch (error) {
-      toast('error', String(error));
+      toast('error', t('version.restorePreviewFailed', { error: String(error) }));
     } finally {
       setBusy(false);
-      setModal(null);
     }
   };
 
-  const askRestore = (snapshot: SnapshotInfo) => {
-    setModal({ kind: 'restore', snapshot });
+  const undoRestore = async (
+    hash: string,
+    force = false,
+    filePath?: string | null,
+  ) => {
+    if (!workspaceId) return;
+    setBusy(true);
+    try {
+      const outcome = filePath
+        ? await api.versionRestoreFile(workspaceId, hash, filePath, filePath, force)
+        : await api.versionRestore(workspaceId, hash, force);
+      if (outcome.blocked) {
+        if (!useApp.getState().versionOpen) {
+          toast('info', t('version.undoBlocked'));
+          return;
+        }
+        setModal({
+          kind: 'sensitive',
+          findings: outcome.findings,
+          mode: 'restore',
+          after: () => void undoRestore(hash, true, filePath),
+        });
+        return;
+      }
+      setModal(null);
+      setRestoreNote(null);
+      toast('success', t('version.undoDone'));
+      await reloadWorkspace();
+      void refreshVersion(true);
+    } catch (error) {
+      toast('error', t('version.restoreFailed', { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreFile = async (
+    entity: ChangeEntity,
+    targetPath: string,
+    force = false,
+  ) => {
+    if (!workspaceId || !selectedHash) return;
+    setBusy(true);
+    try {
+      const outcome = await api.versionRestoreFile(
+        workspaceId,
+        selectedHash,
+        entity.path!,
+        targetPath,
+        force,
+      );
+      if (outcome.blocked) {
+        setFileRestore(null);
+        setModal({
+          kind: 'sensitive',
+          findings: outcome.findings,
+          mode: 'restore',
+          after: () => void restoreFile(entity, targetPath, true),
+        });
+        return;
+      }
+      setFileRestore(null);
+      setModal(null);
+      if (outcome.restored) {
+        setRestoreNote({
+          name: entity.name,
+          backupHash: outcome.backupCommit?.hash ?? null,
+          path: targetPath,
+          file: true,
+        });
+        toast(
+          'success',
+          t('version.restoreFileDone', { name: entity.name }),
+          outcome.backupCommit
+            ? {
+                label: t('version.undo'),
+                onClick: () =>
+                  void undoRestore(outcome.backupCommit!.hash, false, targetPath),
+              }
+            : undefined,
+        );
+      } else {
+        toast('info', t('version.upToDate'));
+      }
+      await reloadWorkspace();
+      void refreshVersion(true);
+    } catch (error) {
+      toast('error', t('version.restoreFailed', { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doRestore = async (preview: RestorePreview, force: boolean) => {
+    if (!workspaceId || busy) return;
+    setBusy(true);
+    try {
+      const outcome = await api.versionRestore(
+        workspaceId,
+        preview.snapshot.hash,
+        force,
+      );
+      if (outcome.blocked) {
+        setModal({
+          kind: 'sensitive',
+          findings: outcome.findings,
+          mode: 'restore',
+          after: () => void doRestore(preview, true),
+        });
+        return;
+      }
+      setModal(null);
+      if (outcome.restored) {
+        setRestoreNote({
+          name: preview.snapshot.subject,
+          backupHash: outcome.backupCommit?.hash ?? null,
+        });
+        toast(
+          'success',
+          t('version.restoredToast', { name: preview.snapshot.subject }),
+          outcome.backupCommit
+            ? {
+                label: t('version.undo'),
+                onClick: () => void undoRestore(outcome.backupCommit!.hash),
+              }
+            : undefined,
+        );
+      } else {
+        toast('info', t('version.upToDate'));
+      }
+      await reloadWorkspace();
+      void refreshVersion(true);
+    } catch (error) {
+      toast('error', t('version.restoreFailed', { error: String(error) }));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const checkUpdates = async () => {
+    if (!workspaceId) return;
     if (!remote?.configured) {
       setModal({ kind: 'remote', url: '' });
       return;
     }
-    if (busy) return;
     setBusy(true);
     try {
       const preview = await api.versionUpdatePreview(workspaceId);
       if (preview.error) {
         toast('error', preview.error);
+        void refreshVersion(false);
         return;
       }
       if (!preview.available && !preview.entities.length) {
@@ -292,20 +765,24 @@ export function VersionPanel() {
       setModal({ kind: 'update', preview, choices });
     } catch (error) {
       toast('error', String(error));
+      void refreshVersion(false);
     } finally {
       setBusy(false);
     }
   };
 
   const applyUpdate = async () => {
-    if (!modal || modal.kind !== 'update' || busy) return;
+    if (!workspaceId || !modal || modal.kind !== 'update' || busy) return;
     const resolutions: UpdateResolution[] = Object.entries(modal.choices).map(
       ([id, choice]) => ({ id, choice }),
     );
     setBusy(true);
     try {
       const outcome = await api.versionApplyUpdate(workspaceId, resolutions);
-      toast('success', outcome.updated ? t('version.updateSuccess') : t('version.upToDate'));
+      toast(
+        'success',
+        outcome.updated ? t('version.updateSuccess') : t('version.upToDate'),
+      );
       setModal(null);
       await reloadWorkspace();
       void refreshVersion(true);
@@ -333,10 +810,20 @@ export function VersionPanel() {
         setModal({ kind: 'push', workspaces: outcome.workspaces });
         return;
       }
-      if (outcome.pushed) {
-        toast('success', t('version.pushSuccess'));
+      if (outcome.behind > 0) {
+        setBackupOpen(false);
         setModal(null);
+        toast('info', t('version.pushBlockedByRemote'));
+        window.setTimeout(() => void checkUpdates(), 0);
+        return;
+      }
+      setModal(null);
+      if (outcome.pushed) {
+        setBackupOpen(false);
+        toast('success', t('version.pushSuccess'));
         void refreshVersion(true);
+      } else {
+        toast('info', t('version.pushNothing'));
       }
     } catch (error) {
       toast('error', String(error));
@@ -359,26 +846,170 @@ export function VersionPanel() {
     }
   };
 
-  const tabs: { id: 'changes' | 'history' | 'sensitive'; label: string; count?: number }[] = [
-    { id: 'changes', label: t('version.tabChanges'), count: changeCount || undefined },
-    { id: 'history', label: t('version.tabHistory') },
-    { id: 'sensitive', label: t('version.tabSensitive'), count: findingCount || undefined },
-  ];
+  const stepEntity = (direction: 1 | -1) => {
+    if (activeEntities.length < 2) return;
+    const index = activeEntities.findIndex((entity) => entity.id === selectedEntity?.id);
+    const next = (index + direction + activeEntities.length) % activeEntities.length;
+    setSelectedEntityId(activeEntities[next].id);
+  };
+
+  if (!open || !data || !workspaceId) return null;
+
+  const restoreModal = modal?.kind === 'restore' ? modal : null;
+  const sensitiveModal = modal?.kind === 'sensitive' ? modal : null;
+  const pushModal = modal?.kind === 'push' ? modal : null;
+  const updateModal = modal?.kind === 'update' ? modal : null;
+  const remoteModal = modal?.kind === 'remote' ? modal : null;
+  const backupTime = remote?.lastBackup
+    ? dateTimeLabel(Date.parse(remote.lastBackup) / 1000, languageTag)
+    : t('version.neverBackedUp');
+  const backupLabel = !remote?.configured
+    ? t('version.noRemote')
+    : remote.behind
+      ? `${t('version.remoteNew')} ↓${remote.behind}`
+      : remote.ahead
+        ? t('version.unbackedSnapshots', { count: remote.ahead })
+        : remote.lastBackup
+          ? t('version.backedUp')
+          : t('version.neverBackedUp');
+
+  const renderEntityRow = (entity: ChangeEntity) => {
+    const context = entityContext(entity, t);
+    const selected = selectedEntity?.id === entity.id;
+    return (
+      <div key={entity.id}>
+        <button
+          type="button"
+          className={`version-entity${selected ? ' on' : ''}`}
+          onClick={() => setSelectedEntityId(entity.id)}
+        >
+          <span className={`version-kind ${entity.kind}`}>
+            {t(KIND_KEY[entity.kind] ?? 'version.kindMod')}
+          </span>
+          {entity.level === 'request' && entity.method ? (
+            <MethodBadge method={entity.method} size="xs" />
+          ) : entity.level === 'collection' ? (
+            <Folder size={13} className="version-entity-icon" />
+          ) : (
+            <Layers size={13} className="version-entity-icon" />
+          )}
+          <span className="version-entity-name">{entity.name}</span>
+          {hasFinding(entity) ? <span className="version-alert-dot" /> : null}
+          {context ? <span className="version-entity-context">{context}</span> : null}
+        </button>
+        {entity.cascade.map((child) => (
+          <div key={child.id} className="version-entity cascade">
+            <span className={`version-kind ${child.kind}`}>
+              {t(KIND_KEY[child.kind] ?? 'version.kindMod')}
+            </span>
+            {child.method ? (
+              <MethodBadge method={child.method} size="xs" />
+            ) : null}
+            <span className="version-entity-name">{child.name}</span>
+            <span className="version-entity-context">{t('version.cascadeTag')}</span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderEntityGroups = (entities: ChangeEntity[]) => (
+    <>
+      {GROUPS.map((group) => {
+        const items = entities.filter((entity) => entity.level === group.level);
+        if (!items.length) return null;
+        return (
+          <section className="version-entity-group" key={group.level}>
+            <div className="version-group-head">
+              <span>{t(group.key)}</span>
+              <span>{items.length}</span>
+            </div>
+            {items.map(renderEntityRow)}
+          </section>
+        );
+      })}
+    </>
+  );
+
+  const renderDiffRow = (row: DiffRow, index: number) => {
+    if (row.kind === 'chg') {
+      return (
+        <div className="version-diff-chg" key={index}>
+          <span className="version-diff-key">{diffLabel(row.key, t)}</span>
+          <span className={row.sensitive ? 'version-diff-old sensitive' : 'version-diff-old'}>
+            {row.old}
+          </span>
+          <span className="version-diff-arrow">→</span>
+          <span className={row.sensitive ? 'version-diff-new sensitive' : 'version-diff-new'}>
+            {row.new}
+          </span>
+        </div>
+      );
+    }
+    if (row.kind === 'add' || row.kind === 'del') {
+      const text =
+        row.text ??
+        (row.key
+          ? `${diffLabel(row.key, t)}: ${row.kind === 'add' ? row.new ?? '' : row.old ?? ''}`
+          : '');
+      return (
+        <div
+          className={`version-diff-line ${row.kind}${row.sensitive ? ' sensitive' : ''}`}
+          key={index}
+        >
+          <span className="version-diff-sign">{row.kind === 'add' ? '+' : '−'}</span>
+          <code>{text}</code>
+        </div>
+      );
+    }
+    return (
+      <div className="version-diff-line ctx" key={index}>
+        <span className="version-diff-sign" />
+        <code>{row.text ?? row.key ?? ''}</code>
+      </div>
+    );
+  };
 
   return (
     <div className="version-layer">
       <div className="version-scrim" onMouseDown={closeVersionPanel} />
-      <aside className="version-drawer" aria-label={t('version.title')}>
+      <section className="version-window" aria-label={t('version.title')}>
+        {backupOpen ? (
+          <div
+            className="version-popover-scrim"
+            onMouseDown={() => setBackupOpen(false)}
+          />
+        ) : null}
+
         <header className="version-head">
           <div className="version-head-icon">
-            <History size={17} />
+            <History size={16} />
           </div>
           <div className="version-head-text">
             <b>{t('version.title')}</b>
             <span>
-              {data.workspace.name} · {t('version.subtitle')}
+              {data.workspace.name} · {t('version.statusDisk')}
             </span>
           </div>
+          {mode === 'snapshot' ? (
+            <span className={`version-state-pill ${totalChangeCount ? 'warn' : 'ok'}`}>
+              {totalChangeCount ? <AlertTriangle size={11} /> : <Check size={11} />}
+              {totalChangeCount
+                ? t('version.statusChanges', { count: totalChangeCount })
+                : t('version.statusClean')}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className={`version-backup-pill${remote?.behind || remote?.ahead ? ' warn' : ''}`}
+            onClick={() => setBackupOpen((value) => !value)}
+          >
+            <Cloud size={13} />
+            {remote?.behind || remote?.ahead ? (
+              <span className="version-backup-dot" />
+            ) : null}
+            <span>{backupLabel}</span>
+          </button>
           <IconButton
             label={t('common.close')}
             icon={<X size={14} />}
@@ -386,306 +1017,764 @@ export function VersionPanel() {
           />
         </header>
 
-        <div className="version-status">
-          <span className={`version-state ${changeCount ? 'warn' : 'ok'}`}>
-            {changeCount ? <AlertTriangle size={11} /> : <Check size={11} />}
-            {changeCount
-              ? t('version.statusChanges', { count: changeCount })
-              : t('version.statusClean')}
-          </span>
-          <span className="version-status-sub">
-            {t('version.statusDisk')}
-            {remote?.behind ? ` · ${t('version.remoteNew')}` : ''}
-          </span>
-          <div className="version-actions">
+        {mode === 'current' ? (
+          <div className="version-commitbar">
+            <div className="version-commit-state">
+              <b>
+                {totalChangeCount
+                  ? t('version.changesToSave', { count: totalChangeCount })
+                  : t('version.statusClean')}
+              </b>
+              <span>{t('version.statusDisk')}</span>
+            </div>
+            {findings.length ? (
+              <span className="version-commit-alert">
+                <Shield size={11} />
+                {t('version.sensitiveCount', { count: findings.length })}
+              </span>
+            ) : null}
+            <input
+              className="version-commit-input"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder={t('version.savePlaceholder')}
+              spellCheck={false}
+              disabled={!totalChangeCount || busy}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && totalChangeCount) {
+                  event.preventDefault();
+                  void saveSnapshot(false);
+                }
+              }}
+            />
             <button
               type="button"
-              className="btn btn-primary version-action"
-              onClick={() => void checkUpdates()}
-              disabled={busy}
+              className="btn btn-primary"
+              onClick={() => void saveSnapshot(false)}
+              disabled={!totalChangeCount || busy}
             >
-              {busy ? <Spinner size={11} /> : <Download size={12} />}
-              {t('version.update')}
-              {remote?.behind ? <span className="version-badge">{remote.behind}</span> : null}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost version-action"
-              onClick={() => void pushBackup(false)}
-              disabled={busy}
-            >
-              <Upload size={12} />
-              {t('version.backup')}
-            </button>
-            <button
-              type="button"
-              className="icon-btn version-folder"
-              title={t('version.openFolder')}
-              onClick={() => void openFolder()}
-            >
-              <Folder size={14} />
+              {busy ? <Spinner size={11} /> : null}
+              {t('version.save')}
             </button>
           </div>
-        </div>
+        ) : null}
 
-        <nav className="version-tabs">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`version-tab ${tab === item.id ? 'on' : ''}`}
-              onClick={() => setVersionTab(item.id)}
-            >
-              {item.label}
-              {item.count ? (
-                <span className={`version-tab-count ${item.id === 'sensitive' ? 'hot' : ''}`}>
-                  {item.count}
+        <div className="version-cols">
+          <aside className="version-timeline">
+            <div className="version-search">
+              <Search size={12} />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t('version.searchPlaceholder')}
+                spellCheck={false}
+              />
+            </div>
+            {filter ? (
+              <button
+                type="button"
+                className="version-filter-chip"
+                onClick={() => setVersionFilter(null)}
+              >
+                <Filter size={11} />
+                {t('version.filterOnly', { name: filter.name })}
+                <span>×</span>
+              </button>
+            ) : null}
+            <div className="version-timeline-scroll">
+              <button
+                type="button"
+                className={`version-timeline-item version-now${mode === 'current' ? ' on' : ''}`}
+                onClick={selectCurrent}
+              >
+                <span className="version-now-title">
+                  <span className="version-now-dot" />
+                  {t('version.currentChanges')}
+                  <span className="version-count-badge">{changeCount}</span>
                 </span>
-              ) : null}
-            </button>
-          ))}
-        </nav>
+                <span className="version-timeline-meta">
+                  {t('version.statusDisk')} · {t('version.compareLast')}
+                </span>
+              </button>
 
-        <div className="version-body">
-          {tab === 'changes' ? (
-            changeCount ? (
-              <>
-                <div className="version-note">
-                  <Check size={13} />
-                  <span>{t('version.saveNote')}</span>
-                </div>
-                <EntityGroups entities={changes} />
-              </>
-            ) : (
-              <div className="version-empty">
-                <div className="version-empty-ring">
-                  <Check size={23} />
-                </div>
-                <b>{t('version.emptyTitle')}</b>
-                <p>{t('version.emptyBody')}</p>
-              </div>
-            )
-          ) : null}
-
-          {tab === 'history' ? (
-            detail ? (
-              <div className="version-detail">
-                <div className="version-detail-head">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={closeVersionSnapshot}
-                    title={t('version.tabHistory')}
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                  <span className="version-group-count">
-                    {snapshots.find((snapshot) => snapshot.hash === detail.hash)?.shortHash ??
-                      detail.hash.slice(0, 7)}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost version-action"
-                    onClick={() => {
-                      const snapshot = snapshots.find((item) => item.hash === detail.hash);
-                      if (snapshot) askRestore(snapshot);
-                    }}
-                  >
-                    <History size={12} />
-                    {t('version.restore')}
-                  </button>
-                </div>
-                <div className="version-snapshot-title">
-                  {snapshots.find((snapshot) => snapshot.hash === detail.hash)?.subject ?? ''}
-                </div>
-                <div className="version-snapshot-meta">
-                  {snapshots.find((snapshot) => snapshot.hash === detail.hash)?.author}
-                  {' · '}
-                  {snapshots.find((snapshot) => snapshot.hash === detail.hash)?.date}
-                </div>
-                <div className="version-section-label">
-                  {t('version.snapshotContains')}
-                  <span>{detail.entities.length}</span>
-                </div>
-                <EntityGroups entities={detail.entities} />
-                <div className="version-callout">
-                  <Lock size={13} />
-                  <span>{t('version.restoreLatestHint')}</span>
-                </div>
-              </div>
-            ) : loading && !snapshots.length ? (
-              <div className="version-loading">
-                <Spinner size={13} /> {t('version.loading')}
-              </div>
-            ) : snapshots.length ? (
-              snapshots.map((snapshot) => (
-                <button
-                  key={snapshot.hash}
-                  type="button"
-                  className="version-snapshot"
-                  onClick={() => void openVersionSnapshot(snapshot)}
-                >
-                  <span className="version-snapshot-main">
-                    <span className="version-snapshot-subject">{snapshot.subject}</span>
-                    <span className="version-snapshot-meta">
-                      {snapshot.shortHash} · {snapshot.author} · {snapshot.date}
-                    </span>
-                  </span>
-                  <ChevronRight size={13} className="version-chev" />
-                </button>
-              ))
-            ) : (
-              <div className="version-empty">
-                <div className="version-empty-ring">
-                  <History size={23} />
-                </div>
-                <b>{t('version.historyEmpty')}</b>
-              </div>
-            )
-          ) : null}
-
-          {tab === 'sensitive' ? (
-            findingCount ? (
-              <>
-                <div className="version-banner">
-                  <KeyRound size={17} />
-                  <div>
-                    <b>{t('version.sensitiveBanner', { count: findingCount })}</b>
-                    <span>{t('version.sensitiveBannerHint')}</span>
-                  </div>
-                </div>
-                {findings.map((finding) => (
-                  <div className="version-finding" key={finding.id}>
-                    <span className="version-finding-mark">!</span>
-                    <div className="version-finding-main">
-                      <b>
-                        {finding.name} · {finding.field}
-                      </b>
-                      <span>
-                        {finding.collection ? `${finding.collection} · ` : ''}
-                        {findingReason(finding, t)}
+              {timelineGroups.map((group) => (
+                <div key={group.key}>
+                  <div className="version-day">{group.label}</div>
+                  {group.items.map((snapshot) => (
+                    <button
+                      key={snapshot.hash}
+                      type="button"
+                      className={`version-timeline-item${
+                        mode === 'snapshot' && selectedHash === snapshot.hash ? ' on' : ''
+                      }`}
+                      onClick={() => selectSnapshot(snapshot)}
+                    >
+                      <span className="version-timeline-subject">{snapshot.subject}</span>
+                      <span className="version-timeline-meta">
+                        {timeLabel(snapshot.timestamp, languageTag)} · {snapshot.author} ·{' '}
+                        <span className="version-mono">{snapshot.shortHash}</span>
                       </span>
-                    </div>
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {!visibleSnapshots.length ? (
+                <div className="version-empty-small">{t('version.noMatchingSnapshots')}</div>
+              ) : null}
+              {loading && !snapshots.length ? (
+                <div className="version-loading">
+                  <Spinner size={13} /> {t('version.loading')}
+                </div>
+              ) : null}
+            </div>
+            <div className="version-timeline-foot">
+              <span>{t('version.snapshotsTotal', { count: snapshots.length })}</span>
+              <button type="button" onClick={() => void openFolder()}>
+                {t('version.openFolder')}
+              </button>
+            </div>
+          </aside>
+
+          <section className="version-mid">
+            <div className="version-mid-scroll">
+              {restoreNote ? (
+                <div className="version-restore-note">
+                  <Check size={13} />
+                  <span>
+                    {restoreNote.file
+                      ? t('version.restoreFileDone', { name: restoreNote.name })
+                      : t('version.restoredToast', { name: restoreNote.name })}
+                  </span>
+                  {restoreNote.backupHash ? (
                     <button
                       type="button"
-                      className="btn btn-ghost version-action"
-                      onClick={() => fixFinding(finding)}
+                      onClick={() =>
+                        void undoRestore(
+                          restoreNote.backupHash!,
+                          false,
+                          restoreNote.path,
+                        )
+                      }
                     >
-                      {finding.requestId
-                        ? t('version.openRequest')
-                        : t('version.goSettings')}
+                      {t('version.undo')}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {mode === 'current' ? (
+                <>
+                  <div className="version-mid-head">
+                    <div className="version-mid-title">{t('version.currentChanges')}</div>
+                    <div className="version-mid-meta">
+                      {t('version.compareLast')} · {t('version.statusDisk')}
+                    </div>
+                  </div>
+                  {currentFindings.length ? (
+                    <div className="version-sensitive-banner">
+                      <Shield size={14} />
+                      <div>
+                        <b>
+                          {t('version.sensitiveInlineTitle', {
+                            count: currentFindings.length,
+                          })}
+                        </b>
+                        <span>
+                          {currentFindings
+                            .slice(0, 2)
+                            .map((finding) =>
+                              [finding.name, finding.field].filter(Boolean).join(' · '),
+                            )
+                            .join('；')}
+                        </span>
+                      </div>
+                      <button type="button" onClick={selectFirstFindingEntity}>
+                        {t('version.check')}
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="version-mid-label">
+                    {t('version.pendingChanges')}
+                    <span>{changeCount}</span>
+                  </div>
+                  {filteredChanges.length ? (
+                    renderEntityGroups(filteredChanges)
+                  ) : (
+                    <div className="version-empty">
+                      <div className="version-empty-ring">
+                        <Check size={22} />
+                      </div>
+                      <b>
+                        {filterPath
+                          ? t('version.emptyFilteredTitle')
+                          : t('version.emptyTitle')}
+                      </b>
+                      <p>
+                        {filterPath
+                          ? t('version.emptyFilteredBody')
+                          : t('version.emptyBody')}
+                      </p>
+                    </div>
+                  )}
+                </>
+              ) : selectedSnapshot ? (
+                <>
+                  <div className="version-mid-head">
+                    <div className="version-mid-title">{selectedSnapshot.subject}</div>
+                    <div className="version-mid-meta">
+                      {dateTimeLabel(selectedSnapshot.timestamp, languageTag)} ·{' '}
+                      {selectedSnapshot.author} ·{' '}
+                      <span className="version-mono">{selectedSnapshot.shortHash}</span>
+                    </div>
+                  </div>
+                  <div className="version-mid-label">
+                    {filter
+                      ? snapshotFilterFallback
+                        ? t('version.renameFallback')
+                        : t('version.requestChanges')
+                      : t('version.snapshotChanges')}
+                    <span>{snapshotCount}</span>
+                  </div>
+                  {snapshotEntities.length ? (
+                    renderEntityGroups(snapshotEntities)
+                  ) : detail?.hash === selectedHash ? (
+                    <div className="version-empty">
+                      <div className="version-empty-ring">
+                        <Layers size={22} />
+                      </div>
+                      <b>{t('version.diffNoChanges')}</b>
+                    </div>
+                  ) : detailFailedHash === selectedHash ? (
+                    <div className="version-empty">
+                      <div className="version-empty-ring">
+                        <AlertTriangle size={22} />
+                      </div>
+                      <b>{t('version.detailLoadFailed')}</b>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          if (!selectedSnapshot) return;
+                          setDetailFailedHash(null);
+                          detailRequest.current = selectedSnapshot.hash;
+                          void openVersionSnapshot(selectedSnapshot).then((ok) => {
+                            if (!ok) setDetailFailedHash(selectedSnapshot.hash);
+                          });
+                        }}
+                      >
+                        {t('common.retry')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="version-loading">
+                      <Spinner size={13} /> {t('version.loading')}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="version-empty">
+                  <div className="version-empty-ring">
+                    <History size={22} />
+                  </div>
+                  <b>{t('version.historyEmpty')}</b>
+                </div>
+              )}
+            </div>
+
+            {mode === 'snapshot' && selectedSnapshot ? (
+              <div className="version-mid-foot">
+                <button
+                  type="button"
+                  className="btn btn-primary version-wide"
+                  onClick={() => void askRestore(selectedSnapshot)}
+                  disabled={busy}
+                >
+                  <History size={12} />
+                  {t('version.restore')}
+                </button>
+                <div className="version-foot-note">{t('version.restoreAutoSave')}</div>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="version-diffpane">
+            {selectedEntity ? (
+              <>
+                <div className="version-diff-head">
+                  <span className={`version-kind ${selectedEntity.kind}`}>
+                    {t(KIND_KEY[selectedEntity.kind] ?? 'version.kindMod')}
+                  </span>
+                  {selectedEntity.level === 'request' && selectedEntity.method ? (
+                    <MethodBadge method={selectedEntity.method} size="xs" />
+                  ) : selectedEntity.level === 'collection' ? (
+                    <Folder size={13} className="version-entity-icon" />
+                  ) : (
+                    <Layers size={13} className="version-entity-icon" />
+                  )}
+                  <b>{selectedEntity.name}</b>
+                  <span className="version-diff-path">
+                    {selectedEntity.level === 'request'
+                      ? [selectedEntity.collection, selectedEntity.name]
+                          .filter(Boolean)
+                          .join(' / ')
+                      : selectedEntity.level === 'collection'
+                        ? `${t('version.groupCollection')} / ${selectedEntity.name}`
+                        : `${t('version.projectSettings')} / ${selectedEntity.name}`}
+                  </span>
+                  <span className="version-diff-compare">
+                    {mode === 'current'
+                      ? t('version.compareLast')
+                      : t('version.comparePrevious')}
+                  </span>
+                  {diff ? (
+                    <span className="version-diff-summary">
+                      {diffSummary(diff.summary, t)}
+                    </span>
+                  ) : null}
+                  {canRestoreFile(selectedEntity) ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost version-file-restore"
+                      onClick={() => {
+                        const targetPath = currentPathFor(selectedEntity);
+                        if (targetPath) {
+                          setFileRestore({ entity: selectedEntity, targetPath });
+                        }
+                      }}
+                    >
+                      <History size={12} />
+                      {t('version.restoreFile')}
+                    </button>
+                  ) : null}
+                  <div className="version-diff-nav">
+                    <button
+                      type="button"
+                      onClick={() => stepEntity(-1)}
+                      title={t('version.comparePrevious')}
+                    >
+                      <ChevronLeft size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepEntity(1)}
+                      title={t('version.comparePrevious')}
+                    >
+                      <ChevronRight size={12} />
                     </button>
                   </div>
-                ))}
-                <div className="version-callout">
-                  <Lock size={13} />
-                  <span>{t('version.sensitiveCallout')}</span>
+                </div>
+                <div className="version-diff-body">
+                  {diffLoading ? (
+                    <div className="version-loading">
+                      <Spinner size={13} /> {t('version.loading')}
+                    </div>
+                  ) : diff ? (
+                    <>
+                      {diff.sections.map((section) => (
+                        <div className="version-diff-section" key={section.title}>
+                          <div className="version-diff-section-head">
+                            <span>
+                              {SECTION_KEY[section.title]
+                                ? t(SECTION_KEY[section.title])
+                                : section.title}
+                            </span>
+                            <span>
+                              {section.rows.filter((row) => row.kind !== 'ctx').length}
+                            </span>
+                          </div>
+                          {section.rows.map(renderDiffRow)}
+                        </div>
+                      ))}
+                      {mode === 'current' && entityFindings.length ? (
+                        <div className="version-diff-alert">
+                          <AlertTriangle size={14} />
+                          <div>
+                            <b>
+                              {t('version.sensitiveDiffTitle', {
+                                field: entityFindings[0].field,
+                              })}
+                            </b>
+                            <span>{t('version.sensitiveDiffBody')}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() => fixFinding(entityFindings[0])}
+                          >
+                            {entityFindings[0].requestId
+                              ? t('version.openRequest')
+                              : t('version.goSettings')}
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="version-diff-empty">
+                      <div className="version-empty-ring">
+                        <Layers size={22} />
+                      </div>
+                      <b>{t('version.selectChange')}</b>
+                      <p>{t('version.selectChangeHint')}</p>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
-              <>
-                <div className="version-empty">
-                  <div className="version-empty-ring">
-                    <Check size={23} />
-                  </div>
-                  <b>{t('version.sensitiveEmptyTitle')}</b>
-                  <p>{t('version.sensitiveEmptyBody')}</p>
+              <div className="version-diff-empty">
+                <div className="version-empty-ring">
+                  <Layers size={22} />
                 </div>
-                <div className="version-callout">
-                  <Lock size={13} />
-                  <span>{t('version.sensitiveCallout')}</span>
-                </div>
-              </>
-            )
-          ) : null}
+                <b>{t('version.selectChange')}</b>
+                <p>{t('version.selectChangeHint')}</p>
+              </div>
+            )}
+          </section>
         </div>
 
-        {tab === 'changes' && changeCount ? (
-          <footer className="version-foot">
-            <div className="version-composer">
-              <input
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                placeholder={t('version.savePlaceholder')}
-                spellCheck={false}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void saveSnapshot(false);
-                  }
+        {backupOpen ? (
+          <div
+            className={`version-popover${mode === 'current' ? ' below-commit' : ''}`}
+          >
+            <div className="version-popover-head">
+              <b>{t('version.backupTitle')}</b>
+              <span>{t('version.backupWholeRepo')}</span>
+            </div>
+            <div className="version-popover-row">
+              <span>{t('version.backupLocation')}</span>
+              <code>{remote?.remoteUrl ?? remote?.remote ?? t('version.noRemote')}</code>
+            </div>
+            <div className="version-popover-row">
+              <span>{t('version.lastBackup')}</span>
+              <b>{backupTime}</b>
+            </div>
+            <div className="version-popover-row">
+              <span>{t('version.notBackedUp')}</span>
+              <b className={remote?.ahead ? 'warn' : ''}>
+                {t('version.snapshotsCount', { count: remote?.ahead ?? 0 })}
+              </b>
+            </div>
+            {!remote?.configured ? (
+              <>
+                <div className="version-popover-warn">{t('version.setRemoteDesc')}</div>
+                <div className="version-popover-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setBackupOpen(false);
+                      setModal({ kind: 'remote', url: '' });
+                    }}
+                  >
+                    {t('version.setRemoteTitle')}
+                  </button>
+                </div>
+              </>
+            ) : remote.behind ? (
+              <>
+                <div className="version-popover-row">
+                  <span>{t('version.remoteAhead')}</span>
+                  <b className="warn">
+                    {t('version.snapshotsCount', { count: remote.behind })}
+                  </b>
+                </div>
+                <div className="version-popover-warn">{t('version.behindWarning')}</div>
+                <div className="version-popover-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setBackupOpen(false);
+                      void checkUpdates();
+                    }}
+                  >
+                    {t('version.getUpdatesFirst')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setBackupOpen(false)}
+                  >
+                    {t('version.later')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="version-popover-actions">
+                {remote?.ahead ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void pushBackup()}
+                    disabled={busy}
+                  >
+                    <Upload size={12} />
+                    {t('version.backupNow')}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={remote?.ahead ? 'btn btn-ghost' : 'btn btn-primary'}
+                  onClick={() => {
+                    setBackupOpen(false);
+                    void checkUpdates();
+                  }}
+                >
+                  <Download size={12} />
+                  {t('version.update')}
+                </button>
+              </div>
+            )}
+            <div className="version-popover-foot">
+              <span>
+                {t('version.syncWorkspaces', {
+                  count: workspaceCount,
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackupOpen(false);
+                  setModal({ kind: 'remote', url: remote?.remote ?? '' });
                 }}
-              />
+              >
+                {t('version.changeRemote')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <Modal
+        open={Boolean(restoreModal)}
+        onClose={() => setModal(null)}
+        title={
+          restoreModal
+            ? t('version.restorePreviewTitle', {
+                name: restoreModal.preview.snapshot.subject,
+              })
+            : ''
+        }
+        subtitle={t('version.restoreConfirmDesc')}
+        width={560}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setModal(null)}>
+              {t('common.cancel')}
+            </button>
+            {restoreModal?.preview.findings.length ? (
+              <button
+                type="button"
+                className="btn btn-ghost version-danger"
+                disabled={busy}
+                onClick={() => void doRestore(restoreModal.preview, true)}
+              >
+                {t('version.restoreAnyway')}
+              </button>
+            ) : (
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => void saveSnapshot(false)}
                 disabled={busy}
+                onClick={() =>
+                  restoreModal ? void doRestore(restoreModal.preview, false) : undefined
+                }
               >
-                {busy ? <Spinner size={11} /> : null}
-                {t('version.save')}
+                {t('version.restore')}
               </button>
+            )}
+          </>
+        }
+      >
+        {restoreModal ? (
+          <>
+            <div className="version-restore-card">
+              <div className="version-restore-card-head">
+                <History size={12} />
+                {t('version.restorePreviewFrom', {
+                  time: dateTimeLabel(
+                    restoreModal.preview.snapshot.timestamp,
+                    languageTag,
+                  ),
+                })}
+              </div>
+              {restoreModal.preview.entities.slice(0, 6).map((entity) => (
+                <div className="version-restore-row" key={entity.id}>
+                  <span className={`version-kind ${entity.kind}`}>
+                    {t(KIND_KEY[entity.kind] ?? 'version.kindMod')}
+                  </span>
+                  <span className="version-restore-name">{entity.name}</span>
+                  <span className="version-restore-hint">
+                    {entityContext(entity, t)}
+                  </span>
+                </div>
+              ))}
+              {restoreModal.preview.entities.length > 6 ? (
+                <div className="version-restore-more">
+                  +{restoreModal.preview.entities.length - 6}
+                </div>
+              ) : null}
             </div>
-            <div className="version-foot-note">
-              {t('version.saveFoot', { count: changeCount })}
-            </div>
-          </footer>
+            {restoreModal.preview.findings.length ? (
+              <div className="version-restore-warn">
+                <div className="version-restore-warn-head">
+                  <AlertTriangle size={14} />
+                  {t('version.restoreSensitiveTitle', {
+                    count: restoreModal.preview.findings.length,
+                  })}
+                </div>
+                <p>
+                  {restoreModal.preview.findings
+                    .slice(0, 2)
+                    .map((finding) =>
+                      [finding.name, finding.field].filter(Boolean).join(' · '),
+                    )
+                    .join('；')}
+                </p>
+                <p>{t('version.restoreSensitiveBody')}</p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => fixFinding(restoreModal.preview.findings[0])}
+                >
+                  {t('version.fixSensitive', {
+                    count: restoreModal.preview.findings.length,
+                  })}
+                </button>
+              </div>
+            ) : null}
+            <div className="version-modal-note">{t('version.restoreSafeNote')}</div>
+          </>
         ) : null}
-      </aside>
+      </Modal>
 
       <Modal
-        open={modal?.kind === 'sensitive'}
+        open={Boolean(fileRestore)}
+        onClose={() => setFileRestore(null)}
+        title={
+          fileRestore
+            ? t('version.restoreFileTitle', { name: fileRestore.entity.name })
+            : ''
+        }
+        subtitle={t('version.restoreFileDesc')}
+        width={480}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setFileRestore(null)}
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => {
+                if (fileRestore) {
+                  void restoreFile(fileRestore.entity, fileRestore.targetPath);
+                }
+              }}
+            >
+              {t('version.restoreFile')}
+            </button>
+          </>
+        }
+      >
+        {fileRestore ? (
+          <>
+            <div className="version-restore-card">
+              <div className="version-restore-card-head">
+                <History size={12} />
+                {t('version.restoreFileHint')}
+              </div>
+              <div className="version-restore-row">
+                <span className="version-restore-name version-mono">
+                  {fileRestore.targetPath}
+                </span>
+              </div>
+            </div>
+            {!(
+              fileRestore.entity.path === fileRestore.targetPath ||
+              fileRestore.entity.path?.endsWith('/' + fileRestore.targetPath)
+            ) ? (
+              <p className="version-modal-note">{t('version.restoreFilePathHint')}</p>
+            ) : null}
+            <p className="version-modal-note">{t('version.restoreAutoSave')}</p>
+          </>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(sensitiveModal)}
         onClose={() => setModal(null)}
-        title={t('version.saveBlockedTitle', {
-          count: modal?.kind === 'sensitive' ? modal.findings.length : 0,
-        })}
-        subtitle={t('version.saveBlockedDesc')}
+        title={
+          sensitiveModal
+            ? sensitiveModal.mode === 'restore'
+              ? t('version.restoreSensitiveTitle', {
+                  count: sensitiveModal.findings.length,
+                })
+              : t('version.saveBlockedTitle', { count: sensitiveModal.findings.length })
+            : ''
+        }
+        subtitle={
+          sensitiveModal?.mode === 'restore'
+            ? t('version.restoreSensitiveBody')
+            : t('version.saveBlockedDesc')
+        }
         width={460}
         footer={
           <>
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() =>
-                fixFinding(modal?.kind === 'sensitive' ? modal.findings[0] : undefined)
-              }
+              onClick={() => fixFinding(sensitiveModal?.findings[0])}
             >
-              {t('version.goSettings')}
+              {sensitiveModal?.findings[0]?.requestId
+                ? t('version.openRequest')
+                : t('version.goSettings')}
             </button>
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => {
+                const after = sensitiveModal?.after;
                 setModal(null);
-                void saveSnapshot(true);
+                after?.();
               }}
             >
-              {t('version.saveAnyway')}
+              {sensitiveModal?.mode === 'restore'
+                ? t('version.restoreAnyway')
+                : t('version.saveAnyway')}
             </button>
           </>
         }
       >
-        {modal?.kind === 'sensitive'
-          ? modal.findings.map((finding) => (
-              <div className="version-finding" key={finding.id}>
-                <span className="version-finding-mark">!</span>
-                <div className="version-finding-main">
-                  <b>
-                    {finding.name} · {finding.field}
-                  </b>
-                  <span>{findingReason(finding, t)}</span>
-                </div>
-              </div>
-            ))
-          : null}
+        {sensitiveModal?.findings.map((finding) => (
+          <button
+            type="button"
+            className="version-finding"
+            key={finding.id}
+            onClick={() => fixFinding(finding)}
+          >
+            <span className="version-finding-mark">!</span>
+            <div className="version-finding-main">
+              <b>
+                {finding.name} · {finding.field}
+              </b>
+              <span>{findingReason(finding, t)}</span>
+            </div>
+          </button>
+        ))}
       </Modal>
 
       <Modal
-        open={modal?.kind === 'push'}
+        open={Boolean(pushModal)}
         onClose={() => setModal(null)}
         title={t('version.pushTitle')}
         subtitle={t('version.pushDesc', {
-          count: modal?.kind === 'push' ? modal.workspaces.length : 0,
-          list: modal?.kind === 'push' ? modal.workspaces.join(', ') : '',
+          count: pushModal?.workspaces.length ?? 0,
+          list: pushModal?.workspaces.join(', ') ?? '',
         })}
         width={460}
         footer={
@@ -707,12 +1796,12 @@ export function VersionPanel() {
       </Modal>
 
       <Modal
-        open={modal?.kind === 'update'}
+        open={Boolean(updateModal)}
         onClose={() => setModal(null)}
         title={t('version.updateTitle')}
         subtitle={
-          modal?.kind === 'update'
-            ? t('version.updateDesc', { count: modal.preview.available })
+          updateModal
+            ? t('version.updateDesc', { count: updateModal.preview.available })
             : ''
         }
         width={520}
@@ -733,26 +1822,32 @@ export function VersionPanel() {
           </>
         }
       >
-        {modal?.kind === 'update' ? (
+        {updateModal ? (
           <>
             <div className="version-callout">
               <Download size={13} />
               <span>
                 {t('version.updateRepoWide', {
-                  count: modal.preview.workspaces.length,
+                  count: updateModal.preview.workspaces.length,
                 })}
               </span>
             </div>
-            <EntityGroups entities={modal.preview.entities} />
-            {modal.preview.conflicts.map((conflict) => (
+            {updateModal.preview.entities.map((entity) => (
+              <div className="version-update-entity" key={entity.id}>
+                <span className={`version-kind ${entity.kind}`}>
+                  {t(KIND_KEY[entity.kind] ?? 'version.kindMod')}
+                </span>
+                {entity.method ? <MethodBadge method={entity.method} size="xs" /> : null}
+                <span>{entity.name}</span>
+              </div>
+            ))}
+            {updateModal.preview.conflicts.map((conflict) => (
               <div className="version-conflict" key={conflict.id}>
                 <div className="version-conflict-head">
                   <AlertTriangle size={13} />
                   <b>{conflict.name}</b>
                   <span>
-                    {[conflict.workspace, conflict.collection]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    {[conflict.workspace, conflict.collection].filter(Boolean).join(' · ')}
                   </span>
                 </div>
                 <div className="version-conflict-choices">
@@ -766,13 +1861,13 @@ export function VersionPanel() {
                     <button
                       key={choice}
                       type="button"
-                      className={`version-choice ${
-                        modal.choices[conflict.id] === choice ? 'on' : ''
+                      className={`version-choice${
+                        updateModal.choices[conflict.id] === choice ? ' on' : ''
                       }`}
                       onClick={() =>
                         setModal({
-                          ...modal,
-                          choices: { ...modal.choices, [conflict.id]: choice },
+                          ...updateModal,
+                          choices: { ...updateModal.choices, [conflict.id]: choice },
                         })
                       }
                     >
@@ -791,7 +1886,7 @@ export function VersionPanel() {
       </Modal>
 
       <Modal
-        open={modal?.kind === 'remote'}
+        open={Boolean(remoteModal)}
         onClose={() => setModal(null)}
         title={t('version.setRemoteTitle')}
         subtitle={t('version.setRemoteDesc')}
@@ -804,9 +1899,9 @@ export function VersionPanel() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={busy || !(modal?.kind === 'remote' && modal.url.trim())}
+              disabled={busy || !remoteModal?.url.trim()}
               onClick={() => {
-                if (modal?.kind === 'remote') void saveRemote(modal.url);
+                if (remoteModal) void saveRemote(remoteModal.url);
               }}
             >
               {t('version.saveRemote')}
@@ -815,43 +1910,12 @@ export function VersionPanel() {
         }
       >
         <input
-          className="version-input"
-          value={modal?.kind === 'remote' ? modal.url : ''}
+          className="version-remote-input"
+          value={remoteModal?.url ?? ''}
           placeholder={t('version.remoteUrlPlaceholder')}
           spellCheck={false}
-          onChange={(event) =>
-            setModal({ kind: 'remote', url: event.target.value })
-          }
+          onChange={(event) => setModal({ kind: 'remote', url: event.target.value })}
         />
-      </Modal>
-
-      <Modal
-        open={modal?.kind === 'restore'}
-        onClose={() => setModal(null)}
-        title={t('version.restoreConfirmTitle')}
-        subtitle={t('version.restoreConfirmDesc')}
-        width={440}
-        footer={
-          <>
-            <button type="button" className="btn btn-ghost" onClick={() => setModal(null)}>
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() => {
-                if (modal?.kind === 'restore') void restoreSnapshot(modal.snapshot);
-              }}
-            >
-              {t('version.restore')}
-            </button>
-          </>
-        }
-      >
-        <div className="version-snapshot-title">
-          {modal?.kind === 'restore' ? modal.snapshot.subject : ''}
-        </div>
       </Modal>
     </div>
   );

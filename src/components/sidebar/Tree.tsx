@@ -20,6 +20,7 @@ import {
   FolderPlus,
   Inbox,
   Layers,
+  History,
   MoreHorizontal,
   Pencil,
   Search,
@@ -542,6 +543,7 @@ const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
 
 export function Tree({ active = true }: { active?: boolean }) {
   const t = useT();
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
   const tree = useApp((state) => state.data?.tree);
   const workspaceId = useApp((state) => state.data?.workspace.id ?? '');
   const searchQuery = useApp((state) => state.searchQuery);
@@ -761,6 +763,14 @@ const startMove = useCallback((node: TreeNode) => {
             onSelect: () => startMove(node),
           },
           {
+            id: 'history',
+            label: t('tree.viewHistory'),
+            icon: <History size={14} />,
+            separator: true,
+            onSelect: () =>
+              openVersionPanel('history', { path: node.relPath, name: node.name }),
+          },
+          {
             id: 'delete',
             label: t('tree.delete'),
             icon: <Trash2 size={14} />,
@@ -810,7 +820,7 @@ const startMove = useCallback((node: TreeNode) => {
         },
       ];
     },
-    [beginCreate, removeNode, startMove, startRename, t],
+    [beginCreate, openVersionPanel, removeNode, startMove, startRename, t],
   );
 
   const openRowMenu = useCallback(

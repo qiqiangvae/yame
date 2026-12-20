@@ -49,6 +49,7 @@ import type {
   TreeNode,
   UpdateStatus,
   WorkspaceData,
+  VersionFilter,
   VersionTab,
   WorkspaceMeta,
   WorkspaceSettingsSection,
@@ -120,7 +121,9 @@ let gitRefresh: Promise<void> | null = null;
 let gitRefreshQueued = false;
 let versionRefresh: Promise<void> | null = null;
 let versionRefreshId: string | null = null;
+let versionRefreshFilter: string | null = null;
 let versionRefreshFull = false;
+let versionDetailToken = 0;
 let updateTimer: ReturnType<typeof setInterval> | null = null;
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -160,6 +163,7 @@ export interface AppStoreState {
   gitLog: GitCommit[];
   versionOpen: boolean;
   versionTab: VersionTab;
+  versionFilter: VersionFilter | null;
   versionChanges: ChangeEntity[];
   versionFindings: SensitiveFinding[];
   versionSnapshots: SnapshotInfo[];
@@ -235,18 +239,22 @@ export interface AppStoreActions {
 
   refreshGit: () => Promise<void>;
   commitGit: (message: string) => Promise<void>;
-  openVersionPanel: (tab?: VersionTab) => void;
+  openVersionPanel: (tab?: VersionTab, filter?: VersionFilter | null) => void;
   closeVersionPanel: () => void;
-  setVersionTab: (tab: VersionTab) => void;
+  setVersionFilter: (filter: VersionFilter | null) => void;
   refreshVersion: (full?: boolean) => Promise<void>;
-  openVersionSnapshot: (snapshot: SnapshotInfo) => Promise<void>;
+  openVersionSnapshot: (snapshot: SnapshotInfo) => Promise<boolean>;
   closeVersionSnapshot: () => void;
 
   checkUpdate: (manual?: boolean) => Promise<void>;
   downloadUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
 
-  toast: (kind: ToastItem['kind'], message: string) => void;
+  toast: (
+    kind: ToastItem['kind'],
+    message: string,
+    action?: ToastItem['action'],
+  ) => void;
   dismissToast: (id: string) => void;
   askConfirm: (options: ConfirmOptions) => Promise<boolean>;
   resolveConfirm: (value: boolean) => void;
@@ -341,6 +349,7 @@ export const useApp = create<AppStore>((set, get) => ({
   gitLog: [],
   versionOpen: false,
   versionTab: 'changes',
+  versionFilter: null,
   versionChanges: [],
   versionFindings: [],
   versionSnapshots: [],
@@ -492,6 +501,13 @@ export const useApp = create<AppStore>((set, get) => ({
         workspaces: state.workspaces.map((w) => (w.id === data.workspace.id ? data.workspace : w)),
         config: { ...state.config, activeWorkspaceId: id },
         searchQuery: '',
+        versionOpen: false,
+        versionFilter: null,
+        versionChanges: [],
+        versionFindings: [],
+        versionSnapshots: [],
+        versionRemote: null,
+        versionDetail: null,
       }));
       indexBodySizes(data.tree);
       if (!saved && tabs.length) get().persistTabs();
@@ -1392,24 +1408,28 @@ export const useApp = create<AppStore>((set, get) => ({
     } while (gitRefreshQueued);
   },
 
-  openVersionPanel(tab = 'changes') {
-    set({ versionOpen: true, versionTab: tab, versionDetail: null });
+  openVersionPanel(tab = 'changes', filter = null) {
+    set({ versionOpen: true, versionTab: tab, versionFilter: filter, versionDetail: null });
   },
 
   closeVersionPanel() {
-    set({ versionOpen: false, versionDetail: null });
+    set({ versionOpen: false, versionFilter: null, versionDetail: null });
   },
 
-  setVersionTab(tab) {
-    set({ versionTab: tab, versionDetail: null });
+  setVersionFilter(filter) {
+    set({ versionFilter: filter, versionDetail: null });
+    void get().refreshVersion(true);
   },
 
   async refreshVersion(full = false) {
     const workspaceId = get().data?.workspace.id;
     if (!workspaceId) return;
+    const filterPath = get().versionFilter?.path ?? null;
     versionRefreshFull = versionRefreshFull || full;
     if (versionRefresh) {
-      if (versionRefreshId === workspaceId) return versionRefresh;
+      if (versionRefreshId === workspaceId && versionRefreshFilter === filterPath) {
+        return versionRefresh;
+      }
       await versionRefresh;
       // The awaited run cleared the shared flag; keep this request's intent.
       versionRefreshFull = versionRefreshFull || full;
@@ -1425,7 +1445,7 @@ export const useApp = create<AppStore>((set, get) => ({
         if (versionRefreshFull) {
           const [findings, snapshots] = await Promise.all([
             api.versionSensitive(workspaceId),
-            api.versionSnapshots(workspaceId, 50),
+            api.versionSnapshots(workspaceId, 50, filterPath),
           ]);
           set({ versionFindings: findings, versionSnapshots: snapshots });
         }
@@ -1437,12 +1457,14 @@ export const useApp = create<AppStore>((set, get) => ({
     })();
     versionRefresh = run;
     versionRefreshId = workspaceId;
+    versionRefreshFilter = filterPath;
     try {
       await run;
     } finally {
       if (versionRefresh === run) {
         versionRefresh = null;
         versionRefreshId = null;
+        versionRefreshFilter = null;
         versionRefreshFull = false;
       }
     }
@@ -1450,12 +1472,17 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async openVersionSnapshot(snapshot) {
     const workspaceId = get().data?.workspace.id;
-    if (!workspaceId) return;
+    if (!workspaceId) return false;
+    const token = ++versionDetailToken;
     try {
       const entities = await api.versionSnapshotDetail(workspaceId, snapshot.hash);
+      if (token !== versionDetailToken) return true;
       set({ versionDetail: { hash: snapshot.hash, entities } });
+      return true;
     } catch (error) {
+      if (token !== versionDetailToken) return true;
       get().toast('error', t('version.detailFailed', { error: String(error) }));
+      return false;
     }
   },
 
@@ -1555,12 +1582,15 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  toast(kind, message) {
+  toast(kind, message, action) {
     const id = crypto.randomUUID();
     set((state) => ({
-      toasts: [...state.toasts, { id, kind, message }].slice(-3),
+      toasts: [...state.toasts, { id, kind, message, action }].slice(-3),
     }));
-    setTimeout(() => get().dismissToast(id), kind === 'error' ? 5000 : 3200);
+    setTimeout(
+      () => get().dismissToast(id),
+      action ? 8000 : kind === 'error' ? 5000 : 3200,
+    );
   },
 
   dismissToast(id) {

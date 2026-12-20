@@ -342,6 +342,247 @@ function defaultGitStatus(): GitStatus {
   };
 }
 
+function mockVersionChanges() {
+  return [
+    {
+      id: 'request:collections/acme-pay/payments/list-payments.req.yaml',
+      level: 'request',
+      kind: 'mod',
+      name: 'List payments',
+      collection: 'Acme Pay API',
+      method: 'GET',
+      detail: 'Payments',
+      cascade: [],
+      stableId: 'req_list_payments',
+      path: 'workspaces/demo/collections/acme-pay/payments/list-payments.req.yaml',
+      oldPath: null,
+    },
+    {
+      id: 'request:collections/acme-pay/customers/create-customer.req.yaml',
+      level: 'request',
+      kind: 'add',
+      name: 'Create customer',
+      collection: 'Acme Pay API',
+      method: 'POST',
+      detail: 'Customers',
+      cascade: [],
+      stableId: 'req_create_customer',
+      path: 'workspaces/demo/collections/acme-pay/customers/create-customer.req.yaml',
+      oldPath: null,
+    },
+    {
+      id: 'collection:collections/acme-pay',
+      level: 'collection',
+      kind: 'mod',
+      name: 'Acme Pay API',
+      collection: null,
+      method: null,
+      detail: null,
+      cascade: [],
+      stableId: 'col_acme_pay',
+      path: 'workspaces/demo/collections/acme-pay/collection.yaml',
+      oldPath: null,
+    },
+    {
+      id: 'project:environments/staging.yaml',
+      level: 'project',
+      kind: 'mod',
+      name: 'Staging',
+      collection: null,
+      method: null,
+      detail: 'environment',
+      cascade: [],
+      stableId: 'env_staging',
+      path: 'workspaces/demo/environments/staging.yaml',
+      oldPath: null,
+    },
+  ];
+}
+
+function mockVersionFindings() {
+  return [
+    {
+      id: 'header-token:list-payments:Authorization',
+      level: 'request',
+      name: 'List payments',
+      collection: 'Acme Pay API',
+      requestId: 'req_list_payments',
+      field: 'Authorization',
+      code: 'header-token',
+      path: 'workspaces/demo/collections/acme-pay/payments/list-payments.req.yaml',
+    },
+    {
+      id: 'unmarked-secret:staging:API_KEY',
+      level: 'project',
+      name: 'Staging',
+      collection: null,
+      requestId: null,
+      field: 'API_KEY',
+      code: 'unmarked-secret',
+      path: 'workspaces/demo/environments/staging.yaml',
+    },
+  ];
+}
+
+function mockSnapshots(path?: string) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const all = [
+    {
+      hash: 'a1b2c3d4e5f6',
+      shortHash: 'a1b2c3d',
+      subject: '新增退款接口与示例数据',
+      author: 'Yame',
+      date: '3 hours ago',
+      timestamp: nowSeconds - 3 * 60 * 60,
+    },
+    {
+      hash: 'b2c3d4e5f6a7',
+      shortHash: 'b2c3d4e',
+      subject: '更新 Staging 环境地址',
+      author: 'Yame',
+      date: '6 hours ago',
+      timestamp: nowSeconds - 6 * 60 * 60,
+    },
+    {
+      hash: 'c3d4e5f6a7b8',
+      shortHash: 'c3d4e5f',
+      subject: '重命名支付列表接口',
+      author: 'Yame',
+      date: 'yesterday',
+      timestamp: nowSeconds - 26 * 60 * 60,
+    },
+    {
+      hash: 'd4e5f6a7b8c9',
+      shortHash: 'd4e5f6a',
+      subject: '补充 webhook 签名说明',
+      author: 'Yame',
+      date: '2 days ago',
+      timestamp: nowSeconds - 50 * 60 * 60,
+    },
+  ];
+  if (path?.includes('list-payments')) return all.filter((_, index) => index !== 1);
+  return all;
+}
+
+function mockEntityDiff(entityId: string) {
+  if (entityId.includes('staging')) {
+    return {
+      summary: '2 处变化',
+      sections: [
+        {
+          title: '环境变量',
+          rows: [
+            {
+              kind: 'chg',
+              key: 'baseUrl',
+              old: 'https://api.acme.com/v1',
+              new: 'https://api.acme.com/v2',
+              text: null,
+              sensitive: false,
+            },
+            {
+              kind: 'chg',
+              key: 'API_KEY',
+              old: '••••',
+              new: '••••',
+              text: null,
+              sensitive: true,
+            },
+          ],
+        },
+      ],
+    };
+  }
+  if (entityId.startsWith('collection:')) {
+    return {
+      summary: '1 处变化',
+      sections: [
+        {
+          title: '集合信息',
+          rows: [
+            {
+              kind: 'chg',
+              key: '说明',
+              old: '支付相关接口',
+              new: '支付、退款与订阅接口',
+              text: null,
+              sensitive: false,
+            },
+          ],
+        },
+      ],
+    };
+  }
+  return {
+    summary: '5 处变化',
+    sections: [
+      {
+        title: '请求地址',
+        rows: [
+          {
+            kind: 'del',
+            key: null,
+            old: null,
+            new: null,
+            text: '{{baseUrl}}/v1/payments?limit=20',
+            sensitive: false,
+          },
+          {
+            kind: 'add',
+            key: null,
+            old: null,
+            new: null,
+            text: '{{baseUrl}}/v1/payments?limit=50&status=paid',
+            sensitive: false,
+          },
+        ],
+      },
+      {
+        title: '查询参数',
+        rows: [
+          {
+            kind: 'chg',
+            key: 'limit',
+            old: '20',
+            new: '50',
+            text: null,
+            sensitive: false,
+          },
+          {
+            kind: 'add',
+            key: null,
+            old: null,
+            new: null,
+            text: 'status: paid',
+            sensitive: false,
+          },
+        ],
+      },
+      {
+        title: '请求头',
+        rows: [
+          {
+            kind: 'add',
+            key: null,
+            old: null,
+            new: null,
+            text: 'X-Trace-Id: {{traceId}}',
+            sensitive: false,
+          },
+          {
+            kind: 'del',
+            key: null,
+            old: null,
+            new: null,
+            text: 'X-Debug: 1',
+            sensitive: false,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 async function invoke(command: string, args: any = {}): Promise<any> {
   switch (command) {
     case 'dev_flags': {
@@ -590,49 +831,96 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     case 'write_export_file':
       return null;
     case 'version_changes':
+      return clone(mockVersionChanges());
     case 'version_sensitive':
+      return clone(mockVersionFindings());
     case 'version_snapshots':
+      return clone(mockSnapshots(args.path));
     case 'version_snapshot_detail':
-      return [];
+      return clone(mockVersionChanges());
+    case 'version_entity_diff':
+      return clone(mockEntityDiff(args.entityId));
+    case 'version_restore_preview':
+      return clone({
+        snapshot: mockSnapshots()[0],
+        entities: mockVersionChanges(),
+        findings: mockVersionFindings(),
+      });
     case 'version_remote_status':
     case 'version_set_remote':
       return {
-        configured: false,
-        remote: null,
-        branch: null,
-        upstream: null,
-        ahead: 0,
+        configured: true,
+        remote: 'origin',
+        remoteUrl: 'github.com/acme/api-backup',
+        branch: 'main',
+        upstream: 'origin/main',
+        ahead: 2,
         behind: 0,
+        lastBackup: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
         error: null,
       };
     case 'version_commit':
+      if (!args.force) {
+        return {
+          committed: false,
+          commit: null,
+          blocked: true,
+          findings: mockVersionFindings(),
+          message: 'Sensitive values detected',
+        };
+      }
       return {
-        committed: false,
-        commit: null,
+        committed: true,
+        commit: {
+          hash: 'a1b2c3d',
+          subject: args.message || 'Snapshot',
+          author: 'Yame',
+          date: 'just now',
+        },
         blocked: false,
         findings: [],
-        message: 'Nothing to commit',
+        message: 'Committed',
       };
     case 'version_restore':
-      return { restored: false, commit: null, message: 'Nothing to restore' };
+    case 'version_restore_file':
+      return {
+        restored: true,
+        blocked: false,
+        findings: [],
+        backupCommit: {
+          hash: 'b2c3d4e',
+          subject: '恢复前自动保存',
+          author: 'Yame',
+          date: 'just now',
+        },
+        commit: {
+          hash: 'c3d4e5f',
+          subject: '恢复至 a1b2c3d',
+          author: 'Yame',
+          date: 'just now',
+        },
+        message: 'Restored',
+      };
     case 'version_push':
       return {
-        pushed: false,
+        pushed: true,
         needsConfirmation: false,
-        workspaces: [],
-        message: 'No remote',
+        workspaces: ['Playground'],
+        ahead: 2,
+        behind: 0,
+        message: 'Pushed',
       };
     case 'version_update_preview':
       return {
         available: 0,
-        upstream: null,
-        workspaces: [],
+        upstream: 'origin/main',
+        workspaces: ['Playground'],
         entities: [],
         conflicts: [],
-        error: 'No remote',
+        error: null,
       };
     case 'version_apply_update':
-      return { updated: false, commit: null, message: 'No remote' };
+      return { updated: false, commit: null, message: 'Already up to date' };
     case 'git_status':
       return clone(store.gitStatus ?? defaultGitStatus());
     case 'git_log':

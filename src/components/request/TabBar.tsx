@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { Command, Plus, X } from 'lucide-react';
+import { Command, History, Plus, X } from 'lucide-react';
 import { useApp } from '../../store';
 import type { RequestNode, TreeNode } from '../../types';
 import { Kbd, MethodBadge } from '../ui';
@@ -36,6 +36,7 @@ export function TabBar() {
   const reorderTabs = useApp((state) => state.reorderTabs);
   const newRequest = useApp((state) => state.newRequest);
   const openPalette = useApp((state) => state.openPalette);
+  const openVersionPanel = useApp((state) => state.openVersionPanel);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -197,6 +198,17 @@ export function TabBar() {
         onSelect: closeAllTabs,
       },
     ];
+    const request = requestsById.get(id);
+    if (request) {
+      items.push({
+        id: 'history',
+        label: t('tree.viewHistory'),
+        icon: <History size={14} />,
+        separator: true,
+        onSelect: () =>
+          openVersionPanel('history', { path: request.relPath, name: request.name }),
+      });
+    }
     setMenu({ x: event.clientX, y: event.clientY, items });
   };
 

@@ -265,14 +265,8 @@ export default function App() {
             current.openWorkspaceSettings('git');
           else if (flags.state === 'version') current.openVersionPanel('changes');
           else if (flags.state === 'version-history') current.openVersionPanel('history');
-          else if (flags.state === 'version-sensitive') current.openVersionPanel('sensitive');
-          else if (flags.state === 'version-detail') {
-            current.openVersionPanel('history');
-            window.setTimeout(() => {
-              const snapshot = useApp.getState().versionSnapshots[0];
-              if (snapshot) void useApp.getState().openVersionSnapshot(snapshot);
-            }, 1600);
-          }
+          else if (flags.state === 'version-sensitive') current.openVersionPanel('changes');
+          else if (flags.state === 'version-detail') current.openVersionPanel('history');
           else if (flags.state === 'palette') current.openPalette();
         }, 420);
       } catch {

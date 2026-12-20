@@ -470,6 +470,18 @@
 .toast.info .toast-icon {
   color: var(--accent-2);
 }
+.toast-action {
+  flex: none;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--accent-2);
+}
+
+.toast-action:hover {
+  text-decoration: underline;
+}
+
 .toast-message {
   line-height: 1.35;
   max-width: 430px;

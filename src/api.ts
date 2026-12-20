@@ -13,9 +13,11 @@ import type {
   GitStatus,
   ChangeEntity,
   CommitOutcome,
+  EntityDiff,
   PushOutcome,
   RemoteStatus,
   RestoreOutcome,
+  RestorePreview,
   SensitiveFinding,
   SnapshotInfo,
   UpdateInfo,
@@ -107,12 +109,30 @@ export const api = {
     invoke<SensitiveFinding[]>('version_sensitive', { workspaceId }),
   versionCommit: (workspaceId: string, message: string, force: boolean) =>
     invoke<CommitOutcome>('version_commit', { workspaceId, message, force }),
-  versionSnapshots: (workspaceId: string, limit = 30) =>
-    invoke<SnapshotInfo[]>('version_snapshots', { workspaceId, limit }),
+  versionSnapshots: (workspaceId: string, limit = 30, path?: string | null) =>
+    invoke<SnapshotInfo[]>('version_snapshots', { workspaceId, limit, path }),
   versionSnapshotDetail: (workspaceId: string, hash: string) =>
     invoke<ChangeEntity[]>('version_snapshot_detail', { workspaceId, hash }),
-  versionRestore: (workspaceId: string, hash: string) =>
-    invoke<RestoreOutcome>('version_restore', { workspaceId, hash }),
+  versionEntityDiff: (workspaceId: string, entityId: string, hash?: string | null) =>
+    invoke<EntityDiff>('version_entity_diff', { workspaceId, entityId, hash }),
+  versionRestorePreview: (workspaceId: string, hash: string) =>
+    invoke<RestorePreview>('version_restore_preview', { workspaceId, hash }),
+  versionRestore: (workspaceId: string, hash: string, force = false) =>
+    invoke<RestoreOutcome>('version_restore', { workspaceId, hash, force }),
+  versionRestoreFile: (
+    workspaceId: string,
+    hash: string,
+    sourcePath: string,
+    targetPath: string,
+    force = false,
+  ) =>
+    invoke<RestoreOutcome>('version_restore_file', {
+      workspaceId,
+      hash,
+      sourcePath,
+      targetPath,
+      force,
+    }),
   versionRemoteStatus: () => invoke<RemoteStatus>('version_remote_status'),
   versionSetRemote: (url: string) =>
     invoke<RemoteStatus>('version_set_remote', { url }),

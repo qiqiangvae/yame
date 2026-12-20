@@ -631,6 +631,48 @@ pub struct ChangeEntity {
     pub method: Option<String>,
     pub detail: Option<String>,
     pub cascade: Vec<ChangeEntity>,
+    /// Stable entity id from its YAML (`req_…`, `col_…`, `env_…`).
+    pub stable_id: Option<String>,
+    /// Repo-relative path of the entity file on the new side.
+    pub path: Option<String>,
+    /// Previous repo-relative path when the entity was renamed or moved.
+    pub old_path: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiffRow {
+    /// add | del | chg | ctx
+    pub kind: String,
+    pub key: Option<String>,
+    pub old: Option<String>,
+    pub new: Option<String>,
+    pub text: Option<String>,
+    pub sensitive: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiffSection {
+    pub title: String,
+    pub rows: Vec<DiffRow>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EntityDiff {
+    pub summary: String,
+    pub sections: Vec<DiffSection>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RestorePreview {
+    pub snapshot: SnapshotInfo,
+    /// Changes that restoring this snapshot will apply to the worktree.
+    pub entities: Vec<ChangeEntity>,
+    /// Sensitive values that the pre-restore auto-save would commit.
+    pub findings: Vec<SensitiveFinding>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -644,6 +686,8 @@ pub struct SensitiveFinding {
     pub field: String,
     /// auth-token | auth-password | auth-apikey | header-token | unmarked-secret
     pub code: String,
+    /// Repo-relative path of the file that contains the value.
+    pub path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -654,6 +698,8 @@ pub struct SnapshotInfo {
     pub subject: String,
     pub author: String,
     pub date: String,
+    /// Unix timestamp of the commit, used for local date grouping.
+    pub timestamp: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -670,6 +716,10 @@ pub struct CommitOutcome {
 #[serde(rename_all = "camelCase", default)]
 pub struct RestoreOutcome {
     pub restored: bool,
+    pub blocked: bool,
+    pub findings: Vec<SensitiveFinding>,
+    /// Commit created by the pre-restore auto-save, used for undo.
+    pub backup_commit: Option<GitCommit>,
     pub commit: Option<GitCommit>,
     pub message: String,
 }
@@ -679,10 +729,12 @@ pub struct RestoreOutcome {
 pub struct RemoteStatus {
     pub configured: bool,
     pub remote: Option<String>,
+    pub remote_url: Option<String>,
     pub branch: Option<String>,
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    pub last_backup: Option<String>,
     pub error: Option<String>,
 }
 
@@ -732,5 +784,7 @@ pub struct PushOutcome {
     pub pushed: bool,
     pub needs_confirmation: bool,
     pub workspaces: Vec<String>,
+    pub ahead: u32,
+    pub behind: u32,
     pub message: String,
 }

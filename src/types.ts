@@ -442,6 +442,7 @@ export interface ToastItem {
   id: string;
   kind: 'success' | 'error' | 'info';
   message: string;
+  action?: { label: string; onClick: () => void };
 }
 
 export interface ConfirmOptions {
@@ -495,6 +496,9 @@ export interface ChangeEntity {
   method: string | null;
   detail: string | null;
   cascade: ChangeEntity[];
+  stableId: string | null;
+  path: string | null;
+  oldPath: string | null;
 }
 
 export interface SensitiveFinding {
@@ -510,6 +514,7 @@ export interface SensitiveFinding {
     | 'auth-apikey'
     | 'header-token'
     | 'unmarked-secret';
+  path: string | null;
 }
 
 export interface SnapshotInfo {
@@ -518,6 +523,7 @@ export interface SnapshotInfo {
   subject: string;
   author: string;
   date: string;
+  timestamp: number;
 }
 
 export interface CommitOutcome {
@@ -530,6 +536,9 @@ export interface CommitOutcome {
 
 export interface RestoreOutcome {
   restored: boolean;
+  blocked: boolean;
+  findings: SensitiveFinding[];
+  backupCommit: GitCommit | null;
   commit: GitCommit | null;
   message: string;
 }
@@ -537,10 +546,12 @@ export interface RestoreOutcome {
 export interface RemoteStatus {
   configured: boolean;
   remote: string | null;
+  remoteUrl: string | null;
   branch: string | null;
   upstream: string | null;
   ahead: number;
   behind: number;
+  lastBackup: string | null;
   error: string | null;
 }
 
@@ -579,7 +590,39 @@ export interface PushOutcome {
   pushed: boolean;
   needsConfirmation: boolean;
   workspaces: string[];
+  ahead: number;
+  behind: number;
   message: string;
 }
 
-export type VersionTab = 'changes' | 'history' | 'sensitive';
+export interface DiffRow {
+  kind: 'add' | 'del' | 'chg' | 'ctx';
+  key: string | null;
+  old: string | null;
+  new: string | null;
+  text: string | null;
+  sensitive: boolean;
+}
+
+export interface DiffSection {
+  title: string;
+  rows: DiffRow[];
+}
+
+export interface EntityDiff {
+  summary: string;
+  sections: DiffSection[];
+}
+
+export interface RestorePreview {
+  snapshot: SnapshotInfo;
+  entities: ChangeEntity[];
+  findings: SensitiveFinding[];
+}
+
+export interface VersionFilter {
+  path: string;
+  name: string;
+}
+
+export type VersionTab = 'changes' | 'history';

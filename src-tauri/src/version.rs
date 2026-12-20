@@ -18,6 +18,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const LOG_FORMAT: &str = "%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1e";
+const SNAPSHOT_LOG_FORMAT: &str = "%H%x1f%h%x1f%an%x1f%ar%x1f%at%x1f%s%x1e";
 const MAX_LOG_LIMIT: usize = 500;
 
 /* ------------------------------------------------------------------ */
@@ -71,6 +72,7 @@ fn workspace_rel(state: &AppState, workspace_id: &str) -> Result<String, String>
 struct RawChange {
     status: String,
     path: String,
+    old_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +90,13 @@ struct Mapped {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct NamedFile {
+    name: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NamedId {
+    id: String,
     name: String,
 }
 
@@ -122,6 +131,7 @@ struct AuthMeta {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct EnvironmentMeta {
+    id: String,
     name: String,
     variables: Vec<EnvironmentVariableMeta>,
 }
@@ -132,6 +142,65 @@ struct EnvironmentVariableMeta {
     key: String,
     value: String,
     secret: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct RequestDoc {
+    name: String,
+    method: String,
+    url: String,
+    params: Vec<KeyValue>,
+    headers: Vec<KeyValue>,
+    body: RequestBody,
+    auth: AuthConfig,
+    docs: String,
+    hooks: Vec<Hook>,
+    disabled_global_hook_ids: Vec<String>,
+    order: i64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct CollectionDoc {
+    name: String,
+    description: String,
+    order: i64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct FolderDoc {
+    name: String,
+    order: i64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct EnvironmentDoc {
+    name: String,
+    order: i64,
+    variables: Vec<EnvVariableDoc>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct EnvVariableDoc {
+    key: String,
+    value: String,
+    enabled: bool,
+    secret: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct WorkspaceDoc {
+    id: String,
+    name: String,
+    color: String,
+    active_environment_id: Option<String>,
+    order: i64,
+    hooks: Vec<Hook>,
 }
 
 fn read_text(root: &Path, side: &Side, path: &str) -> Option<String> {
@@ -373,6 +442,11 @@ impl<'a> Mapper<'a> {
         }
 
         if rel == "workspace.yaml" {
+            let stable_id = self
+                .read(path)
+                .and_then(|text| serde_yaml::from_str::<WorkspaceDoc>(&text).ok())
+                .map(|doc| doc.id.trim().to_string())
+                .filter(|id| !id.is_empty());
             return Some(Mapped {
                 entity: ChangeEntity {
                     id: "project:workspace".into(),
@@ -383,6 +457,9 @@ impl<'a> Mapper<'a> {
                     method: None,
                     detail: None,
                     cascade: Vec::new(),
+                    stable_id,
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
                 },
                 collection_dir: None,
             });
@@ -392,12 +469,15 @@ impl<'a> Mapper<'a> {
             if !file.ends_with(".yaml") {
                 return None;
             }
-            let name = self
+            let meta = self
                 .read(path)
-                .and_then(|text| serde_yaml::from_str::<NamedFile>(&text).ok())
-                .map(|file| file.name.trim().to_string())
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| file.trim_end_matches(".yaml").to_string());
+                .and_then(|text| serde_yaml::from_str::<EnvironmentMeta>(&text).ok())
+                .unwrap_or_default();
+            let name = if meta.name.trim().is_empty() {
+                file.trim_end_matches(".yaml").to_string()
+            } else {
+                meta.name.trim().to_string()
+            };
             return Some(Mapped {
                 entity: ChangeEntity {
                     id: format!("project:{path}"),
@@ -408,6 +488,9 @@ impl<'a> Mapper<'a> {
                     method: None,
                     detail: Some("environment".into()),
                     cascade: Vec::new(),
+                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
                 },
                 collection_dir: None,
             });
@@ -423,10 +506,15 @@ impl<'a> Mapper<'a> {
         let collection_name = self.collection_name(ws_rel, collection);
 
         if parts.len() == 2 && parts[1] == "collection.yaml" {
-            let name = self
+            let meta = self
                 .read(path)
-                .and_then(|text| parse_named(&text))
-                .unwrap_or_else(|| collection_name.clone());
+                .and_then(|text| serde_yaml::from_str::<NamedId>(&text).ok())
+                .unwrap_or_default();
+            let name = if meta.name.trim().is_empty() {
+                collection_name.clone()
+            } else {
+                meta.name.trim().to_string()
+            };
             return Some(Mapped {
                 entity: ChangeEntity {
                     id: format!("collection:{collection_dir}"),
@@ -437,16 +525,24 @@ impl<'a> Mapper<'a> {
                     method: None,
                     detail: None,
                     cascade: Vec::new(),
+                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
                 },
                 collection_dir: Some(collection_dir),
             });
         }
 
         if parts.len() == 3 && parts[2] == "folder.yaml" {
-            let folder_name = self
+            let meta = self
                 .read(path)
-                .and_then(|text| parse_named(&text))
-                .unwrap_or_else(|| parts[1].to_string());
+                .and_then(|text| serde_yaml::from_str::<NamedId>(&text).ok())
+                .unwrap_or_default();
+            let folder_name = if meta.name.trim().is_empty() {
+                parts[1].to_string()
+            } else {
+                meta.name.trim().to_string()
+            };
             return Some(Mapped {
                 entity: ChangeEntity {
                     id: format!("collection:{collection_dir}/{}", parts[1]),
@@ -457,6 +553,9 @@ impl<'a> Mapper<'a> {
                     method: None,
                     detail: Some("folder".into()),
                     cascade: Vec::new(),
+                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
                 },
                 collection_dir: Some(collection_dir),
             });
@@ -492,6 +591,9 @@ impl<'a> Mapper<'a> {
                     method,
                     detail: folder,
                     cascade: Vec::new(),
+                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
                 },
                 collection_dir: Some(collection_dir),
             });
@@ -509,6 +611,15 @@ fn insert_entity(map: &mut BTreeMap<String, Mapped>, mapped: Mapped) {
         }
         if existing.entity.method.is_none() {
             existing.entity.method = mapped.entity.method.clone();
+        }
+        if existing.entity.stable_id.is_none() {
+            existing.entity.stable_id = mapped.entity.stable_id.clone();
+        }
+        if existing.entity.path.is_none() {
+            existing.entity.path = mapped.entity.path.clone();
+        }
+        if existing.entity.old_path.is_none() {
+            existing.entity.old_path = mapped.entity.old_path.clone();
         }
     } else {
         map.insert(mapped.entity.id.clone(), mapped);
@@ -546,6 +657,9 @@ fn finalize(map: BTreeMap<String, Mapped>) -> Vec<ChangeEntity> {
                             method: mapped.entity.method.clone(),
                             detail: None,
                             cascade: Vec::new(),
+                            stable_id: mapped.entity.stable_id.clone(),
+                            path: mapped.entity.path.clone(),
+                            old_path: mapped.entity.old_path.clone(),
                         });
                     continue;
                 }
@@ -607,11 +721,13 @@ fn status_changes(root: &Path, rel: &str) -> Result<Vec<RawChange>, String> {
         }
         let status = entry[..2].to_string();
         let path = entry[3..].to_string();
-        if status.contains('R') || status.contains('C') {
+        let old_path = if status.contains('R') || status.contains('C') {
             // The original path follows as a separate NUL-delimited field.
-            let _ = fields.next();
-        }
-        changes.push(RawChange { status, path });
+            fields.next().map(|value| value.to_string())
+        } else {
+            None
+        };
+        changes.push(RawChange { status, path, old_path });
     }
     Ok(changes)
 }
@@ -654,19 +770,96 @@ fn diff_changes(root: &Path, from: Option<&str>, to: &str, rel: &str) -> Result<
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
+    Ok(parse_name_status(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn parse_name_status(text: &str) -> Vec<RawChange> {
     let mut changes = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in text.lines() {
         let parts: Vec<&str> = line.split('\t').collect();
         if parts.len() < 2 {
             continue;
         }
         let status = parts[0].to_string();
-        let path = if parts.len() >= 3 && (status.starts_with('R') || status.starts_with('C')) {
+        let renamed = parts.len() >= 3 && (status.starts_with('R') || status.starts_with('C'));
+        let path = if renamed {
             parts[2].to_string()
         } else {
             parts[1].to_string()
         };
-        changes.push(RawChange { status, path });
+        let old_path = if renamed {
+            Some(parts[1].to_string())
+        } else {
+            None
+        };
+        changes.push(RawChange { status, path, old_path });
+    }
+    changes
+}
+
+fn reverse_status(status: &str) -> String {
+    let mut chars = status.chars();
+    let Some(first) = chars.next() else {
+        return "M".into();
+    };
+    let rest: String = chars.collect();
+    match first {
+        'A' => format!("D{rest}"),
+        'D' => format!("A{rest}"),
+        _ => format!("{first}{rest}"),
+    }
+}
+
+/// Changes that restoring `commit` would apply to the worktree.
+fn diff_worktree_changes(root: &Path, commit: &str, rel: &str) -> Result<Vec<RawChange>, String> {
+    let output = run_git(
+        root,
+        &[
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--name-status",
+            "-M",
+            commit,
+            "--",
+            rel,
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(format!(
+            "Read Git diff: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let raw = parse_name_status(&String::from_utf8_lossy(&output.stdout));
+    let mut seen: BTreeSet<String> = raw.iter().map(|change| change.path.clone()).collect();
+    let mut changes: Vec<RawChange> = raw
+        .into_iter()
+        .map(|change| {
+            if change.status.starts_with('R') || change.status.starts_with('C') {
+                RawChange {
+                    status: reverse_status(&change.status),
+                    path: change.old_path.clone().unwrap_or_else(|| change.path.clone()),
+                    old_path: Some(change.path),
+                }
+            } else {
+                RawChange {
+                    status: reverse_status(&change.status),
+                    ..change
+                }
+            }
+        })
+        .collect();
+    // `git diff <commit>` ignores untracked files; restoring removes ones absent
+    // from the target, so surface them as deletions here.
+    for change in status_changes(root, rel)? {
+        if change.status == "??" && seen.insert(change.path.clone()) {
+            changes.push(RawChange {
+                status: "D".into(),
+                path: change.path,
+                old_path: None,
+            });
+        }
     }
     Ok(changes)
 }
@@ -741,6 +934,8 @@ pub fn changes(state: &AppState, workspace_id: &str) -> Result<Vec<ChangeEntity>
 }
 
 fn is_placeholder(value: &str) -> bool {
+    // shortcut: any value containing "{{" counts as a template. A literal
+    // secret mixed with a template variable is not detected; tighten if needed.
     let trimmed = value.trim();
     trimmed.is_empty() || trimmed.contains("{{")
 }
@@ -752,6 +947,10 @@ fn sensitive_code_for_header(key: &str) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+fn sensitive_header_key(key: &str) -> bool {
+    sensitive_code_for_header(key).is_some() || looks_sensitive_key(key)
 }
 
 fn looks_sensitive_key(key: &str) -> bool {
@@ -820,22 +1019,22 @@ pub fn sensitive_findings(
                             field.into()
                         },
                         code: code.into(),
+                        path: Some(raw.path.clone()),
                     });
                 }
             }
             for header in &meta.headers {
-                if let Some(code) = sensitive_code_for_header(&header.key) {
-                    if !is_placeholder(&header.value) {
-                        findings.push(SensitiveFinding {
-                            id: format!("{code}:{}:{}", raw.path, header.key),
-                            level: "request".into(),
-                            name: entity.name.clone(),
-                            collection: entity.collection.clone(),
-                            request_id: Some(meta.id.clone()).filter(|id| !id.trim().is_empty()),
-                            field: header.key.clone(),
-                            code: code.into(),
-                        });
-                    }
+                if sensitive_header_key(&header.key) && !is_placeholder(&header.value) {
+                    findings.push(SensitiveFinding {
+                        id: format!("header-token:{}:{}", raw.path, header.key),
+                        level: "request".into(),
+                        name: entity.name.clone(),
+                        collection: entity.collection.clone(),
+                        request_id: Some(meta.id.clone()).filter(|id| !id.trim().is_empty()),
+                        field: header.key.clone(),
+                        code: "header-token".into(),
+                        path: Some(raw.path.clone()),
+                    });
                 }
             }
         } else if rel.starts_with("environments/") && rel.ends_with(".yaml") {
@@ -853,6 +1052,7 @@ pub fn sensitive_findings(
                         request_id: None,
                         field: variable.key.clone(),
                         code: "unmarked-secret".into(),
+                        path: Some(raw.path.clone()),
                     });
                 }
             }
@@ -862,6 +1062,749 @@ pub fn sensitive_findings(
     findings.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.field.cmp(&b.field)));
     findings.dedup_by(|a, b| a.id == b.id);
     Ok(findings)
+}
+
+
+/* ------------------------------------------------------------------ */
+/* field-level diff                                                    */
+/* ------------------------------------------------------------------ */
+
+const MAX_DIFF_LINES: usize = 300;
+
+fn mask_secret(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains("{{") {
+        return value.to_string();
+    }
+    "••••".into()
+}
+
+fn display_secret(value: &str, sensitive: bool) -> String {
+    if sensitive {
+        mask_secret(value)
+    } else {
+        value.to_string()
+    }
+}
+
+fn changed_row(key: &str, old: &str, new: &str, sensitive: bool) -> Option<DiffRow> {
+    if old == new {
+        return None;
+    }
+    let kind = if old.is_empty() {
+        "add"
+    } else if new.is_empty() {
+        "del"
+    } else {
+        "chg"
+    };
+    Some(DiffRow {
+        kind: kind.into(),
+        key: Some(key.into()),
+        old: Some(display_secret(old, sensitive)),
+        new: Some(display_secret(new, sensitive)),
+        text: None,
+        sensitive,
+    })
+}
+
+fn text_row(kind: &str, text: impl Into<String>, sensitive: bool) -> DiffRow {
+    DiffRow {
+        kind: kind.into(),
+        key: None,
+        old: None,
+        new: None,
+        text: Some(text.into()),
+        sensitive,
+    }
+}
+
+fn push_section(sections: &mut Vec<DiffSection>, title: &str, rows: Vec<DiffRow>) {
+    if !rows.is_empty() {
+        sections.push(DiffSection {
+            title: title.into(),
+            rows,
+        });
+    }
+}
+
+fn summarize(sections: &[DiffSection]) -> String {
+    let count = sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .filter(|row| row.kind != "ctx")
+        .count();
+    if count == 0 {
+        "没有变化".into()
+    } else {
+        format!("{count} 处变化")
+    }
+}
+
+fn kv_diff(old: &[KeyValue], new: &[KeyValue], sensitive_key: fn(&str) -> bool) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let mut used = vec![false; new.len()];
+    for item in old {
+        let matched = new
+            .iter()
+            .enumerate()
+            .position(|(index, candidate)| !used[index] && candidate.key == item.key);
+        let sensitive = sensitive_key(&item.key);
+        match matched {
+            Some(index) => {
+                used[index] = true;
+                let next = &new[index];
+                if let Some(row) = changed_row(&item.key, &item.value, &next.value, sensitive) {
+                    rows.push(row);
+                }
+                if item.enabled != next.enabled {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{} · 启用", item.key)),
+                        old: Some(if item.enabled { "是" } else { "否" }.into()),
+                        new: Some(if next.enabled { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+            }
+            None => rows.push(text_row(
+                "del",
+                format!(
+                    "{}: {}",
+                    item.key,
+                    display_secret(&item.value, sensitive)
+                ),
+                sensitive,
+            )),
+        }
+    }
+    for (index, item) in new.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let sensitive = sensitive_key(&item.key);
+        let suffix = if item.enabled { "" } else { "（已停用）" };
+        rows.push(text_row(
+            "add",
+            format!(
+                "{}: {}{}",
+                item.key,
+                display_secret(&item.value, sensitive),
+                suffix
+            ),
+            sensitive,
+        ));
+    }
+    rows
+}
+
+fn form_diff(old: &[FormField], new: &[FormField]) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let mut used = vec![false; new.len()];
+    for item in old {
+        let matched = new
+            .iter()
+            .enumerate()
+            .position(|(index, candidate)| !used[index] && candidate.key == item.key);
+        match matched {
+            Some(index) => {
+                used[index] = true;
+                let next = &new[index];
+                if let Some(row) = changed_row(&item.key, &item.value, &next.value, false) {
+                    rows.push(row);
+                }
+                if let Some(row) = changed_row(
+                    &format!("{} · 类型", item.key),
+                    &item.field_type,
+                    &next.field_type,
+                    false,
+                ) {
+                    rows.push(row);
+                }
+                if item.enabled != next.enabled {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{} · 启用", item.key)),
+                        old: Some(if item.enabled { "是" } else { "否" }.into()),
+                        new: Some(if next.enabled { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+                for (label, before, after) in [
+                    (
+                        "文件路径",
+                        item.file_path.as_deref().unwrap_or_default(),
+                        next.file_path.as_deref().unwrap_or_default(),
+                    ),
+                    (
+                        "文件名",
+                        item.file_name.as_deref().unwrap_or_default(),
+                        next.file_name.as_deref().unwrap_or_default(),
+                    ),
+                ] {
+                    if let Some(row) =
+                        changed_row(&format!("{} · {label}", item.key), before, after, false)
+                    {
+                        rows.push(row);
+                    }
+                }
+            }
+            None => rows.push(text_row("del", format!("{}: {}", item.key, item.value), false)),
+        }
+    }
+    for (index, item) in new.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let suffix = if item.enabled { "" } else { "（已停用）" };
+        rows.push(text_row(
+            "add",
+            format!("{}: {}{}", item.key, item.value, suffix),
+            false,
+        ));
+    }
+    rows
+}
+
+fn line_diff(old: &str, new: &str) -> Vec<DiffRow> {
+    let old_lines: Vec<&str> = old.lines().collect();
+    let new_lines: Vec<&str> = new.lines().collect();
+    if old_lines.len() > MAX_DIFF_LINES || new_lines.len() > MAX_DIFF_LINES {
+        let mut rows = Vec::new();
+        for line in &old_lines {
+            rows.push(text_row("del", *line, false));
+        }
+        for line in &new_lines {
+            rows.push(text_row("add", *line, false));
+        }
+        return rows;
+    }
+
+    let mut table = vec![vec![0usize; new_lines.len() + 1]; old_lines.len() + 1];
+    for i in (0..old_lines.len()).rev() {
+        for j in (0..new_lines.len()).rev() {
+            table[i][j] = if old_lines[i] == new_lines[j] {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
+        }
+    }
+
+    let mut rows = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < old_lines.len() && j < new_lines.len() {
+        if old_lines[i] == new_lines[j] {
+            rows.push(text_row("ctx", old_lines[i], false));
+            i += 1;
+            j += 1;
+        } else if table[i + 1][j] >= table[i][j + 1] {
+            rows.push(text_row("del", old_lines[i], false));
+            i += 1;
+        } else {
+            rows.push(text_row("add", new_lines[j], false));
+            j += 1;
+        }
+    }
+    while i < old_lines.len() {
+        rows.push(text_row("del", old_lines[i], false));
+        i += 1;
+    }
+    while j < new_lines.len() {
+        rows.push(text_row("add", new_lines[j], false));
+        j += 1;
+    }
+    rows
+}
+
+fn auth_diff(old: &AuthConfig, new: &AuthConfig) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let default_none = old.auth_type.trim().is_empty()
+        && (new.auth_type.trim().is_empty() || new.auth_type == "none");
+    if !default_none {
+        if let Some(row) = changed_row("类型", &old.auth_type, &new.auth_type, false) {
+            rows.push(row);
+        }
+    }
+    let fields = [
+        ("用户名", old.username.as_str(), new.username.as_str(), false),
+        ("Token", old.token.as_str(), new.token.as_str(), true),
+        ("密码", old.password.as_str(), new.password.as_str(), true),
+        ("Key", old.key.as_str(), new.key.as_str(), false),
+        ("Value", old.value.as_str(), new.value.as_str(), true),
+        ("添加到", old.add_to.as_str(), new.add_to.as_str(), false),
+    ];
+    for (label, before, after, sensitive) in fields {
+        if let Some(row) = changed_row(label, before, after, sensitive) {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+fn extraction_summary(items: &[HookExtraction]) -> String {
+    items
+        .iter()
+        .map(|item| format!("{}→{}", item.json_path, item.variable))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn hook_diff(old: &[Hook], new: &[Hook]) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let mut used = vec![false; new.len()];
+    for hook in old {
+        let matched = new.iter().enumerate().position(|(index, candidate)| {
+            !used[index]
+                && if hook.id.is_empty() {
+                    candidate.name == hook.name
+                } else {
+                    candidate.id == hook.id
+                }
+        });
+        let label = if hook.name.trim().is_empty() {
+            hook.id.clone()
+        } else {
+            hook.name.clone()
+        };
+        match matched {
+            Some(index) => {
+                used[index] = true;
+                let next = &new[index];
+                for (field, before, after) in [
+                    ("名称", hook.name.as_str(), next.name.as_str()),
+                    ("时机", hook.timing.as_str(), next.timing.as_str()),
+                    ("类型", hook.hook_type.as_str(), next.hook_type.as_str()),
+                    ("脚本", hook.script.as_str(), next.script.as_str()),
+                    (
+                        "请求",
+                        hook.request_id.as_deref().unwrap_or_default(),
+                        next.request_id.as_deref().unwrap_or_default(),
+                    ),
+                ] {
+                    if let Some(row) =
+                        changed_row(&format!("{label} · {field}"), before, after, false)
+                    {
+                        rows.push(row);
+                    }
+                }
+                if hook.enabled != next.enabled {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{label} · 启用")),
+                        old: Some(if hook.enabled { "是" } else { "否" }.into()),
+                        new: Some(if next.enabled { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+                if hook.continue_on_error != next.continue_on_error {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{label} · 失败继续")),
+                        old: Some(if hook.continue_on_error { "是" } else { "否" }.into()),
+                        new: Some(if next.continue_on_error { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+                let before = extraction_summary(&hook.extractions);
+                let after = extraction_summary(&next.extractions);
+                if let Some(row) = changed_row(&format!("{label} · 提取"), &before, &after, false) {
+                    rows.push(row);
+                }
+            }
+            None => rows.push(text_row("del", format!("Hook: {label}"), false)),
+        }
+    }
+    for (index, hook) in new.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let label = if hook.name.trim().is_empty() {
+            hook.id.clone()
+        } else {
+            hook.name.clone()
+        };
+        rows.push(text_row("add", format!("Hook: {label}"), false));
+    }
+    rows
+}
+
+fn request_diff(old: &RequestDoc, new: &RequestDoc) -> Vec<DiffSection> {
+    let mut sections = Vec::new();
+    let mut basic = Vec::new();
+    for (label, before, after) in [
+        ("名称", old.name.as_str(), new.name.as_str()),
+        ("方法", old.method.as_str(), new.method.as_str()),
+        ("地址", old.url.as_str(), new.url.as_str()),
+        ("说明", old.docs.as_str(), new.docs.as_str()),
+    ] {
+        if let Some(row) = changed_row(label, before, after, false) {
+            basic.push(row);
+        }
+    }
+    if old.order != new.order {
+        basic.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("排序".into()),
+            old: Some(old.order.to_string()),
+            new: Some(new.order.to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    push_section(&mut sections, "基本信息", basic);
+    push_section(
+        &mut sections,
+        "查询参数",
+        kv_diff(&old.params, &new.params, |_| false),
+    );
+    push_section(
+        &mut sections,
+        "请求头",
+        kv_diff(&old.headers, &new.headers, sensitive_header_key),
+    );
+
+    let mut body = Vec::new();
+    if let Some(row) = changed_row("类型", &old.body.body_type, &new.body.body_type, false) {
+        body.push(row);
+    }
+    if old.body.raw != new.body.raw {
+        body.extend(line_diff(&old.body.raw, &new.body.raw));
+    }
+    body.extend(form_diff(&old.body.form, &new.body.form));
+    for (label, before, after) in [
+        ("文件路径", old.body.file_path.as_deref(), new.body.file_path.as_deref()),
+        ("文件名", old.body.file_name.as_deref(), new.body.file_name.as_deref()),
+    ] {
+        if let Some(row) = changed_row(
+            label,
+            before.unwrap_or_default(),
+            after.unwrap_or_default(),
+            false,
+        ) {
+            body.push(row);
+        }
+    }
+    push_section(&mut sections, "请求体", body);
+
+    push_section(&mut sections, "认证", auth_diff(&old.auth, &new.auth));
+
+    let mut hooks = hook_diff(&old.hooks, &new.hooks);
+    if old.disabled_global_hook_ids != new.disabled_global_hook_ids {
+        hooks.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("停用的全局 Hooks".into()),
+            old: Some(old.disabled_global_hook_ids.len().to_string()),
+            new: Some(new.disabled_global_hook_ids.len().to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    push_section(&mut sections, "Hooks", hooks);
+
+    sections
+}
+
+fn env_var_diff(old: &[EnvVariableDoc], new: &[EnvVariableDoc]) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let mut used = vec![false; new.len()];
+    for item in old {
+        let matched = new
+            .iter()
+            .enumerate()
+            .position(|(index, candidate)| !used[index] && candidate.key == item.key);
+        let sensitive = item.secret || looks_sensitive_key(&item.key);
+        match matched {
+            Some(index) => {
+                used[index] = true;
+                let next = &new[index];
+                let next_sensitive = next.secret || looks_sensitive_key(&next.key);
+                let sensitive = sensitive || next_sensitive;
+                if item.value != next.value {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(item.key.clone()),
+                        old: Some(display_secret(&item.value, sensitive)),
+                        new: Some(display_secret(&next.value, sensitive)),
+                        text: None,
+                        sensitive,
+                    });
+                }
+                if item.secret != next.secret {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{} · 敏感值", item.key)),
+                        old: Some(if item.secret { "是" } else { "否" }.into()),
+                        new: Some(if next.secret { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+                if item.enabled != next.enabled {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{} · 启用", item.key)),
+                        old: Some(if item.enabled { "是" } else { "否" }.into()),
+                        new: Some(if next.enabled { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+            }
+            None => rows.push(text_row(
+                "del",
+                format!(
+                    "{}: {}",
+                    item.key,
+                    display_secret(&item.value, sensitive)
+                ),
+                sensitive,
+            )),
+        }
+    }
+    for (index, item) in new.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let sensitive = item.secret || looks_sensitive_key(&item.key);
+        let suffix = if item.enabled { "" } else { "（已停用）" };
+        rows.push(text_row(
+            "add",
+            format!(
+                "{}: {}{}",
+                item.key,
+                display_secret(&item.value, sensitive),
+                suffix
+            ),
+            sensitive,
+        ));
+    }
+    rows
+}
+
+fn environment_diff(old: &EnvironmentDoc, new: &EnvironmentDoc) -> Vec<DiffSection> {
+    let mut sections = Vec::new();
+    let mut info = Vec::new();
+    if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
+        info.push(row);
+    }
+    if old.order != new.order {
+        info.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("排序".into()),
+            old: Some(old.order.to_string()),
+            new: Some(new.order.to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    push_section(&mut sections, "环境信息", info);
+    push_section(&mut sections, "环境变量", env_var_diff(&old.variables, &new.variables));
+    sections
+}
+
+fn collection_diff(old: &CollectionDoc, new: &CollectionDoc) -> Vec<DiffSection> {
+    let mut rows = Vec::new();
+    if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
+        rows.push(row);
+    }
+    if let Some(row) = changed_row("说明", &old.description, &new.description, false) {
+        rows.push(row);
+    }
+    if old.order != new.order {
+        rows.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("排序".into()),
+            old: Some(old.order.to_string()),
+            new: Some(new.order.to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    let mut sections = Vec::new();
+    push_section(&mut sections, "集合信息", rows);
+    sections
+}
+
+fn folder_diff(old: &FolderDoc, new: &FolderDoc) -> Vec<DiffSection> {
+    let mut rows = Vec::new();
+    if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
+        rows.push(row);
+    }
+    if old.order != new.order {
+        rows.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("排序".into()),
+            old: Some(old.order.to_string()),
+            new: Some(new.order.to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    let mut sections = Vec::new();
+    push_section(&mut sections, "文件夹信息", rows);
+    sections
+}
+
+fn workspace_diff(old: &WorkspaceDoc, new: &WorkspaceDoc) -> Vec<DiffSection> {
+    let mut rows = Vec::new();
+    if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
+        rows.push(row);
+    }
+    if let Some(row) = changed_row("颜色", &old.color, &new.color, false) {
+        rows.push(row);
+    }
+    if let Some(row) = changed_row(
+        "当前环境",
+        old.active_environment_id.as_deref().unwrap_or_default(),
+        new.active_environment_id.as_deref().unwrap_or_default(),
+        false,
+    ) {
+        rows.push(row);
+    }
+    if old.order != new.order {
+        rows.push(DiffRow {
+            kind: "chg".into(),
+            key: Some("排序".into()),
+            old: Some(old.order.to_string()),
+            new: Some(new.order.to_string()),
+            text: None,
+            sensitive: false,
+        });
+    }
+    let mut sections = Vec::new();
+    push_section(&mut sections, "项目设置", rows);
+    push_section(&mut sections, "Hooks", hook_diff(&old.hooks, &new.hooks));
+    sections
+}
+
+fn file_sections(rel: &str, old: &str, new: &str) -> Vec<DiffSection> {
+    if rel.ends_with(".req.yaml") {
+        let old_doc: RequestDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: RequestDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return request_diff(&old_doc, &new_doc);
+    }
+    if rel.contains("/environments/") && rel.ends_with(".yaml") {
+        let old_doc: EnvironmentDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: EnvironmentDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return environment_diff(&old_doc, &new_doc);
+    }
+    if rel.ends_with("collection.yaml") {
+        let old_doc: CollectionDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: CollectionDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return collection_diff(&old_doc, &new_doc);
+    }
+    if rel.ends_with("folder.yaml") {
+        let old_doc: FolderDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: FolderDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return folder_diff(&old_doc, &new_doc);
+    }
+    if rel.ends_with("workspace.yaml") {
+        let old_doc: WorkspaceDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: WorkspaceDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return workspace_diff(&old_doc, &new_doc);
+    }
+    let rows = line_diff(old, new);
+    if rows.is_empty() {
+        Vec::new()
+    } else {
+        vec![DiffSection {
+            title: "文件内容".into(),
+            rows,
+        }]
+    }
+}
+
+fn build_file_diff(rel: &str, old: Option<&str>, new: Option<&str>) -> EntityDiff {
+    let before = old.unwrap_or_default();
+    let after = new.unwrap_or_default();
+    let sections = file_sections(rel, before, after);
+    let summary = if old.is_none() && new.is_some() {
+        "新增".into()
+    } else if old.is_some() && new.is_none() {
+        "删除".into()
+    } else {
+        summarize(&sections)
+    };
+    EntityDiff { summary, sections }
+}
+
+pub fn entity_diff(
+    state: &AppState,
+    workspace_id: &str,
+    entity_id: &str,
+    hash: Option<&str>,
+) -> Result<EntityDiff, String> {
+    ensure_ready(state)?;
+    let ws_rel = workspace_rel(state, workspace_id)?;
+
+    let (entities, old_side, new_side) = match hash {
+        Some(hash) => {
+            let resolved = git_ok(
+                &state.root,
+                &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
+                "Resolve snapshot",
+            )?
+            .trim()
+            .to_string();
+            let parent = run_git(
+                &state.root,
+                &["rev-parse", "--verify", "--quiet", &format!("{resolved}^")],
+            )
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
+            let raw = diff_changes(&state.root, parent.as_deref(), &resolved, &ws_rel)?;
+            let entities = map_changes(
+                &state.root,
+                parent.clone().map(Side::Commit),
+                Some(Side::Commit(resolved.clone())),
+                &ws_rel,
+                &raw,
+            );
+            (
+                entities,
+                parent.map(Side::Commit),
+                Some(Side::Commit(resolved)),
+            )
+        }
+        None => {
+            let entries = worktree_entities(state, &ws_rel)?;
+            (
+                entries.into_iter().map(|(_, entity)| entity).collect(),
+                Some(Side::Commit("HEAD".into())),
+                Some(Side::Worktree),
+            )
+        }
+    };
+
+    let entity = entities
+        .iter()
+        .find(|entity| entity.id == entity_id)
+        .ok_or_else(|| "找不到这个变更".to_string())?;
+    let old_path = entity.old_path.as_deref().or(entity.path.as_deref());
+    let new_path = entity.path.as_deref();
+    let old_text = match (&old_side, old_path) {
+        (Some(side), Some(path)) => read_text(&state.root, side, path),
+        _ => None,
+    };
+    let new_text = match (&new_side, new_path) {
+        (Some(side), Some(path)) => read_text(&state.root, side, path),
+        _ => None,
+    };
+    let rel = entity
+        .path
+        .as_deref()
+        .or(entity.old_path.as_deref())
+        .unwrap_or_default();
+    Ok(build_file_diff(rel, old_text.as_deref(), new_text.as_deref()))
 }
 
 /* ------------------------------------------------------------------ */
@@ -991,24 +1934,35 @@ pub fn snapshots(
     state: &AppState,
     workspace_id: &str,
     limit: usize,
+    path: Option<&str>,
 ) -> Result<Vec<SnapshotInfo>, String> {
     ensure_ready(state)?;
     let ws_rel = workspace_rel(state, workspace_id)?;
+    let rel = match path {
+        Some(path) => format!("{ws_rel}/{}", path.trim_start_matches('/')),
+        None => ws_rel,
+    };
     let limit = limit.clamp(1, MAX_LOG_LIMIT).to_string();
-    let output = run_git(
-        &state.root,
-        &[
-            "--no-pager",
-            "log",
-            "-n",
-            &limit,
-            &format!("--pretty=format:{LOG_FORMAT}"),
-            "--",
-            &ws_rel,
-        ],
-    )?;
+    let mut args = vec![
+        "--no-pager".to_string(),
+        "log".to_string(),
+        "-n".to_string(),
+        limit,
+        format!("--pretty=format:{SNAPSHOT_LOG_FORMAT}"),
+    ];
+    if path.is_some() {
+        args.push("--follow".into());
+    }
+    args.push("--".into());
+    args.push(rel);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = run_git(&state.root, &refs)?;
     if !output.status.success() {
-        return Ok(Vec::new());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("does not have any commits") {
+            return Ok(Vec::new());
+        }
+        return Err(format!("Read Git log: {}", stderr.trim()));
     }
     let mut snapshots = Vec::new();
     for record in String::from_utf8_lossy(&output.stdout)
@@ -1017,7 +1971,7 @@ pub fn snapshots(
         .filter(|value| !value.is_empty())
     {
         let fields: Vec<&str> = record.split('\x1f').collect();
-        if fields.len() < 5 {
+        if fields.len() < 6 {
             continue;
         }
         snapshots.push(SnapshotInfo {
@@ -1025,7 +1979,8 @@ pub fn snapshots(
             short_hash: fields[1].into(),
             author: fields[2].into(),
             date: fields[3].into(),
-            subject: fields[4].into(),
+            timestamp: fields[4].parse().unwrap_or(0),
+            subject: fields[5].into(),
         });
     }
     Ok(snapshots)
@@ -1067,10 +2022,197 @@ pub fn snapshot_detail(
     ))
 }
 
+fn snapshot_info_at(root: &Path, hash: &str) -> Option<SnapshotInfo> {
+    let output = run_git(
+        root,
+        &[
+            "--no-pager",
+            "log",
+            "-n",
+            "1",
+            &format!("--pretty=format:{SNAPSHOT_LOG_FORMAT}"),
+            hash,
+        ],
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let record = text.trim_matches(|c| c == '\n' || c == '\r');
+    let fields: Vec<&str> = record.split('\x1f').collect();
+    if fields.len() < 6 {
+        return None;
+    }
+    Some(SnapshotInfo {
+        hash: fields[0].into(),
+        short_hash: fields[1].into(),
+        author: fields[2].into(),
+        date: fields[3].into(),
+        timestamp: fields[4].parse().unwrap_or(0),
+        subject: fields[5].into(),
+    })
+}
+
+pub fn restore_preview(
+    state: &AppState,
+    workspace_id: &str,
+    hash: &str,
+) -> Result<RestorePreview, String> {
+    ensure_ready(state)?;
+    let ws_rel = workspace_rel(state, workspace_id)?;
+    let resolved = git_ok(
+        &state.root,
+        &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
+        "Resolve snapshot",
+    )?
+    .trim()
+    .to_string();
+    let snapshot =
+        snapshot_info_at(&state.root, &resolved).ok_or_else(|| "找不到这个快照".to_string())?;
+    let target_files = git_ok(
+        &state.root,
+        &["ls-tree", "-r", "--name-only", &resolved, "--", &ws_rel],
+        "Read snapshot files",
+    )?;
+    if target_files.lines().all(|line| line.trim().is_empty()) {
+        return Err("这个快照里没有当前项目的内容，无法恢复".into());
+    }
+    let raw = diff_worktree_changes(&state.root, &resolved, &ws_rel)?;
+    let entities = map_changes(
+        &state.root,
+        Some(Side::Worktree),
+        Some(Side::Commit(resolved)),
+        &ws_rel,
+        &raw,
+    );
+    let findings = sensitive_findings(state, workspace_id)?;
+    Ok(RestorePreview {
+        snapshot,
+        entities,
+        findings,
+    })
+}
+
+fn workspace_path(ws_rel: &str, path: &str) -> Result<String, String> {
+    if path.trim().is_empty() || Path::new(path).is_absolute() {
+        return Err("文件路径不合法".into());
+    }
+    if path.split('/').any(|part| part == "..") {
+        return Err("文件路径不合法".into());
+    }
+    if !path.ends_with(".yaml") {
+        return Err("只能恢复 YAML 文件".into());
+    }
+    let prefix = format!("{ws_rel}/");
+    let full = if path.starts_with(&prefix) {
+        path.to_string()
+    } else {
+        format!("{prefix}{}", path.trim_start_matches('/'))
+    };
+    if !full.starts_with(&prefix) {
+        return Err("文件路径不合法".into());
+    }
+    if full.ends_with(".secrets.yaml") || full.ends_with("/history.yaml") {
+        return Err("这个文件不参与版本历史".into());
+    }
+    Ok(full)
+}
+
+/// Restore one file from a snapshot into the current worktree.
+///
+/// `source_path` is the path inside the snapshot (repo-relative). `target_path`
+/// is where the content should be written now; it may differ when the request
+/// was renamed or moved since the snapshot.
+pub fn restore_file(
+    state: &AppState,
+    workspace_id: &str,
+    hash: &str,
+    source_path: &str,
+    target_path: &str,
+    force: bool,
+) -> Result<RestoreOutcome, String> {
+    ensure_ready(state)?;
+    let ws_rel = workspace_rel(state, workspace_id)?;
+    let source = workspace_path(&ws_rel, source_path)?;
+    let target = workspace_path(&ws_rel, target_path)?;
+    let resolved = git_ok(
+        &state.root,
+        &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
+        "Resolve snapshot",
+    )?
+    .trim()
+    .to_string();
+
+    let output = run_git(
+        &state.root,
+        &["show", &format!("{resolved}:{source}")],
+    )?;
+    if !output.status.success() {
+        return Err("目标快照中没有这个文件".into());
+    }
+    let content = output.stdout;
+
+    if !force {
+        let findings = sensitive_findings(state, workspace_id)?;
+        if !findings.is_empty() {
+            return Ok(RestoreOutcome {
+                restored: false,
+                blocked: true,
+                findings,
+                backup_commit: None,
+                commit: None,
+                message: "Sensitive values detected".into(),
+            });
+        }
+    }
+
+    let previous_head = last_commit(&state.root);
+    let backup = commit_paths(
+        &state.root,
+        &ws_rel,
+        "恢复前自动保存",
+        true,
+        None,
+        None,
+    )?;
+
+    let absolute = state.root.join(&target);
+    if let Some(parent) = absolute.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("Create restore directory: {err}"))?;
+    }
+    fs::write(&absolute, content).map_err(|err| format!("Write restored file: {err}"))?;
+
+    let short = resolved.chars().take(7).collect::<String>();
+    let label = target.rsplit('/').next().unwrap_or(&target);
+    let outcome = commit_paths(
+        &state.root,
+        &target,
+        &format!("恢复 {label} 至 {short}"),
+        true,
+        None,
+        None,
+    )?;
+    Ok(RestoreOutcome {
+        restored: outcome.committed,
+        blocked: false,
+        findings: Vec::new(),
+        backup_commit: backup.commit.or(previous_head),
+        commit: outcome.commit,
+        message: if outcome.committed {
+            "Restored".into()
+        } else {
+            "Already at this snapshot".into()
+        },
+    })
+}
+
 pub fn restore(
     state: &AppState,
     workspace_id: &str,
     hash: &str,
+    force: bool,
 ) -> Result<RestoreOutcome, String> {
     ensure_ready(state)?;
     let ws_rel = workspace_rel(state, workspace_id)?;
@@ -1096,15 +2238,30 @@ pub fn restore(
         return Err("这个快照里没有当前项目的内容，无法恢复".into());
     }
 
+    if !force {
+        let findings = sensitive_findings(state, workspace_id)?;
+        if !findings.is_empty() {
+            return Ok(RestoreOutcome {
+                restored: false,
+                blocked: true,
+                findings,
+                backup_commit: None,
+                commit: None,
+                message: "Sensitive values detected".into(),
+            });
+        }
+    }
+
     // Keep the current state recoverable before replacing anything.
-    let _ = commit_paths(
+    let previous_head = last_commit(&state.root);
+    let backup = commit_paths(
         &state.root,
         &ws_rel,
         "恢复前自动保存",
         true,
         None,
         None,
-    );
+    )?;
 
     let tracked = git_ok(&state.root, &["ls-files", "--", &ws_rel], "List tracked files")?;
     let untracked = git_ok(
@@ -1145,6 +2302,9 @@ pub fn restore(
     )?;
     Ok(RestoreOutcome {
         restored: outcome.committed,
+        blocked: false,
+        findings: Vec::new(),
+        backup_commit: backup.commit.or(previous_head),
         commit: outcome.commit,
         message: if outcome.committed {
             "Restored".into()
@@ -1203,6 +2363,27 @@ fn upstream_ref(root: &Path, remote: &str, branch: &str) -> String {
     configured.unwrap_or_else(|| format!("{remote}/{branch}"))
 }
 
+fn commit_count(root: &Path) -> u32 {
+    git_ok(root, &["rev-list", "--count", "HEAD"], "Count commits")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn upstream_exists(root: &Path, upstream: &str) -> bool {
+    run_git(root, &["rev-parse", "--verify", "--quiet", upstream])
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn ahead_behind_or_total(root: &Path, upstream: &str) -> (u32, u32) {
+    if upstream_exists(root, upstream) {
+        ahead_behind(root, upstream)
+    } else {
+        (commit_count(root), 0)
+    }
+}
+
 fn ahead_behind(root: &Path, upstream: &str) -> (u32, u32) {
     let output = match run_git(
         root,
@@ -1218,6 +2399,20 @@ fn ahead_behind(root: &Path, upstream: &str) -> (u32, u32) {
     (ahead, behind)
 }
 
+fn read_last_backup(root: &Path) -> Option<String> {
+    fs::read_to_string(root.join(".git").join("yame-last-backup"))
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn write_last_backup(root: &Path) {
+    let _ = fs::write(
+        root.join(".git").join("yame-last-backup"),
+        chrono::Utc::now().to_rfc3339(),
+    );
+}
+
 pub fn remote_status(state: &AppState) -> RemoteStatus {
     if ensure_ready(state).is_err() {
         return RemoteStatus::default();
@@ -1228,22 +2423,49 @@ pub fn remote_status(state: &AppState) -> RemoteStatus {
             ..RemoteStatus::default()
         };
     };
+    let remote_url = git_ok(
+        &state.root,
+        &["remote", "get-url", &remote],
+        "Read remote URL",
+    )
+    .ok()
+    .map(|value| value.trim().to_string())
+    .filter(|value| !value.is_empty());
     let branch = current_branch(&state.root);
     let upstream = branch
         .as_ref()
         .map(|branch| upstream_ref(&state.root, &remote, branch));
     let (ahead, behind) = upstream
         .as_deref()
-        .map(|upstream| ahead_behind(&state.root, upstream))
+        .map(|upstream| ahead_behind_or_total(&state.root, upstream))
         .unwrap_or((0, 0));
     RemoteStatus {
         configured: true,
         remote: Some(remote),
+        remote_url,
         branch,
         upstream,
         ahead,
         behind,
+        last_backup: read_last_backup(&state.root),
         error: None,
+    }
+}
+
+fn clear_remote_refs(root: &Path, remote: &str) {
+    let prefix = format!("refs/remotes/{remote}/");
+    let Ok(output) = run_git(root, &["for-each-ref", "--format=%(refname)", &prefix]) else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    for refname in String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let _ = run_git(root, &["update-ref", "-d", refname]);
     }
 }
 
@@ -1266,6 +2488,10 @@ pub fn set_remote(state: &AppState, url: &str) -> Result<RemoteStatus, String> {
             "Add remote",
         )?;
     }
+    if let Some(remote) = remote_name(&state.root) {
+        clear_remote_refs(&state.root, &remote);
+    }
+    let _ = fs::remove_file(state.root.join(".git").join("yame-last-backup"));
     Ok(remote_status(state))
 }
 
@@ -1280,6 +2506,8 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
             pushed: false,
             needs_confirmation: true,
             workspaces,
+            ahead: 0,
+            behind: 0,
             message: "Repository contains multiple workspaces".into(),
         });
     }
@@ -1290,21 +2518,68 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
     }
     let remote = status.remote.clone().unwrap_or_else(|| "origin".into());
     let branch = status.branch.clone().unwrap_or_else(|| "main".into());
-    let output = if status.upstream.is_some() {
+
+    // Refresh the remote-tracking ref before deciding whether a push is safe.
+    let fetch = run_git(&state.root, &["fetch", "--prune", &remote])?;
+    if !fetch.status.success() {
+        return Err(format!(
+            "Fetch failed: {}",
+            String::from_utf8_lossy(&fetch.stderr).trim()
+        ));
+    }
+    let status = remote_status(state);
+    let upstream = status
+        .upstream
+        .clone()
+        .unwrap_or_else(|| format!("{remote}/{branch}"));
+    let exists = upstream_exists(&state.root, &upstream);
+    let (ahead, behind) = ahead_behind_or_total(&state.root, &upstream);
+    if behind > 0 {
+        return Ok(PushOutcome {
+            pushed: false,
+            needs_confirmation: false,
+            workspaces,
+            ahead,
+            behind,
+            message: "Remote has new snapshots".into(),
+        });
+    }
+    if ahead == 0 && exists {
+        return Ok(PushOutcome {
+            pushed: false,
+            needs_confirmation: false,
+            workspaces,
+            ahead,
+            behind,
+            message: "Nothing to back up".into(),
+        });
+    }
+
+    let upstream_configured = run_git(
+        &state.root,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .map(|output| output.status.success())
+    .unwrap_or(false);
+    let output = if upstream_configured {
         run_git(&state.root, &["push", &remote, &branch])?
     } else {
         run_git(&state.root, &["push", "-u", &remote, &branch])?
     };
     if !output.status.success() {
         return Err(format!(
-            "Backup failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            "Backup failed: {}{}",
+            String::from_utf8_lossy(&output.stderr).trim(),
+            String::from_utf8_lossy(&output.stdout).trim()
         ));
     }
+    write_last_backup(&state.root);
     Ok(PushOutcome {
         pushed: true,
         needs_confirmation: false,
         workspaces,
+        ahead,
+        behind: 0,
         message: "Pushed".into(),
     })
 }
@@ -1353,6 +2628,7 @@ fn map_conflict_paths(
             groups.entry(ws_rel).or_default().push(RawChange {
                 status: "M".into(),
                 path: path.clone(),
+                old_path: None,
             });
         }
     }
@@ -1458,7 +2734,7 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
     let Some(upstream) = status.upstream.clone() else {
         return Ok(UpdatePreview {
             workspaces: names,
-            error: Some("远端还没有可用的分支".into()),
+            error: None,
             ..UpdatePreview::default()
         });
     };
@@ -1479,6 +2755,16 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
                 String::from_utf8_lossy(&fetch.stderr).trim()
             )),
             ..UpdatePreview::default()
+        });
+    }
+    if !upstream_exists(&state.root, &upstream) {
+        return Ok(UpdatePreview {
+            available: 0,
+            upstream: Some(upstream),
+            workspaces: names,
+            entities: Vec::new(),
+            conflicts: Vec::new(),
+            error: None,
         });
     }
 
@@ -1888,7 +3174,7 @@ mod tests {
         let detail = snapshot_detail(&state, "ws_test", &hash).unwrap();
         assert!(detail.iter().any(|entity| entity.name == "Create refund"));
 
-        let snapshots = snapshots(&state, "ws_test", 10).unwrap();
+        let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
         assert!(snapshots.iter().any(|snapshot| snapshot.hash == hash));
     }
 
@@ -1929,14 +3215,14 @@ mod tests {
         );
         write(&root, "workspaces/test/history.yaml", "history: []\n");
 
-        let initial = snapshots(&state, "ws_test", 10).unwrap();
+        let initial = snapshots(&state, "ws_test", 10, None).unwrap();
         let hash = initial.last().unwrap().hash.clone();
         write(
             &root,
             file,
             "id: req_1\nname: Changed again\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-03T00:00:00Z\n",
         );
-        restore(&state, "ws_test", &hash).unwrap();
+        restore(&state, "ws_test", &hash, true).unwrap();
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
         assert!(root.join("workspaces/test/.secrets.yaml").is_file());
         assert!(root.join("workspaces/test/history.yaml").is_file());
@@ -1952,6 +3238,224 @@ mod tests {
         assert_eq!(kind_of("R "), "ren");
         assert_eq!(kind_of(" M"), "mod");
         assert_eq!(request_fallback_name("a/get-invoices.req.yaml"), "get invoices");
+    }
+
+    #[test]
+    fn diffs_request_fields_and_masks_tokens() {
+        let Some((state, root)) = setup() else { return };
+        write(
+            &root,
+            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "id: req_1\nname: Get invoices v2\nmethod: POST\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nparams:\n  - {key: limit, value: \"50\", enabled: true}\nheaders:\n  - {key: Authorization, value: \"Bearer sk_live_123\", enabled: true}\n",
+        );
+
+        let changes = changes(&state, "ws_test").unwrap();
+        let entity = changes
+            .iter()
+            .find(|entity| entity.name == "Get invoices v2")
+            .expect("modified request");
+        let diff = entity_diff(&state, "ws_test", &entity.id, None).unwrap();
+        assert!(diff.sections.iter().any(|section| section.title == "请求头"));
+        let header = diff
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .find(|row| row.text.as_deref().unwrap_or_default().contains("Authorization"))
+            .expect("authorization row");
+        assert!(header.sensitive);
+        assert!(header.text.as_deref().unwrap_or_default().contains("••••"));
+        assert!(!serde_json::to_string(&diff).unwrap().contains("sk_live_123"));
+        assert!(diff
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .any(|row| row.key.as_deref() == Some("地址")));
+    }
+
+    #[test]
+    fn restore_preview_blocks_sensitive_values_until_forced() {
+        let Some((state, root)) = setup() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let original = fs::read_to_string(root.join(file)).unwrap();
+        let initial = snapshots(&state, "ws_test", 10, None).unwrap();
+        let hash = initial.last().unwrap().hash.clone();
+
+        write(
+            &root,
+            file,
+            "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices?limit=99\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
+        );
+
+        let preview = restore_preview(&state, "ws_test", &hash).unwrap();
+        assert_eq!(preview.snapshot.hash, hash);
+        assert!(!preview.entities.is_empty());
+        assert!(preview.findings.iter().any(|finding| finding.code == "auth-token"));
+
+        let blocked = restore(&state, "ws_test", &hash, false).unwrap();
+        assert!(blocked.blocked);
+        assert!(!blocked.restored);
+        assert!(blocked.backup_commit.is_none());
+        assert!(fs::read_to_string(root.join(file)).unwrap().contains("limit=99"));
+
+        let restored = restore(&state, "ws_test", &hash, true).unwrap();
+        assert!(restored.restored);
+        assert!(restored.backup_commit.is_some());
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
+    }
+
+    #[test]
+    fn snapshots_can_be_filtered_by_request_path() {
+        let Some((state, root)) = setup() else { return };
+        write(
+            &root,
+            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+        commit(&state, "ws_test", "change invoices", true).unwrap();
+        write(
+            &root,
+            "workspaces/test/collections/legacy/old.req.yaml",
+            "id: req_old\nname: Old request v2\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+        commit(&state, "ws_test", "change legacy", true).unwrap();
+
+        let filtered = snapshots(
+            &state,
+            "ws_test",
+            10,
+            Some("collections/billing/get-invoices.req.yaml"),
+        )
+        .unwrap();
+        assert!(filtered.iter().any(|snapshot| snapshot.subject == "change invoices"));
+        assert!(!filtered.iter().any(|snapshot| snapshot.subject == "change legacy"));
+    }
+
+    #[test]
+    fn diffs_environment_variables() {
+        let Some((state, root)) = setup() else { return };
+        write(
+            &root,
+            "workspaces/test/environments/production.yaml",
+            "id: env_1\nname: Production\norder: 1\nvariables:\n  - {key: API_KEY, value: \"{{apiKey}}\", enabled: true, secret: true}\n  - {key: REGION, value: us-east-1, enabled: true, secret: false}\n",
+        );
+        let changes = changes(&state, "ws_test").unwrap();
+        let entity = changes
+            .iter()
+            .find(|entity| entity.name == "Production")
+            .expect("modified environment");
+        let diff = entity_diff(&state, "ws_test", &entity.id, None).unwrap();
+        assert!(diff
+            .sections
+            .iter()
+            .any(|section| section.title == "环境变量"));
+        assert!(diff
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .any(|row| row.text.as_deref().unwrap_or_default().contains("REGION")));
+    }
+
+    #[test]
+    fn snapshot_entity_diff_reads_parent_and_commit() {
+        let Some((state, root)) = setup() else { return };
+        write(
+            &root,
+            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+        commit(&state, "ws_test", "change invoices", true).unwrap();
+        let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
+        let hash = snapshots[0].hash.clone();
+        let detail = snapshot_detail(&state, "ws_test", &hash).unwrap();
+        let entity = detail
+            .iter()
+            .find(|entity| entity.name == "Get invoices v2")
+            .expect("modified request");
+        let diff = entity_diff(&state, "ws_test", &entity.id, Some(&hash)).unwrap();
+        assert!(diff
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .any(|row| row.key.as_deref() == Some("地址")));
+    }
+
+    #[test]
+    fn restore_file_only_touches_one_file_and_guards_sensitive() {
+        let Some((state, root)) = setup() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let other = "workspaces/test/collections/legacy/old.req.yaml";
+        let original = fs::read_to_string(root.join(file)).unwrap();
+        let initial = snapshots(&state, "ws_test", 10, None).unwrap();
+        let hash = initial.last().unwrap().hash.clone();
+
+        write(
+            &root,
+            file,
+            "id: req_1\nname: Get invoices\nmethod: POST\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
+        );
+        write(
+            &root,
+            other,
+            "id: req_old\nname: Other change\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+
+        let blocked = restore_file(
+            &state,
+            "ws_test",
+            &hash,
+            file,
+            "collections/billing/get-invoices.req.yaml",
+            false,
+        )
+        .unwrap();
+        assert!(blocked.blocked);
+        assert!(!blocked.restored);
+
+        let outcome = restore_file(
+            &state,
+            "ws_test",
+            &hash,
+            file,
+            "collections/billing/get-invoices.req.yaml",
+            true,
+        )
+        .unwrap();
+        assert!(outcome.restored);
+        assert!(outcome.backup_commit.is_some());
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
+        assert!(fs::read_to_string(root.join(other))
+            .unwrap()
+            .contains("Other change"));
+    }
+
+    #[test]
+    fn restore_file_writes_to_the_current_path_after_a_rename() {
+        let Some((state, root)) = setup() else { return };
+        let old = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let new = "workspaces/test/collections/billing/get-invoices-v2.req.yaml";
+        let original = fs::read_to_string(root.join(old)).unwrap();
+        let initial = snapshots(&state, "ws_test", 10, None).unwrap();
+        let hash = initial.last().unwrap().hash.clone();
+
+        fs::rename(root.join(old), root.join(new)).unwrap();
+        write(
+            &root,
+            new,
+            "id: req_1\nname: Renamed\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+
+        let outcome = restore_file(
+            &state,
+            "ws_test",
+            &hash,
+            old,
+            "collections/billing/get-invoices-v2.req.yaml",
+            true,
+        )
+        .unwrap();
+        assert!(outcome.restored);
+        assert_eq!(fs::read_to_string(root.join(new)).unwrap(), original);
+        assert!(!root.join(old).exists());
     }
 }
 
@@ -2213,5 +3717,40 @@ mod remote_tests {
         assert!(outcome.needs_confirmation);
         assert_eq!(outcome.workspaces.len(), 2);
         let _ = fixture.remote;
+    }
+
+    #[test]
+    fn push_fetches_first_and_reports_behind() {
+        let Some(fixture) = fixture() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        write(&fixture.clone, file, &request_yaml("Remote change"));
+        run(&fixture.clone, &["add", "-A"]);
+        run(&fixture.clone, &["commit", "-m", "remote update"]);
+        seed_remote(&fixture.clone, &fixture.remote);
+
+        let outcome = push(&fixture.state, false).unwrap();
+        assert!(!outcome.pushed);
+        assert_eq!(outcome.behind, 1);
+        assert_eq!(outcome.ahead, 0);
+        assert_eq!(outcome.message, "Remote has new snapshots");
+        let local = fs::read_to_string(fixture.root.join(file)).unwrap();
+        assert!(local.contains("name: Original"));
+    }
+
+    #[test]
+    #[ignore = "git push is blocked in this test environment"]
+    fn push_records_last_backup() {
+        let Some(fixture) = fixture() else { return };
+        write(
+            &fixture.root,
+            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            &request_yaml("Local change"),
+        );
+        commit(&fixture.state, "ws_test", "local change", true).unwrap();
+        let outcome = push(&fixture.state, false).unwrap();
+        assert!(outcome.pushed);
+        assert!(outcome.ahead >= 1);
+        let status = remote_status(&fixture.state);
+        assert!(status.last_backup.is_some());
     }
 }

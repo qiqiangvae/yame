@@ -1,6 +1,7 @@
 use crate::models::{
-    ChangeEntity, CommitOutcome, PushOutcome, RemoteStatus, RestoreOutcome, SensitiveFinding,
-    SnapshotInfo, UpdateOutcome, UpdatePreview, UpdateResolution,
+    ChangeEntity, CommitOutcome, EntityDiff, PushOutcome, RemoteStatus, RestoreOutcome,
+    RestorePreview, SensitiveFinding, SnapshotInfo, UpdateOutcome, UpdatePreview,
+    UpdateResolution,
 };
 use crate::state::AppState;
 use crate::version;
@@ -37,8 +38,14 @@ pub fn version_snapshots(
     state: State<'_, AppState>,
     workspace_id: String,
     limit: Option<u32>,
+    path: Option<String>,
 ) -> Result<Vec<SnapshotInfo>, String> {
-    version::snapshots(&state, &workspace_id, limit.unwrap_or(30) as usize)
+    version::snapshots(
+        &state,
+        &workspace_id,
+        limit.unwrap_or(30) as usize,
+        path.as_deref(),
+    )
 }
 
 #[tauri::command(async)]
@@ -55,8 +62,48 @@ pub fn version_restore(
     state: State<'_, AppState>,
     workspace_id: String,
     hash: String,
+    force: bool,
 ) -> Result<RestoreOutcome, String> {
-    version::restore(&state, &workspace_id, &hash)
+    version::restore(&state, &workspace_id, &hash, force)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+pub fn version_restore_file(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    hash: String,
+    source_path: String,
+    target_path: String,
+    force: bool,
+) -> Result<RestoreOutcome, String> {
+    version::restore_file(
+        &state,
+        &workspace_id,
+        &hash,
+        &source_path,
+        &target_path,
+        force,
+    )
+}
+
+#[tauri::command(async)]
+pub fn version_restore_preview(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    hash: String,
+) -> Result<RestorePreview, String> {
+    version::restore_preview(&state, &workspace_id, &hash)
+}
+
+#[tauri::command(async)]
+pub fn version_entity_diff(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    entity_id: String,
+    hash: Option<String>,
+) -> Result<EntityDiff, String> {
+    version::entity_diff(&state, &workspace_id, &entity_id, hash.as_deref())
 }
 
 #[tauri::command(async)]
