@@ -1001,7 +1001,6 @@ export const en = {
   'hooks.log.detailHint': 'Select a hook to inspect it.',
   'response.tabs.hooks': 'Hooks',
   'response.hooksTotal': '{ms} ms total',
-  'response.hooksIncluded': '+{ms} ms hooks',
   'response.hooksCopied': 'Hook log copied',
   'error.enterUrl': 'Enter a URL to send',
   'error.unresolvedBase': 'The base URL contains an unresolved environment variable',

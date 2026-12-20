@@ -960,7 +960,6 @@ export const zh: Record<MessageKey, string> = {
   'hooks.log.detailHint': '选择一个钩子查看详情。',
   'response.tabs.hooks': '钩子',
   'response.hooksTotal': '共 {ms} ms',
-  'response.hooksIncluded': '其中钩子 +{ms} ms',
   'response.hooksCopied': '钩子日志已复制',
   'error.enterUrl': '请输入要发送的 URL',
   'error.unresolvedBase': '基础 URL 包含未解析的环境变量',
