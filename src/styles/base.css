@@ -127,7 +127,7 @@ code,
 
 .panes {
   --split: 0.46;
-  --split-gap: 6px;
+  --split-gap: 8px;
   display: flex;
   flex-direction: column;
   flex: 1;

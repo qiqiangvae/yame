@@ -1430,10 +1430,10 @@
 .sidebar-resizer {
   position: absolute;
   top: 0;
-  /* Spans the 14px gutter to the content cards so the line sits in its middle. */
-  right: -15px;
+  /* Spans the 8px gutter to the content cards so the line sits in its middle. */
+  right: -9px;
   bottom: 0;
-  width: 15px;
+  width: 8px;
   z-index: 12;
   cursor: col-resize;
   touch-action: none;
