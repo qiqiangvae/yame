@@ -825,15 +825,6 @@
 
 /* ---------------- run log ---------------- */
 
-.response-hook-time {
-  margin-left: 3px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-style: normal;
-  font-size: 9px;
-  color: #c0b4ff;
-  background: rgba(139, 123, 255, 0.11);
-}
 
 .hook-log {
   flex: 1;
