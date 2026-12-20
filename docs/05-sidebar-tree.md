@@ -36,7 +36,7 @@
   - 折叠状态保存在组件内存（按 workspace id），不要求落盘。
 - Footer：
   - Environment chip：当前环境名 + `N vars` + 绿点 + chevron；点击弹环境菜单（切换 active；Manage environments → 打开项目设置 Environments）。
-  - Git chip：branch + `clean` / `N changes` + 绿点；点击打开项目设置 Version control。
+  - 版本历史入口在底部状态栏，显示当前工作区的变更数；侧栏不再单独显示 Git 分支。
 - 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 284。
 
 ### 3.2 树操作
@@ -68,7 +68,7 @@
 - `config`（sidebarWidth、ui.lastCollectionId、theme）
 - `workspaces`、`data.tree`、`data.environments`、`data.workspace.activeEnvironmentId`
 - `tabs`、`activeTabId`
-- `gitStatus`（`store.refreshGit()`）
+- `versionChanges`（`store.refreshGit()`）
 - actions：`switchWorkspace`、`createWorkspace`、`renameWorkspace`、`deleteWorkspace`、`createNode`、`renameNode`、`deleteNode`、`moveNode`、`openRequest`、`setActiveWorkspace`、`setActiveEnvironment`、`openWorkspaceSettings`、`openSystemSettings`、`toast`、`confirm`。
 
 不要直接 `invoke`；不要修改 store/type 文件。
@@ -87,7 +87,7 @@
 
 - 三个工作空间可创建、切换、重命名、删除（最后一个不可删，有提示）。
 - 集合/目录/请求的增删改查与磁盘一致；刷新（bootstrap）后保持。
-- 搜索、历史、环境切换、Git chip 正常。
+- 搜索、历史、环境切换正常。
 - 拖拽移动请求到目录、失败路径有提示；不出现丢失或重复。
 - 最小/最大宽度拖拽正常，布局不破。
 - 深/浅主题、5 套 accent 下均正常。

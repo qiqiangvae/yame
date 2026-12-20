@@ -8,7 +8,7 @@
 
 两套设置界面：
 
-1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Git、Agent、Shortcuts、About。
+1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Agent、Shortcuts、About。
 2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Import、Version control、Danger zone。
 
 两套均为居中玻璃窗口 / Sheet，覆盖在应用上；点击遮罩或 Esc 关闭；打开时焦点进入，关闭后恢复。样式参照 `prototype/index.html` 的 `.settings-window` 与 `.project-sheet`。
@@ -22,7 +22,6 @@
 - Start up：`Reopen last workspace` / `Open a specific workspace`（select）；对应 config.ui / future `startup`；v1 固定恢复上次，可用 toggle 控件展示。
 - Data folder：`~/.yame` 路径（mono）+ Reveal in Finder（opener plugin）。
 - Default request timeout? 放到 Requests 页。
-- Git repository status 摘要（branch、clean/changes）+ 打开 Version control。
 
 ### Updates
 - 检查：启动时与每 6 小时请求 GitHub Releases `latest`，与当前版本比较；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 时才视为可用。
@@ -45,12 +44,6 @@
 - Follow redirects toggle；Max redirects（1–50，仅开启时可用）。
 - Verify TLS toggle（关闭时显示警告：仅用于本地自签证书）。
 - 保存到 `config.request`。
-
-### Git
-- Auto-commit toggle（`config.git.autoCommit`）。
-- 当前分支、最近状态、最近一次提交。
-- 打开数据目录 / 在 Finder 显示。
-- 提示：secrets 文件已被忽略。
 
 ### Agent
 - CLI：`agent_status` 读取 `~/.local/bin/yame-cli` 是否为带生成标记的启动脚本；安装写入 `exec <app>/Contents/MacOS/yame --cli "$@"`，随 app 更新自动同版本。已有普通文件时拒绝覆盖，旧软链会迁移为脚本；DMG / App Translocation 下禁止安装。
@@ -97,13 +90,11 @@
 - 同名集合自动加后缀，不覆盖已有数据。详见 [模块 13 · 导入](13-import.md)。
 
 ### Version control
-- Git 状态：branch、clean/N changes、ahead/behind。
-- 自动提交 toggle（与系统设置共享）。
-- 变更列表（文件路径 + 状态 badge）。
-- 最近提交列表（hash / subject / author / relative time）。
-- Commit message input + `Commit changes` 按钮；成功后刷新 status/log + toast。
-- `Open data folder` / `Refresh`。
-- Git 不可用/未初始化时显示说明，不崩溃。
+- 每个工作区是独立 Git 仓库；本页只展示和操作当前工作区，不涉及其他工作区。
+- 版本历史卡片打开版本中心；快照、恢复、撤销、备份、获取更新都在版本中心完成。
+- 「远程仓库」字段显示当前工作区的远端地址，可直接修改；未配置时显示空状态并可填写。保存后立即更新当前仓库，不影响其他工作区。
+- 版本中心头部可切换本地/远端分支、新建分支；切换前自动保存当前状态，切换后刷新工作区与历史，不做合并。
+- Git 不可用/未初始化时显示说明，不崩溃；新工作区第一次版本操作时会自动初始化仓库。
 
 ### Danger zone
 - `Delete workspace` 红色按钮；确认弹窗要求输入工作空间名称（二次确认）；成功切换到下一个工作空间；最后一个工作空间不可删除（按钮禁用 + 说明）。
@@ -114,7 +105,7 @@
 通过 store 使用：
 - `config`, `patchConfig`
 - `workspaces`, `data.workspace`, `data.environments`
-- `gitStatus`, `gitLog`, actions: `refreshGit`, `gitCommit`, `renameWorkspace`, `deleteWorkspace`, `saveEnvironment`, `deleteEnvironment`, `setActiveEnvironment`, `importProject`, `toast`, `confirm`
+- `versionChanges`, `versionSnapshots`, `versionRemote`, actions: `refreshGit`, `renameWorkspace`, `deleteWorkspace`, `saveEnvironment`, `deleteEnvironment`, `setActiveEnvironment`, `importProject`, `toast`, `confirm`
 - overlays: `settingsOpen`, `workspaceSettingsOpen`, `closeSettings`, `closeWorkspaceSettings`
 
 不要直接 invoke；环境 secret 的真实值由后端返回并在前端仅用于显示/编辑（掩码逻辑在 UI）。
@@ -132,7 +123,7 @@
 
 - 系统设置 6 个页签均可切换并正确修改配置；重启后保留。
 - 主题/强调色/玻璃强度即时生效；requests 设置影响实际发送。
-- 项目设置 5 个页签可用；创建工作空间/环境、编辑变量、secret 掩码与保存正确；导入成功后树与环境刷新；Git 提交可用。
+- 项目设置 5 个页签可用；创建工作空间/环境、编辑变量、secret 掩码与保存正确；导入成功后树与环境刷新；版本中心可保存快照并按工作区备份。
 - 删除工作空间二次确认；最后一个不可删。
 - 深/浅主题、最小窗口下布局正常；Esc 关闭、焦点管理正常。
 - 无控制台错误。

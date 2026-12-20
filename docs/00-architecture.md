@@ -12,7 +12,7 @@
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
 - 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并写入集合、目录、请求与环境。
-- 全部数据落 `~/.yame`，YAML；Git 状态 / 历史 / 手动提交 / 自动提交。
+- 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
 **v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
@@ -32,7 +32,7 @@ React UI ──invoke──> Rust commands
    │                   ├── storage（YAML，~/.yame）
    │                   ├── importer（Apifox / Postman / OpenAPI）
    │                   ├── http（reqwest，返回响应）
-   │                   └── git（status / log / commit）
+   │                   └── git（每个工作区一个仓库：快照 / 恢复 / 备份）
    │
    └── Zustand store（单一事实源，乐观更新 + 防抖持久化）
 ```
@@ -41,7 +41,7 @@ React UI ──invoke──> Rust commands
 - 环境变量替换、Params 合并、Auth 注入在**前端**完成，Rust 只执行“最终 wire request”。
 - 请求自动保存：输入停止 600ms 后 `update_request`；切换工作空间 / 关闭窗口前 flush。
 - 配置持久化：Zustand 动作立即更新内存，250ms 防抖 `patch_config`；主题即时生效。
-- Rust 每次写操作后触发 Git 自动提交调度（若开启），2s 防抖。
+- 版本历史是手动的：写入磁盘只保存文件，不自动产生快照；快照、备份、更新都只作用于当前工作区仓库。
 
 ## 4. 目录与模块所有权
 
@@ -96,7 +96,7 @@ interface AppConfig {
   activeWorkspaceId: string | null;
   theme: { mode: ThemeMode; accent: Accent; glass: number; aurora: boolean; motion: boolean };
   request: { timeoutMs: number; followRedirects: boolean; maxRedirects: number; verifyTls: boolean };
-  git: { autoCommit: boolean };
+  git: { autoCommit: boolean };   // 保留字段；自动提交已关闭
   ui: {
     sidebarWidth: number;          // 240–420
     split: number;                 // request 面板占比 0.3–0.7
@@ -147,13 +147,17 @@ interface HttpResponse {
 
 ### 5.5 Git
 
+每个工作区目录（`~/.yame/workspaces/<slug>`）是一个独立仓库；`~/.yame` 本身不是仓库。快照、历史、恢复、分支、远端、备份、更新全部以 `workspaceId` 为边界，命令不会跨工作区。
+
 ```ts
-interface GitStatus {
-  available: boolean; initialized: boolean;
+interface RemoteStatus {
+  configured: boolean;
+  remote: string | null;
+  remoteUrl: string | null;
   branch: string | null;
-  changes: { path: string; status: string; staged: boolean }[];
-  clean: boolean; ahead: number; behind: number;
-  lastCommit: { hash: string; subject: string; author: string; date: string } | null;
+  upstream: string | null;
+  ahead: number; behind: number;
+  lastBackup: string | null;
   error: string | null;
 }
 ```
@@ -170,7 +174,12 @@ interface GitStatus {
 | `save_environment` / `delete_environment` / `set_active_environment` | 环境 | 01 |
 | `add_history` / `read_history_snapshot` / `clear_history` | 历史与响应快照 | 01 |
 | `send_request` / `cancel_request` | HTTP | 02 |
-| `git_status` / `git_log` / `git_commit` | Git | 03 |
+| `version_changes` / `version_sensitive` / `version_commit` | 当前工作区变更与快照 | 03 |
+| `version_snapshots` / `version_snapshot_detail` / `version_entity_diff` | 历史与字段 diff | 03 |
+| `version_restore_preview` / `version_restore` / `version_restore_file` | 恢复 | 03 |
+| `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
+| `version_remote_status` / `version_set_remote` / `version_push` | 当前工作区远端与备份 | 03 |
+| `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
 | `write_export_file` | 保存响应到用户选择路径 | 02 |
 
 所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。

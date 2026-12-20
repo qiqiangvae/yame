@@ -21,7 +21,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
-- **Git inside** — status, history, manual commits and debounced auto-commits of `~/.yame`.
+- **Git inside** — each workspace is its own Git repository with manual snapshots, field-level diff, restore, branch switching and per-workspace backup.
 - **Languages** — English and Simplified Chinese, following your macOS language by default and switchable in
   Settings → General → Language. The preference is stored in `config.yaml` as `language`.
 
@@ -130,6 +130,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 ~/.yame/
   config.yaml                  # theme, language, request defaults, UI state
   workspaces/<slug>/
+    .git/                      # one repository per workspace
     workspace.yaml
     .secrets.yaml              # git-ignored
     collections/<collection>/
@@ -140,8 +141,8 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
     history.yaml
 ```
 
-Everything except `.secrets.yaml` is designed to be committed to Git. Yame initializes the
-repository and can auto-commit changes.
+Everything except `.secrets.yaml` is designed to be committed to Git. Yame initializes a
+repository inside each workspace; snapshots and backups never mix workspaces.
 
 ## Keyboard
 

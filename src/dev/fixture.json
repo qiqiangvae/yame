@@ -620,41 +620,5 @@
     "dataDir": "/Users/qiqiang/.yame/workspaces/playground"
   },
   "platform": "macos",
-  "gitAvailable": true,
-  "gitStatus": {
-    "available": true,
-    "initialized": true,
-    "branch": "main",
-    "changes": [],
-    "clean": true,
-    "ahead": 0,
-    "behind": 0,
-    "lastCommit": {
-      "hash": "a1b2c3d",
-      "subject": "yame: update request \"Create customer\"",
-      "author": "Yame",
-      "date": "2 minutes ago"
-    },
-    "error": null
-  },
-  "gitLog": [
-    {
-      "hash": "a1b2c3d",
-      "subject": "yame: update request \"Create customer\"",
-      "author": "Yame",
-      "date": "2 minutes ago"
-    },
-    {
-      "hash": "e4f5a6b",
-      "subject": "yame: add Acme Pay API collection",
-      "author": "Yame",
-      "date": "18 minutes ago"
-    },
-    {
-      "hash": "c7d8e9f",
-      "subject": "chore: initialize Yame workspace",
-      "author": "Yame",
-      "date": "1 hour ago"
-    }
-  ]
+  "gitAvailable": true
 }

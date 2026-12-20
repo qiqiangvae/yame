@@ -46,7 +46,7 @@
 ### 设置 / 主题
 1. 深浅系统切换；5 套 accent；glass 0/50/100；aurora / motion 开关。
 2. 请求超时 / 重定向 / TLS 设置影响发送。
-3. Git 自动提交开关；手动提交；状态/日志刷新。
+3. 版本中心：保存快照、查看历史、恢复、切换/新建分支；每个工作区独立备份。切换前自动保存，敏感值会先拦截。项目设置 → 版本控制可查看并修改当前工作区的远程仓库地址。
 4. 项目设置环境 CRUD、变量启停、secret 切换；危险区删除工作空间二次确认。
 
 ### 命令面板 / 快捷键
@@ -99,7 +99,7 @@
   - 产物：`src-tauri/target/release/bundle/macos/Yame.app`（16.87 MiB）。
 - 真实启动：使用全新 `YAME_HOME=/tmp/yame-fresh-final` 启动 release 应用：
   - 自动生成 Playground / Examples / Default 环境；
-  - Git 初始化并产生 initial commit；
+  - 每个工作区目录初始化独立仓库并产生 initial commit；
   - 真实发送 GET JSONPlaceholder 请求，响应 200 / 954 ms / HTTP/2 正常显示；
   - 失败路径显示网络错误并提供 Retry。
 - 真实窗口校验：WKWebView 原生快照确认树、请求/响应、状态栏均正常渲染；

@@ -8,7 +8,7 @@ YAML fixture
   → 环境变量替换 + Auth 注入         （与前端 wire builder 的语义一致）
   → http::execute                  （真实 reqwest 网络请求）
   → storage::record_send           （真实历史与响应快照写入）
-  → git::commit                    （真实 Git 提交）
+  → git::commit                    （当前工作区仓库的真实 Git 提交）
 ```
 
 它不是 mock，也不是只测 HTTP 函数：每个 case 都从 workspace YAML 读取请求定义，执行后写入历史并验证持久化，最后验证 Git 提交成功。
@@ -49,7 +49,7 @@ cargo test --lib public_api_matrix -- --ignored --nocapture
 - Open-Meteo：公开天气 API
 - Cat Fact Ninja：公开 JSON API（替代已不稳定的 Dog CEO）
 - 存储：history 落盘数量校验
-- Git：真实自动初始化后的手动提交校验
+- Git：工作区仓库真实初始化后的手动提交校验
 
 ## 新增 case
 

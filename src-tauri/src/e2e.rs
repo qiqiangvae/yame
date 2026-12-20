@@ -234,7 +234,8 @@ async fn public_api_regression() {
         .join("e2e-note.txt");
     let _ = fs::write(&note_path, "e2e run\n");
 
-    match git::commit(&state, "e2e: public API regression").await {
+    let workspace_root = root.join("workspaces").join(&data.workspace.slug);
+    match git::commit(&state, &workspace_root, "e2e: public API regression").await {
         Ok(result) if result.committed => println!("\nGit commit: {} {}", result.message, result.commit.map(|commit| commit.hash).unwrap_or_default()),
         Ok(result) => failures.push(format!("git commit skipped: {}", result.message)),
         Err(error) => failures.push(format!("git commit failed: {error}")),

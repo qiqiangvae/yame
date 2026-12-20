@@ -8,9 +8,8 @@ import type {
   Bootstrap,
   CreateNodeInput,
   Environment,
-  GitCommit,
-  GitCommitResult,
-  GitStatus,
+  BranchInfo,
+  BranchSwitchOutcome,
   ChangeEntity,
   CommitOutcome,
   EntityDiff,
@@ -105,10 +104,6 @@ export const api = {
   writeExportFile: (path: string, contents: string, isBase64: boolean) =>
     invoke<void>('write_export_file', { path, contents, isBase64 }),
 
-  gitStatus: () => invoke<GitStatus>('git_status'),
-  gitLog: (limit = 30) => invoke<GitCommit[]>('git_log', { limit }),
-  gitCommit: (message: string) => invoke<GitCommitResult>('git_commit', { message }),
-
   versionChanges: (workspaceId: string) =>
     invoke<ChangeEntity[]>('version_changes', { workspaceId }),
   versionSensitive: (workspaceId: string) =>
@@ -139,14 +134,20 @@ export const api = {
       targetPath,
       force,
     }),
-  versionRemoteStatus: () => invoke<RemoteStatus>('version_remote_status'),
-  versionSetRemote: (url: string) =>
-    invoke<RemoteStatus>('version_set_remote', { url }),
+  versionRemoteStatus: (workspaceId: string) =>
+    invoke<RemoteStatus>('version_remote_status', { workspaceId }),
+  versionSetRemote: (workspaceId: string, url: string) =>
+    invoke<RemoteStatus>('version_set_remote', { workspaceId, url }),
   versionUpdatePreview: (workspaceId: string) =>
     invoke<UpdatePreview>('version_update_preview', { workspaceId }),
   versionApplyUpdate: (workspaceId: string, resolutions: UpdateResolution[]) =>
     invoke<UpdateOutcome>('version_apply_update', { workspaceId, resolutions }),
-  versionPush: (force: boolean) => invoke<PushOutcome>('version_push', { force }),
+  versionPush: (workspaceId: string) =>
+    invoke<PushOutcome>('version_push', { workspaceId }),
+  versionBranches: (workspaceId: string) =>
+    invoke<BranchInfo[]>('version_branches', { workspaceId }),
+  versionSwitchBranch: (workspaceId: string, branch: string, force = false) =>
+    invoke<BranchSwitchOutcome>('version_switch_branch', { workspaceId, branch, force }),
 
   updateCheck: () => invoke<UpdateInfo>('update_check'),
   updateDownload: (version: string, assetName: string, assetUrl: string) =>

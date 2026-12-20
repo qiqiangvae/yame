@@ -4,12 +4,10 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
-  ChevronRight,
-  Command,
+    Command,
   Copy,
   FolderOpen,
-  GitBranch,
-  GitCommitHorizontal,
+    GitCommitHorizontal,
   Image as ImageIcon,
   Info,
   Lock,
@@ -48,7 +46,6 @@ const NAV_ITEMS: {
   { id: 'general', labelKey: 'settings.nav.general', icon: SlidersHorizontal, keywordsKey: 'settings.keywords.general' },
   { id: 'appearance', labelKey: 'settings.nav.appearance', icon: Palette, keywordsKey: 'settings.keywords.appearance' },
   { id: 'requests', labelKey: 'settings.nav.requests', icon: Send, keywordsKey: 'settings.keywords.requests' },
-  { id: 'git', labelKey: 'settings.nav.git', icon: GitBranch, keywordsKey: 'settings.keywords.git' },
   { id: 'agent', labelKey: 'settings.nav.agent', icon: Sparkles, keywordsKey: 'settings.keywords.agent' },
   { id: 'shortcuts', labelKey: 'settings.nav.shortcuts', icon: Command, keywordsKey: 'settings.keywords.shortcuts' },
   { id: 'about', labelKey: 'settings.nav.about', icon: BookOpen, keywordsKey: 'settings.keywords.about' },
@@ -221,8 +218,7 @@ export function SystemSettings() {
             {section === 'general' ? <GeneralSection /> : null}
             {section === 'appearance' ? <AppearanceSection /> : null}
             {section === 'requests' ? <RequestsSection /> : null}
-            {section === 'git' ? <GitSection /> : null}
-            {section === 'agent' ? <AgentSection /> : null}
+                        {section === 'agent' ? <AgentSection /> : null}
             {section === 'shortcuts' ? <ShortcutsSection /> : null}
             {section === 'about' ? <AboutSection /> : null}
           </div>
@@ -659,9 +655,6 @@ function AppearanceSection() {
 function GeneralSection() {
   const t = useT();
   const root = useApp((state) => state.root);
-  const data = useApp((state) => state.data);
-  const openVersionPanel = useApp((state) => state.openVersionPanel);
-  const versionChanges = useApp((state) => state.versionChanges);
   const language = useApp((state) => state.config.language);
   const autoDownload = useApp((state) => state.config.updates.autoDownload);
   const patchConfig = useApp((state) => state.patchConfig);
@@ -701,11 +694,6 @@ function GeneralSection() {
               run: () => {},
             }
           : { label: t('settings.update.check'), run: () => void checkUpdate(true) };
-
-  const changeCount = versionChanges.reduce(
-    (total, entity) => total + 1 + entity.cascade.length,
-    0,
-  );
 
   const languageChoices: { id: LanguagePreference; label: string }[] = [
     { id: 'system', label: t('settings.language.system') },
@@ -832,29 +820,6 @@ function GeneralSection() {
           </button>
         </div>
         <p className="settings-hint">{t('settings.dataFolderHint')}</p>
-      </section>
-
-      <section className="settings-section">
-        <h2>{t('version.title')}</h2>
-        <div className="settings-subcard">
-          <div className="settings-subcard-text">
-            <b>{t('version.title')}</b>
-            <span>
-              {changeCount
-                ? t('version.statusChanges', { count: changeCount })
-                : t('version.statusClean')}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={!data}
-            onClick={() => openVersionPanel('changes')}
-          >
-            {t('version.title')}
-            <ChevronRight size={12} />
-          </button>
-        </div>
       </section>
     </div>
   );
@@ -1036,113 +1001,6 @@ function RequestsSection() {
         </div>
         <p className="settings-hint">{t('settings.historyLimitHint')}</p>
       </section>
-    </div>
-  );
-}
-
-function GitSection() {
-  const t = useT();
-  const root = useApp((state) => state.root);
-  const data = useApp((state) => state.data);
-  const versionChanges = useApp((state) => state.versionChanges);
-  const versionSnapshots = useApp((state) => state.versionSnapshots);
-  const versionRemote = useApp((state) => state.versionRemote);
-  const openVersionPanel = useApp((state) => state.openVersionPanel);
-
-  const changeCount = versionChanges.reduce(
-    (total, entity) => total + 1 + entity.cascade.length,
-    0,
-  );
-  const remoteLabel = versionRemote?.configured
-    ? versionRemote.upstream ?? versionRemote.remote ?? t('version.setRemoteTitle')
-    : t('version.noRemote');
-
-  return (
-    <div className="settings-section-view">
-      <h1>{t('version.title')}</h1>
-      <p className="settings-sub">{t('version.saveNote')}</p>
-
-      <section className="settings-section">
-        <h2>{t('version.title')}</h2>
-        <div className="settings-rows">
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <b>
-                {changeCount
-                  ? t('version.statusChanges', { count: changeCount })
-                  : t('version.statusClean')}
-              </b>
-              <span>{t('version.saveNote')}</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!data}
-              onClick={() => openVersionPanel('changes')}
-            >
-              {t('version.title')}
-            </button>
-          </div>
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <b>{t('version.tabHistory')}</b>
-              <span>
-                {versionSnapshots.length
-                  ? t('version.snapshotsCount', { count: versionSnapshots.length })
-                  : t('version.historyEmpty')}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={!data}
-              onClick={() => openVersionPanel('history')}
-            >
-              {t('version.tabHistory')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="settings-section">
-        <h2>{t('version.setRemoteTitle')}</h2>
-        <div className="settings-subcard">
-          <div className="settings-subcard-text">
-            <b>{remoteLabel}</b>
-            <span>{t('version.setRemoteDesc')}</span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={!data}
-            onClick={() => openVersionPanel('changes')}
-          >
-            {t('version.title')}
-          </button>
-        </div>
-      </section>
-
-      <section className="settings-section">
-        <h2>{t('settings.dataFolder.heading')}</h2>
-        <div className="settings-path-card">
-          <FolderOpen size={14} />
-          <code className="settings-path" title={root || '~/.yame'}>
-            {root || '~/.yame'}
-          </code>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
-          >
-            {t('settings.revealFinder')}
-          </button>
-        </div>
-      </section>
-
-      <div className="settings-notice subtle">
-        <Lock size={13} />
-        <span>{t('version.sensitiveCallout')}</span>
-      </div>
     </div>
   );
 }

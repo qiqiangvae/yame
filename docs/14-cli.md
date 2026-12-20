@@ -83,7 +83,7 @@ Collection/Folder/Request
 | `env show <name> [--show-secrets]` | 环境变量；secret 默认显示 `********` |
 | `env set <name> KEY=VALUE... [--secret] [--disabled]` | 按 key 更新变量 |
 | `import <file>` | Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 |
-| `git status` / `git commit [-m msg]` | 数据目录的 Git 状态与提交 |
+| `git status` / `git commit [-m msg]` | 当前工作区仓库的 Git 状态与提交 |
 | `update check` | 查询 GitHub 最新 Release |
 | `update download [version asset-name asset-url]` | 下载匹配架构的 DMG；无参数时先检查 |
 | `update install <dmg>` | 挂载并安装 DMG |

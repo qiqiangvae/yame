@@ -21,6 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { api } from '../../api';
 import { useApp } from '../../store';
 import { collectCollections, findRequest, walkRequests } from '../../lib/tree';
 import { enabledVariables, templateWithEnvironment } from '../../lib/wire';
@@ -29,10 +30,11 @@ import type {
   Environment,
   EnvironmentInput,
   EnvironmentVariable,
+  RemoteStatus,
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Spinner, Switch } from '../ui';
+import { EmptyState, IconButton, Modal, Spinner, Switch } from '../ui';
 import {
   formatDate,
   revealPath,
@@ -985,8 +987,46 @@ function changeTone(status: string): string {
 
 function VersionControlSection() {
   const t = useT();
+  const workspaceId = useApp((state) => state.data?.workspace.id);
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const closeWorkspaceSettings = useApp((state) => state.closeWorkspaceSettings);
+  const toast = useApp((state) => state.toast);
+  const [remote, setRemote] = useState<RemoteStatus | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    setRemote(null);
+    let alive = true;
+    api
+      .versionRemoteStatus(workspaceId)
+      .then((status) => {
+        if (alive) setRemote(status);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
+
+  const remoteUrl = remote?.remoteUrl ?? '';
+
+  const saveRemote = async () => {
+    if (!workspaceId || draft === null) return;
+    const url = draft.trim();
+    if (!url) return;
+    setSaving(true);
+    try {
+      setRemote(await api.versionSetRemote(workspaceId, url));
+      setDraft(null);
+      toast('success', t('wsettings.vc.remoteSaved'));
+    } catch (error) {
+      toast('error', String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="project-section-view">
@@ -1019,10 +1059,65 @@ function VersionControlSection() {
         </div>
       </div>
 
+      <div className="project-field">
+        <label>{t('wsettings.vc.remoteLabel')}</label>
+        <div className="project-path-card">
+          <GitBranch size={14} />
+          <code className={remoteUrl ? '' : 'empty'} title={remoteUrl || undefined}>
+            {remoteUrl || t('wsettings.vc.remoteEmpty')}
+          </code>
+          <button
+            type="button"
+            className={remoteUrl ? 'btn btn-ghost' : 'btn btn-primary'}
+            onClick={() => setDraft(remoteUrl)}
+          >
+            {remoteUrl ? t('wsettings.vc.remoteChange') : t('wsettings.vc.remoteSet')}
+          </button>
+        </div>
+        <span className="project-field-hint">
+          {remoteUrl ? t('wsettings.vc.remoteHint') : t('wsettings.vc.remoteHintEmpty')}
+        </span>
+      </div>
+
       <div className="project-callout">
         <Lock size={12} />
         {t('version.sensitiveCallout')}
       </div>
+
+      <Modal
+        open={draft !== null}
+        onClose={() => setDraft(null)}
+        title={t('wsettings.vc.remoteTitle')}
+        subtitle={t('wsettings.vc.remoteDesc')}
+        width={460}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setDraft(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || !draft?.trim()}
+              onClick={() => void saveRemote()}
+            >
+              {t('wsettings.vc.remoteSave')}
+            </button>
+          </>
+        }
+      >
+        <input
+          className="version-remote-input"
+          value={draft ?? ''}
+          placeholder={t('version.remoteUrlPlaceholder')}
+          spellCheck={false}
+          autoFocus
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <p className="project-field-hint remote-support-hint">
+          {t('wsettings.vc.remoteSupportHint')}
+        </p>
+      </Modal>
     </div>
   );
 }

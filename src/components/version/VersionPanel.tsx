@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
   Download,
   Filter,
   Folder,
+  GitBranch,
   History,
   Layers,
+  Plus,
   Search,
   Shield,
   Upload,
@@ -21,6 +24,7 @@ import { useApp } from '../../store';
 import { getLanguageTag, useT, type MessageKey } from '../../i18n';
 import { IconButton, MethodBadge, Modal, Spinner } from '../ui';
 import type {
+  BranchInfo,
   ChangeEntity,
   ChangeKind,
   ChangeLevel,
@@ -111,12 +115,13 @@ type PanelModal =
   | {
       kind: 'sensitive';
       findings: SensitiveFinding[];
-      mode: 'save' | 'restore';
+      mode: 'save' | 'restore' | 'switch';
       after: (() => void) | null;
     }
-  | { kind: 'push'; workspaces: string[] }
   | { kind: 'update'; preview: UpdatePreview; choices: Record<string, Choice> }
   | { kind: 'remote'; url: string }
+  | { kind: 'branch'; branch: BranchInfo }
+  | { kind: 'branch-create'; name: string }
   | null;
 
 function countEntities(entities: ChangeEntity[]): number {
@@ -235,16 +240,17 @@ export function VersionPanel() {
   const loading = useApp((state) => state.versionLoading);
   const data = useApp((state) => state.data);
   const root = useApp((state) => state.root);
-  const workspaceCount = useApp((state) => state.workspaces.length);
 
   const closeVersionPanel = useApp((state) => state.closeVersionPanel);
   const refreshVersion = useApp((state) => state.refreshVersion);
   const refreshGit = useApp((state) => state.refreshGit);
   const openVersionSnapshot = useApp((state) => state.openVersionSnapshot);
+  const closeVersionSnapshot = useApp((state) => state.closeVersionSnapshot);
   const setVersionFilter = useApp((state) => state.setVersionFilter);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const openRequest = useApp((state) => state.openRequest);
   const reloadWorkspace = useApp((state) => state.reloadWorkspace);
+  const flushSaves = useApp((state) => state.flushSaves);
   const toast = useApp((state) => state.toast);
 
   const [mode, setMode] = useState<Mode>('current');
@@ -255,6 +261,10 @@ export function VersionPanel() {
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<PanelModal>(null);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [branches, setBranches] = useState<BranchInfo[]>([]);
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchError, setBranchError] = useState<string | null>(null);
   const [diff, setDiff] = useState<EntityDiff | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [detailFailedHash, setDetailFailedHash] = useState<string | null>(null);
@@ -351,6 +361,9 @@ export function VersionPanel() {
     setSearch('');
     setModal(null);
     setBackupOpen(false);
+    setBranchOpen(false);
+    setBranches([]);
+    setBranchError(null);
     setRestoreNote(null);
     setDetailFailedHash(null);
     detailRequest.current = null;
@@ -466,12 +479,16 @@ export function VersionPanel() {
         setBackupOpen(false);
         return;
       }
+      if (branchOpen) {
+        setBranchOpen(false);
+        return;
+      }
       event.stopPropagation();
       closeVersionPanel();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, modal, fileRestore, backupOpen, closeVersionPanel]);
+  }, [open, modal, fileRestore, backupOpen, branchOpen, closeVersionPanel]);
 
   const entityFindings = useMemo(() => {
     if (mode !== 'current' || !selectedEntity?.path) return [];
@@ -797,19 +814,15 @@ export function VersionPanel() {
     }
   };
 
-  const pushBackup = async (force = false) => {
-    if (busy) return;
+  const pushBackup = async () => {
+    if (busy || !workspaceId) return;
     if (!remote?.configured) {
       setModal({ kind: 'remote', url: '' });
       return;
     }
     setBusy(true);
     try {
-      const outcome = await api.versionPush(force);
-      if (outcome.needsConfirmation) {
-        setModal({ kind: 'push', workspaces: outcome.workspaces });
-        return;
-      }
+      const outcome = await api.versionPush(workspaceId);
       if (outcome.behind > 0) {
         setBackupOpen(false);
         setModal(null);
@@ -833,12 +846,82 @@ export function VersionPanel() {
   };
 
   const saveRemote = async (url: string) => {
+    if (!workspaceId) return;
     setBusy(true);
     try {
-      await api.versionSetRemote(url);
+      await api.versionSetRemote(workspaceId, url);
       toast('success', t('version.remoteSaved'));
       setModal(null);
       void refreshVersion(true);
+    } catch (error) {
+      toast('error', String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openBranches = async () => {
+    if (!workspaceId) return;
+    if (branchOpen) {
+      setBranchOpen(false);
+      return;
+    }
+    if (branchesLoading) return;
+    setBackupOpen(false);
+    setBranchOpen(true);
+    setBranchesLoading(true);
+    setBranchError(null);
+    try {
+      setBranches(await api.versionBranches(workspaceId));
+    } catch (error) {
+      setBranchError(String(error));
+    } finally {
+      setBranchesLoading(false);
+    }
+  };
+
+  const switchBranch = async (branch: string, force = false, isNew = false) => {
+    if (!workspaceId || busy) return;
+    setBusy(true);
+    try {
+      await flushSaves();
+      const outcome = await api.versionSwitchBranch(workspaceId, branch, force);
+      if (outcome.blocked) {
+        setModal({
+          kind: 'sensitive',
+          findings: outcome.findings,
+          mode: 'switch',
+          after: () => void switchBranch(branch, true, isNew),
+        });
+        return;
+      }
+      if (!outcome.switched) {
+        setModal(null);
+        setBranchOpen(false);
+        toast('info', t('version.branchAlready', { branch }));
+        return;
+      }
+      setModal(null);
+      setBranchOpen(false);
+      setBranches([]);
+      setVersionFilter(null);
+      setMode('snapshot');
+      setSelectedHash(null);
+      setSelectedEntityId(null);
+      setSearch('');
+      setRestoreNote(null);
+      setBackupOpen(false);
+      setDetailFailedHash(null);
+      detailRequest.current = null;
+      closeVersionSnapshot();
+      await reloadWorkspace();
+      await refreshVersion(true);
+      toast(
+        'success',
+        isNew
+          ? t('version.branchCreated', { branch })
+          : t('version.branchSwitched', { branch }),
+      );
     } catch (error) {
       toast('error', String(error));
     } finally {
@@ -857,9 +940,11 @@ export function VersionPanel() {
 
   const restoreModal = modal?.kind === 'restore' ? modal : null;
   const sensitiveModal = modal?.kind === 'sensitive' ? modal : null;
-  const pushModal = modal?.kind === 'push' ? modal : null;
   const updateModal = modal?.kind === 'update' ? modal : null;
   const remoteModal = modal?.kind === 'remote' ? modal : null;
+  const branchModal = modal?.kind === 'branch' ? modal : null;
+  const branchCreateModal = modal?.kind === 'branch-create' ? modal : null;
+  const branchLabel = remote?.branch ?? 'main';
   const backupTime = remote?.lastBackup
     ? dateTimeLabel(Date.parse(remote.lastBackup) / 1000, languageTag)
     : t('version.neverBackedUp');
@@ -974,10 +1059,13 @@ export function VersionPanel() {
     <div className="version-layer">
       <div className="version-scrim" onMouseDown={closeVersionPanel} />
       <section className="version-window" aria-label={t('version.title')}>
-        {backupOpen ? (
+        {backupOpen || branchOpen ? (
           <div
             className="version-popover-scrim"
-            onMouseDown={() => setBackupOpen(false)}
+            onMouseDown={() => {
+              setBackupOpen(false);
+              setBranchOpen(false);
+            }}
           />
         ) : null}
 
@@ -1001,8 +1089,21 @@ export function VersionPanel() {
           ) : null}
           <button
             type="button"
+            className="version-branch-pill"
+            onClick={() => void openBranches()}
+            title={t('version.branchSwitch')}
+          >
+            <GitBranch size={12} />
+            <b>{branchLabel}</b>
+            <ChevronDown size={10} className="version-branch-chev" />
+          </button>
+          <button
+            type="button"
             className={`version-backup-pill${remote?.behind || remote?.ahead ? ' warn' : ''}`}
-            onClick={() => setBackupOpen((value) => !value)}
+            onClick={() => {
+              setBranchOpen(false);
+              setBackupOpen((value) => !value);
+            }}
           >
             <Cloud size={13} />
             {remote?.behind || remote?.ahead ? (
@@ -1431,13 +1532,97 @@ export function VersionPanel() {
           </section>
         </div>
 
+        {branchOpen ? (
+          <div
+            className={`version-popover version-branch-popover${mode === 'current' ? ' below-commit' : ''}`}
+          >
+            <div className="version-popover-head">
+              <b>{t('version.branchSwitch')}</b>
+              <span>{data?.workspace.name}</span>
+            </div>
+            {branchesLoading ? (
+              <div className="version-branch-state">
+                <Spinner size={11} />
+                {t('version.branchLoading')}
+              </div>
+            ) : branchError ? (
+              <div className="version-branch-state error">{branchError}</div>
+            ) : (
+              <>
+                <div className="version-branch-group">
+                  <span>{t('version.branchLocal')}</span>
+                  {branches
+                    .filter((branch) => !branch.remote)
+                    .map((branch) => (
+                      <button
+                        type="button"
+                        key={branch.name}
+                        className={`version-branch-item${branch.current ? ' on' : ''}`}
+                        onClick={() => {
+                          if (branch.current) {
+                            setBranchOpen(false);
+                          } else {
+                            setBranchOpen(false);
+                            setModal({ kind: 'branch', branch });
+                          }
+                        }}
+                      >
+                        <Check size={11} className="version-branch-check" />
+                        <span>{branch.name}</span>
+                        {branch.current ? (
+                          <small>{t('version.branchCurrent')}</small>
+                        ) : null}
+                      </button>
+                    ))}
+                </div>
+                {branches.some((branch) => branch.remote) ? (
+                  <div className="version-branch-group">
+                    <span>{t('version.branchRemoteGroup')}</span>
+                    {branches
+                      .filter((branch) => branch.remote)
+                      .map((branch) => (
+                        <button
+                          type="button"
+                          key={branch.name}
+                          className="version-branch-item"
+                          onClick={() => {
+                            setBranchOpen(false);
+                            setModal({ kind: 'branch', branch });
+                          }}
+                        >
+                          <Check size={11} className="version-branch-check" />
+                          <span>{branch.name}</span>
+                          <span className="version-branch-tag">
+                            {t('version.branchRemoteTag')}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  className="version-branch-new"
+                  onClick={() => {
+                    setBranchOpen(false);
+                    setModal({ kind: 'branch-create', name: '' });
+                  }}
+                >
+                  <Plus size={12} />
+                  {t('version.branchCreate')}
+                </button>
+                <div className="version-branch-note">{t('version.branchNote')}</div>
+              </>
+            )}
+          </div>
+        ) : null}
+
         {backupOpen ? (
           <div
             className={`version-popover${mode === 'current' ? ' below-commit' : ''}`}
           >
             <div className="version-popover-head">
               <b>{t('version.backupTitle')}</b>
-              <span>{t('version.backupWholeRepo')}</span>
+              <span>{data?.workspace.name}</span>
             </div>
             <div className="version-popover-row">
               <span>{t('version.backupLocation')}</span>
@@ -1525,16 +1710,12 @@ export function VersionPanel() {
               </div>
             )}
             <div className="version-popover-foot">
-              <span>
-                {t('version.syncWorkspaces', {
-                  count: workspaceCount,
-                })}
-              </span>
+              <span>{t('version.backupScope')}</span>
               <button
                 type="button"
                 onClick={() => {
                   setBackupOpen(false);
-                  setModal({ kind: 'remote', url: remote?.remote ?? '' });
+                  setModal({ kind: 'remote', url: remote?.remoteUrl ?? '' });
                 }}
               >
                 {t('version.changeRemote')}
@@ -1714,13 +1895,19 @@ export function VersionPanel() {
               ? t('version.restoreSensitiveTitle', {
                   count: sensitiveModal.findings.length,
                 })
-              : t('version.saveBlockedTitle', { count: sensitiveModal.findings.length })
+              : sensitiveModal.mode === 'switch'
+                ? t('version.switchSensitiveTitle', {
+                    count: sensitiveModal.findings.length,
+                  })
+                : t('version.saveBlockedTitle', { count: sensitiveModal.findings.length })
             : ''
         }
         subtitle={
           sensitiveModal?.mode === 'restore'
             ? t('version.restoreSensitiveBody')
-            : t('version.saveBlockedDesc')
+            : sensitiveModal?.mode === 'switch'
+              ? t('version.switchSensitiveBody')
+              : t('version.saveBlockedDesc')
         }
         width={460}
         footer={
@@ -1745,7 +1932,9 @@ export function VersionPanel() {
             >
               {sensitiveModal?.mode === 'restore'
                 ? t('version.restoreAnyway')
-                : t('version.saveAnyway')}
+                : sensitiveModal?.mode === 'switch'
+                  ? t('version.switchAnyway')
+                  : t('version.saveAnyway')}
             </button>
           </>
         }
@@ -1766,33 +1955,6 @@ export function VersionPanel() {
             </div>
           </button>
         ))}
-      </Modal>
-
-      <Modal
-        open={Boolean(pushModal)}
-        onClose={() => setModal(null)}
-        title={t('version.pushTitle')}
-        subtitle={t('version.pushDesc', {
-          count: pushModal?.workspaces.length ?? 0,
-          list: pushModal?.workspaces.join(', ') ?? '',
-        })}
-        width={460}
-        footer={
-          <>
-            <button type="button" className="btn btn-primary" onClick={() => setModal(null)}>
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => void pushBackup(true)}
-            >
-              {t('version.pushConfirm')}
-            </button>
-          </>
-        }
-      >
-        <span />
       </Modal>
 
       <Modal
@@ -1824,15 +1986,7 @@ export function VersionPanel() {
       >
         {updateModal ? (
           <>
-            <div className="version-callout">
-              <Download size={13} />
-              <span>
-                {t('version.updateRepoWide', {
-                  count: updateModal.preview.workspaces.length,
-                })}
-              </span>
-            </div>
-            {updateModal.preview.entities.map((entity) => (
+                        {updateModal.preview.entities.map((entity) => (
               <div className="version-update-entity" key={entity.id}>
                 <span className={`version-kind ${entity.kind}`}>
                   {t(KIND_KEY[entity.kind] ?? 'version.kindMod')}
@@ -1883,6 +2037,112 @@ export function VersionPanel() {
             ))}
           </>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(branchModal)}
+        onClose={() => setModal(null)}
+        title={
+          branchModal
+            ? t(
+                branchModal.branch.remote
+                  ? 'version.branchTrackTitle'
+                  : 'version.branchSwitchTitle',
+                { branch: branchModal.branch.name },
+              )
+            : ''
+        }
+        subtitle={t('version.branchSwitchDesc')}
+        width={460}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setModal(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => {
+                if (branchModal) void switchBranch(branchModal.branch.name);
+              }}
+            >
+              {busy ? <Spinner size={11} /> : null}
+              {t('version.branchSwitchAction')}
+            </button>
+          </>
+        }
+      >
+        {branchModal ? (
+          <>
+            <div className="version-branch-target">
+              <GitBranch size={14} />
+              <span>{branchLabel}</span>
+              <ChevronRight size={12} />
+              <b>{branchModal.branch.name}</b>
+            </div>
+            <div className="version-modal-note">
+              {branchModal.branch.remote
+                ? t('version.branchTrackNote', { branch: branchModal.branch.name })
+                : t('version.branchLocalNote')}
+            </div>
+            {findings.length ? (
+              <div className="version-restore-warn">
+                <div className="version-restore-warn-head">
+                  <AlertTriangle size={13} />
+                  {t('version.branchSensitiveTitle', { count: findings.length })}
+                </div>
+                <p>{t('version.branchSensitiveBody')}</p>
+              </div>
+            ) : null}
+            <div className="version-modal-note">{t('version.branchIgnoredNote')}</div>
+          </>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(branchCreateModal)}
+        onClose={() => setModal(null)}
+        title={t('version.branchCreateTitle')}
+        subtitle={t('version.branchCreateDesc', { branch: branchLabel })}
+        width={460}
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setModal(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !branchCreateModal?.name.trim()}
+              onClick={() => {
+                const name = branchCreateModal?.name.trim();
+                if (name) void switchBranch(name, false, true);
+              }}
+            >
+              {busy ? <Spinner size={11} /> : null}
+              {t('version.branchCreateAction')}
+            </button>
+          </>
+        }
+      >
+        <input
+          className="version-remote-input"
+          value={branchCreateModal?.name ?? ''}
+          placeholder={t('version.branchNamePlaceholder')}
+          spellCheck={false}
+          autoFocus
+          onChange={(event) =>
+            setModal({ kind: 'branch-create', name: event.target.value })
+          }
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && branchCreateModal?.name.trim() && !busy) {
+              event.preventDefault();
+              void switchBranch(branchCreateModal.name.trim(), false, true);
+            }
+          }}
+        />
+        <div className="version-modal-note">{t('version.branchCreateNote')}</div>
       </Modal>
 
       <Modal

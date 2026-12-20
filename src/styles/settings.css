@@ -1721,6 +1721,14 @@
   color: var(--text-2);
 }
 
+.project-path-card code.empty {
+  color: var(--text-3);
+}
+
+.remote-support-hint {
+  margin: 9px 0 0;
+}
+
 .project-path-card .btn {
   height: 26px;
   padding: 0 10px;
@@ -2418,7 +2426,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 9px 0;
+  padding: 9px 12px;
   border-top: 1px solid var(--line-faint);
 }
 

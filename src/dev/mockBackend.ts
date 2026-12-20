@@ -18,8 +18,6 @@ import type {
   AppConfig,
   Bootstrap,
   Environment,
-  GitCommit,
-  GitStatus,
   HistoryEntry,
   HistorySnapshot,
   HttpResponse,
@@ -30,13 +28,11 @@ import type {
   WorkspaceMeta,
 } from '../types';
 
-interface Fixture extends Bootstrap {
-  gitStatus: GitStatus | null;
-  gitLog: GitCommit[];
-}
+type Fixture = Bootstrap;
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
 const mockSnapshots = new Map<string, HistorySnapshot>();
+let mockBranch = 'main';
 let mockCliInstalled = false;
 let mockSkillInstalled = false;
 
@@ -378,25 +374,6 @@ async function sendRequest(args: { input: any }): Promise<HttpResponse> {
     headers,
     cookies,
   );
-}
-
-function defaultGitStatus(): GitStatus {
-  return {
-    available: true,
-    initialized: true,
-    branch: 'main',
-    changes: [],
-    clean: true,
-    ahead: 0,
-    behind: 0,
-    lastCommit: {
-      hash: 'a1b2c3d',
-      subject: 'chore: initialize Yame workspace',
-      author: 'Yame',
-      date: 'just now',
-    },
-    error: null,
-  };
 }
 
 function mockVersionChanges() {
@@ -933,13 +910,24 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         findings: mockVersionFindings(),
       });
     case 'version_remote_status':
-    case 'version_set_remote':
       return {
         configured: true,
         remote: 'origin',
         remoteUrl: 'github.com/acme/api-backup',
-        branch: 'main',
-        upstream: 'origin/main',
+        branch: mockBranch,
+        upstream: `origin/${mockBranch}`,
+        ahead: 2,
+        behind: 0,
+        lastBackup: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+        error: null,
+      };
+    case 'version_set_remote':
+      return {
+        configured: true,
+        remote: 'origin',
+        remoteUrl: String(args.url || 'github.com/acme/api-backup'),
+        branch: mockBranch,
+        upstream: `origin/${mockBranch}`,
         ahead: 2,
         behind: 0,
         lastBackup: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
@@ -987,11 +975,25 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         },
         message: 'Restored',
       };
+    case 'version_branches':
+      return [
+        { name: 'main', current: mockBranch === 'main', remote: false },
+        { name: 'staging', current: mockBranch === 'staging', remote: false },
+        { name: 'file', current: mockBranch === 'file', remote: true },
+        { name: 'playground', current: mockBranch === 'playground', remote: true },
+      ];
+    case 'version_switch_branch':
+      mockBranch = args.branch;
+      return {
+        switched: true,
+        blocked: false,
+        findings: [],
+        branch: mockBranch,
+        message: 'Switched',
+      };
     case 'version_push':
       return {
         pushed: true,
-        needsConfirmation: false,
-        workspaces: ['Playground'],
         ahead: 2,
         behind: 0,
         message: 'Pushed',
@@ -1000,33 +1002,12 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return {
         available: 0,
         upstream: 'origin/main',
-        workspaces: ['Playground'],
         entities: [],
         conflicts: [],
         error: null,
       };
     case 'version_apply_update':
       return { updated: false, commit: null, message: 'Already up to date' };
-    case 'git_status':
-      return clone(store.gitStatus ?? defaultGitStatus());
-    case 'git_log':
-      return clone(store.gitLog ?? []);
-    case 'git_commit': {
-      const commit: GitCommit = {
-        hash: Math.random().toString(16).slice(2, 9),
-        subject: args.message || 'chore: update workspace',
-        author: 'Yame',
-        date: 'just now',
-      };
-      store.gitLog = [commit, ...(store.gitLog ?? [])];
-      store.gitStatus = (store.gitStatus ?? defaultGitStatus()) && {
-        ...(store.gitStatus ?? defaultGitStatus()),
-        changes: [],
-        clean: true,
-        lastCommit: commit,
-      };
-      return { committed: true, commit, message: 'Committed' };
-    }
     case 'import_background':
       return 'backgrounds/mock.png';
     case 'read_background':

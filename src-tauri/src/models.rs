@@ -774,6 +774,24 @@ pub struct RemoteStatus {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct BranchInfo {
+    pub name: String,
+    pub current: bool,
+    pub remote: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BranchSwitchOutcome {
+    pub switched: bool,
+    pub blocked: bool,
+    pub findings: Vec<SensitiveFinding>,
+    pub branch: Option<String>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ConflictEntity {
     pub id: String,
     pub workspace: Option<String>,
@@ -790,7 +808,6 @@ pub struct ConflictEntity {
 pub struct UpdatePreview {
     pub available: u32,
     pub upstream: Option<String>,
-    pub workspaces: Vec<String>,
     pub entities: Vec<ChangeEntity>,
     pub conflicts: Vec<ConflictEntity>,
     pub error: Option<String>,
@@ -816,8 +833,6 @@ pub struct UpdateOutcome {
 #[serde(rename_all = "camelCase", default)]
 pub struct PushOutcome {
     pub pushed: bool,
-    pub needs_confirmation: bool,
-    pub workspaces: Vec<String>,
     pub ahead: u32,
     pub behind: u32,
     pub message: String,

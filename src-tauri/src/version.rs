@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,6 +27,7 @@ const MAX_LOG_LIMIT: usize = 500;
 
 fn run_git(root: &Path, args: &[&str]) -> Result<Output, String> {
     Command::new("git")
+        .args(["-c", "core.quotepath=false"])
         .args(args)
         .current_dir(root)
         .output()
@@ -46,22 +47,15 @@ fn is_repo(root: &Path) -> bool {
     root.join(".git").exists()
 }
 
-fn ensure_ready(state: &AppState) -> Result<(), String> {
+fn ensure_ready(state: &AppState, workspace_id: &str) -> Result<PathBuf, String> {
     if !crate::git::git_available() {
         return Err("Git command not found".into());
     }
-    if !is_repo(&state.root) {
-        return Err("Git repository is not initialized".into());
+    let root = storage::workspace_dir(state, workspace_id)?;
+    if !is_repo(&root) {
+        crate::git::ensure_workspace_repo(&root)?;
     }
-    Ok(())
-}
-
-fn workspace_rel(state: &AppState, workspace_id: &str) -> Result<String, String> {
-    let dir = storage::workspace_dir(state, workspace_id)?;
-    let rel = dir
-        .strip_prefix(&state.root)
-        .map_err(|_| "Workspace is outside the data directory".to_string())?;
-    Ok(rel.to_string_lossy().replace('\\', "/"))
+    Ok(root)
 }
 
 /* ------------------------------------------------------------------ */
@@ -369,8 +363,8 @@ impl<'a> Mapper<'a> {
     /// Loads every changed path (plus collection metadata needed to label
     /// them) from the commit sides in one `git cat-file` call. Without this,
     /// each path costs its own `git show` subprocess.
-    fn prefetch(&mut self, ws_rel: &str, paths: &[String]) {
-        let collection_prefix = format!("{ws_rel}/collections/");
+    fn prefetch(&mut self, paths: &[String]) {
+        let collection_prefix = "collections/";
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         for path in paths {
             wanted.insert(path.clone());
@@ -419,8 +413,8 @@ impl<'a> Mapper<'a> {
             .and_then(|old| self.read_side(old, &self.old_cache, path))
     }
 
-    fn collection_name(&mut self, ws_rel: &str, collection: &str) -> String {
-        let key = format!("{ws_rel}/collections/{collection}");
+    fn collection_name(&mut self, collection: &str) -> String {
+        let key = format!("collections/{collection}");
         if let Some(name) = self.collection_names.get(&key) {
             return name.clone();
         }
@@ -432,9 +426,9 @@ impl<'a> Mapper<'a> {
         name
     }
 
-    fn map(&mut self, ws_rel: &str, raw: &RawChange) -> Option<Mapped> {
+    fn map(&mut self, raw: &RawChange) -> Option<Mapped> {
         let path = raw.path.as_str();
-        let rel = path.strip_prefix(&format!("{ws_rel}/"))?;
+        let rel = path;
         let kind = kind_of(&raw.status);
 
         if rel == "history.yaml"
@@ -506,8 +500,8 @@ impl<'a> Mapper<'a> {
             return None;
         }
         let collection = parts[0];
-        let collection_dir = format!("{ws_rel}/collections/{collection}");
-        let collection_name = self.collection_name(ws_rel, collection);
+        let collection_dir = format!("collections/{collection}");
+        let collection_name = self.collection_name(collection);
 
         if parts.len() == 2 && parts[1] == "collection.yaml" {
             let meta = self
@@ -696,20 +690,20 @@ fn finalize(map: BTreeMap<String, Mapped>) -> Vec<ChangeEntity> {
 /* status + diff parsing                                               */
 /* ------------------------------------------------------------------ */
 
-fn status_changes(root: &Path, rel: &str) -> Result<Vec<RawChange>, String> {
-    let output = run_git(
-        root,
-        &[
-            "-c",
-            "core.quotepath=false",
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=all",
-            "-z",
-            "--",
-            rel,
-        ],
-    )?;
+fn status_changes(root: &Path, rel: Option<&str>) -> Result<Vec<RawChange>, String> {
+    let mut args = vec![
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "-z",
+    ];
+    if let Some(rel) = rel {
+        args.push("--");
+        args.push(rel);
+    }
+    let output = run_git(root, &args)?;
     if !output.status.success() {
         return Err(format!(
             "Read Git status: {}",
@@ -736,38 +730,32 @@ fn status_changes(root: &Path, rel: &str) -> Result<Vec<RawChange>, String> {
     Ok(changes)
 }
 
-fn diff_changes(root: &Path, from: Option<&str>, to: &str, rel: &str) -> Result<Vec<RawChange>, String> {
-    let output = match from {
-        Some(from) => run_git(
-            root,
-            &[
-                "-c",
-                "core.quotepath=false",
-                "diff",
-                "--name-status",
-                "-M",
-                &format!("{from}..{to}"),
-                "--",
-                rel,
-            ],
-        )?,
-        None => run_git(
-            root,
-            &[
-                "-c",
-                "core.quotepath=false",
-                "diff-tree",
-                "--no-commit-id",
-                "--name-status",
-                "-r",
-                "-M",
-                "--root",
-                to,
-                "--",
-                rel,
-            ],
-        )?,
-    };
+fn diff_changes(
+    root: &Path,
+    from: Option<&str>,
+    to: &str,
+    rel: Option<&str>,
+) -> Result<Vec<RawChange>, String> {
+    let range = from.map(|from| format!("{from}..{to}"));
+    let mut args = vec!["-c", "core.quotepath=false"];
+    if let Some(range) = &range {
+        args.extend(["diff", "--name-status", "-M", range.as_str()]);
+    } else {
+        args.extend([
+            "diff-tree",
+            "--no-commit-id",
+            "--name-status",
+            "-r",
+            "-M",
+            "--root",
+            to,
+        ]);
+    }
+    if let Some(rel) = rel {
+        args.push("--");
+        args.push(rel);
+    }
+    let output = run_git(root, &args)?;
     if !output.status.success() {
         return Err(format!(
             "Read Git diff: {}",
@@ -815,7 +803,7 @@ fn reverse_status(status: &str) -> String {
 }
 
 /// Changes that restoring `commit` would apply to the worktree.
-fn diff_worktree_changes(root: &Path, commit: &str, rel: &str) -> Result<Vec<RawChange>, String> {
+fn diff_worktree_changes(root: &Path, commit: &str) -> Result<Vec<RawChange>, String> {
     let output = run_git(
         root,
         &[
@@ -825,8 +813,6 @@ fn diff_worktree_changes(root: &Path, commit: &str, rel: &str) -> Result<Vec<Raw
             "--name-status",
             "-M",
             commit,
-            "--",
-            rel,
         ],
     )?;
     if !output.status.success() {
@@ -856,7 +842,7 @@ fn diff_worktree_changes(root: &Path, commit: &str, rel: &str) -> Result<Vec<Raw
         .collect();
     // `git diff <commit>` ignores untracked files; restoring removes ones absent
     // from the target, so surface them as deletions here.
-    for change in status_changes(root, rel)? {
+    for change in status_changes(root, None)? {
         if change.status == "??" && seen.insert(change.path.clone()) {
             changes.push(RawChange {
                 status: "D".into(),
@@ -868,36 +854,28 @@ fn diff_worktree_changes(root: &Path, commit: &str, rel: &str) -> Result<Vec<Raw
     Ok(changes)
 }
 
-fn changed_paths(ws_rel: &str, raw: &[RawChange]) -> Vec<String> {
-    let prefix = format!("{ws_rel}/");
-    raw.iter()
-        .filter(|change| change.path.starts_with(&prefix))
-        .map(|change| change.path.clone())
-        .collect()
-}
-
 fn map_changes(
     root: &Path,
     old: Option<Side>,
     new: Option<Side>,
-    ws_rel: &str,
     raw: &[RawChange],
 ) -> Vec<ChangeEntity> {
     let mut mapper = Mapper::new(root, old, new);
-    mapper.prefetch(ws_rel, &changed_paths(ws_rel, raw));
+    let paths: Vec<String> = raw.iter().map(|change| change.path.clone()).collect();
+    mapper.prefetch(&paths);
     let mut map: BTreeMap<String, Mapped> = BTreeMap::new();
     for change in raw {
-        if let Some(mapped) = mapper.map(ws_rel, change) {
+        if let Some(mapped) = mapper.map(change) {
             insert_entity(&mut map, mapped);
         }
     }
     finalize(map)
 }
 
-fn worktree_entities(state: &AppState, ws_rel: &str) -> Result<Vec<(RawChange, ChangeEntity)>, String> {
-    let raw = status_changes(&state.root, ws_rel)?;
+fn worktree_entities(root: &Path) -> Result<Vec<(RawChange, ChangeEntity)>, String> {
+    let raw = status_changes(root, None)?;
     let mut mapper = Mapper::new(
-        &state.root,
+        root,
         Some(Side::Commit("HEAD".into())),
         Some(Side::Worktree),
     );
@@ -908,10 +886,10 @@ fn worktree_entities(state: &AppState, ws_rel: &str) -> Result<Vec<(RawChange, C
         .filter(|change| change.status.contains('D'))
         .map(|change| change.path.clone())
         .collect();
-    mapper.prefetch(ws_rel, &deleted);
+    mapper.prefetch(&deleted);
     let mut output = Vec::new();
     for change in raw {
-        if let Some(mapped) = mapper.map(ws_rel, &change) {
+        if let Some(mapped) = mapper.map(&change) {
             output.push((change, mapped.entity));
         }
     }
@@ -923,16 +901,14 @@ fn worktree_entities(state: &AppState, ws_rel: &str) -> Result<Vec<(RawChange, C
 /* ------------------------------------------------------------------ */
 
 pub fn changes(state: &AppState, workspace_id: &str) -> Result<Vec<ChangeEntity>, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
-    let raw = status_changes(&state.root, &ws_rel)?;
+    let root = ensure_ready(state, workspace_id)?;
+    let raw = status_changes(&root, None)?;
     // `git show HEAD:...` already fails gracefully on an unborn branch, so a
     // separate `rev-parse` probe is not needed.
     Ok(map_changes(
-        &state.root,
+        &root,
         Some(Side::Commit("HEAD".into())),
         Some(Side::Worktree),
-        &ws_rel,
         &raw,
     ))
 }
@@ -978,20 +954,19 @@ pub fn sensitive_findings(
     state: &AppState,
     workspace_id: &str,
 ) -> Result<Vec<SensitiveFinding>, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
-    let entries = worktree_entities(state, &ws_rel)?;
+    let root = ensure_ready(state, workspace_id)?;
+    let entries = worktree_entities(&root)?;
     let mut findings = Vec::new();
 
     for (raw, entity) in entries {
         if kind_of(&raw.status) == "del" {
             continue;
         }
-        let text = match fs::read_to_string(state.root.join(&raw.path)) {
+        let text = match fs::read_to_string(root.join(&raw.path)) {
             Ok(text) => text,
             Err(_) => continue,
         };
-        let rel = raw.path.strip_prefix(&format!("{ws_rel}/")).unwrap_or(&raw.path);
+        let rel = raw.path.as_str();
 
         if rel.ends_with(".req.yaml") {
             let meta: RequestMeta = serde_yaml::from_str(&text).unwrap_or_default();
@@ -1695,7 +1670,7 @@ fn file_sections(rel: &str, old: &str, new: &str) -> Vec<DiffSection> {
         let new_doc: RequestDoc = serde_yaml::from_str(new).unwrap_or_default();
         return request_diff(&old_doc, &new_doc);
     }
-    if rel.contains("/environments/") && rel.ends_with(".yaml") {
+    if rel.starts_with("environments/") && rel.ends_with(".yaml") {
         let old_doc: EnvironmentDoc = serde_yaml::from_str(old).unwrap_or_default();
         let new_doc: EnvironmentDoc = serde_yaml::from_str(new).unwrap_or_default();
         return environment_diff(&old_doc, &new_doc);
@@ -1746,31 +1721,29 @@ pub fn entity_diff(
     entity_id: &str,
     hash: Option<&str>,
 ) -> Result<EntityDiff, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
+    let root = ensure_ready(state, workspace_id)?;
 
     let (entities, old_side, new_side) = match hash {
         Some(hash) => {
             let resolved = git_ok(
-                &state.root,
+                &root,
                 &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
                 "Resolve snapshot",
             )?
             .trim()
             .to_string();
             let parent = run_git(
-                &state.root,
+                &root,
                 &["rev-parse", "--verify", "--quiet", &format!("{resolved}^")],
             )
             .ok()
             .filter(|output| output.status.success())
             .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
-            let raw = diff_changes(&state.root, parent.as_deref(), &resolved, &ws_rel)?;
+            let raw = diff_changes(&root, parent.as_deref(), &resolved, None)?;
             let entities = map_changes(
-                &state.root,
+                &root,
                 parent.clone().map(Side::Commit),
                 Some(Side::Commit(resolved.clone())),
-                &ws_rel,
                 &raw,
             );
             (
@@ -1780,7 +1753,7 @@ pub fn entity_diff(
             )
         }
         None => {
-            let entries = worktree_entities(state, &ws_rel)?;
+            let entries = worktree_entities(&root)?;
             (
                 entries.into_iter().map(|(_, entity)| entity).collect(),
                 Some(Side::Commit("HEAD".into())),
@@ -1796,11 +1769,11 @@ pub fn entity_diff(
     let old_path = entity.old_path.as_deref().or(entity.path.as_deref());
     let new_path = entity.path.as_deref();
     let old_text = match (&old_side, old_path) {
-        (Some(side), Some(path)) => read_text(&state.root, side, path),
+        (Some(side), Some(path)) => read_text(&root, side, path),
         _ => None,
     };
     let new_text = match (&new_side, new_path) {
-        (Some(side), Some(path)) => read_text(&state.root, side, path),
+        (Some(side), Some(path)) => read_text(&root, side, path),
         _ => None,
     };
     let rel = entity
@@ -1815,8 +1788,13 @@ pub fn entity_diff(
 /* public: commit + snapshots + restore                                */
 /* ------------------------------------------------------------------ */
 
-fn staged_changes(root: &Path, rel: &str) -> Result<bool, String> {
-    let output = run_git(root, &["diff", "--cached", "--quiet", "--", rel])?;
+fn staged_changes(root: &Path, rel: Option<&str>) -> Result<bool, String> {
+    let mut args = vec!["diff", "--cached", "--quiet"];
+    if let Some(rel) = rel {
+        args.push("--");
+        args.push(rel);
+    }
+    let output = run_git(root, &args)?;
     match output.status.code() {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
@@ -1858,7 +1836,7 @@ fn last_commit(root: &Path) -> Option<GitCommit> {
 
 fn commit_paths(
     root: &Path,
-    rel: &str,
+    rel: Option<&str>,
     message: &str,
     force: bool,
     workspace_id: Option<&str>,
@@ -1879,7 +1857,12 @@ fn commit_paths(
         }
     }
 
-    let output = run_git(root, &["add", "-A", "--", rel])?;
+    let mut add = vec!["add", "-A"];
+    if let Some(rel) = rel {
+        add.push("--");
+        add.push(rel);
+    }
+    let output = run_git(root, &add)?;
     if !output.status.success() {
         return Err(format!(
             "Stage changes: {}",
@@ -1900,7 +1883,12 @@ fn commit_paths(
     } else {
         message.trim()
     };
-    let output = run_git(root, &["commit", "-m", message, "--", rel])?;
+    let mut commit = vec!["commit", "-m", message];
+    if let Some(rel) = rel {
+        commit.push("--");
+        commit.push(rel);
+    }
+    let output = run_git(root, &commit)?;
     if !output.status.success() {
         return Err(format!(
             "Commit changes: {}",
@@ -1922,11 +1910,10 @@ pub fn commit(
     message: &str,
     force: bool,
 ) -> Result<CommitOutcome, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
+    let root = ensure_ready(state, workspace_id)?;
     commit_paths(
-        &state.root,
-        &ws_rel,
+        &root,
+        None,
         message,
         force,
         Some(workspace_id),
@@ -1940,12 +1927,8 @@ pub fn snapshots(
     limit: usize,
     path: Option<&str>,
 ) -> Result<Vec<SnapshotInfo>, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
-    let rel = match path {
-        Some(path) => format!("{ws_rel}/{}", path.trim_start_matches('/')),
-        None => ws_rel,
-    };
+    let root = ensure_ready(state, workspace_id)?;
+    let rel = path.map(|path| path.trim_start_matches('/').to_string());
     let limit = limit.clamp(1, MAX_LOG_LIMIT).to_string();
     let mut args = vec![
         "--no-pager".to_string(),
@@ -1957,10 +1940,12 @@ pub fn snapshots(
     if path.is_some() {
         args.push("--follow".into());
     }
-    args.push("--".into());
-    args.push(rel);
+    if let Some(rel) = &rel {
+        args.push("--".into());
+        args.push(rel.clone());
+    }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let output = run_git(&state.root, &refs)?;
+    let output = run_git(&root, &refs)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("does not have any commits") {
@@ -1995,33 +1980,26 @@ pub fn snapshot_detail(
     workspace_id: &str,
     hash: &str,
 ) -> Result<Vec<ChangeEntity>, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
+    let root = ensure_ready(state, workspace_id)?;
     let resolved = git_ok(
-        &state.root,
+        &root,
         &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
         "Resolve snapshot",
     )?
     .trim()
     .to_string();
     let parent = run_git(
-        &state.root,
+        &root,
         &["rev-parse", "--verify", "--quiet", &format!("{resolved}^")],
     )
     .ok()
     .filter(|output| output.status.success())
     .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
-    let raw = diff_changes(
-        &state.root,
-        parent.as_deref(),
-        &resolved,
-        &ws_rel,
-    )?;
+    let raw = diff_changes(&root, parent.as_deref(), &resolved, None)?;
     Ok(map_changes(
-        &state.root,
+        &root,
         parent.map(Side::Commit),
         Some(Side::Commit(resolved)),
-        &ws_rel,
         &raw,
     ))
 }
@@ -2063,31 +2041,29 @@ pub fn restore_preview(
     workspace_id: &str,
     hash: &str,
 ) -> Result<RestorePreview, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
+    let root = ensure_ready(state, workspace_id)?;
     let resolved = git_ok(
-        &state.root,
+        &root,
         &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
         "Resolve snapshot",
     )?
     .trim()
     .to_string();
     let snapshot =
-        snapshot_info_at(&state.root, &resolved).ok_or_else(|| "找不到这个快照".to_string())?;
+        snapshot_info_at(&root, &resolved).ok_or_else(|| "找不到这个快照".to_string())?;
     let target_files = git_ok(
-        &state.root,
-        &["ls-tree", "-r", "--name-only", &resolved, "--", &ws_rel],
+        &root,
+        &["ls-tree", "-r", "--name-only", &resolved],
         "Read snapshot files",
     )?;
     if target_files.lines().all(|line| line.trim().is_empty()) {
         return Err("这个快照里没有当前项目的内容，无法恢复".into());
     }
-    let raw = diff_worktree_changes(&state.root, &resolved, &ws_rel)?;
+    let raw = diff_worktree_changes(&root, &resolved)?;
     let entities = map_changes(
-        &state.root,
+        &root,
         Some(Side::Worktree),
         Some(Side::Commit(resolved)),
-        &ws_rel,
         &raw,
     );
     let findings = sensitive_findings(state, workspace_id)?;
@@ -2098,7 +2074,7 @@ pub fn restore_preview(
     })
 }
 
-fn workspace_path(ws_rel: &str, path: &str) -> Result<String, String> {
+fn workspace_path(path: &str) -> Result<String, String> {
     if path.trim().is_empty() || Path::new(path).is_absolute() {
         return Err("文件路径不合法".into());
     }
@@ -2108,26 +2084,18 @@ fn workspace_path(ws_rel: &str, path: &str) -> Result<String, String> {
     if !path.ends_with(".yaml") {
         return Err("只能恢复 YAML 文件".into());
     }
-    let prefix = format!("{ws_rel}/");
-    let full = if path.starts_with(&prefix) {
-        path.to_string()
-    } else {
-        format!("{prefix}{}", path.trim_start_matches('/'))
-    };
-    if !full.starts_with(&prefix) {
-        return Err("文件路径不合法".into());
-    }
-    if full.ends_with(".secrets.yaml") || full.ends_with("/history.yaml") {
+    let path = path.trim_start_matches('/').to_string();
+    if path.ends_with(".secrets.yaml") || path == "history.yaml" {
         return Err("这个文件不参与版本历史".into());
     }
-    Ok(full)
+    Ok(path)
 }
 
 /// Restore one file from a snapshot into the current worktree.
 ///
-/// `source_path` is the path inside the snapshot (repo-relative). `target_path`
-/// is where the content should be written now; it may differ when the request
-/// was renamed or moved since the snapshot.
+/// `source_path` is the path inside the snapshot (workspace-relative).
+/// `target_path` is where the content should be written now; it may differ
+/// when the request was renamed or moved since the snapshot.
 pub fn restore_file(
     state: &AppState,
     workspace_id: &str,
@@ -2136,22 +2104,18 @@ pub fn restore_file(
     target_path: &str,
     force: bool,
 ) -> Result<RestoreOutcome, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
-    let source = workspace_path(&ws_rel, source_path)?;
-    let target = workspace_path(&ws_rel, target_path)?;
+    let root = ensure_ready(state, workspace_id)?;
+    let source = workspace_path(source_path)?;
+    let target = workspace_path(target_path)?;
     let resolved = git_ok(
-        &state.root,
+        &root,
         &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
         "Resolve snapshot",
     )?
     .trim()
     .to_string();
 
-    let output = run_git(
-        &state.root,
-        &["show", &format!("{resolved}:{source}")],
-    )?;
+    let output = run_git(&root, &["show", &format!("{resolved}:{source}")])?;
     if !output.status.success() {
         return Err("目标快照中没有这个文件".into());
     }
@@ -2171,17 +2135,10 @@ pub fn restore_file(
         }
     }
 
-    let previous_head = last_commit(&state.root);
-    let backup = commit_paths(
-        &state.root,
-        &ws_rel,
-        "恢复前自动保存",
-        true,
-        None,
-        None,
-    )?;
+    let previous_head = last_commit(&root);
+    let backup = commit_paths(&root, None, "恢复前自动保存", true, None, None)?;
 
-    let absolute = state.root.join(&target);
+    let absolute = root.join(&target);
     if let Some(parent) = absolute.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("Create restore directory: {err}"))?;
@@ -2191,8 +2148,8 @@ pub fn restore_file(
     let short = resolved.chars().take(7).collect::<String>();
     let label = target.rsplit('/').next().unwrap_or(&target);
     let outcome = commit_paths(
-        &state.root,
-        &target,
+        &root,
+        Some(&target),
         &format!("恢复 {label} 至 {short}"),
         true,
         None,
@@ -2218,10 +2175,9 @@ pub fn restore(
     hash: &str,
     force: bool,
 ) -> Result<RestoreOutcome, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
+    let root = ensure_ready(state, workspace_id)?;
     let resolved = git_ok(
-        &state.root,
+        &root,
         &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
         "Resolve snapshot",
     )?
@@ -2229,8 +2185,8 @@ pub fn restore(
     .to_string();
 
     let target_files = git_ok(
-        &state.root,
-        &["ls-tree", "-r", "--name-only", &resolved, "--", &ws_rel],
+        &root,
+        &["ls-tree", "-r", "--name-only", &resolved],
         "Read snapshot files",
     )?;
     let target: BTreeSet<String> = target_files
@@ -2257,20 +2213,13 @@ pub fn restore(
     }
 
     // Keep the current state recoverable before replacing anything.
-    let previous_head = last_commit(&state.root);
-    let backup = commit_paths(
-        &state.root,
-        &ws_rel,
-        "恢复前自动保存",
-        true,
-        None,
-        None,
-    )?;
+    let previous_head = last_commit(&root);
+    let backup = commit_paths(&root, None, "恢复前自动保存", true, None, None)?;
 
-    let tracked = git_ok(&state.root, &["ls-files", "--", &ws_rel], "List tracked files")?;
+    let tracked = git_ok(&root, &["ls-files"], "List tracked files")?;
     let untracked = git_ok(
-        &state.root,
-        &["ls-files", "--others", "--exclude-standard", "--", &ws_rel],
+        &root,
+        &["ls-files", "--others", "--exclude-standard"],
         "List untracked files",
     )?;
     let mut current: BTreeSet<String> = BTreeSet::new();
@@ -2281,13 +2230,13 @@ pub fn restore(
         }
     }
     for path in current.difference(&target) {
-        let absolute = state.root.join(path);
+        let absolute = root.join(path);
         if absolute.is_file() {
             let _ = fs::remove_file(&absolute);
         }
     }
 
-    let output = run_git(&state.root, &["checkout", &resolved, "--", &ws_rel])?;
+    let output = run_git(&root, &["checkout", &resolved, "--", "."])?;
     if !output.status.success() {
         return Err(format!(
             "Restore files: {}",
@@ -2297,8 +2246,8 @@ pub fn restore(
 
     let short = resolved.chars().take(7).collect::<String>();
     let outcome = commit_paths(
-        &state.root,
-        &ws_rel,
+        &root,
+        None,
         &format!("恢复至 {short}"),
         true,
         None,
@@ -2417,31 +2366,28 @@ fn write_last_backup(root: &Path) {
     );
 }
 
-pub fn remote_status(state: &AppState) -> RemoteStatus {
-    if ensure_ready(state).is_err() {
+pub fn remote_status(state: &AppState, workspace_id: &str) -> RemoteStatus {
+    let Ok(root) = ensure_ready(state, workspace_id) else {
         return RemoteStatus::default();
-    }
-    let Some(remote) = remote_name(&state.root) else {
+    };
+    let branch = current_branch(&root);
+    let Some(remote) = remote_name(&root) else {
         return RemoteStatus {
             configured: false,
+            branch,
             ..RemoteStatus::default()
         };
     };
-    let remote_url = git_ok(
-        &state.root,
-        &["remote", "get-url", &remote],
-        "Read remote URL",
-    )
-    .ok()
-    .map(|value| value.trim().to_string())
-    .filter(|value| !value.is_empty());
-    let branch = current_branch(&state.root);
+    let remote_url = git_ok(&root, &["remote", "get-url", &remote], "Read remote URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
     let upstream = branch
         .as_ref()
-        .map(|branch| upstream_ref(&state.root, &remote, branch));
+        .map(|branch| upstream_ref(&root, &remote, branch));
     let (ahead, behind) = upstream
         .as_deref()
-        .map(|upstream| ahead_behind_or_total(&state.root, upstream))
+        .map(|upstream| ahead_behind_or_total(&root, upstream))
         .unwrap_or((0, 0));
     RemoteStatus {
         configured: true,
@@ -2451,7 +2397,7 @@ pub fn remote_status(state: &AppState) -> RemoteStatus {
         upstream,
         ahead,
         behind,
-        last_backup: read_last_backup(&state.root),
+        last_backup: read_last_backup(&root),
         error: None,
     }
 }
@@ -2473,50 +2419,31 @@ fn clear_remote_refs(root: &Path, remote: &str) {
     }
 }
 
-pub fn set_remote(state: &AppState, url: &str) -> Result<RemoteStatus, String> {
-    ensure_ready(state)?;
+pub fn set_remote(
+    state: &AppState,
+    workspace_id: &str,
+    url: &str,
+) -> Result<RemoteStatus, String> {
+    let root = ensure_ready(state, workspace_id)?;
     let url = url.trim();
     if url.is_empty() {
         return Err("备份位置不能为空".into());
     }
-    if let Some(existing) = remote_name(&state.root) {
-        git_ok(
-            &state.root,
-            &["remote", "set-url", &existing, url],
-            "Update remote",
-        )?;
+    if let Some(existing) = remote_name(&root) {
+        git_ok(&root, &["remote", "set-url", &existing, url], "Update remote")?;
     } else {
-        git_ok(
-            &state.root,
-            &["remote", "add", "origin", url],
-            "Add remote",
-        )?;
+        git_ok(&root, &["remote", "add", "origin", url], "Add remote")?;
     }
-    if let Some(remote) = remote_name(&state.root) {
-        clear_remote_refs(&state.root, &remote);
+    if let Some(remote) = remote_name(&root) {
+        clear_remote_refs(&root, &remote);
     }
-    let _ = fs::remove_file(state.root.join(".git").join("yame-last-backup"));
-    Ok(remote_status(state))
+    let _ = fs::remove_file(root.join(".git").join("yame-last-backup"));
+    Ok(remote_status(state, workspace_id))
 }
 
-pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
-    ensure_ready(state)?;
-    let workspaces: Vec<String> = storage::list_workspaces(&state.root)?
-        .into_iter()
-        .map(|record| record.file.name)
-        .collect();
-    if workspaces.len() > 1 && !force {
-        return Ok(PushOutcome {
-            pushed: false,
-            needs_confirmation: true,
-            workspaces,
-            ahead: 0,
-            behind: 0,
-            message: "Repository contains multiple workspaces".into(),
-        });
-    }
-
-    let status = remote_status(state);
+pub fn push(state: &AppState, workspace_id: &str) -> Result<PushOutcome, String> {
+    let root = ensure_ready(state, workspace_id)?;
+    let status = remote_status(state, workspace_id);
     if !status.configured {
         return Err("还没有配置备份位置".into());
     }
@@ -2524,25 +2451,23 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
     let branch = status.branch.clone().unwrap_or_else(|| "main".into());
 
     // Refresh the remote-tracking ref before deciding whether a push is safe.
-    let fetch = run_git(&state.root, &["fetch", "--prune", &remote])?;
+    let fetch = run_git(&root, &["fetch", "--prune", &remote])?;
     if !fetch.status.success() {
         return Err(format!(
             "Fetch failed: {}",
             String::from_utf8_lossy(&fetch.stderr).trim()
         ));
     }
-    let status = remote_status(state);
+    let status = remote_status(state, workspace_id);
     let upstream = status
         .upstream
         .clone()
         .unwrap_or_else(|| format!("{remote}/{branch}"));
-    let exists = upstream_exists(&state.root, &upstream);
-    let (ahead, behind) = ahead_behind_or_total(&state.root, &upstream);
+    let exists = upstream_exists(&root, &upstream);
+    let (ahead, behind) = ahead_behind_or_total(&root, &upstream);
     if behind > 0 {
         return Ok(PushOutcome {
             pushed: false,
-            needs_confirmation: false,
-            workspaces,
             ahead,
             behind,
             message: "Remote has new snapshots".into(),
@@ -2551,8 +2476,6 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
     if ahead == 0 && exists {
         return Ok(PushOutcome {
             pushed: false,
-            needs_confirmation: false,
-            workspaces,
             ahead,
             behind,
             message: "Nothing to back up".into(),
@@ -2560,15 +2483,15 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
     }
 
     let upstream_configured = run_git(
-        &state.root,
+        &root,
         &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
     )
     .map(|output| output.status.success())
     .unwrap_or(false);
     let output = if upstream_configured {
-        run_git(&state.root, &["push", &remote, &branch])?
+        run_git(&root, &["push", &remote, &branch])?
     } else {
-        run_git(&state.root, &["push", "-u", &remote, &branch])?
+        run_git(&root, &["push", "-u", &remote, &branch])?
     };
     if !output.status.success() {
         return Err(format!(
@@ -2577,40 +2500,165 @@ pub fn push(state: &AppState, force: bool) -> Result<PushOutcome, String> {
             String::from_utf8_lossy(&output.stdout).trim()
         ));
     }
-    write_last_backup(&state.root);
+    write_last_backup(&root);
     Ok(PushOutcome {
         pushed: true,
-        needs_confirmation: false,
-        workspaces,
         ahead,
         behind: 0,
         message: "Pushed".into(),
     })
 }
 
-fn workspace_names(state: &AppState) -> Result<Vec<String>, String> {
-    Ok(storage::list_workspaces(&state.root)?
-        .into_iter()
-        .map(|record| record.file.name)
-        .collect())
+fn ref_exists(root: &Path, refname: &str) -> bool {
+    run_git(root, &["show-ref", "--verify", "--quiet", refname])
+        .map(|output| output.status.success())
+        .unwrap_or(false)
 }
 
-fn workspace_prefix(path: &str) -> Option<String> {
-    let mut parts = path.split('/');
-    if parts.next()? != "workspaces" {
-        return None;
+fn validate_branch_name(root: &Path, name: &str) -> Result<(), String> {
+    let output = run_git(root, &["check-ref-format", "--branch", name])?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("分支名不合法".into())
     }
-    let slug = parts.next()?;
-    if slug.is_empty() {
-        return None;
-    }
-    Some(format!("workspaces/{slug}"))
 }
 
-fn workspace_name_at(root: &Path, ws_rel: &str, commit: &str) -> String {
-    read_commit_file(root, commit, &format!("{ws_rel}/workspace.yaml"))
+pub fn branches(state: &AppState, workspace_id: &str) -> Result<Vec<BranchInfo>, String> {
+    let root = ensure_ready(state, workspace_id)?;
+    let current = current_branch(&root);
+    let local = git_ok(
+        &root,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        "List branches",
+    )?;
+    let mut locals = BTreeSet::new();
+    let mut output = Vec::new();
+    for name in local.lines().map(str::trim).filter(|name| !name.is_empty()) {
+        locals.insert(name.to_string());
+        output.push(BranchInfo {
+            name: name.to_string(),
+            current: current.as_deref() == Some(name),
+            remote: false,
+        });
+    }
+    if let Some(remote) = remote_name(&root) {
+        let prefix = format!("{remote}/");
+        let remote_refs = git_ok(
+            &root,
+            &["for-each-ref", "--format=%(refname:short)", "refs/remotes"],
+            "List remote branches",
+        )
+        .unwrap_or_default();
+        for name in remote_refs
+            .lines()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            let Some(short) = name.strip_prefix(&prefix) else {
+                continue;
+            };
+            if short == "HEAD" || locals.contains(short) {
+                continue;
+            }
+            output.push(BranchInfo {
+                name: short.to_string(),
+                current: current.as_deref() == Some(short),
+                remote: true,
+            });
+        }
+    }
+    output.sort_by(|a, b| {
+        b.current
+            .cmp(&a.current)
+            .then(a.remote.cmp(&b.remote))
+            .then(a.name.cmp(&b.name))
+    });
+    Ok(output)
+}
+
+pub fn switch_branch(
+    state: &AppState,
+    workspace_id: &str,
+    branch: &str,
+    force: bool,
+) -> Result<BranchSwitchOutcome, String> {
+    let root = ensure_ready(state, workspace_id)?;
+    let branch = branch.trim();
+    if branch.is_empty() {
+        return Err("分支名不能为空".into());
+    }
+    validate_branch_name(&root, branch)?;
+    let current = current_branch(&root);
+    if current.as_deref() == Some(branch) {
+        return Ok(BranchSwitchOutcome {
+            switched: false,
+            blocked: false,
+            findings: Vec::new(),
+            branch: current,
+            message: "Already on this branch".into(),
+        });
+    }
+
+    let dirty = !status_changes(&root, None)?.is_empty();
+    if dirty && !force {
+        let findings = sensitive_findings(state, workspace_id)?;
+        if !findings.is_empty() {
+            return Ok(BranchSwitchOutcome {
+                switched: false,
+                blocked: true,
+                findings,
+                branch: current,
+                message: "Sensitive values detected".into(),
+            });
+        }
+    }
+    if dirty {
+        commit_paths(&root, None, "切换分支前自动保存", true, None, None)?;
+    }
+    if !status_changes(&root, None)?.is_empty() {
+        return Err("还有未保存的更改，暂时无法切换分支".into());
+    }
+
+    let remote = remote_name(&root);
+    let local_ref = format!("refs/heads/{branch}");
+    let remote_ref = remote
+        .as_ref()
+        .map(|remote| format!("refs/remotes/{remote}/{branch}"));
+    let mut args: Vec<String> = vec!["switch".into(), branch.into()];
+    if !ref_exists(&root, &local_ref) {
+        args = match remote_ref.filter(|remote_ref| ref_exists(&root, remote_ref)) {
+            Some(_) => vec![
+                "switch".into(),
+                "-c".into(),
+                branch.into(),
+                "--track".into(),
+                format!("{}/{}", remote.as_deref().unwrap_or("origin"), branch),
+            ],
+            None => vec!["switch".into(), "-c".into(), branch.into()],
+        };
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = run_git(&root, &refs)?;
+    if !output.status.success() {
+        return Err(format!(
+            "切换分支失败：{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(BranchSwitchOutcome {
+        switched: true,
+        blocked: false,
+        findings: Vec::new(),
+        branch: current_branch(&root),
+        message: "Switched".into(),
+    })
+}
+
+fn workspace_name_at(root: &Path, commit: &str) -> String {
+    read_commit_file(root, commit, "workspace.yaml")
         .and_then(|text| parse_named(&text))
-        .unwrap_or_else(|| last_segment(ws_rel))
+        .unwrap_or_default()
 }
 
 struct ConflictPath {
@@ -2626,35 +2674,30 @@ fn map_conflict_paths(
     new: &str,
     paths: &[String],
 ) -> Vec<ConflictPath> {
-    let mut groups: BTreeMap<String, Vec<RawChange>> = BTreeMap::new();
-    for path in paths {
-        if let Some(ws_rel) = workspace_prefix(path) {
-            groups.entry(ws_rel).or_default().push(RawChange {
-                status: "M".into(),
-                path: path.clone(),
-                old_path: None,
-            });
-        }
-    }
+    let workspace = workspace_name_at(root, new);
+    let raws: Vec<RawChange> = paths
+        .iter()
+        .map(|path| RawChange {
+            status: "M".into(),
+            path: path.clone(),
+            old_path: None,
+        })
+        .collect();
+    let mut mapper = Mapper::new(
+        root,
+        Some(Side::Commit(old.into())),
+        Some(Side::Commit(new.into())),
+    );
+    mapper.prefetch(paths);
     let mut output = Vec::new();
-    for (ws_rel, raws) in groups {
-        let workspace = workspace_name_at(root, &ws_rel, new);
-        let mut mapper = Mapper::new(
-            root,
-            Some(Side::Commit(old.into())),
-            Some(Side::Commit(new.into())),
-        );
-        let paths: Vec<String> = raws.iter().map(|change| change.path.clone()).collect();
-        mapper.prefetch(&ws_rel, &paths);
-        for raw in raws {
-            if let Some(mapped) = mapper.map(&ws_rel, &raw) {
-                output.push(ConflictPath {
-                    path: raw.path,
-                    entity_id: mapped.entity.id.clone(),
-                    workspace: workspace.clone(),
-                    entity: mapped.entity,
-                });
-            }
+    for raw in raws {
+        if let Some(mapped) = mapper.map(&raw) {
+            output.push(ConflictPath {
+                path: raw.path,
+                entity_id: mapped.entity.id.clone(),
+                workspace: workspace.clone(),
+                entity: mapped.entity,
+            });
         }
     }
     output
@@ -2724,27 +2767,20 @@ fn abort_merge(root: &Path) {
 }
 
 pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePreview, String> {
-    ensure_ready(state)?;
-    let ws_rel = workspace_rel(state, workspace_id)?;
-    let names = workspace_names(state)?;
-    let status = remote_status(state);
+    let root = ensure_ready(state, workspace_id)?;
+    let status = remote_status(state, workspace_id);
     if !status.configured {
         return Ok(UpdatePreview {
-            workspaces: names,
             error: Some("还没有配置备份位置".into()),
             ..UpdatePreview::default()
         });
     }
     let Some(upstream) = status.upstream.clone() else {
-        return Ok(UpdatePreview {
-            workspaces: names,
-            error: None,
-            ..UpdatePreview::default()
-        });
+        return Ok(UpdatePreview::default());
     };
 
     let fetch = run_git(
-        &state.root,
+        &root,
         &[
             "fetch",
             "--prune",
@@ -2753,7 +2789,6 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
     )?;
     if !fetch.status.success() {
         return Ok(UpdatePreview {
-            workspaces: names,
             error: Some(format!(
                 "Fetch failed: {}",
                 String::from_utf8_lossy(&fetch.stderr).trim()
@@ -2761,11 +2796,10 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
             ..UpdatePreview::default()
         });
     }
-    if !upstream_exists(&state.root, &upstream) {
+    if !upstream_exists(&root, &upstream) {
         return Ok(UpdatePreview {
             available: 0,
             upstream: Some(upstream),
-            workspaces: names,
             entities: Vec::new(),
             conflicts: Vec::new(),
             error: None,
@@ -2773,7 +2807,7 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
     }
 
     let available = git_ok(
-        &state.root,
+        &root,
         &["rev-list", "--count", &format!("HEAD..{upstream}")],
         "Count remote commits",
     )?
@@ -2781,39 +2815,25 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
     .parse()
     .unwrap_or(0);
 
-    let raw = diff_changes(
-        &state.root,
-        Some("HEAD"),
-        &upstream,
-        &ws_rel,
-    )?;
+    let raw = diff_changes(&root, Some("HEAD"), &upstream, None)?;
     let entities = map_changes(
-        &state.root,
+        &root,
         Some(Side::Commit("HEAD".into())),
         Some(Side::Commit(upstream.clone())),
-        &ws_rel,
         &raw,
     );
 
-    let merge_base = git_ok(
-        &state.root,
-        &["merge-base", "HEAD", &upstream],
-        "Find merge base",
-    )
-    .map(|value| value.trim().to_string())
-    .unwrap_or_else(|_| "HEAD".into());
+    let merge_base = git_ok(&root, &["merge-base", "HEAD", &upstream], "Find merge base")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_else(|_| "HEAD".into());
 
     let remote_paths = git_ok(
-        &state.root,
-        &[
-            "diff",
-            "--name-only",
-            &format!("{merge_base}..{upstream}"),
-        ],
+        &root,
+        &["diff", "--name-only", &format!("{merge_base}..{upstream}")],
         "List remote paths",
     )?;
     let local_paths = git_ok(
-        &state.root,
+        &root,
         &["diff", "--name-only", &format!("{merge_base}..HEAD")],
         "List local paths",
     )?;
@@ -2822,7 +2842,7 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
         .map(|line| line.trim().to_string())
         .filter(|line| !line.is_empty())
         .collect();
-    for change in status_changes(&state.root, ".")? {
+    for change in status_changes(&root, None)? {
         local.insert(change.path);
     }
     let remote: BTreeSet<String> = remote_paths
@@ -2830,12 +2850,8 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
         .map(|line| line.trim().to_string())
         .filter(|line| !line.is_empty())
         .collect();
-    let overlap: Vec<String> = local
-        .intersection(&remote)
-        .filter(|path| workspace_prefix(path).is_some())
-        .cloned()
-        .collect();
-    let mapped = map_conflict_paths(&state.root, &merge_base, &upstream, &overlap);
+    let overlap: Vec<String> = local.intersection(&remote).cloned().collect();
+    let mapped = map_conflict_paths(&root, &merge_base, &upstream, &overlap);
     let mut seen = BTreeSet::new();
     let conflicts = mapped
         .into_iter()
@@ -2855,7 +2871,6 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
     Ok(UpdatePreview {
         available,
         upstream: Some(upstream),
-        workspaces: names,
         entities,
         conflicts,
         error: None,
@@ -2864,67 +2879,35 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
 
 pub fn apply_update(
     state: &AppState,
-    _workspace_id: &str,
+    workspace_id: &str,
     resolutions: Vec<UpdateResolution>,
 ) -> Result<UpdateOutcome, String> {
-    ensure_ready(state)?;
-    let status = remote_status(state);
+    let root = ensure_ready(state, workspace_id)?;
+    let status = remote_status(state, workspace_id);
     let Some(upstream) = status.upstream.clone() else {
         return Err("远端还没有可用的分支".into());
     };
 
-    // Keep every workspace recoverable before merging; the merge itself is
-    // repository-wide because push/fetch are repository-wide.
-    for record in storage::list_workspaces(&state.root)? {
-        let rel = record
-            .dir
-            .strip_prefix(&state.root)
-            .map(|path| path.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
-        if rel.is_empty() {
-            continue;
+    // Keep the current workspace recoverable before merging.
+    if !status_changes(&root, None)?.is_empty() {
+        let findings = sensitive_findings(state, workspace_id)?;
+        if !findings.is_empty() {
+            return Err(
+                "当前工作区有敏感值可能被提交，请先在环境变量里处理后再更新".into(),
+            );
         }
-        if !status_changes(&state.root, &rel)?.is_empty() {
-            let findings = sensitive_findings(state, &record.file.id)?;
-            if !findings.is_empty() {
-                return Err(format!(
-                    "项目「{}」有敏感值可能被提交，请先在环境变量里处理后再更新",
-                    record.file.name
-                ));
-            }
-            let _ = commit_paths(
-                &state.root,
-                &rel,
-                "更新前自动保存",
-                true,
-                None,
-                None,
-            )?;
-        }
+        let _ = commit_paths(&root, None, "更新前自动保存", true, None, None)?;
     }
-    for record in storage::list_workspaces(&state.root)? {
-        let rel = record
-            .dir
-            .strip_prefix(&state.root)
-            .map(|path| path.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
-        if !rel.is_empty() && !status_changes(&state.root, &rel)?.is_empty() {
-            return Err("还有未保存的更改，暂时无法更新".into());
-        }
+    if !status_changes(&root, None)?.is_empty() {
+        return Err("还有未保存的更改，暂时无法更新".into());
     }
 
-    let output = run_git(
-        &state.root,
-        &["merge", "--no-commit", "--no-ff", &upstream],
-    )?;
-    let merge_head = run_git(
-        &state.root,
-        &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
-    )
-    .map(|value| value.status.success())
-    .unwrap_or(false);
+    let output = run_git(&root, &["merge", "--no-commit", "--no-ff", &upstream])?;
+    let merge_head = run_git(&root, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])
+        .map(|value| value.status.success())
+        .unwrap_or(false);
     if !output.status.success() && output.status.code() != Some(1) {
-        abort_merge(&state.root);
+        abort_merge(&root);
         return Err(format!(
             "获取远端更新失败：{}",
             String::from_utf8_lossy(&output.stderr).trim()
@@ -2939,7 +2922,7 @@ pub fn apply_update(
     }
 
     let conflicted = git_ok(
-        &state.root,
+        &root,
         &["diff", "--name-only", "--diff-filter=U"],
         "List conflicts",
     )?;
@@ -2949,14 +2932,10 @@ pub fn apply_update(
         .filter(|line| !line.is_empty())
         .collect();
     if !paths.is_empty() {
-        let merge_base = git_ok(
-            &state.root,
-            &["merge-base", "HEAD", &upstream],
-            "Find merge base",
-        )
-        .map(|value| value.trim().to_string())
-        .unwrap_or_else(|_| "HEAD".into());
-        let mapped = map_conflict_paths(&state.root, &merge_base, &upstream, &paths);
+        let merge_base = git_ok(&root, &["merge-base", "HEAD", &upstream], "Find merge base")
+            .map(|value| value.trim().to_string())
+            .unwrap_or_else(|_| "HEAD".into());
+        let mapped = map_conflict_paths(&root, &merge_base, &upstream, &paths);
         let mut by_path: HashMap<String, String> = HashMap::new();
         for item in mapped {
             by_path.insert(item.path, item.entity_id);
@@ -2967,47 +2946,38 @@ pub fn apply_update(
             .collect();
         for path in &paths {
             let Some(entity_id) = by_path.get(path) else {
-                abort_merge(&state.root);
+                abort_merge(&root);
                 return Err(format!("无法处理冲突文件：{path}"));
             };
             let choice = choices.get(entity_id).map(String::as_str).unwrap_or("mine");
             match choice {
                 "theirs" => {
-                    let checkout = run_git(
-                        &state.root,
-                        &["checkout", "--theirs", "--", path],
-                    )?;
+                    let checkout = run_git(&root, &["checkout", "--theirs", "--", path])?;
                     if !checkout.status.success() {
-                        let _ = run_git(&state.root, &["rm", "-f", "--", path]);
+                        let _ = run_git(&root, &["rm", "-f", "--", path]);
                     }
-                    let _ = run_git(&state.root, &["add", "--", path]);
+                    let _ = run_git(&root, &["add", "--", path]);
                 }
                 "merge" => {
-                    let content = merge_stages(&state.root, path)?;
-                    fs::write(state.root.join(path), content)
+                    let content = merge_stages(&root, path)?;
+                    fs::write(root.join(path), content)
                         .map_err(|err| format!("Write merged file: {err}"))?;
-                    let _ = run_git(&state.root, &["add", "--", path]);
+                    let _ = run_git(&root, &["add", "--", path]);
                 }
                 _ => {
-                    let checkout = run_git(
-                        &state.root,
-                        &["checkout", "--ours", "--", path],
-                    )?;
+                    let checkout = run_git(&root, &["checkout", "--ours", "--", path])?;
                     if !checkout.status.success() {
-                        let _ = run_git(&state.root, &["rm", "-f", "--", path]);
+                        let _ = run_git(&root, &["rm", "-f", "--", path]);
                     }
-                    let _ = run_git(&state.root, &["add", "--", path]);
+                    let _ = run_git(&root, &["add", "--", path]);
                 }
             }
         }
     }
 
-    let commit = run_git(
-        &state.root,
-        &["commit", "--allow-empty", "-m", "获取远端更新"],
-    )?;
+    let commit = run_git(&root, &["commit", "--allow-empty", "-m", "获取远端更新"])?;
     if !commit.status.success() {
-        abort_merge(&state.root);
+        abort_merge(&root);
         return Err(format!(
             "提交更新失败：{}",
             String::from_utf8_lossy(&commit.stderr).trim()
@@ -3015,7 +2985,7 @@ pub fn apply_update(
     }
     Ok(UpdateOutcome {
         updated: true,
-        commit: last_commit(&state.root),
+        commit: last_commit(&root),
         message: "Updated".into(),
     })
 }
@@ -3085,8 +3055,8 @@ mod tests {
         let ws = root.join("workspaces/test");
         write(
             &root,
-            ".gitignore",
-            "**/.secrets.yaml\n**/history.yaml\n*.tmp\n.DS_Store\n",
+            "workspaces/test/.gitignore",
+            ".secrets.yaml\nhistory.yaml\nsnapshots/\n*.tmp\n.DS_Store\n",
         );
         write(
             &root,
@@ -3118,12 +3088,11 @@ mod tests {
             "workspaces/test/collections/legacy/old.req.yaml",
             "id: req_old\nname: Old request\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n",
         );
-        run(&root, &["init", "-b", "main"]);
-        run(&root, &["config", "user.email", "test@example.com"]);
-        run(&root, &["config", "user.name", "Test"]);
-        run(&root, &["add", "-A"]);
-        run(&root, &["commit", "-m", "initial"]);
-        let _ = ws;
+        run(&ws, &["init", "-b", "main"]);
+        run(&ws, &["config", "user.email", "test@example.com"]);
+        run(&ws, &["config", "user.name", "Test"]);
+        run(&ws, &["add", "-A"]);
+        run(&ws, &["commit", "-m", "initial"]);
         Some((test_state(root.clone()), root))
     }
 
@@ -3185,17 +3154,18 @@ mod tests {
     #[test]
     fn batches_commit_file_reads() {
         let Some((_state, root)) = setup() else { return };
+        let ws = root.join("workspaces/test");
         let mut paths = Vec::new();
         for index in 0..10 {
-            let rel = format!("workspaces/test/batch/file-{index}.txt");
-            write(&root, &rel, &format!("content-{index}"));
+            let rel = format!("batch/file-{index}.txt");
+            write(&root, &format!("workspaces/test/{rel}"), &format!("content-{index}"));
             paths.push(rel);
         }
-        paths.push("workspaces/test/batch/missing.txt".into());
-        run(&root, &["add", "-A"]);
-        run(&root, &["commit", "-m", "batch"]);
+        paths.push("batch/missing.txt".into());
+        run(&ws, &["add", "-A"]);
+        run(&ws, &["commit", "-m", "batch"]);
 
-        let files = batch_read_commit_files(&root, "HEAD", &paths).expect("batched read");
+        let files = batch_read_commit_files(&ws, "HEAD", &paths).expect("batched read");
         for (index, path) in paths.iter().take(10).enumerate() {
             assert_eq!(
                 files.get(path).and_then(|text| text.clone()),
@@ -3233,9 +3203,35 @@ mod tests {
     }
 
     #[test]
+    fn restores_files_with_non_ascii_paths() {
+        let Some((state, root)) = setup() else { return };
+        let file = "workspaces/test/collections/中文/请求.req.yaml";
+        let original = "id: req_cn\nname: 中文请求\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n";
+        write(
+            &root,
+            "workspaces/test/collections/中文/collection.yaml",
+            "id: col_cn\nname: 中文集合\ndescription: ''\norder: 3\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+        write(&root, file, original);
+        commit(&state, "ws_test", "add chinese", true).unwrap();
+        let hash = snapshots(&state, "ws_test", 10, None)
+            .unwrap()
+            .into_iter()
+            .find(|snapshot| snapshot.subject == "add chinese")
+            .expect("chinese snapshot")
+            .hash;
+
+        write(
+            &root,
+            file,
+            "id: req_cn\nname: 已修改\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+        );
+        restore(&state, "ws_test", &hash, true).unwrap();
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
+    }
+
+    #[test]
     fn classifies_paths_and_statuses() {
-        assert_eq!(workspace_prefix("workspaces/demo/a.yaml").as_deref(), Some("workspaces/demo"));
-        assert_eq!(workspace_prefix("config.yaml"), None);
         assert_eq!(kind_of("??"), "add");
         assert_eq!(kind_of(" A"), "add");
         assert_eq!(kind_of(" D"), "del");
@@ -3387,6 +3383,7 @@ mod tests {
     fn restore_file_only_touches_one_file_and_guards_sensitive() {
         let Some((state, root)) = setup() else { return };
         let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let source = "collections/billing/get-invoices.req.yaml";
         let other = "workspaces/test/collections/legacy/old.req.yaml";
         let original = fs::read_to_string(root.join(file)).unwrap();
         let initial = snapshots(&state, "ws_test", 10, None).unwrap();
@@ -3407,7 +3404,7 @@ mod tests {
             &state,
             "ws_test",
             &hash,
-            file,
+            source,
             "collections/billing/get-invoices.req.yaml",
             false,
         )
@@ -3419,7 +3416,7 @@ mod tests {
             &state,
             "ws_test",
             &hash,
-            file,
+            source,
             "collections/billing/get-invoices.req.yaml",
             true,
         )
@@ -3436,6 +3433,7 @@ mod tests {
     fn restore_file_writes_to_the_current_path_after_a_rename() {
         let Some((state, root)) = setup() else { return };
         let old = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let source = "collections/billing/get-invoices.req.yaml";
         let new = "workspaces/test/collections/billing/get-invoices-v2.req.yaml";
         let original = fs::read_to_string(root.join(old)).unwrap();
         let initial = snapshots(&state, "ws_test", 10, None).unwrap();
@@ -3452,7 +3450,7 @@ mod tests {
             &state,
             "ws_test",
             &hash,
-            old,
+            source,
             "collections/billing/get-invoices-v2.req.yaml",
             true,
         )
@@ -3551,6 +3549,7 @@ mod remote_tests {
     struct Fixture {
         state: AppState,
         root: PathBuf,
+        repo: PathBuf,
         remote: PathBuf,
         clone: PathBuf,
     }
@@ -3567,43 +3566,44 @@ mod remote_tests {
             sequence
         ));
         let root = base.join("repo");
+        let repo = root.join("workspaces/test");
         let remote = base.join("remote.git");
         let clone = base.join("clone");
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&repo).unwrap();
         write(
-            &root,
+            &repo,
             ".gitignore",
-            "**/.secrets.yaml\n**/history.yaml\n*.tmp\n.DS_Store\n",
+            ".secrets.yaml\nhistory.yaml\nsnapshots/\n*.tmp\n.DS_Store\n",
         );
         write(
-            &root,
-            "workspaces/test/workspace.yaml",
+            &repo,
+            "workspace.yaml",
             "id: ws_test\nname: Test\ncreatedAt: 2026-01-01T00:00:00Z\norder: 1\n",
         );
         write(
-            &root,
-            "workspaces/test/collections/billing/collection.yaml",
+            &repo,
+            "collections/billing/collection.yaml",
             "id: col_billing\nname: Billing\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
-            &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            &repo,
+            "collections/billing/get-invoices.req.yaml",
             "id: req_1\nname: Original\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n",
         );
-        run(&root, &["init", "-b", "main"]);
-        run(&root, &["config", "user.email", "test@example.com"]);
-        run(&root, &["config", "user.name", "Test"]);
-        run(&root, &["add", "-A"]);
-        run(&root, &["commit", "-m", "initial"]);
+        run(&repo, &["init", "-b", "main"]);
+        run(&repo, &["config", "user.email", "test@example.com"]);
+        run(&repo, &["config", "user.name", "Test"]);
+        run(&repo, &["add", "-A"]);
+        run(&repo, &["commit", "-m", "initial"]);
         run_global(&["init", "--bare", remote.to_string_lossy().as_ref()]);
         run(
-            &root,
+            &repo,
             &["remote", "add", "origin", remote.to_string_lossy().as_ref()],
         );
-        seed_remote(&root, &remote);
-        run(&root, &["fetch", "origin"]);
-        run(&root, &["branch", "--set-upstream-to=origin/main", "main"]);
+        seed_remote(&repo, &remote);
+        run(&repo, &["fetch", "origin"]);
+        run(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
         run_global(&[
             "clone",
             remote.to_string_lossy().as_ref(),
@@ -3614,6 +3614,7 @@ mod remote_tests {
         Some(Fixture {
             state: state_for(root.clone()),
             root,
+            repo,
             remote,
             clone,
         })
@@ -3629,7 +3630,11 @@ mod remote_tests {
     fn fast_forward_update_applies_remote_entities() {
         let Some(fixture) = fixture() else { return };
         let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
-        write(&fixture.clone, file, &request_yaml("Remote change"));
+        write(
+            &fixture.clone,
+            "collections/billing/get-invoices.req.yaml",
+            &request_yaml("Remote change"),
+        );
         run(&fixture.clone, &["add", "-A"]);
         run(&fixture.clone, &["commit", "-m", "remote update"]);
         seed_remote(&fixture.clone, &fixture.remote);
@@ -3656,7 +3661,11 @@ mod remote_tests {
         write(&fixture.root, file, &request_yaml("Local change"));
         commit(&fixture.state, "ws_test", "local", true).unwrap();
 
-        write(&fixture.clone, file, &request_yaml("Remote change"));
+        write(
+            &fixture.clone,
+            "collections/billing/get-invoices.req.yaml",
+            &request_yaml("Remote change"),
+        );
         run(&fixture.clone, &["add", "-A"]);
         run(&fixture.clone, &["commit", "-m", "remote update"]);
         seed_remote(&fixture.clone, &fixture.remote);
@@ -3686,7 +3695,11 @@ mod remote_tests {
         write(&fixture.root, file, &request_yaml("Local change"));
         commit(&fixture.state, "ws_test", "local", true).unwrap();
 
-        write(&fixture.clone, file, &request_yaml("Remote change"));
+        write(
+            &fixture.clone,
+            "collections/billing/get-invoices.req.yaml",
+            &request_yaml("Remote change"),
+        );
         run(&fixture.clone, &["add", "-A"]);
         run(&fixture.clone, &["commit", "-m", "remote update"]);
         seed_remote(&fixture.clone, &fixture.remote);
@@ -3709,17 +3722,152 @@ mod remote_tests {
     }
 
     #[test]
-    fn push_warns_when_the_repository_has_several_workspaces() {
+    fn workspace_repositories_are_isolated() {
         let Some(fixture) = fixture() else { return };
         write(
             &fixture.root,
             "workspaces/other/workspace.yaml",
             "id: ws_other\nname: Other\ncreatedAt: 2026-01-01T00:00:00Z\norder: 2\n",
         );
-        let outcome = push(&fixture.state, false).unwrap();
-        assert!(!outcome.pushed);
-        assert!(outcome.needs_confirmation);
-        assert_eq!(outcome.workspaces.len(), 2);
+        let other = fixture.root.join("workspaces/other");
+        write(
+            &fixture.root,
+            "workspaces/other/collections/other/collection.yaml",
+            "id: col_other\nname: Other\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+        run(&other, &["init", "-b", "main"]);
+        run(&other, &["config", "user.email", "other@example.com"]);
+        run(&other, &["config", "user.name", "Other"]);
+        run(&other, &["add", "-A"]);
+        run(&other, &["commit", "-m", "other initial"]);
+
+        let test_changes = changes(&fixture.state, "ws_test").unwrap();
+        assert!(test_changes.is_empty());
+        let other_changes = changes(&fixture.state, "ws_other").unwrap();
+        assert!(other_changes.is_empty());
+
+        let test_snapshots = snapshots(&fixture.state, "ws_test", 10, None).unwrap();
+        let other_snapshots = snapshots(&fixture.state, "ws_other", 10, None).unwrap();
+        assert!(test_snapshots.iter().all(|item| item.subject == "initial"));
+        assert!(other_snapshots
+            .iter()
+            .all(|item| item.subject == "other initial"));
+        let other_status = remote_status(&fixture.state, "ws_other");
+        assert!(!other_status.configured);
+        assert_eq!(other_status.branch.as_deref(), Some("main"));
+        let _ = fixture.remote;
+    }
+
+    #[test]
+    fn branches_list_local_and_remote_refs() {
+        let Some(fixture) = fixture() else { return };
+        run(&fixture.repo, &["branch", "staging"]);
+        run_global(&[
+            "--git-dir",
+            fixture.remote.to_string_lossy().as_ref(),
+            "branch",
+            "feature",
+            "main",
+        ]);
+        run(&fixture.repo, &["fetch", "origin"]);
+
+        let list = branches(&fixture.state, "ws_test").unwrap();
+        let main = list.iter().find(|item| item.name == "main").unwrap();
+        assert!(main.current);
+        assert!(!main.remote);
+        let staging = list.iter().find(|item| item.name == "staging").unwrap();
+        assert!(!staging.current);
+        assert!(!staging.remote);
+        let feature = list.iter().find(|item| item.name == "feature").unwrap();
+        assert!(feature.remote);
+        let _ = fixture.remote;
+    }
+
+    #[test]
+    fn switch_branch_creates_and_isolates_history() {
+        let Some(fixture) = fixture() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        write(&fixture.root, file, &request_yaml("Main change"));
+        commit(&fixture.state, "ws_test", "main change", true).unwrap();
+
+        let outcome = switch_branch(&fixture.state, "ws_test", "staging", false).unwrap();
+        assert!(outcome.switched);
+        assert_eq!(outcome.branch.as_deref(), Some("staging"));
+        assert!(current_branch(&fixture.repo).as_deref() == Some("staging"));
+
+        write(&fixture.root, file, &request_yaml("Staging change"));
+        commit(&fixture.state, "ws_test", "staging change", true).unwrap();
+
+        let staged = snapshots(&fixture.state, "ws_test", 10, None).unwrap();
+        assert!(staged.iter().any(|item| item.subject == "staging change"));
+        switch_branch(&fixture.state, "ws_test", "main", false).unwrap();
+        let main = snapshots(&fixture.state, "ws_test", 10, None).unwrap();
+        assert!(main.iter().any(|item| item.subject == "main change"));
+        assert!(!main.iter().any(|item| item.subject == "staging change"));
+        assert!(fs::read_to_string(fixture.root.join(file))
+            .unwrap()
+            .contains("Main change"));
+        let _ = fixture.remote;
+    }
+
+    #[test]
+    fn switch_branch_auto_saves_dirty_worktree() {
+        let Some(fixture) = fixture() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        write(&fixture.root, file, &request_yaml("Dirty change"));
+
+        let outcome = switch_branch(&fixture.state, "ws_test", "staging", false).unwrap();
+        assert!(outcome.switched);
+        switch_branch(&fixture.state, "ws_test", "main", false).unwrap();
+        let snapshots = snapshots(&fixture.state, "ws_test", 10, None).unwrap();
+        assert!(snapshots
+            .iter()
+            .any(|item| item.subject == "切换分支前自动保存"));
+        assert!(fs::read_to_string(fixture.root.join(file))
+            .unwrap()
+            .contains("Dirty change"));
+        let _ = fixture.remote;
+    }
+
+    #[test]
+    fn switch_branch_blocks_sensitive_values_until_forced() {
+        let Some(fixture) = fixture() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        write(
+            &fixture.root,
+            file,
+            "id: req_1\nname: Secret\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: sk_live_secret\n",
+        );
+        let blocked = switch_branch(&fixture.state, "ws_test", "staging", false).unwrap();
+        assert!(blocked.blocked);
+        assert!(!blocked.switched);
+        assert!(!blocked.findings.is_empty());
+        assert_eq!(current_branch(&fixture.repo).as_deref(), Some("main"));
+
+        let forced = switch_branch(&fixture.state, "ws_test", "staging", true).unwrap();
+        assert!(forced.switched);
+        assert_eq!(current_branch(&fixture.repo).as_deref(), Some("staging"));
+        let _ = fixture.remote;
+    }
+
+    #[test]
+    fn switch_branch_tracks_an_existing_remote_branch() {
+        let Some(fixture) = fixture() else { return };
+        run_global(&[
+            "--git-dir",
+            fixture.remote.to_string_lossy().as_ref(),
+            "branch",
+            "feature",
+            "main",
+        ]);
+        run(&fixture.repo, &["fetch", "origin"]);
+
+        let outcome = switch_branch(&fixture.state, "ws_test", "feature", false).unwrap();
+        assert!(outcome.switched);
+        assert_eq!(current_branch(&fixture.repo).as_deref(), Some("feature"));
+        let status = remote_status(&fixture.state, "ws_test");
+        assert_eq!(status.branch.as_deref(), Some("feature"));
+        assert_eq!(status.upstream.as_deref(), Some("origin/feature"));
         let _ = fixture.remote;
     }
 
@@ -3727,12 +3875,16 @@ mod remote_tests {
     fn push_fetches_first_and_reports_behind() {
         let Some(fixture) = fixture() else { return };
         let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
-        write(&fixture.clone, file, &request_yaml("Remote change"));
+        write(
+            &fixture.clone,
+            "collections/billing/get-invoices.req.yaml",
+            &request_yaml("Remote change"),
+        );
         run(&fixture.clone, &["add", "-A"]);
         run(&fixture.clone, &["commit", "-m", "remote update"]);
         seed_remote(&fixture.clone, &fixture.remote);
 
-        let outcome = push(&fixture.state, false).unwrap();
+        let outcome = push(&fixture.state, "ws_test").unwrap();
         assert!(!outcome.pushed);
         assert_eq!(outcome.behind, 1);
         assert_eq!(outcome.ahead, 0);
@@ -3751,10 +3903,10 @@ mod remote_tests {
             &request_yaml("Local change"),
         );
         commit(&fixture.state, "ws_test", "local change", true).unwrap();
-        let outcome = push(&fixture.state, false).unwrap();
+        let outcome = push(&fixture.state, "ws_test").unwrap();
         assert!(outcome.pushed);
         assert!(outcome.ahead >= 1);
-        let status = remote_status(&fixture.state);
+        let status = remote_status(&fixture.state, "ws_test");
         assert!(status.last_backup.is_some());
     }
 }

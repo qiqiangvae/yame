@@ -207,6 +207,11 @@
   .backup-pill b { font-weight: 600; color: var(--text); }
   .backup-pill .behind-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px rgba(255, 212, 126, .5); }
   .backup-pill.clean { color: var(--text-3); }
+  .branch-pill { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text-2); font-size: 10.5px; white-space: nowrap; flex: none; }
+  .branch-pill:hover { border-color: var(--line-strong); color: var(--text); }
+  .branch-pill .ico { width: 12px; height: 12px; color: var(--text-3); }
+  .branch-pill b { font-weight: 600; color: var(--text); }
+  .branch-pill .chev { width: 9px; height: 9px; color: var(--text-4); transform: rotate(90deg); }
   .icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
   .icon-btn:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
   .icon-btn .ico { width: 14px; height: 14px; }
@@ -374,6 +379,28 @@
   .restore-warn-actions .btn { height: 27px; font-size: 9.5px; }
   .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
   .sheet-note { margin-top: 10px; font-size: 9px; line-height: 1.5; color: var(--text-4); }
+  .update-sheet { max-width: 520px; }
+  .update-scroll { max-height: 462px; overflow-y: auto; padding-right: 3px; scrollbar-width: thin; }
+  .update-list { margin-top: 13px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .update-list-label { padding: 8px 10px; border-bottom: 1px solid var(--line-faint); font-size: 8.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .update-entity { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-bottom: 1px solid var(--line-faint); font-size: 10.5px; color: var(--text-2); }
+  .update-entity:last-child { border-bottom: 0; }
+  .conflict-card { margin-top: 12px; padding: 11px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+  .conflict-head { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 620; }
+  .conflict-head .ico { width: 13px; height: 13px; color: var(--amber); flex: none; }
+  .conflict-head span { margin-left: auto; font-size: 9px; font-weight: 500; color: var(--text-3); }
+  .conflict-note { margin-top: 5px; font-size: 9.5px; color: var(--text-3); }
+  .conflict-error { display: flex; gap: 7px; margin-top: 9px; padding: 8px 9px; border-radius: 8px; background: var(--amber-bg); border: 1px solid var(--amber-line); font-size: 9.5px; line-height: 1.5; color: var(--text-2); }
+  .conflict-error .ico { width: 12px; height: 12px; color: var(--amber); flex: none; margin-top: 1px; }
+  .conflict-choices { display: grid; gap: 6px; margin-top: 9px; }
+  .choice { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 8px 9px; border-radius: 9px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+  .choice:hover { background: rgba(139, 123, 255, .1); border-color: rgba(139, 123, 255, .35); }
+  .choice.on { background: rgba(139, 123, 255, .12); border-color: rgba(139, 123, 255, .42); }
+  .choice[disabled] { opacity: .42; cursor: default; }
+  .choice-dot { width: 13px; height: 13px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--text-4); flex: none; }
+  .choice.on .choice-dot { border-color: var(--violet); box-shadow: inset 0 0 0 3px rgba(139, 123, 255, .35); }
+  .choice b { display: block; font-size: 10.5px; font-weight: 620; }
+  .choice small { display: block; margin-top: 2px; font-size: 9px; line-height: 1.45; color: var(--text-3); }
 
   /* ---------------- backup popover ---------------- */
   .popover { position: absolute; z-index: 45; top: 66px; right: 52px; width: 328px; display: none; padding: 14px; border-radius: 13px; background: linear-gradient(180deg, rgba(32, 32, 52, .99), rgba(17, 17, 29, .99)); border: 1px solid var(--line-strong); box-shadow: 0 28px 70px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1); }
@@ -392,6 +419,29 @@
   .bp-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 9px; color: var(--text-4); }
   .bp-foot button { margin-left: auto; color: var(--text-3); font-size: 9px; }
   .bp-foot button:hover { color: var(--text); }
+
+  /* ---------------- branch popover ---------------- */
+  .branch-pop { right: 212px; width: 304px; }
+  .branch-group { margin-top: 10px; }
+  .branch-group-label { margin: 0 2px 5px; font-size: 8.5px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-4); }
+  .branch-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; text-align: left; color: var(--text-2); }
+  .branch-item:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+  .branch-item.current { background: rgba(139, 123, 255, .12); color: var(--text); }
+  .branch-item .check { width: 12px; height: 12px; flex: none; color: var(--violet); opacity: 0; }
+  .branch-item.current .check { opacity: 1; }
+  .branch-item .name { font-size: 10.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .branch-item .meta { margin-left: auto; flex: none; font-size: 9px; color: var(--text-4); }
+  .branch-item .tag { flex: none; padding: 1px 5px; border-radius: 4px; font-size: 8px; color: var(--text-3); background: rgba(255, 255, 255, .055); }
+  .branch-new { width: 100%; display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 8px; border-radius: 8px; border: 1px dashed var(--line-strong); color: var(--text-3); font-size: 10px; }
+  .branch-new:hover { border-color: rgba(139, 123, 255, .5); color: var(--text); }
+  .branch-new .ico { width: 12px; height: 12px; }
+  .branch-note { margin-top: 10px; padding: 8px 9px; border-radius: 8px; background: rgba(255, 255, 255, .028); border: 1px solid var(--line-faint); font-size: 9px; line-height: 1.55; color: var(--text-4); }
+  .branch-target { display: flex; align-items: center; gap: 8px; margin-top: 13px; padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255, 255, 255, .025); }
+  .branch-target .ico { width: 14px; height: 14px; color: var(--text-3); }
+  .branch-target .from { font-size: 10px; color: var(--text-3); }
+  .branch-target .to { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--text); }
+  .branch-input { margin-top: 13px; width: 100%; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: rgba(4, 4, 10, .32); color: var(--text); font-size: 12px; outline: none; }
+  .branch-input:focus { border-color: rgba(139, 123, 255, .6); box-shadow: 0 0 0 3px rgba(139, 123, 255, .12); }
 
   /* ---------------- toast ---------------- */
   .toast { position: absolute; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 14px); display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; font-size: 10.5px; color: var(--text); background: rgba(24, 24, 40, .96); border: 1px solid var(--line-strong); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; transition: .2s; white-space: nowrap; }
@@ -435,6 +485,8 @@
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17 18Z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6"/><path d="M18 9.2c0 4.2-4.2 4.4-8 5.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
@@ -461,6 +513,12 @@
     <button data-scenario="undo">恢复后撤销</button>
     <button data-scenario="request">单接口历史</button>
     <button data-scenario="backup">备份状态</button>
+    <button data-scenario="branch-list">切换分支</button>
+    <button data-scenario="branch-create">新建分支</button>
+    <button data-scenario="branch-switch">切换确认</button>
+    <button data-scenario="branch-done">切换完成</button>
+    <button data-scenario="update-conflict">更新冲突</button>
+    <button data-scenario="update-merge-failed">合并失败</button>
   </div>
 
   <div class="yame" id="app">
@@ -556,6 +614,7 @@
     </section>
 
     <div class="popover" id="backupPop"></div>
+    <div class="popover branch-pop" id="branchPop"></div>
     <div class="toast" id="toast"></div>
     <div class="overlay" id="overlay"></div>
   </div>
@@ -769,8 +828,42 @@
     }
   };
 
+  var STAGING_CURRENT = [
+    { id: 'sc1', level: 'request', kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET' }
+  ];
+
+  var STAGING_HISTORY = [
+    {
+      id: 's1', subject: '调整 staging 回调地址', day: '今天', time: '10:20', author: '我', hash: 'd4e5f6a',
+      entities: [
+        { id: 's1e1', level: 'request', kind: 'mod', name: 'Get invoices', collection: 'Billing', method: 'GET' },
+        { id: 's1e2', level: 'project', kind: 'mod', name: 'Production 环境', detail: '3 个变量' }
+      ]
+    },
+    {
+      id: 's2', subject: '新增 sandbox 集合', day: '昨天', time: '18:04', author: '我', hash: 'e5f6a7b',
+      entities: [
+        { id: 's2e1', level: 'collection', kind: 'add', name: 'Billing' }
+      ]
+    }
+  ];
+
+  DIFFS['s1:request:Get invoices'] = DIFFS['h1:request:Get invoices'];
+  DIFFS['s1:project:Production 环境'] = DIFFS['h2:project:Production 环境'];
+  DIFFS['s2:collection:Billing'] = DIFFS['h1:collection:Billing'];
+
+  var LOCAL_BRANCHES = [
+    { name: 'main', meta: '最新快照 14:32' },
+    { name: 'staging', meta: '3 天前' }
+  ];
+  var REMOTE_BRANCHES = [
+    { name: 'file', meta: 'origin/file' },
+    { name: 'playground', meta: 'origin/playground' }
+  ];
+
   var S = {
     scenario: 'history',
+    branch: 'main',
     mode: 'snapshot',
     selectedId: 'h1',
     selectedKey: 'request:Get invoices',
@@ -785,7 +878,8 @@
 
   function totalChanges() {
     var n = 0;
-    CURRENT.forEach(function (e) { n += 1 + ((e.cascade && e.cascade.length) || 0); });
+    var list = S.branch === 'staging' ? STAGING_CURRENT : CURRENT;
+    list.forEach(function (e) { n += 1 + ((e.cascade && e.cascade.length) || 0); });
     return n;
   }
 
@@ -803,8 +897,12 @@
 
   function entityKey(e) { return e.level + ':' + e.name; }
 
+  function allHistory() {
+    return S.branch === 'staging' ? STAGING_HISTORY : HISTORY;
+  }
+
   function visibleHistory() {
-    var list = HISTORY;
+    var list = allHistory();
     if (S.filterRequest) {
       list = list.filter(function (h) {
         return h.entities.some(function (e) {
@@ -823,8 +921,9 @@
   }
 
   function currentEntities() {
-    if (!S.filterRequest) return CURRENT;
-    return CURRENT.filter(function (e) {
+    var list = S.branch === 'staging' ? STAGING_CURRENT : CURRENT;
+    if (!S.filterRequest) return list;
+    return list.filter(function (e) {
       return e.level === 'request' && e.name === S.filterRequest;
     });
   }
@@ -837,7 +936,7 @@
   }
 
   function selectedSnapshot() {
-    return HISTORY.filter(function (h) { return h.id === S.selectedId; })[0] || null;
+    return allHistory().filter(function (h) { return h.id === S.selectedId; })[0] || null;
   }
 
   function activeEntities() {
@@ -868,6 +967,10 @@
       '<div class="vc-icon"><svg class="ico"><use href="#i-history"/></svg></div>' +
       '<div class="vc-title"><b>版本历史</b><span>Acme APIs · 编辑已自动保存到磁盘</span></div>' +
       statePill +
+      '<button class="branch-pill" data-act="branch" title="切换分支">' +
+        '<svg class="ico"><use href="#i-branch"/></svg><b>' + esc(S.branch) + '</b>' +
+        '<svg class="ico chev"><use href="#i-chevron"/></svg>' +
+      '</button>' +
       '<button class="backup-pill" data-act="backup">' +
         '<svg class="ico"><use href="#i-cloud"/></svg>' +
         (behind
@@ -1163,12 +1266,114 @@
     $('overlay').classList.add('show');
   }
 
+  /* ---------------- branch modals ---------------- */
+  function branchSwitchModal(name, isNew) {
+    S.modal = 'branch-switch';
+    var remoteOnly = REMOTE_BRANCHES.some(function (branch) { return branch.name === name; }) &&
+      !LOCAL_BRANCHES.some(function (branch) { return branch.name === name; });
+    var targetNote = isNew
+      ? '新分支从 ' + S.branch + ' 的最新快照开始'
+      : remoteOnly ? '从 origin/' + name + ' 创建本地分支并跟踪' : '本地分支，已有 2 个快照';
+    $('overlay').innerHTML =
+      '<div class="sheet" style="max-width:480px">' +
+        '<h4>' + (isNew ? '新建并切换到「' + esc(name) + '」？' : '切换到「' + esc(name) + '」？') + '</h4>' +
+        '<p class="sheet-sub">工作区文件会整体切换到这个分支。切换前会自动保存当前状态；不合并，也不处理冲突。</p>' +
+        '<div class="branch-target">' +
+          '<svg class="ico"><use href="#i-branch"/></svg>' +
+          '<span class="from">' + esc(S.branch) + '</span>' +
+          '<span class="to">→ ' + esc(name) + '</span>' +
+        '</div>' +
+        '<div class="sheet-note" style="margin-top:8px">' + esc(targetNote) + '</div>' +
+        '<div class="restore-warn">' +
+          '<div class="restore-warn-head"><svg class="ico"><use href="#i-alert"/></svg>切换前的自动保存会包含 2 处敏感值</div>' +
+          '<p>Get invoices · Authorization；Production 环境 · STRIPE_KEY。标记为敏感值后，它们只会保存在本机。</p>' +
+          '<div class="restore-warn-actions"><button class="btn primary" data-act="fix">先处理这 2 处</button></div>' +
+        '</div>' +
+        '<div class="sheet-note">请求历史、响应快照和敏感值不会随分支切换。</div>' +
+        '<div class="sheet-actions">' +
+          '<button class="btn ghost" data-act="modal-close">取消</button>' +
+          '<button class="btn primary" data-act="branch-confirm" data-branch="' + esc(name) + '" data-new="' + (isNew ? '1' : '') + '" data-remote="' + (remoteOnly ? '1' : '') + '">' + (isNew ? '新建并切换' : '切换分支') + '</button>' +
+        '</div>' +
+      '</div>';
+    $('overlay').classList.add('show');
+  }
+
+  function branchCreateModal() {
+    S.modal = 'branch-create';
+    $('overlay').innerHTML =
+      '<div class="sheet" style="max-width:460px">' +
+        '<h4>新建分支</h4>' +
+        '<p class="sheet-sub">从当前 ' + esc(S.branch) + ' 的最新快照创建，然后切换过去。</p>' +
+        '<input class="branch-input" id="branchName" placeholder="例如 experiment" spellcheck="false" autocomplete="off" />' +
+        '<div class="sheet-note">分支名会同时用于本地分支和远端备份分支。留空时使用 feature-x。</div>' +
+        '<div class="sheet-actions">' +
+          '<button class="btn ghost" data-act="modal-close">取消</button>' +
+          '<button class="btn primary" data-act="branch-create-confirm">新建并切换</button>' +
+        '</div>' +
+      '</div>';
+    $('overlay').classList.add('show');
+    var input = $('branchName');
+    if (input) input.focus();
+  }
+
+  /* ---------------- update conflicts ---------------- */
+  function choiceRow(choice, label, hint, selected, disabled) {
+    return '<button class="choice' + (selected ? ' on' : '') + '" data-act="choice" data-choice="' + choice + '"' + (disabled ? ' disabled' : '') + '>' +
+      '<span class="choice-dot"></span>' +
+      '<span><b>' + esc(label) + '</b><small>' + esc(hint) + '</small></span>' +
+    '</button>';
+  }
+
+  function updateConflictModal(failed) {
+    S.modal = 'update';
+    var card = failed
+      ? '<div class="conflict-card">' +
+          '<div class="conflict-head"><svg class="ico"><use href="#i-alert"/></svg>Production 环境<span>项目设置 · 环境</span></div>' +
+          '<div class="conflict-error"><svg class="ico"><use href="#i-alert"/></svg><span>同一行被两边修改，无法自动合并。请选择保留我的或使用远端。</span></div>' +
+          '<div class="conflict-choices">' +
+            choiceRow('merge', '合并双方修改', '无法自动合并', false, true) +
+            choiceRow('mine', '保留我的版本', '本地这次修改优先，跳过远端的这一项。', true, false) +
+            choiceRow('theirs', '使用远端的版本', '放弃本地对这项的修改。', false, false) +
+          '</div>' +
+        '</div>'
+      : '<div class="conflict-card">' +
+          '<div class="conflict-head"><svg class="ico"><use href="#i-alert"/></svg>Get invoices<span>Billing · 请求</span></div>' +
+          '<div class="conflict-note">本地和远端都修改了这个文件。</div>' +
+          '<div class="conflict-choices">' +
+            choiceRow('merge', '合并双方修改', '保留两边的内容，之后再手动调整。', true, false) +
+            choiceRow('mine', '保留我的版本', '本地这次修改优先，跳过远端的这一项。', false, false) +
+            choiceRow('theirs', '使用远端的版本', '放弃本地对这项的修改。', false, false) +
+          '</div>' +
+        '</div>';
+    $('overlay').innerHTML =
+      '<div class="sheet update-sheet">' +
+        '<h4>获取远端更新</h4>' +
+        '<p class="sheet-sub">远端有 3 个新快照。本地未保存的更改会先留一个快照。</p>' +
+        '<div class="update-scroll">' +
+        '<div class="update-list">' +
+          '<div class="update-list-label">远端更新</div>' +
+          '<div class="update-entity"><span class="change-kind add">增</span>Create refund</div>' +
+          '<div class="update-entity"><span class="change-kind mod">改</span>Get invoices</div>' +
+          '<div class="update-entity"><span class="change-kind mod">改</span>Production 环境</div>' +
+        '</div>' +
+        card +
+        '<div class="sheet-note">冲突按文件处理。选择后其余更新会自动应用；取消不会改动工作区。</div>' +
+        '</div>' +
+        '<div class="sheet-actions">' +
+          '<button class="btn ghost" data-act="modal-close">取消</button>' +
+          '<button class="btn primary" data-act="update-apply">应用更新</button>' +
+        '</div>' +
+      '</div>';
+    $('overlay').classList.add('show');
+  }
+
   /* ---------------- backup popover ---------------- */
   function renderBackup() {
     var behind = S.backup === 'behind';
     $('backupPop').innerHTML =
-      '<div class="bp-head"><b>备份与同步</b><span>整个仓库</span></div>' +
+      '<div class="bp-head"><b>备份与同步</b><span>Acme APIs</span></div>' +
       '<div class="bp-row"><span>备份位置</span><code>origin · github.com/acme/api-backup</code></div>' +
+      '<div class="bp-row"><span>备份分支</span><b>' + esc(S.branch) + '</b></div>' +
       '<div class="bp-row"><span>上次备份</span><b>今天 09:12</b></div>' +
       '<div class="bp-row"><span>未备份</span><b class="' + (behind ? 'warn' : '') + '">' + (behind ? '2 个快照' : '0 个快照') + '</b></div>' +
       (behind
@@ -1179,19 +1384,58 @@
             '<button class="btn ghost" data-act="pop-close">稍后</button>' +
           '</div>'
         : '<div class="bp-warn" style="background:var(--green-bg);border-color:var(--green-line)">已是最新，2 个本地快照已备份。</div>' +
-          '<div class="bp-actions"><button class="btn primary" data-act="push">备份整个仓库</button></div>') +
-      '<div class="bp-foot"><span>会同步 3 个工作区</span><button data-act="remote">更换备份位置</button></div>';
+          '<div class="bp-actions"><button class="btn primary" data-act="push">备份当前工作区</button></div>') +
+      '<div class="bp-foot"><span>仅备份当前工作区</span><button data-act="remote">更换备份位置</button></div>';
   }
 
   function openPopover() {
     S.popover = 'backup';
+    renderBranchClose();
     renderBackup();
     $('backupPop').classList.add('show');
+  }
+
+  function renderBranchClose() {
+    $('branchPop').classList.remove('show');
   }
 
   function closePopover() {
     S.popover = null;
     $('backupPop').classList.remove('show');
+    $('branchPop').classList.remove('show');
+  }
+
+  function branchItem(branch, current, remote) {
+    return '<button class="branch-item' + (current ? ' current' : '') + '" data-act="branch-pick" data-branch="' + esc(branch.name) + '"' + (remote ? ' data-remote="1"' : '') + '>' +
+      '<svg class="ico check"><use href="#i-check"/></svg>' +
+      '<span class="name">' + esc(branch.name) + '</span>' +
+      (remote ? '<span class="tag">远端</span>' : '') +
+      '<span class="meta">' + esc(current ? '当前' : branch.meta) + '</span>' +
+    '</button>';
+  }
+
+  function renderBranch() {
+    var local = LOCAL_BRANCHES.map(function (branch) {
+      return branchItem(branch, branch.name === S.branch, false);
+    }).join('');
+    var remote = REMOTE_BRANCHES.filter(function (branch) {
+      return !LOCAL_BRANCHES.some(function (item) { return item.name === branch.name; });
+    }).map(function (branch) {
+      return branchItem(branch, branch.name === S.branch, true);
+    }).join('');
+    $('branchPop').innerHTML =
+      '<div class="bp-head"><b>切换分支</b><span>Acme APIs</span></div>' +
+      '<div class="branch-group"><div class="branch-group-label">本地分支</div>' + local + '</div>' +
+      (remote ? '<div class="branch-group"><div class="branch-group-label">远端分支</div>' + remote + '</div>' : '') +
+      '<button class="branch-new" data-act="branch-create-open"><svg class="ico"><use href="#i-plus"/></svg>新建分支</button>' +
+      '<div class="branch-note">切换会整体替换工作区文件，不做合并。请求历史、响应快照和敏感值不随分支切换。</div>';
+  }
+
+  function openBranchPopover() {
+    S.popover = 'branch';
+    $('backupPop').classList.remove('show');
+    renderBranch();
+    $('branchPop').classList.add('show');
   }
 
   /* ---------------- toast ---------------- */
@@ -1244,8 +1488,18 @@
     renderMid();
     renderDiff();
     renderCommitBar();
-    if (S.popover === 'backup') { renderBackup(); $('backupPop').classList.add('show'); }
-    else { $('backupPop').classList.remove('show'); }
+    if (S.popover === 'backup') {
+      renderBackup();
+      $('backupPop').classList.add('show');
+      $('branchPop').classList.remove('show');
+    } else if (S.popover === 'branch') {
+      renderBranch();
+      $('branchPop').classList.add('show');
+      $('backupPop').classList.remove('show');
+    } else {
+      $('backupPop').classList.remove('show');
+      $('branchPop').classList.remove('show');
+    }
     Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
       b.classList.toggle('on', b.getAttribute('data-scenario') === S.scenario);
     });
@@ -1259,9 +1513,11 @@
     S.justRestored = false;
     S.filterRequest = null;
     S.search = '';
+    S.branch = 'main';
     $('tlSearch').value = '';
     $('overlay').classList.remove('show');
     $('backupPop').classList.remove('show');
+    $('branchPop').classList.remove('show');
     $('toast').classList.remove('show');
 
     if (name === 'current') {
@@ -1298,6 +1554,42 @@
       render();
       openPopover();
       return;
+    } else if (name === 'branch-list') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      openBranchPopover();
+      return;
+    } else if (name === 'branch-create') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      branchCreateModal();
+      return;
+    } else if (name === 'branch-switch') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      branchSwitchModal('staging', false);
+      return;
+    } else if (name === 'branch-done') {
+      S.branch = 'staging';
+      S.mode = 'snapshot';
+      S.selectedId = 's1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已切换到 staging</span><span class="toast-sub">历史已刷新</span>');
+      return;
+    } else if (name === 'update-conflict' || name === 'update-merge-failed') {
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      updateConflictModal(name === 'update-merge-failed');
+      return;
     }
     render();
   }
@@ -1306,7 +1598,7 @@
   document.addEventListener('click', function (event) {
     var target = event.target.closest('[data-act]');
     if (!target) {
-      if (!event.target.closest('#backupPop')) closePopover();
+      if (!event.target.closest('#backupPop') && !event.target.closest('#branchPop')) closePopover();
       return;
     }
     var act = target.getAttribute('data-act');
@@ -1343,6 +1635,54 @@
       $('overlay').classList.remove('show');
     } else if (act === 'backup') {
       openPopover();
+    } else if (act === 'branch') {
+      if (S.popover === 'branch') closePopover();
+      else openBranchPopover();
+    } else if (act === 'branch-pick') {
+      var picked = target.getAttribute('data-branch');
+      if (picked === S.branch) {
+        closePopover();
+      } else {
+        closePopover();
+        branchSwitchModal(picked, false);
+      }
+    } else if (act === 'branch-create-open') {
+      closePopover();
+      branchCreateModal();
+    } else if (act === 'branch-create-confirm') {
+      var input = $('branchName');
+      var name = (input && input.value.trim()) || 'feature-x';
+      $('overlay').classList.remove('show');
+      S.branch = name;
+      S.mode = 'snapshot';
+      S.selectedId = 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已新建并切换到 ' + esc(name) + '</span>');
+    } else if (act === 'choice') {
+      if (target.disabled) return;
+      var card = target.closest('.conflict-card');
+      if (card) {
+        Array.prototype.forEach.call(card.querySelectorAll('.choice'), function (item) {
+          item.classList.remove('on');
+        });
+        target.classList.add('on');
+      }
+    } else if (act === 'update-apply') {
+      $('overlay').classList.remove('show');
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已应用远端更新</span><span class="toast-sub">生成一个合并快照</span>');
+    } else if (act === 'branch-confirm') {
+      var branch = target.getAttribute('data-branch');
+      var created = target.getAttribute('data-new') === '1';
+      var remote = target.getAttribute('data-remote') === '1';
+      $('overlay').classList.remove('show');
+      S.branch = branch;
+      S.mode = 'snapshot';
+      S.selectedId = branch === 'staging' ? 's1' : 'h1';
+      S.selectedKey = 'request:Get invoices';
+      render();
+      showToast('<svg class="ico"><use href="#i-check"/></svg><span>已切换到 ' + esc(branch) + '</span>' +
+        (remote ? '<span class="toast-sub">跟踪 origin/' + esc(branch) + '</span>' : created ? '<span class="toast-sub">新分支</span>' : ''));
     } else if (act === 'pop-close') {
       closePopover();
     } else if (act === 'fetch') {
@@ -1392,7 +1732,10 @@
   });
 
   Array.prototype.forEach.call(document.querySelectorAll('#scenarios button'), function (b) {
-    b.addEventListener('click', function () { scenario(b.getAttribute('data-scenario')); });
+    b.addEventListener('click', function (event) {
+      event.stopPropagation();
+      scenario(b.getAttribute('data-scenario'));
+    });
   });
 
   scenario('history');

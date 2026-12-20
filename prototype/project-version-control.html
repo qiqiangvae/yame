@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame · 项目设置 · 版本控制 · 交互原型</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-xl: 22px;
+    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+    --radius-2xs: 4px;
+    --dur-fast: .16s;
+
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, .16);
+    --accent-faint: rgba(139, 123, 255, .09);
+    --accent-glow: rgba(139, 123, 255, .35);
+    --accent-contrast: #0a0a14;
+
+    --glass-bg-strong: rgba(26, 26, 46, .72);
+    --glass-highlight: rgba(255, 255, 255, .12);
+    --field-bg: rgba(3, 3, 10, .3);
+    --backdrop-dim: rgba(4, 4, 10, .46);
+    --shadow-window: 0 60px 140px rgba(0, 0, 0, .68);
+
+    --success: #7ee7a8;
+    --success-bg: rgba(80, 230, 150, .11);
+    --success-line: rgba(80, 230, 150, .2);
+  }
+
+  body {
+    min-height: 100vh;
+    padding: 30px 20px 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background:
+      radial-gradient(900px 620px at 8% -6%, rgba(120, 88, 255, .26), transparent 62%),
+      radial-gradient(760px 520px at 96% 6%, rgba(45, 205, 255, .13), transparent 62%),
+      radial-gradient(760px 660px at 58% 110%, rgba(255, 96, 190, .1), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; }
+  ::selection { background: rgba(139, 123, 255, .35); }
+
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .stage { width: 884px; max-width: 100%; }
+  .page-head { margin: 0 2px 14px; }
+  .page-head h1 { margin: 0; font-size: 17px; font-weight: 620; letter-spacing: -.01em; }
+  .page-head p { margin: 4px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+
+  /* ---------------- scenario bar ---------------- */
+  .scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 2px 12px; font-size: 12px; color: var(--text-3); }
+  .scenarios .label { margin-right: 2px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+  .scenarios button { height: 28px; padding: 0 10px; border-radius: 7px; color: var(--text-2); background: rgba(255, 255, 255, .045); border: 1px solid var(--line); font-size: 11px; }
+  .scenarios button:hover { border-color: var(--line-strong); color: var(--text); }
+  .scenarios button.on { color: #0a0a14; background: linear-gradient(145deg, #d4c9ff, #9de9ff); border-color: transparent; }
+
+  /* ---------------- sheet ---------------- */
+  .sheet {
+    position: relative;
+    width: 884px;
+    max-width: 100%;
+    height: 604px;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+    background: linear-gradient(180deg, rgba(32, 32, 51, .96), rgba(15, 15, 27, .98));
+    border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow:
+      var(--shadow-window),
+      0 24px 60px rgba(0, 0, 0, .4),
+      inset 0 1px 0 rgba(255, 255, 255, .17);
+    isolation: isolate;
+  }
+
+  .project-head {
+    height: 72px; flex: none;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 18px 0 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+    min-width: 0;
+  }
+  .project-avatar {
+    width: 34px; height: 34px; flex: none;
+    border-radius: var(--radius-md);
+    display: grid; place-items: center;
+    font-size: 14px; font-weight: 650; color: #15122a;
+    background: linear-gradient(145deg, #d4c9ff, #9de9ff);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 6px 16px rgba(80, 60, 220, .22);
+  }
+  .project-head-text { flex: 1; min-width: 0; }
+  .project-head h1 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.005em; }
+  .project-head p { margin: 2px 0 0; font-size: 10px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project-head p b { font-family: var(--font-mono); font-weight: 400; color: var(--text-3); }
+  .project-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+  .project-local-pill {
+    height: 24px; display: inline-flex; align-items: center; gap: 5px;
+    padding: 0 8px; border-radius: var(--radius-xs);
+    font-size: 9.5px; color: var(--success);
+    background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line);
+  }
+  .project-local-pill i { width: 5px; height: 5px; border-radius: 50%; background: var(--success); box-shadow: 0 0 7px var(--success); }
+  .project-close {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-3); transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+  .project-close:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+
+  .project-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 198px minmax(0, 1fr); }
+  .project-nav {
+    display: flex; flex-direction: column; gap: 2px; min-height: 0;
+    padding: 12px 10px;
+    border-right: 1px solid rgba(255, 255, 255, .06);
+    background: rgba(255, 255, 255, .016);
+  }
+  .project-nav button {
+    height: 31px; flex: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 9px; border-radius: var(--radius-sm);
+    font-size: 12px; color: var(--text-2); text-align: left;
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+  .project-nav button svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .project-nav button:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+  .project-nav button.on {
+    color: var(--text);
+    background: linear-gradient(90deg, rgba(139, 123, 255, .22), rgba(95, 216, 255, .06));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), inset 0 1px 0 rgba(255, 255, 255, .07);
+  }
+  .project-nav button.on svg { color: #c8c0ff; }
+  .project-nav button.danger { margin-top: 14px; color: #ff8fa3; }
+  .project-nav button.danger svg { color: #ff8fa3; }
+  .project-nav-count { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: var(--text-3); }
+  .project-nav-foot { margin-top: auto; padding: 8px 9px 0; font-size: 9.5px; line-height: 1.6; color: var(--text-3); }
+
+  .project-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .project-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px 22px; }
+
+  .project-scroll h2 { margin: 0; font-size: 17px; font-weight: 620; letter-spacing: -.015em; }
+  .project-desc { margin: 3px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+  .project-desc code { font-family: var(--font-mono); font-size: 10.5px; color: #c2b9ff; background: rgba(139, 123, 255, .12); border-radius: var(--radius-2xs); padding: 1px 4px; }
+
+  /* ---------------- version control ---------------- */
+  .project-card {
+    margin-top: 14px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: rgba(0, 0, 0, .12);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .045);
+  }
+  .project-card-head {
+    height: 29px; display: flex; align-items: center; gap: 8px;
+    padding: 0 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, .045);
+    font-size: 8.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .project-row { display: flex; align-items: center; gap: 16px; padding: 9px 12px; border-top: 1px solid var(--line-faint); }
+  .project-row:first-of-type { border-top: 0; }
+  .project-row-text { flex: 1; min-width: 0; }
+  .project-row-text b { display: block; font-size: 12px; font-weight: 550; color: var(--text); }
+  .project-row-text span { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--text-3); }
+
+  .project-field { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .project-field > label {
+    font-size: 9px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .project-field-hint { font-size: 10px; line-height: 1.5; color: var(--text-3); }
+  .project-path-card {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 9px 8px 11px;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, .16);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .project-path-card > .ico { flex: none; color: var(--text-3); }
+  .project-path-card code {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
+  }
+  .project-path-card code.empty { color: var(--text-3); }
+  .project-path-card .btn { height: 26px; padding: 0 10px; font-size: 10.5px; }
+
+  .btn {
+    height: 30px; padding: 0 13px; border-radius: var(--radius-sm);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; font-weight: 550; white-space: nowrap;
+    transition: background var(--dur-fast) ease, filter var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  }
+  .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .45; pointer-events: none; }
+  .btn-primary {
+    color: var(--accent-contrast);
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 6px 16px var(--accent-glow);
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-ghost { color: var(--text-2); background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px var(--line); }
+  .btn-ghost:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+
+  .project-callout {
+    margin-top: 18px;
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 9px 11px; border-radius: var(--radius-sm);
+    font-size: 10px; line-height: 1.55; color: var(--text-3);
+    background: rgba(255, 255, 255, .025);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .project-callout .ico { width: 12px; height: 12px; margin-top: 1px; color: var(--text-4); }
+
+  .project-foot {
+    height: 38px; flex: none;
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 16px;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+    font-size: 9.5px; color: var(--text-4);
+  }
+  .project-foot-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--success); }
+  .project-foot-ok .ico { width: 11px; height: 11px; }
+  .project-foot-sep { opacity: .6; }
+  .project-done { margin-left: auto; height: 24px; padding: 0 10px; border-radius: var(--radius-xs); font-size: 10.5px; font-weight: 550; color: var(--text-2); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--line); }
+  .project-done:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+
+  /* ---------------- modal ---------------- */
+  .modal-backdrop {
+    position: absolute; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    background:
+      radial-gradient(700px 460px at 50% 42%, rgba(139, 123, 255, .12), transparent 70%),
+      var(--backdrop-dim);
+    -webkit-backdrop-filter: blur(14px) saturate(.95);
+    backdrop-filter: blur(14px) saturate(.95);
+    animation: fade-in var(--dur-fast) ease;
+  }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  .modal {
+    width: 460px; max-width: 100%;
+    border-radius: var(--radius-lg);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: rgba(24, 24, 42, .94);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 50px 130px rgba(0, 0, 0, .55), inset 0 1px 0 var(--glass-highlight);
+    animation: modal-in .24s cubic-bezier(.2, .9, .25, 1.1);
+  }
+  @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+  .modal-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px 16px 12px 18px; border-bottom: 1px solid var(--line-faint); }
+  .modal-title-wrap { flex: 1; min-width: 0; }
+  .modal-head h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -.005em; }
+  .modal-head p { margin: 3px 0 0; font-size: 11px; line-height: 1.5; color: var(--text-3); }
+  .modal-body { padding: 16px 18px; font-size: 12.5px; color: var(--text-2); }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-faint); background: rgba(0, 0, 0, .08); }
+  .remote-input {
+    width: 100%; height: 34px; padding: 0 10px;
+    border-radius: var(--radius-sm);
+    background: var(--field-bg); border: 1px solid var(--line);
+    color: var(--text); font-family: var(--font-mono); font-size: 11px;
+    outline: none;
+    transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  }
+  .remote-input:focus { border-color: rgba(139, 123, 255, .6); box-shadow: 0 0 0 3px rgba(139, 123, 255, .12); }
+  .remote-input::placeholder { color: var(--text-4); }
+  .remote-hint { margin: 9px 0 0; font-size: 10px; line-height: 1.5; color: var(--text-3); }
+
+  /* ---------------- toast ---------------- */
+  .toast {
+    position: absolute; left: 50%; bottom: 52px; z-index: 30;
+    transform: translate(-50%, 12px);
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 13px; border-radius: 10px;
+    font-size: 10.5px; color: var(--text);
+    background: rgba(24, 24, 40, .96);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+    opacity: 0; pointer-events: none; white-space: nowrap;
+    transition: opacity .2s ease, transform .2s ease;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast .ico { width: 13px; height: 13px; color: var(--success); }
+
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+  <symbol id="i-droplet" viewBox="0 0 24 24"><path d="M12 3s6 6.3 6 10.5a6 6 0 0 1-12 0C6 9.3 12 3 12 3Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6"/><path d="M18 9.2c0 4.2-4.2 4.4-8 5.2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 13h10l1-13"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="page-head">
+    <h1>项目设置 · 版本控制 · 交互原型</h1>
+    <p>在版本控制里直接看到当前工作区的远程仓库地址，并可随时修改。每个工作区各自独立，互不影响。</p>
+  </div>
+
+  <div class="scenarios" id="scenarios">
+    <span class="label">原型场景 · 点击切换</span>
+    <button type="button" data-scenario="configured" class="on">已配置</button>
+    <button type="button" data-scenario="empty">未配置</button>
+    <button type="button" data-scenario="modal">修改弹窗</button>
+    <button type="button" data-scenario="long">超长地址</button>
+  </div>
+
+  <div class="sheet">
+    <header class="project-head">
+      <div class="project-avatar" aria-hidden="true">F</div>
+      <div class="project-head-text">
+        <h1>file</h1>
+        <p>项目设置 · <b>~/.yame/workspaces/file</b></p>
+      </div>
+      <div class="project-head-right">
+        <span class="project-local-pill"><i></i>本地</span>
+        <button type="button" class="project-close" aria-label="关闭"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
+    </header>
+
+    <div class="project-body">
+      <nav class="project-nav" aria-label="项目设置">
+        <button type="button"><svg class="ico"><use href="#i-sliders"/></svg><span>常规</span></button>
+        <button type="button"><svg class="ico"><use href="#i-droplet"/></svg><span>环境变量</span><span class="project-nav-count">3</span></button>
+        <button type="button"><svg class="ico"><use href="#i-download"/></svg><span>导入</span></button>
+        <button type="button"><svg class="ico"><use href="#i-zap"/></svg><span>Hooks</span><span class="project-nav-count">2</span></button>
+        <button type="button" class="on"><svg class="ico"><use href="#i-branch"/></svg><span>版本控制</span></button>
+        <button type="button" class="danger"><svg class="ico"><use href="#i-trash"/></svg><span>删除工作区</span></button>
+        <div class="project-nav-foot">6 个请求 · 2 个集合<br />创建于 2026-11-01</div>
+      </nav>
+
+      <section class="project-content">
+        <div class="project-scroll">
+          <div class="project-section-view">
+            <h2>版本控制</h2>
+            <p class="project-desc">每个工作区是一个独立的 Git 仓库，纯 YAML，历史和备份都按工作区隔离。</p>
+
+            <div class="project-card">
+              <div class="project-card-head">版本历史</div>
+              <div class="project-row">
+                <div class="project-row-text">
+                  <b>版本历史</b>
+                  <span>编辑已自动保存到磁盘。保存快照后才会进入版本历史。</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="openCenter">版本历史</button>
+              </div>
+            </div>
+
+            <div class="project-field">
+              <label>远程仓库</label>
+              <div class="project-path-card">
+                <svg class="ico"><use href="#i-branch"/></svg>
+                <code id="remoteUrl" title="git@git.pingpongx.org:kun/yame-file-api.git">git@git.pingpongx.org:kun/yame-file-api.git</code>
+                <button type="button" class="btn btn-ghost" id="remoteAction">修改</button>
+              </div>
+              <span class="project-field-hint" id="remoteHint">仅备份当前工作区。更换地址不会删除远端已有的历史。</span>
+            </div>
+
+            <div class="project-callout">
+              <svg class="ico"><use href="#i-lock"/></svg>
+              <span>这里只做检测。敏感值的填写与管理在「项目设置 → 环境变量」里；被标记的值不会进入任何快照。</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="project-foot">
+          <span class="project-foot-ok"><svg class="ico"><use href="#i-check"/></svg>已保存</span>
+          <span class="project-foot-sep">·</span>
+          <span>所有更改都会写入 YAML</span>
+          <button type="button" class="project-done">完成</button>
+        </footer>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="modalBackdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="remoteTitle">
+        <div class="modal-head">
+          <div class="modal-title-wrap">
+            <h2 id="remoteTitle">远程仓库</h2>
+            <p>输入用于备份当前工作区的 Git 远端地址。</p>
+          </div>
+          <button type="button" class="project-close" id="modalClose" aria-label="关闭"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="modal-body">
+          <input class="remote-input" id="remoteInput" spellcheck="false" autocomplete="off" placeholder="git@github.com:team/project.git" aria-label="远程仓库地址" />
+          <p class="remote-hint">支持 SSH 与 HTTPS 地址。</p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="modalCancel">取消</button>
+          <button type="button" class="btn btn-primary" id="modalSave">保存地址</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"><svg class="ico"><use href="#i-check"/></svg><span>远程仓库已保存</span></div>
+  </div>
+</div>
+
+<script>
+  var DEFAULT_URL = 'git@git.pingpongx.org:kun/yame-file-api.git';
+  var LONG_URL = 'ssh://git@git.pingpongx.org:2222/kun/yame-file-api-backup-mirror-archive-2026/team/region/cn-north.git';
+
+  var S = { scenario: 'configured', url: DEFAULT_URL, saved: DEFAULT_URL };
+
+  var scenarios = document.getElementById('scenarios');
+  var remoteUrl = document.getElementById('remoteUrl');
+  var remoteAction = document.getElementById('remoteAction');
+  var remoteHint = document.getElementById('remoteHint');
+  var backdrop = document.getElementById('modalBackdrop');
+  var input = document.getElementById('remoteInput');
+  var saveBtn = document.getElementById('modalSave');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+
+  function showToast(text) {
+    toast.querySelector('span').textContent = text;
+    toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+
+  function render() {
+    Array.prototype.forEach.call(scenarios.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-scenario') === S.scenario);
+    });
+
+    var configured = Boolean(S.url);
+    remoteUrl.textContent = configured ? S.url : '还没有配置远程仓库';
+    remoteUrl.title = configured ? S.url : '';
+    remoteUrl.classList.toggle('empty', !configured);
+    remoteAction.textContent = configured ? '修改' : '设置地址';
+    remoteAction.classList.toggle('btn-ghost', configured);
+    remoteAction.classList.toggle('btn-primary', !configured);
+    remoteHint.textContent = configured
+      ? '仅备份当前工作区。更换地址不会删除远端已有的历史。'
+      : '配置后可手动备份到远端。每个工作区各自独立。';
+
+    var modalOpen = S.scenario === 'modal';
+    backdrop.hidden = !modalOpen;
+    if (modalOpen) {
+      input.value = S.url;
+      saveBtn.disabled = !input.value.trim();
+      window.setTimeout(function () { input.focus(); }, 30);
+    }
+  }
+
+  function openModal() {
+    S.scenario = 'modal';
+    render();
+  }
+
+  function closeModal() {
+    S.scenario = S.url ? (S.url === LONG_URL ? 'long' : 'configured') : 'empty';
+    render();
+  }
+
+  scenarios.addEventListener('click', function (event) {
+    var btn = event.target.closest('button[data-scenario]');
+    if (!btn) return;
+    S.scenario = btn.getAttribute('data-scenario');
+    if (S.scenario === 'configured') S.url = DEFAULT_URL;
+    else if (S.scenario === 'long') S.url = LONG_URL;
+    else if (S.scenario === 'empty') S.url = '';
+    else if (S.scenario === 'modal') S.url = S.saved || DEFAULT_URL;
+    render();
+  });
+
+  remoteAction.addEventListener('click', openModal);
+  document.getElementById('modalClose').addEventListener('click', closeModal);
+  document.getElementById('modalCancel').addEventListener('click', closeModal);
+  backdrop.addEventListener('mousedown', function (event) {
+    if (event.target === backdrop) closeModal();
+  });
+
+  input.addEventListener('input', function () {
+    saveBtn.disabled = !input.value.trim();
+  });
+
+  saveBtn.addEventListener('click', function () {
+    var value = input.value.trim();
+    if (!value) return;
+    S.url = value;
+    S.saved = value;
+    S.scenario = value === LONG_URL ? 'long' : 'configured';
+    render();
+    showToast('远程仓库已保存');
+  });
+
+  document.getElementById('openCenter').addEventListener('click', function () {
+    showToast('版本历史不在本原型范围');
+  });
+
+  render();
+</script>
+</body>
+</html>

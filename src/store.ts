@@ -29,8 +29,6 @@ import type {
   Environment,
   EnvironmentInput,
   EnvironmentVariableUpdate,
-  GitCommit,
-  GitStatus,
   HistoryEntry,
   Hook,
   HookRun,
@@ -166,9 +164,7 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   hookRuns: Record<string, HookRun[]>;
-  gitStatus: GitStatus | null;
-  gitLog: GitCommit[];
-  versionOpen: boolean;
+    versionOpen: boolean;
   versionTab: VersionTab;
   versionFilter: VersionFilter | null;
   versionChanges: ChangeEntity[];
@@ -247,8 +243,7 @@ export interface AppStoreActions {
   ) => Promise<{ summary: ImportSummary | null; error: string | null }>;
 
   refreshGit: () => Promise<void>;
-  commitGit: (message: string) => Promise<void>;
-  openVersionPanel: (tab?: VersionTab, filter?: VersionFilter | null) => void;
+    openVersionPanel: (tab?: VersionTab, filter?: VersionFilter | null) => void;
   closeVersionPanel: () => void;
   setVersionFilter: (filter: VersionFilter | null) => void;
   refreshVersion: (full?: boolean) => Promise<void>;
@@ -413,9 +408,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sending: {},
   responses: {},
   hookRuns: {},
-  gitStatus: null,
-  gitLog: [],
-  versionOpen: false,
+    versionOpen: false,
   versionTab: 'changes',
   versionFilter: null,
   versionChanges: [],
@@ -1666,10 +1659,6 @@ export const useApp = create<AppStore>((set, get) => ({
       gitRefreshQueued = false;
       const run = (async () => {
         try {
-          // Nobody consumes the commit list from `gitLog`; the version panel
-          // loads its own snapshots, so skip an extra git process per refresh.
-          const status = await api.gitStatus();
-          set({ gitStatus: status, gitAvailable: status.available });
           const workspaceId = get().data?.workspace.id;
           if (workspaceId) {
             const changes = await api.versionChanges(workspaceId);
@@ -1719,7 +1708,7 @@ export const useApp = create<AppStore>((set, get) => ({
       try {
         const [changes, remote] = await Promise.all([
           api.versionChanges(workspaceId),
-          api.versionRemoteStatus(),
+          api.versionRemoteStatus(workspaceId),
         ]);
         set({ versionChanges: changes, versionRemote: remote });
         if (versionRefreshFull) {
@@ -1768,19 +1757,6 @@ export const useApp = create<AppStore>((set, get) => ({
 
   closeVersionSnapshot() {
     set({ versionDetail: null });
-  },
-
-  async commitGit(message) {
-    try {
-      const result = await api.gitCommit(message);
-      get().toast(
-        result.committed ? 'success' : 'info',
-        result.committed ? t('toast.committed') : t('toast.nothingToCommit'),
-      );
-      await get().refreshGit();
-    } catch (error) {
-      get().toast('error', t('toast.commitFailed', { error: String(error) }));
-    }
   },
 
   async checkUpdate(manual = false) {

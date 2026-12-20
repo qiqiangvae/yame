@@ -42,17 +42,17 @@ const AUTO_COMMIT_DEBOUNCE: Duration = Duration::from_millis(2000);
 /// commit. Order: hash, author, relative date, subject.
 const LOG_FORMAT: &str = "%h%x1f%an%x1f%ar%x1f%s%x1e";
 
-const MAX_LOG_LIMIT: usize = 500;
 
 /* ------------------------------------------------------------------ */
 /* repository setup                                                    */
 /* ------------------------------------------------------------------ */
 
-/// Make sure `state.root` is a usable Git repository.
+/// Make sure every workspace directory is its own Git repository.
 ///
 /// Best-effort and safe to call on every startup: missing `git`, a missing
 /// repository or multiple initialization problems are reported as errors (the
-/// caller logs them) but never panic.
+/// caller logs them) but never panic. The old data-root repository is removed
+/// once every workspace has its own repository.
 pub fn ensure_repo(state: &AppState) -> Result<(), String> {
     fs::create_dir_all(&state.root).map_err(|err| format!("Could not create data folder: {err}"))?;
 
@@ -60,18 +60,37 @@ pub fn ensure_repo(state: &AppState) -> Result<(), String> {
         return Err("Git command not found; version control is unavailable".into());
     }
 
-    if !is_repo(&state.root) {
-        let output = run_git(&state.root, &["init", "-b", "main"])?;
+    for record in crate::storage::list_workspaces(&state.root)? {
+        ensure_workspace_repo(&record.dir)?;
+    }
+    remove_legacy_repo(&state.root);
+    Ok(())
+}
+
+pub fn ensure_workspace_repo(root: &Path) -> Result<(), String> {
+    if !is_repo(root) {
+        let output = run_git(root, &["init", "-b", "main"])?;
         if !output.status.success() {
             return Err(command_failure("Initialize Git repository", &output));
         }
     }
 
-    ensure_gitignore(&state.root)?;
-    ensure_identity(&state.root)?;
-    maybe_initial_commit(state);
+    ensure_gitignore(root)?;
+    ensure_identity(root)?;
+    maybe_initial_commit(root);
 
     Ok(())
+}
+
+fn remove_legacy_repo(root: &Path) {
+    let legacy = root.join(".git");
+    if !legacy.exists() {
+        return;
+    }
+    match fs::remove_dir_all(&legacy) {
+        Ok(()) => eprintln!("[yame] removed the legacy data-root repository"),
+        Err(err) => eprintln!("[yame] could not remove the legacy repository: {err}"),
+    }
 }
 
 fn is_repo(root: &Path) -> bool {
@@ -93,6 +112,7 @@ pub(crate) fn git_available() -> bool {
 
 fn run_git(root: &Path, args: &[&str]) -> Result<Output, String> {
     Command::new("git")
+        .args(["-c", "core.quotepath=false"])
         .args(args)
         .current_dir(root)
         .output()
@@ -176,10 +196,10 @@ fn effective_config(root: &Path, key: &str) -> Result<Option<String>, String> {
     Ok(if value.is_empty() { None } else { Some(value) })
 }
 
-/// Create the initial commit when the repository has no history yet and
-/// auto-commit is enabled. Failures are logged but never block startup.
-fn maybe_initial_commit(state: &AppState) {
-    match repo_has_commits(&state.root) {
+/// Create the initial commit when the repository has no history yet.
+/// Failures are logged but never block startup.
+fn maybe_initial_commit(root: &Path) {
+    match repo_has_commits(root) {
         Ok(true) => return,
         Ok(false) => {}
         Err(err) => {
@@ -189,14 +209,14 @@ fn maybe_initial_commit(state: &AppState) {
     }
 
     let result = (|| -> Result<(), String> {
-        let output = run_git(&state.root, &["add", "-A"])?;
+        let output = run_git(root, &["add", "-A"])?;
         if !output.status.success() {
             return Err(command_failure("Stage initial files", &output));
         }
-        if !has_staged_changes(&state.root)? {
+        if !has_staged_changes(root)? {
             return Ok(());
         }
-        let output = run_git(&state.root, &["commit", "-m", INITIAL_COMMIT_MESSAGE])?;
+        let output = run_git(root, &["commit", "-m", INITIAL_COMMIT_MESSAGE])?;
         if !output.status.success() {
             return Err(command_failure("Create initial commit", &output));
         }
@@ -228,7 +248,11 @@ fn has_staged_changes(root: &Path) -> Result<bool, String> {
 /* status + log                                                        */
 /* ------------------------------------------------------------------ */
 
-pub fn status(state: &AppState) -> GitStatus {
+pub fn available() -> bool {
+    git_available()
+}
+
+pub fn status(root: &Path) -> GitStatus {
     if !git_available() {
         return status_only(
             false,
@@ -236,19 +260,12 @@ pub fn status(state: &AppState) -> GitStatus {
             Some("Git command not found; version control is unavailable".into()),
         );
     }
-    if !is_repo(&state.root) {
+    if !is_repo(root) {
         return status_only(true, false, Some("Git repository is not initialized".into()));
     }
 
-    match read_status(&state.root) {
-        Ok(mut status) => {
-            // Surface background auto-commit failures through `error` (the
-            // frozen model has no separate `lastError` field).
-            if status.error.is_none() {
-                status.error = recent_error(&state.git);
-            }
-            status
-        }
+    match read_status(root) {
+        Ok(status) => status,
         Err(err) => status_only(true, true, Some(err)),
     }
 }
@@ -297,14 +314,6 @@ fn read_status(root: &Path) -> Result<GitStatus, String> {
     })
 }
 
-/// Commit history, newest first. Returns an empty list when git is missing, the
-/// directory is not a repository, or the repository has no commits.
-pub fn log(state: &AppState, limit: usize) -> Vec<GitCommit> {
-    if limit == 0 || !git_available() || !is_repo(&state.root) {
-        return Vec::new();
-    }
-    read_log(&state.root, limit.min(MAX_LOG_LIMIT))
-}
 
 fn read_last_commit(root: &Path) -> Option<GitCommit> {
     read_log(root, 1).into_iter().next()
@@ -328,24 +337,27 @@ fn read_log(root: &Path, limit: usize) -> Vec<GitCommit> {
 /* commits                                                            */
 /* ------------------------------------------------------------------ */
 
-/// Stage everything and commit. Serialized against auto-commits through
-/// `state.git.commit_lock`.
-pub async fn commit(state: &AppState, message: &str) -> Result<GitCommitResult, String> {
+/// Stage everything in one workspace repository and commit.
+pub async fn commit(
+    state: &AppState,
+    root: &Path,
+    message: &str,
+) -> Result<GitCommitResult, String> {
     let _guard = state.git.commit_lock.lock().await;
 
     if !git_available() {
         return Err("Git command not found; cannot commit".into());
     }
-    if !is_repo(&state.root) {
+    if !is_repo(root) {
         return Err("Git repository is not initialized".into());
     }
 
-    let output = run_git(&state.root, &["add", "-A"])?;
+    let output = run_git(root, &["add", "-A"])?;
     if !output.status.success() {
         return Err(command_failure("Stage changes", &output));
     }
 
-    if !has_staged_changes(&state.root)? {
+    if !has_staged_changes(root)? {
         return Ok(GitCommitResult {
             committed: false,
             commit: None,
@@ -354,17 +366,14 @@ pub async fn commit(state: &AppState, message: &str) -> Result<GitCommitResult, 
     }
 
     let message = normalized_commit_message(message);
-    let output = run_git(&state.root, &["commit", "-m", &message])?;
+    let output = run_git(root, &["commit", "-m", &message])?;
     if !output.status.success() {
         return Err(command_failure("Commit changes", &output));
     }
 
-    // A manual commit resolved whatever the last background failure was.
-    record_last_error(&state.git, None);
-
     Ok(GitCommitResult {
         committed: true,
-        commit: read_last_commit(&state.root),
+        commit: read_last_commit(root),
         message: "Committed".into(),
     })
 }
@@ -465,10 +474,6 @@ fn truncate_chars(value: &str, max_chars: usize) -> String {
         return value.to_string();
     }
     value.chars().take(max_chars).collect()
-}
-
-fn recent_error(git: &GitRuntime) -> Option<String> {
-    git.last_error.lock().ok().and_then(|slot| slot.clone())
 }
 
 fn record_last_error(git: &GitRuntime, error: Option<String>) {
@@ -771,5 +776,53 @@ u UU N... 100644 100644 100644 100644 1111 2222 3333 conflict.yaml
         assert_eq!(normalized_commit_message(""), DEFAULT_COMMIT_MESSAGE);
         assert_eq!(normalized_commit_message("   "), DEFAULT_COMMIT_MESSAGE);
         assert_eq!(normalized_commit_message("  fix: thing  "), "fix: thing");
+    }
+
+    #[test]
+    fn initializes_each_workspace_and_removes_the_legacy_root_repository() {
+        if !git_available() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!(
+            "yame-git-init-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for slug in ["one", "two"] {
+            let dir = root.join("workspaces").join(slug);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("workspace.yaml"),
+                format!("id: ws_{slug}\nname: {slug}\norder: 1\n"),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(root.join(".git")).unwrap();
+
+        let state = AppState {
+            root: root.clone(),
+            config: std::sync::Mutex::new(crate::models::AppConfig::default()),
+            cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
+            fs_lock: std::sync::Mutex::new(()),
+            git: GitRuntime::default(),
+        };
+        ensure_repo(&state).unwrap();
+
+        for slug in ["one", "two"] {
+            let repo = root.join("workspaces").join(slug);
+            assert!(repo.join(".git").is_dir());
+            let output = run_git(&repo, &["log", "-1", "--pretty=format:%s"]).unwrap();
+            assert!(output.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                INITIAL_COMMIT_MESSAGE
+            );
+        }
+        assert!(!root.join(".git").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

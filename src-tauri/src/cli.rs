@@ -906,8 +906,9 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     match action.as_str() {
         "status" => {
             positionals(std::mem::take(args))?;
-            let (state, _) = open(globals)?;
-            let status = git::status(&state);
+            let (state, boot) = open(globals)?;
+            let data = workspace(globals, &state, &boot)?;
+            let status = git::status(std::path::Path::new(&data.data_dir));
             if globals.json {
                 return print_json(&status);
             }
@@ -932,8 +933,14 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         "commit" => {
             let message = take_value(args, "-m")?.unwrap_or_else(|| "chore: update workspace".into());
             positionals(std::mem::take(args))?;
-            let (state, _) = open(globals)?;
-            let result = git::commit(&state, &message).await?;
+            let (state, boot) = open(globals)?;
+            let data = workspace(globals, &state, &boot)?;
+            let result = git::commit(
+                &state,
+                std::path::Path::new(&data.data_dir),
+                &message,
+            )
+            .await?;
             if globals.json {
                 return print_json(&result);
             }

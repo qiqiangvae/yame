@@ -185,8 +185,6 @@ export default function App() {
             activeWorkspace: scrubbed,
             platform: state.platform,
             gitAvailable: state.gitAvailable,
-            gitStatus: state.gitStatus,
-            gitLog: state.gitLog,
           };
           api
             .writeExportFile(flags.export, JSON.stringify(fixture, null, 2), false)
@@ -258,7 +256,7 @@ export default function App() {
             current.openSettings(
               (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'appearance',
             );
-          else if (flags.state === 'settings-git') current.openSettings('git');
+          else if (flags.state === 'settings-git') current.openWorkspaceSettings('git');
           else if (flags.state === 'workspace-settings')
             current.openWorkspaceSettings(
               (flags.workspaceSection as typeof current.overlays.workspaceSettingsSection) ??

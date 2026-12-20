@@ -1,7 +1,7 @@
 use crate::models::{
-    ChangeEntity, CommitOutcome, EntityDiff, PushOutcome, RemoteStatus, RestoreOutcome,
-    RestorePreview, SensitiveFinding, SnapshotInfo, UpdateOutcome, UpdatePreview,
-    UpdateResolution,
+    BranchInfo, BranchSwitchOutcome, ChangeEntity, CommitOutcome, EntityDiff, PushOutcome,
+    RemoteStatus, RestoreOutcome, RestorePreview, SensitiveFinding, SnapshotInfo, UpdateOutcome,
+    UpdatePreview, UpdateResolution,
 };
 use crate::state::AppState;
 use crate::version;
@@ -107,16 +107,20 @@ pub fn version_entity_diff(
 }
 
 #[tauri::command(async)]
-pub fn version_remote_status(state: State<'_, AppState>) -> Result<RemoteStatus, String> {
-    Ok(version::remote_status(&state))
+pub fn version_remote_status(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<RemoteStatus, String> {
+    Ok(version::remote_status(&state, &workspace_id))
 }
 
 #[tauri::command(async)]
 pub fn version_set_remote(
     state: State<'_, AppState>,
+    workspace_id: String,
     url: String,
 ) -> Result<RemoteStatus, String> {
-    version::set_remote(&state, &url)
+    version::set_remote(&state, &workspace_id, &url)
 }
 
 #[tauri::command(async)]
@@ -137,6 +141,27 @@ pub fn version_apply_update(
 }
 
 #[tauri::command(async)]
-pub fn version_push(state: State<'_, AppState>, force: bool) -> Result<PushOutcome, String> {
-    version::push(&state, force)
+pub fn version_push(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<PushOutcome, String> {
+    version::push(&state, &workspace_id)
+}
+
+#[tauri::command(async)]
+pub fn version_branches(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<Vec<BranchInfo>, String> {
+    version::branches(&state, &workspace_id)
+}
+
+#[tauri::command(async)]
+pub fn version_switch_branch(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    branch: String,
+    force: bool,
+) -> Result<BranchSwitchOutcome, String> {
+    version::switch_branch(&state, &workspace_id, &branch, force)
 }

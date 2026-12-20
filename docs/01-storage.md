@@ -9,7 +9,7 @@
 `~/.yame` 下所有 YAML 的读写、目录扫描、树结构维护、环境变量、历史、配置。不得依赖 HTTP / UI。
 
 数据根目录：`std::env::var("YAME_HOME")`，否则 `dirs::home_dir()/.yame`。
-首次启动自动创建目录、README、`.gitignore`、默认工作空间与示例请求。
+首次启动自动创建目录、README、默认工作空间与示例请求；每个工作区的 `.gitignore` 与 Git 仓库由模块 03 初始化。
 
 ## 2. 磁盘结构
 
@@ -17,8 +17,9 @@
 ~/.yame/
   config.yaml
   README.md
-  .gitignore                 # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、*.tmp、.DS_Store
   workspaces/<ws-slug>/
+    .git/                    # 该工作区独享的仓库
+    .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、*.tmp、.DS_Store
     workspace.yaml           # id, name, createdAt, order, activeEnvironmentId
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
@@ -47,7 +48,7 @@ version: 1
 activeWorkspaceId: ws_xxx
 theme: { mode: dark, accent: aurora, glass: 72, aurora: true, motion: true }
 request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true }
-git: { autoCommit: true }
+git: { autoCommit: true }   # 保留字段；自动提交已关闭，快照只能手动保存
 ui:
   sidebarWidth: 286
   split: 0.46
@@ -108,7 +109,7 @@ variables:
 - 保存环境时，已存在的 key 以提交的 `secret` 为准；在某个环境新增、而其他环境已标记为 secret 的 key，自动继承 secret 标记。由 `save_environment` 与 `set_environment_variables` 统一归一。
 - 读取环境时按 `envId + key` 从 `.secrets.yaml` 合并真实值返回前端；前端负责掩码。
 - 删除变量时同时删除对应 secret；其他环境中的同名 key 不受影响。
-- `.secrets.yaml` 必须已在 `.gitignore` 中；初始化时写入，缺失时补写。
+- `.secrets.yaml` 必须已在工作区仓库的 `.gitignore` 中；仓库初始化时写入，缺失时补写。
 
 ### history.yaml
 
@@ -129,7 +130,7 @@ history:
 
 - 历史按配置截断、`clear_history` 或文件不再被任何历史条目引用时删除对应快照。
 - 每个工作区的快照总量上限为 500MB，超出时从最旧的历史条目开始淘汰并删除文件。
-- `snapshots/` 必须加入 `.gitignore` 与版本变更过滤；快照可能包含已解析的密钥。
+- `snapshots/` 必须加入工作区仓库的 `.gitignore` 与版本变更过滤；快照可能包含已解析的密钥。
 
 ## 4. 命令
 
@@ -160,7 +161,7 @@ clear_history(workspace_id: String) -> ()
 
 ### 行为细则
 
-- `bootstrap`：确保根目录、`.gitignore`、默认工作空间（Playground + Examples 集合 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。
+- `bootstrap`：确保根目录、默认工作空间（Playground + Examples 集合 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。工作区仓库由模块 03 在启动时初始化。
 - `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `http://localhost:8080`），可选 seed 示例集合（v1 首个工作空间即可）。
 - `create_node`：
   - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。

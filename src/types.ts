@@ -412,35 +412,11 @@ export interface SendResult {
   history: HistoryEntry | null;
 }
 
-export interface GitFileChange {
-  path: string;
-  status: string;
-  staged: boolean;
-}
-
 export interface GitCommit {
   hash: string;
   subject: string;
   author: string;
   date: string;
-}
-
-export interface GitStatus {
-  available: boolean;
-  initialized: boolean;
-  branch: string | null;
-  changes: GitFileChange[];
-  clean: boolean;
-  ahead: number;
-  behind: number;
-  lastCommit: GitCommit | null;
-  error: string | null;
-}
-
-export interface GitCommitResult {
-  committed: boolean;
-  commit: GitCommit | null;
-  message: string;
 }
 
 export type ResponseStatus = 'idle' | 'loading' | 'success' | 'error' | 'cancelled';
@@ -472,7 +448,6 @@ export type SettingsSection =
   | 'general'
   | 'appearance'
   | 'requests'
-  | 'git'
   | 'agent'
   | 'shortcuts'
   | 'about';
@@ -556,6 +531,20 @@ export interface RestoreOutcome {
   message: string;
 }
 
+export interface BranchInfo {
+  name: string;
+  current: boolean;
+  remote: boolean;
+}
+
+export interface BranchSwitchOutcome {
+  switched: boolean;
+  blocked: boolean;
+  findings: SensitiveFinding[];
+  branch: string | null;
+  message: string;
+}
+
 export interface RemoteStatus {
   configured: boolean;
   remote: string | null;
@@ -582,7 +571,6 @@ export interface ConflictEntity {
 export interface UpdatePreview {
   available: number;
   upstream: string | null;
-  workspaces: string[];
   entities: ChangeEntity[];
   conflicts: ConflictEntity[];
   error: string | null;
@@ -601,8 +589,6 @@ export interface UpdateOutcome {
 
 export interface PushOutcome {
   pushed: boolean;
-  needsConfirmation: boolean;
-  workspaces: string[];
   ahead: number;
   behind: number;
   message: string;

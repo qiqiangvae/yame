@@ -5,8 +5,9 @@
 //! ```text
 //! config.yaml
 //! README.md
-//! .gitignore
 //! workspaces/<ws-slug>/
+//!   .git/
+//!   .gitignore
 //!   workspace.yaml
 //!   history.yaml
 //!   .secrets.yaml
@@ -79,46 +80,9 @@ fn ensure_layout(state: &AppState) -> Result<(), String> {
         atomic_write(&readme, README_CONTENT)?;
     }
 
-    ensure_gitignore(&state.root)?;
-
     let config_path = config_path(&state.root);
     if !config_path.exists() {
         write_config_file(&state.root, &AppConfig::default())?;
-    }
-    Ok(())
-}
-
-fn ensure_gitignore(root: &Path) -> Result<(), String> {
-    const ENTRIES: [&str; 6] = [
-        "**/.secrets.yaml",
-        "**/history.yaml",
-        "**/snapshots/",
-        "/config.yaml",
-        "*.tmp",
-        ".DS_Store",
-    ];
-    let path = root.join(".gitignore");
-    let existing = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
-    };
-    let mut lines: Vec<String> = existing.lines().map(|line| line.trim().to_string()).collect();
-    let mut changed = false;
-    for entry in ENTRIES {
-        if !lines.iter().any(|line| line == entry) {
-            lines.push(entry.to_string());
-            changed = true;
-        }
-    }
-    if changed || existing.is_empty() {
-        let mut text = lines
-            .into_iter()
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        text.push('\n');
-        atomic_write(&path, &text)?;
     }
     Ok(())
 }
@@ -179,7 +143,7 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
         workspaces: records.iter().map(WorkspaceRecord::meta).collect(),
         active_workspace,
         platform: std::env::consts::OS.to_string(),
-        git_available: crate::git::status(state).available,
+        git_available: crate::git::available(),
     })
 }
 
@@ -2847,17 +2811,9 @@ mod tests {
 
         assert!(state.root.join("config.yaml").is_file());
         assert!(state.root.join("README.md").is_file());
-        let gitignore = fs::read_to_string(state.root.join(".gitignore")).unwrap();
-        assert!(gitignore.contains("**/.secrets.yaml"));
-        assert!(gitignore.contains("**/snapshots/"));
-        assert!(gitignore.contains("*.tmp"));
-        assert!(gitignore.contains(".DS_Store"));
         assert_eq!(boot.workspaces.len(), 1);
         assert_eq!(boot.workspaces[0].name, "Playground");
-        assert_eq!(
-            boot.git_available,
-            crate::git::status(&state).available
-        );
+        assert_eq!(boot.git_available, crate::git::available());
 
         let data = boot.active_workspace.unwrap();
         let examples = find_node(&data.tree, "Examples").expect("examples collection");

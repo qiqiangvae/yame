@@ -65,9 +65,9 @@ macOS 窗口观感、极光背景、整体布局、顶部拖拽区、状态栏�
 
 ## 6. 状态栏
 
-- 高 26px，位于 main 底部；左：绿色本地点 + `~/.yame`、Git 分支与 clean/变更数（来自 store.gitStatus，可空）。
+- 高 26px，位于 main 底部；左：绿色本地点 + `~/.yame`、版本历史入口与当前工作区的变更数（来自 store.versionChanges）。
 - 右：当前请求光标位置（CodeArea 可上报 `Ln x, Col y`，可选；无则显示 `UTF-8 · JSON`）、编码、`⌘↵ Send` 提示。
-- 点击 Git 项打开项目设置 Version control（调用 store action）。
+- 点击版本历史入口打开当前工作区的版本中心。
 
 ## 7. 动效
 
