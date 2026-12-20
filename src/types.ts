@@ -46,6 +46,8 @@ export interface UiConfig {
   /** Expanded container ids per workspace; nodes absent here start collapsed. */
   treeExpanded: Record<string, string[]>;
   lastCollectionId: string | null;
+  /** Workspace ids hidden from the rail; the active workspace always shows. */
+  hiddenWorkspaceIds: string[];
 }
 
 export interface AppConfig {

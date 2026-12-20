@@ -21,6 +21,7 @@ export function WorkspaceRail() {
   const t = useT();
   const workspaces = useApp((state) => state.workspaces);
   const activeId = useApp((state) => state.data?.workspace.id ?? null);
+  const hiddenIds = useApp((state) => state.config.ui.hiddenWorkspaceIds);
   const mode = useApp((state) => state.config.theme.mode);
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const createWorkspace = useApp((state) => state.createWorkspace);
@@ -93,9 +94,53 @@ export function WorkspaceRail() {
     setMenu({ x, y, items });
   };
 
+  /**
+   * Workspace visibility list. Items rebuild from the store after each toggle
+   * so the menu can stay open while several projects are switched on or off.
+   */
+  const visibilityItems = (x: number, y: number): ContextMenuItem[] => {
+    const state = useApp.getState();
+    const currentHidden = state.config.ui.hiddenWorkspaceIds;
+    const currentId = state.data?.workspace.id ?? null;
+    return state.workspaces.map((workspace) => {
+      const isActive = workspace.id === currentId;
+      return {
+        id: `visibility-${workspace.id}`,
+        label: workspace.name,
+        checked: isActive || !currentHidden.includes(workspace.id),
+        hint: isActive ? t('rail.current') : undefined,
+        disabled: isActive,
+        keepOpen: true,
+        onSelect: () => {
+          const store = useApp.getState();
+          const hidden = store.config.ui.hiddenWorkspaceIds;
+          store.patchConfig({
+            ui: {
+              hiddenWorkspaceIds: hidden.includes(workspace.id)
+                ? hidden.filter((id) => id !== workspace.id)
+                : [...hidden, workspace.id],
+            },
+          });
+          setMenu({ x, y, items: visibilityItems(x, y) });
+        },
+      };
+    });
+  };
+
+  const openVisibilityMenu = (x: number, y: number) => {
+    setMenu({ x, y, items: visibilityItems(x, y) });
+  };
+
   return (
     <>
-      <aside className="rail" aria-label={t('rail.aria')}>
+      <aside
+        className="rail"
+        aria-label={t('rail.aria')}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openVisibilityMenu(event.clientX, event.clientY);
+        }}
+      >
         <div
           className="rail-drag-space"
           data-tauri-drag-region=""
@@ -104,6 +149,7 @@ export function WorkspaceRail() {
         <div className="rail-workspaces" role="group" aria-label={t('rail.list')}>
           {workspaces.map((workspace, index) => {
             const active = workspace.id === activeId;
+            if (!active && hiddenIds.includes(workspace.id)) return null;
             return (
               <button
                 key={workspace.id}
@@ -118,6 +164,7 @@ export function WorkspaceRail() {
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
+                  event.stopPropagation();
                   openWorkspaceMenu(workspace, event.clientX, event.clientY);
                 }}
                 onKeyDown={(event) => {

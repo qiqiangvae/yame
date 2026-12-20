@@ -84,6 +84,7 @@ const defaultConfig: AppConfig = {
     tabs: {},
     treeExpanded: {},
     lastCollectionId: null,
+    hiddenWorkspaceIds: [],
   },
 };
 
@@ -350,11 +351,11 @@ export const useApp = create<AppStore>((set, get) => ({
   async boot() {
     try {
       const boot = await api.bootstrap();
-      const config: AppConfig = {
+      const config: AppConfig = mergeDeep(defaultConfig, {
         ...boot.config,
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
-      };
+      });
       applyLanguage(config.language);
       applyTheme(config.theme);
       const ws = boot.activeWorkspace;

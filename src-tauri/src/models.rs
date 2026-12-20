@@ -77,6 +77,7 @@ pub struct UiConfig {
     pub tabs: HashMap<String, TabState>,
     pub tree_expanded: HashMap<String, Vec<String>>,
     pub last_collection_id: Option<String>,
+    pub hidden_workspace_ids: Vec<String>,
 }
 
 impl Default for UiConfig {
@@ -88,6 +89,7 @@ impl Default for UiConfig {
             tabs: HashMap::new(),
             tree_expanded: HashMap::new(),
             last_collection_id: None,
+            hidden_workspace_ids: Vec::new(),
         }
     }
 }
