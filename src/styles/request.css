@@ -79,14 +79,14 @@
   height: 34px;
   max-width: 220px;
   padding: 0 8px 0 11px;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   color: var(--text-2);
   font-size: 12.5px;
   cursor: default;
   user-select: none;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease,
-    border-color 0.18s ease, opacity 0.18s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease,
+    border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
 .tabbar .tab:hover {
@@ -154,12 +154,12 @@
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   display: grid;
   place-items: center;
   color: var(--text-3);
   opacity: 0;
-  transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
+  transition: opacity var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .tabbar .tab:hover .tab-close,
@@ -177,11 +177,11 @@
   flex: none;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .tabbar .tab-add:hover {
@@ -197,12 +197,12 @@
   align-items: center;
   gap: 6px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-3);
   font-size: 11px;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.055);
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .tabbar .quick-open:hover {
@@ -251,7 +251,7 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
 }
 
 .request-panel.request-empty {
@@ -283,7 +283,7 @@
   padding: 3px 6px;
   margin-left: -6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text);
   font-size: 14px;
@@ -367,7 +367,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   min-width: 98px;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -377,7 +377,7 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.04));
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 5px 14px rgba(0, 0, 0, 0.16);
-  transition: filter 0.16s ease, box-shadow 0.16s ease;
+  transition: filter var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .method-select:hover {
@@ -454,13 +454,13 @@
   min-width: 0;
   height: 38px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--field-bg);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .url-field:focus-within {
@@ -511,7 +511,7 @@
 .url-var {
   color: #d8d1ff;
   background: rgba(139, 123, 255, 0.28);
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   box-shadow:
     0 0 0 3px rgba(139, 123, 255, 0.28),
     inset 0 0 0 1px rgba(139, 123, 255, 0.4);
@@ -527,7 +527,7 @@
 
 /* Resolved value of a known variable while the field is not being edited. */
 .url-var-resolved {
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   background: rgba(139, 123, 255, 0.2);
   box-shadow: 0 0 0 2px rgba(139, 123, 255, 0.2);
 }
@@ -600,7 +600,7 @@
   position: relative;
   height: 38px;
   padding: 0 19px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -611,7 +611,7 @@
   color: var(--accent-contrast);
   background: var(--accent-1);
   white-space: nowrap;
-  transition: filter 0.15s ease, transform 0.12s ease, opacity 0.16s ease;
+  transition: filter var(--dur-fast) ease, transform var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
 .send-btn:hover:not(:disabled) {
@@ -665,7 +665,7 @@
   font-size: 10px;
   color: var(--warning);
   background: var(--warning-bg);
-  border-radius: 3px;
+  border-radius: var(--radius-2xs);
   padding: 0 3px;
 }
 
@@ -694,7 +694,7 @@
   font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
-  transition: color 0.16s ease;
+  transition: color var(--dur-fast) ease;
 }
 
 .request-subtab:hover {
@@ -722,7 +722,7 @@
   line-height: 1.35;
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.055);
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   padding: 1px 4px;
 }
 
@@ -769,14 +769,14 @@
 .request-ghost-btn {
   height: 23px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   display: flex;
   align-items: center;
   gap: 5px;
   font-size: 10px;
   color: var(--text-3);
   white-space: nowrap;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .request-ghost-btn:hover {
@@ -798,7 +798,7 @@
   align-items: center;
   gap: 5px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.2);
   box-shadow: inset 0 0 0 1px var(--line-faint);
   font-family: var(--font-mono);
@@ -807,7 +807,7 @@
   letter-spacing: 0.04em;
   color: var(--text-2);
   white-space: nowrap;
-  transition: color 0.16s ease, background 0.16s ease;
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
 .request-type-btn:hover {
@@ -875,8 +875,8 @@
   flex: none;
   min-height: 32px;
   padding: 1px 4px;
-  border-radius: 7px;
-  transition: background 0.14s ease;
+  border-radius: var(--radius-xs);
+  transition: background var(--dur-fast) ease;
 }
 
 .kv-row:hover,
@@ -904,11 +904,11 @@
   justify-self: center;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-2xs);
   color: transparent;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .kv-check:hover {
@@ -931,13 +931,13 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 11.5px;
   letter-spacing: 0.005em;
-  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .kv-input::placeholder {
@@ -967,12 +967,12 @@
   justify-self: end;
   width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   display: grid;
   place-items: center;
   color: var(--text-3);
   opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+  transition: opacity var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .kv-row:hover .kv-delete,
@@ -1004,10 +1004,10 @@
   height: 30px;
   margin-top: 4px;
   padding: 0 7px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   color: var(--text-3);
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .kv-add:hover {
@@ -1036,13 +1036,13 @@
   align-items: center;
   gap: 3px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px var(--line-faint);
-  transition: color 0.14s ease, background 0.14s ease;
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
 .fd-type-btn:hover {
@@ -1073,12 +1073,12 @@
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 10.5px;
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.045);
   box-shadow: inset 0 0 0 1px var(--line);
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .file-select-btn:hover {
@@ -1115,7 +1115,7 @@
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   display: grid;
   place-items: center;
   color: var(--text-3);
@@ -1204,7 +1204,7 @@
 .binary-orb {
   width: 54px;
   height: 54px;
-  border-radius: 17px;
+  border-radius: var(--radius-lg);
   display: grid;
   place-items: center;
   margin-bottom: 4px;
@@ -1243,7 +1243,7 @@
   max-width: 420px;
   margin-top: 4px;
   padding: 4px 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-2);
@@ -1342,13 +1342,13 @@
   width: 100%;
   height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--field-bg);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 11.5px;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 
 .auth-input::placeholder {
@@ -1376,11 +1376,11 @@
   transform: translateY(-50%);
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: color 0.14s ease, background 0.14s ease;
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
 .auth-eye:hover {

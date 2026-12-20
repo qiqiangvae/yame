@@ -165,6 +165,7 @@ repository and can auto-commit changes.
 - [Hooks](docs/12-hooks.md)
 - [API import](docs/13-import.md)
 - [CLI](docs/14-cli.md)
+- [UI design](docs/15-ui-design.md)
 
 ## Local QA API
 
