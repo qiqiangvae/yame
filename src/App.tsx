@@ -259,7 +259,7 @@ export default function App() {
           else if (flags.state === 'workspace-settings')
             current.openWorkspaceSettings(
               (flags.workspaceSection as typeof current.overlays.workspaceSettingsSection) ??
-                'environments',
+                'general',
             );
           else if (flags.state === 'workspace-git')
             current.openWorkspaceSettings('git');

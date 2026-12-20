@@ -359,7 +359,7 @@ export const useApp = create<AppStore>((set, get) => ({
     settings: false,
     settingsSection: 'appearance',
     workspaceSettings: false,
-    workspaceSettingsSection: 'environments',
+    workspaceSettingsSection: 'general',
     newWorkspace: false,
   },
   cursor: null,
@@ -1646,7 +1646,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set((state) => ({ overlays: { ...state.overlays, settingsSection: section } }));
   },
 
-  openWorkspaceSettings(section = 'environments') {
+  openWorkspaceSettings(section = 'general') {
     set((state) => ({
       overlays: {
         ...state.overlays,
