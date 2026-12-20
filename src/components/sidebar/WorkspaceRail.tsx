@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 import {
   ArrowDownToLine,
   ArrowRightLeft,
@@ -30,6 +30,7 @@ export function WorkspaceRail() {
   const createWorkspace = useApp((state) => state.createWorkspace);
   const renameWorkspace = useApp((state) => state.renameWorkspace);
   const deleteWorkspace = useApp((state) => state.deleteWorkspace);
+  const moveWorkspace = useApp((state) => state.moveWorkspace);
   const toggleTheme = useApp((state) => state.toggleTheme);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const toggleSidebar = useApp((state) => state.toggleSidebar);
@@ -43,6 +44,11 @@ export function WorkspaceRail() {
 
   const [renaming, setRenaming] = useState<WorkspaceMeta | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
   const [systemDark, setSystemDark] = useState(
     () =>
       typeof window !== 'undefined' &&
@@ -137,6 +143,48 @@ export function WorkspaceRail() {
     setMenu({ x, y, items: visibilityItems(x, y) });
   };
 
+  const startDrag = (event: DragEvent<HTMLButtonElement>, workspace: WorkspaceMeta) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', workspace.id);
+    setMenu(null);
+    setDraggingId(workspace.id);
+  };
+
+  const endDrag = () => {
+    setDraggingId(null);
+    setDropTarget(null);
+  };
+
+  const dragOver = (event: DragEvent<HTMLButtonElement>, workspace: WorkspaceMeta) => {
+    if (!draggingId || draggingId === workspace.id) {
+      setDropTarget(null);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position: 'before' | 'after' =
+      (event.clientY - rect.top) / rect.height < 0.5 ? 'before' : 'after';
+    setDropTarget((current) =>
+      current?.id === workspace.id && current.position === position
+        ? current
+        : { id: workspace.id, position },
+    );
+  };
+
+  const drop = (event: DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    const target = dropTarget;
+    const dragged = draggingId;
+    endDrag();
+    if (!target || !dragged) return;
+    // Hidden workspaces keep their slots, so the index counts the full list.
+    const rest = workspaces.filter((workspace) => workspace.id !== dragged);
+    const targetIndex = rest.findIndex((workspace) => workspace.id === target.id);
+    if (targetIndex < 0) return;
+    void moveWorkspace(dragged, targetIndex + (target.position === 'after' ? 1 : 0));
+  };
+
   return (
     <>
       <aside
@@ -160,11 +208,20 @@ export function WorkspaceRail() {
               <button
                 key={workspace.id}
                 type="button"
-                className={`rail-ws ${active ? 'active' : ''}`}
+                className={`rail-ws ${active ? 'active' : ''} ${
+                  draggingId === workspace.id ? 'is-dragging' : ''
+                } ${
+                  dropTarget?.id === workspace.id ? `is-drop-${dropTarget.position}` : ''
+                }`}
                 data-color={workspaceColor(index)}
+                draggable
                 aria-current={active ? 'page' : undefined}
                 aria-label={t('rail.workspaceAria', { name: workspace.name })}
                 title={`${workspace.name}${active ? ` · ${t('rail.current')}` : ''}`}
+                onDragStart={(event) => startDrag(event, workspace)}
+                onDragEnd={endDrag}
+                onDragOver={(event) => dragOver(event, workspace)}
+                onDrop={drop}
                 onClick={() => {
                   if (!active) void switchWorkspace(workspace.id);
                 }}

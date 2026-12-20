@@ -190,6 +190,7 @@ export interface AppStoreActions {
   createWorkspace: (name: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => Promise<void>;
   deleteWorkspace: (id: string) => Promise<void>;
+  moveWorkspace: (id: string, index: number) => Promise<void>;
 
   reloadWorkspace: (autoOpen?: boolean) => Promise<void>;
   applyExternalChange: () => Promise<void>;
@@ -497,6 +498,23 @@ export const useApp = create<AppStore>((set, get) => ({
       void get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.switchWorkspace', { error: String(error) }));
+    }
+  },
+
+  async moveWorkspace(id, index) {
+    try {
+      await api.moveWorkspace(id, index);
+      set((state) => {
+        const from = state.workspaces.findIndex((workspace) => workspace.id === id);
+        if (from < 0) return state;
+        const workspaces = [...state.workspaces];
+        const [moved] = workspaces.splice(from, 1);
+        workspaces.splice(Math.max(0, Math.min(index, workspaces.length)), 0, moved);
+        return { workspaces };
+      });
+      queueGitRefresh(get);
+    } catch (error) {
+      get().toast('error', t('toast.move', { error: String(error) }));
     }
   },
 

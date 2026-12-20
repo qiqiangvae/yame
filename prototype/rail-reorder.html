@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Rail 项目拖拽排序</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #7b7b88; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 60px 244px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --accent-2: #5fd8ff;
+    --accent-1: #8b7bff;
+    --accent-glow: rgba(139, 123, 255, .55);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --line-faint: rgba(20, 18, 40, .055);
+    --accent-2: #067b9c;
+    --accent-1: #6b57e0;
+    --accent-glow: rgba(107, 87, 224, .4);
+  }
+
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center;
+    padding-top: 62px; min-height: 0; gap: 10px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .13);
+  }
+  .window[data-theme="light"] .rail,
+  .window[data-theme="light"] .sidebar {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .28));
+    border-right-color: rgba(20, 18, 40, .08);
+  }
+  .ws-list { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .ava {
+    position: relative; width: 40px; height: 40px; flex: none; border-radius: 13px;
+    display: grid; place-items: center; font-size: 14px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff);
+    cursor: pointer; user-select: none;
+    transition: transform .18s cubic-bezier(.2, .9, .25, 1.2), opacity .16s ease;
+  }
+  .ava:hover { transform: translateY(-1px) scale(1.04); }
+  .ava.mint { background: linear-gradient(145deg, #9af2cd, #3fd3a0); }
+  .ava.amber { background: linear-gradient(145deg, #ffd79a, #e09a3e); }
+  .ava.ocean { background: linear-gradient(145deg, #a6d8ff, #4b8ee6); }
+  .ava.rose { background: linear-gradient(145deg, #ffc0d1, #e56b95); }
+  .ava.is-dragging { opacity: .35; transform: scale(.94); cursor: grabbing; }
+  .ava.is-drop-before::after,
+  .ava.is-drop-after::after {
+    content: ''; position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 2px;
+    background: var(--accent-1);
+    box-shadow: 0 0 8px var(--accent-glow);
+    pointer-events: none;
+  }
+  .ava.is-drop-before::after { top: -6px; }
+  .ava.is-drop-after::after { bottom: -6px; }
+  .bar { position: absolute; left: -13px; top: 50%; transform: translateY(-50%); width: 3px; height: 18px;
+    border-radius: 3px; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .addsq { width: 40px; height: 40px; border-radius: 13px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .6); }
+  .window[data-theme="light"] .addsq { border-color: rgba(20, 18, 40, .2); color: rgba(20, 18, 40, .5); }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .34), rgba(43, 35, 96, .18));
+    border-right: 1px solid rgba(255, 255, 255, .1); }
+  .ws { display: flex; align-items: center; gap: 9px; padding: 18px 14px 12px; }
+  .ws-ava { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #1c1740;
+    background: linear-gradient(145deg, #cdc2ff, #8f7bff); }
+  .ws-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ws-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .search { margin: 0 12px; height: 34px; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border-radius: 9px; font-size: 11px; color: var(--text-3);
+    background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line); }
+  .window[data-theme="light"] .search { background: rgba(20, 20, 50, .035); }
+  .group { padding: 16px 14px 7px; font-size: 9.5px; font-weight: 650; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--text-4); }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; margin: 0 8px; padding: 0 9px;
+    border-radius: 8px; font-size: 11.5px; color: var(--text-2); }
+  .row.on { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .row.indent { padding-left: 28px; color: var(--text-3); }
+
+  .main { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding: 0 36px; }
+  .main-head { height: 56px; display: flex; align-items: center;
+    font-size: 12px; color: var(--text-3); }
+  .card { margin: 6px 0 0; padding: 20px 22px; border-radius: 14px;
+    background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px var(--line);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+  .window[data-theme="light"] .card { background: rgba(255, 255, 255, .55); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .card h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .card p { margin: 0 0 16px; font-size: 11px; line-height: 1.6; color: var(--text-3); }
+  .order-list { display: flex; flex-direction: column; gap: 6px; }
+  .order-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px;
+    border-radius: 9px; background: rgba(255, 255, 255, .045); font-size: 11.5px; color: var(--text-2); }
+  .window[data-theme="light"] .order-row { background: rgba(20, 20, 50, .04); }
+  .order-index { width: 18px; font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .order-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .order-name { flex: 1; }
+  .order-hint { font-size: 9.5px; color: var(--text-4); }
+  .saved { margin-left: auto; font-size: 10px; color: var(--accent-2); opacity: 0;
+    transition: opacity .2s ease; }
+  .saved.show { opacity: 1; }
+
+  .foot { max-width: 1020px; margin: 12px auto 0; font-size: 11px; line-height: 1.6; color: #85858f; }
+  .foot b { color: #56565f; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Yame — Rail 项目拖拽排序</h1>
+      <p>按住项目图标上下拖动，插入线指示落点；松手立即生效并保存。</p>
+    </div>
+    <div class="seg" id="theme">
+      <button type="button" data-theme-btn="dark" class="on">深色</button>
+      <button type="button" data-theme-btn="light">浅色</button>
+    </div>
+  </div>
+
+  <div class="window" data-theme="dark" id="window">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail">
+      <div class="ws-list" id="ws-list"></div>
+      <div class="addsq">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws">
+        <div class="ws-ava">P</div>
+        <div>
+          <div class="ws-name">Playground</div>
+          <div class="ws-sub">本地 · main</div>
+        </div>
+      </div>
+      <div class="search">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        搜索请求
+      </div>
+      <div class="group">集合</div>
+      <div class="row on">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>
+        用户
+      </div>
+      <div class="row indent">列出用户</div>
+      <div class="row indent">创建用户</div>
+      <div class="row">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>
+        订单
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="main-head">
+        拖动左侧图标，观察这里与 Rail 的同步结果
+        <span class="saved" id="saved">已保存顺序</span>
+      </div>
+      <div class="card">
+        <h2>项目顺序</h2>
+        <p>顺序写入各项目的 <code>order</code> 字段，重启后保持。隐藏的项目保留自己的位置，重新显示时回到原处。</p>
+        <div class="order-list" id="order-list"></div>
+      </div>
+    </main>
+  </div>
+
+  <p class="foot">
+    <b>插入线：</b>目标图标上方或下方 2px 强调色细线，落点落在两项目之间。<br />
+    <b>规则：</b>颜色跟随位置（与现有实现一致）；当前项目也可拖动，活动指示条随之移动。<br />
+    <b>参考：</b>沿用 Tree 拖拽排序的 before / after 判定与按索引写 <code>order</code> 的方式。
+  </p>
+
+<script>
+  // 前四项为可见项目；顺序即 rail 顺序。当前项目标记 active。
+  const workspaces = [
+    { id: 'playground', name: 'Playground', initial: 'P', active: true },
+    { id: 'sandbox', name: 'Sandbox', initial: 'S' },
+    { id: 'acme', name: 'Acme Prod', initial: 'A' },
+    { id: 'legacy', name: 'Legacy 服务', initial: 'L' },
+  ];
+  // 与 workspaceColor(index) 一致：颜色跟随位置。
+  const colors = [
+    'linear-gradient(145deg, #d3c8ff, #8f7bff)',
+    'linear-gradient(145deg, #9af2cd, #3fd3a0)',
+    'linear-gradient(145deg, #ffd79a, #e09a3e)',
+    'linear-gradient(145deg, #a6d8ff, #4b8ee6)',
+    'linear-gradient(145deg, #ffc0d1, #e56b95)',
+  ];
+  const colorAt = (index) => colors[index % colors.length];
+
+  const list = document.getElementById('ws-list');
+  const orderList = document.getElementById('order-list');
+  const saved = document.getElementById('saved');
+  let dragId = null;
+  let dropTarget = null; // { id, position }
+
+  function renderRail() {
+    list.innerHTML = workspaces.map((ws, index) => {
+      const drop = dropTarget?.id === ws.id ? dropTarget.position : null;
+      return `
+        <div class="ava ${ws.active ? 'active' : ''}
+          ${dragId === ws.id ? 'is-dragging' : ''}
+          ${drop === 'before' ? 'is-drop-before' : ''}
+          ${drop === 'after' ? 'is-drop-after' : ''}"
+          data-ws="${ws.id}" draggable="true" title="${ws.name}"
+          style="background:${colorAt(index)}">
+          ${ws.initial}${ws.active ? '<span class="bar"></span>' : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function renderOrder() {
+    orderList.innerHTML = workspaces.map((ws, index) => `
+      <div class="order-row">
+        <span class="order-index">${index + 1}</span>
+        <span class="order-dot" style="background:${colorAt(index)}"></span>
+        <span class="order-name">${ws.name}</span>
+        ${ws.active ? '<span class="order-hint">当前</span>' : ''}
+      </div>`).join('');
+  }
+
+  function clearDrop() {
+    dropTarget = null;
+    renderRail();
+  }
+
+  function dropPosition(event, target) {
+    if (target.id === dragId) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / rect.height;
+    return ratio < 0.5 ? 'before' : 'after';
+  }
+
+  function moveTo(targetId, position) {
+    if (!dragId) return;
+    const from = workspaces.findIndex((ws) => ws.id === dragId);
+    if (from < 0) return;
+    const [moved] = workspaces.splice(from, 1);
+    let to = workspaces.findIndex((ws) => ws.id === targetId);
+    if (to < 0) return;
+    if (position === 'after') to += 1;
+    workspaces.splice(to, 0, moved);
+    renderRail();
+    renderOrder();
+    saved.classList.add('show');
+    clearTimeout(saved._timer);
+    saved._timer = setTimeout(() => saved.classList.remove('show'), 1200);
+  }
+
+  list.addEventListener('dragstart', (event) => {
+    const item = event.target.closest('[data-ws]');
+    if (!item) {
+      event.preventDefault();
+      return;
+    }
+    dragId = item.dataset.ws;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', dragId);
+    renderRail();
+  });
+
+  list.addEventListener('dragover', (event) => {
+    const item = event.target.closest('[data-ws]');
+    if (!item) return;
+    const target = workspaces.find((ws) => ws.id === item.dataset.ws);
+    if (!target) {
+      clearDrop();
+      return;
+    }
+    const position = dropPosition(event, target);
+    if (!position) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const next = { id: target.id, position };
+    if (dropTarget?.id !== next.id || dropTarget?.position !== next.position) {
+      dropTarget = next;
+      renderRail();
+    }
+  });
+
+  list.addEventListener('dragleave', (event) => {
+    if (!list.contains(event.relatedTarget)) clearDrop();
+  });
+
+  list.addEventListener('drop', (event) => {
+    event.preventDefault();
+    if (dropTarget) moveTo(dropTarget.id, dropTarget.position);
+    dragId = null;
+    clearDrop();
+  });
+
+  list.addEventListener('dragend', () => {
+    dragId = null;
+    clearDrop();
+  });
+
+  document.getElementById('theme').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-theme-btn]');
+    if (!button) return;
+    document.getElementById('window').dataset.theme = button.dataset.themeBtn;
+    for (const item of document.querySelectorAll('[data-theme-btn]')) {
+      item.classList.toggle('on', item === button);
+    }
+  });
+
+  renderRail();
+  renderOrder();
+</script>
+</body>
+</html>

@@ -411,6 +411,14 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       data.hooks = args.input.hooks ?? [];
       return clone(data.hooks);
     }
+    case 'move_workspace': {
+      const from = store.workspaces.findIndex((workspace) => workspace.id === args.workspaceId);
+      if (from < 0) throw new Error('Workspace not found');
+      const [moved] = store.workspaces.splice(from, 1);
+      const at = Math.max(0, Math.min(args.index ?? store.workspaces.length, store.workspaces.length));
+      store.workspaces.splice(at, 0, moved);
+      return null;
+    }
     case 'set_active_workspace': {
       const meta = store.workspaces.find((workspace) => workspace.id === args.workspaceId);
       if (!meta) throw new Error('Workspace not found');
