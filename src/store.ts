@@ -40,10 +40,12 @@ import type {
   RequestPatch,
   ResponseState,
   RemoteStatus,
+  SendRequestInput,
   SensitiveFinding,
   SettingsSection,
   SidebarTab,
   SnapshotInfo,
+  TabState,
   ThemeConfig,
   ToastItem,
   TreeNode,
@@ -151,6 +153,10 @@ export interface AppStoreState {
   activeTabId: string | null;
   /** Single-click preview tab; replaced in place by the next preview open. */
   previewTabId: string | null;
+  /** History entries opened as read-only snapshot tabs, keyed by history id. */
+  historyTabs: Record<string, HistoryEntry>;
+  /** Resolved request stored with each open snapshot tab. */
+  snapshotRequests: Record<string, SendRequestInput>;
   dirty: Record<string, boolean>;
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
@@ -227,7 +233,9 @@ export interface AppStoreActions {
   saveWorkspaceHooks: (hooks: Hook[]) => Promise<boolean>;
 
   clearHistory: () => Promise<void>;
-  replayHistory: (entry: HistoryEntry) => Promise<void>;
+  openHistorySnapshot: (entry: HistoryEntry) => Promise<void>;
+  loadHistorySnapshot: (id: string) => Promise<void>;
+  resendHistory: (id: string) => Promise<void>;
 
   importProject: (
     path: string,
@@ -318,6 +326,63 @@ function activeEnvironmentOf(state: Pick<AppStoreState, 'data'>): Environment | 
   return data.environments.find((env) => env.id === id) ?? null;
 }
 
+function resolveWorkspaceTabs(data: WorkspaceData, saved: TabState | undefined) {
+  const requestIds = allRequestIds(data.tree);
+  const snapshotIds = new Set(
+    data.history.filter((entry) => entry.hasSnapshot).map((entry) => entry.id),
+  );
+  const valid = (id: string) => requestIds.has(id) || snapshotIds.has(id);
+  let tabs = (saved?.open ?? []).filter(valid);
+  let active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
+  let preview =
+    saved?.preview && tabs.includes(saved.preview) && requestIds.has(saved.preview)
+      ? saved.preview
+      : null;
+  if (!saved && !tabs.length) {
+    const first = firstRequest(data.tree);
+    if (first) {
+      tabs = [first.id];
+      active = first.id;
+    }
+  }
+  const historyTabs: Record<string, HistoryEntry> = {};
+  for (const entry of data.history) {
+    if (tabs.includes(entry.id)) historyTabs[entry.id] = entry;
+  }
+  const trimmed = Boolean(
+    saved &&
+      (saved.open.length !== tabs.length ||
+        saved.active !== active ||
+        saved.preview !== preview),
+  );
+  return { tabs, active, preview, historyTabs, trimmed };
+}
+
+function makeFailureResponse(
+  requestId: string,
+  finalUrl: string,
+  message: string,
+): HttpResponse {
+  return {
+    requestId,
+    ok: false,
+    status: 0,
+    statusText: '',
+    httpVersion: '',
+    headers: [],
+    bodyText: null,
+    bodyBase64: null,
+    contentType: null,
+    size: 0,
+    timeMs: 0,
+    headerTimeMs: 0,
+    finalUrl,
+    truncated: false,
+    cookies: [],
+    error: { kind: 'invalid', message },
+  };
+}
+
 export { defaultConfig, activeEnvironmentOf };
 
 export const useApp = create<AppStore>((set, get) => ({
@@ -332,6 +397,8 @@ export const useApp = create<AppStore>((set, get) => ({
   tabs: [],
   activeTabId: null,
   previewTabId: null,
+  historyTabs: {},
+  snapshotRequests: {},
   dirty: {},
   saving: {},
   sending: {},
@@ -378,23 +445,10 @@ export const useApp = create<AppStore>((set, get) => ({
       applyLanguage(config.language);
       applyTheme(config.theme);
       const ws = boot.activeWorkspace;
-      let tabs: string[] = [];
-      let active: string | null = null;
-      let preview: string | null = null;
-      if (ws) {
-        const saved = config.ui.tabs[ws.workspace.id];
-        const ids = allRequestIds(ws.tree);
-        tabs = (saved?.open ?? []).filter((id) => ids.has(id));
-        active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
-        preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
-        if (!saved && !tabs.length) {
-          const first = firstRequest(ws.tree);
-          if (first) {
-            tabs = [first.id];
-            active = first.id;
-          }
-        }
-      }
+      const saved = ws ? config.ui.tabs[ws.workspace.id] : undefined;
+      const resolved = ws
+        ? resolveWorkspaceTabs(ws, saved)
+        : { tabs: [], active: null, preview: null, historyTabs: {}, trimmed: false };
       set({
         ready: true,
         bootError: null,
@@ -404,12 +458,24 @@ export const useApp = create<AppStore>((set, get) => ({
         config,
         workspaces: boot.workspaces,
         data: ws,
-        tabs,
-        activeTabId: active,
-        previewTabId: preview,
+        tabs: resolved.tabs,
+        activeTabId: resolved.active,
+        previewTabId: resolved.preview,
+        historyTabs: resolved.historyTabs,
+        snapshotRequests: {},
+        responses: {},
+        hookRuns: {},
+        sending: {},
+        dirty: {},
+        saving: {},
       });
       if (ws) indexBodySizes(ws.tree);
-      if (ws && !config.ui.tabs[ws.workspace.id] && tabs.length) get().persistTabs();
+      if (ws && resolved.active && resolved.historyTabs[resolved.active]) {
+        void get().loadHistorySnapshot(resolved.active);
+      }
+      if (ws && (!saved || resolved.trimmed) && resolved.tabs.length) {
+        get().persistTabs();
+      }
       void get().refreshGit();
       const native =
         typeof window !== 'undefined' &&
@@ -472,29 +538,28 @@ export const useApp = create<AppStore>((set, get) => ({
       await api.setActiveWorkspace(id);
       const data = await api.loadWorkspace(id);
       const saved = get().config.ui.tabs[id];
-      const ids = allRequestIds(data.tree);
-      const tabs = (saved?.open ?? []).filter((rid) => ids.has(rid));
-      let active =
-        saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
-      const preview = saved?.preview && tabs.includes(saved.preview) ? saved.preview : null;
-      if (!saved && !tabs.length) {
-        const first = firstRequest(data.tree);
-        if (first) {
-          tabs.push(first.id);
-          active = first.id;
-        }
-      }
+      const resolved = resolveWorkspaceTabs(data, saved);
       set((state) => ({
         data,
-        tabs,
-        activeTabId: active,
-        previewTabId: preview,
+        tabs: resolved.tabs,
+        activeTabId: resolved.active,
+        previewTabId: resolved.preview,
+        historyTabs: resolved.historyTabs,
+        snapshotRequests: {},
+        responses: {},
+        hookRuns: {},
+        sending: {},
+        dirty: {},
+        saving: {},
         workspaces: state.workspaces.map((w) => (w.id === data.workspace.id ? data.workspace : w)),
         config: { ...state.config, activeWorkspaceId: id },
         searchQuery: '',
       }));
       indexBodySizes(data.tree);
-      if (!saved && tabs.length) get().persistTabs();
+      if (resolved.active && resolved.historyTabs[resolved.active]) {
+        void get().loadHistorySnapshot(resolved.active);
+      }
+      if ((!saved || resolved.trimmed) && resolved.tabs.length) get().persistTabs();
       void get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.switchWorkspace', { error: String(error) }));
@@ -557,7 +622,18 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ workspaces: remaining });
       if (activeId === id) {
         if (remaining[0]) await get().switchWorkspace(remaining[0].id);
-        else set({ data: null, tabs: [], activeTabId: null, previewTabId: null });
+        else
+          set({
+            data: null,
+            tabs: [],
+            activeTabId: null,
+            previewTabId: null,
+            historyTabs: {},
+            snapshotRequests: {},
+            responses: {},
+            hookRuns: {},
+            sending: {},
+          });
       }
       get().toast('success', t('toast.workspaceDeleted'));
       queueGitRefresh(get);
@@ -572,10 +648,17 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const data = await api.loadWorkspace(workspaceId);
       const ids = allRequestIds(data.tree);
-      let tabs = get().tabs.filter((id) => ids.has(id));
+      const historyTabs = { ...get().historyTabs };
+      for (const entry of data.history) {
+        if (historyTabs[entry.id]) historyTabs[entry.id] = entry;
+      }
+      let tabs = get().tabs.filter((id) => ids.has(id) || Boolean(historyTabs[id]));
       let active = get().activeTabId;
       const previewTabId = get().previewTabId;
-      const preview = previewTabId && tabs.includes(previewTabId) ? previewTabId : null;
+      const preview =
+        previewTabId && tabs.includes(previewTabId) && ids.has(previewTabId)
+          ? previewTabId
+          : null;
       if (active && !tabs.includes(active)) active = tabs[0] ?? null;
       if (autoOpen && !tabs.length) {
         const first = firstRequest(data.tree);
@@ -589,6 +672,7 @@ export const useApp = create<AppStore>((set, get) => ({
         tabs,
         activeTabId: active,
         previewTabId: preview,
+        historyTabs,
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? data.workspace : w,
         ),
@@ -834,6 +918,7 @@ export const useApp = create<AppStore>((set, get) => ({
       activeTabId: id,
       previewTabId: state.previewTabId === id ? null : state.previewTabId,
     });
+    if (state.historyTabs[id]) void get().loadHistorySnapshot(id);
     get().persistTabs();
   },
 
@@ -844,10 +929,27 @@ export const useApp = create<AppStore>((set, get) => ({
     const next = tabs.filter((tabId) => tabId !== id);
     let active = activeTabId;
     if (active === id) active = next[Math.min(index, next.length - 1)] ?? null;
-    set({
-      tabs: next,
-      activeTabId: active,
-      previewTabId: previewTabId === id ? null : previewTabId,
+    set((current) => {
+      const responses = { ...current.responses };
+      const hookRuns = { ...current.hookRuns };
+      const sending = { ...current.sending };
+      const historyTabs = { ...current.historyTabs };
+      const snapshotRequests = { ...current.snapshotRequests };
+      delete responses[id];
+      delete hookRuns[id];
+      delete sending[id];
+      delete historyTabs[id];
+      delete snapshotRequests[id];
+      return {
+        tabs: next,
+        activeTabId: active,
+        previewTabId: previewTabId === id ? null : previewTabId,
+        responses,
+        hookRuns,
+        sending,
+        historyTabs,
+        snapshotRequests,
+      };
     });
     get().persistTabs();
   },
@@ -856,23 +958,43 @@ export const useApp = create<AppStore>((set, get) => ({
     const { tabs, activeTabId, previewTabId } = get();
     if (!tabs.includes(id)) return;
     if (tabs.length === 1 && activeTabId === id) return;
-    set({
-      tabs: [id],
-      activeTabId: id,
-      previewTabId: previewTabId === id ? previewTabId : null,
+    set((current) => {
+      const keep = new Set([id]);
+      const drop = <T,>(record: Record<string, T>) =>
+        Object.fromEntries(Object.entries(record).filter(([key]) => keep.has(key)));
+      return {
+        tabs: [id],
+        activeTabId: id,
+        previewTabId: previewTabId === id ? previewTabId : null,
+        responses: drop(current.responses),
+        hookRuns: drop(current.hookRuns),
+        sending: drop(current.sending),
+        historyTabs: drop(current.historyTabs),
+        snapshotRequests: drop(current.snapshotRequests),
+      };
     });
     get().persistTabs();
   },
 
   closeAllTabs() {
     if (!get().tabs.length) return;
-    set({ tabs: [], activeTabId: null, previewTabId: null });
+    set({
+      tabs: [],
+      activeTabId: null,
+      previewTabId: null,
+      responses: {},
+      hookRuns: {},
+      sending: {},
+      historyTabs: {},
+      snapshotRequests: {},
+    });
     get().persistTabs();
   },
 
   setActiveTab(id) {
     if (!get().tabs.includes(id)) return;
     set({ activeTabId: id });
+    if (get().historyTabs[id]) void get().loadHistorySnapshot(id);
     get().persistTabs();
   },
 
@@ -944,24 +1066,8 @@ export const useApp = create<AppStore>((set, get) => ({
       hookRuns: { ...current.hookRuns, [id]: [] },
     }));
 
-    const failureResponse = (message: string, finalUrl: string): HttpResponse => ({
-      requestId: id,
-      ok: false,
-      status: 0,
-      statusText: '',
-      httpVersion: '',
-      headers: [],
-      bodyText: null,
-      bodyBase64: null,
-      contentType: null,
-      size: 0,
-      timeMs: 0,
-      headerTimeMs: 0,
-      finalUrl,
-      truncated: false,
-      cookies: [],
-      error: { kind: 'invalid', message },
-    });
+    const failureResponse = (message: string, finalUrl: string): HttpResponse =>
+      makeFailureResponse(id, finalUrl, message);
 
     const cancelResponse = (): HttpResponse => ({
       ...failureResponse('', draft.url),
@@ -1060,8 +1166,11 @@ export const useApp = create<AppStore>((set, get) => ({
     }
 
     let response: HttpResponse;
+    let sendHistory: HistoryEntry | null = null;
     try {
-      response = await api.sendRequest(input);
+      const result = await api.sendRequest(workspaceId, request.name, input);
+      response = result.response;
+      sendHistory = result.history;
     } catch (error) {
       response = {
         requestId: id,
@@ -1125,32 +1234,36 @@ export const useApp = create<AppStore>((set, get) => ({
     finishWith(status, response);
 
     if (!cancelled && !userCancelled) {
-      try {
-        const entry = await api.addHistory(workspaceId, {
-          method: input.method,
-          url: built.finalUrl,
-          status: response.status || null,
-          timeMs: response.timeMs || null,
-          size: response.size || null,
-          requestId: id,
-          requestName: request.name,
-          error: response.error?.message ?? null,
-        });
-        if (get().data?.workspace.id === workspaceId) {
-          set((current) =>
-            current.data
-              ? {
-                  data: {
-                    ...current.data,
-                    history: [entry, ...current.data.history].slice(0, 150),
-                  },
-                }
-              : current,
-          );
+      let entry: HistoryEntry | null = sendHistory;
+      if (!entry) {
+        try {
+          entry = await api.addHistory(workspaceId, {
+            method: input.method,
+            url: built.finalUrl,
+            status: response.status || null,
+            timeMs: response.timeMs || null,
+            size: response.size || null,
+            requestId: id,
+            requestName: request.name,
+            error: response.error?.message ?? null,
+          });
+        } catch (error) {
+          get().toast('error', t('toast.historySave', { error: String(error) }));
         }
+      }
+      if (entry && get().data?.workspace.id === workspaceId) {
+        const saved = entry;
+        set((current) =>
+          current.data
+            ? {
+                data: {
+                  ...current.data,
+                  history: [saved, ...current.data.history].slice(0, 150),
+                },
+              }
+            : current,
+        );
         queueGitRefresh(get);
-      } catch (error) {
-        get().toast('error', t('toast.historySave', { error: String(error) }));
       }
     }
   },
@@ -1305,6 +1418,7 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     try {
       await api.clearHistory(data.workspace.id);
+      for (const id of Object.keys(get().historyTabs)) get().closeTab(id);
       set((state) =>
         state.data ? { data: { ...state.data, history: [] } } : state,
       );
@@ -1328,35 +1442,197 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async replayHistory(entry) {
+  async openHistorySnapshot(entry) {
+    const state = get();
+    if (!state.data) return;
+    if (!entry.hasSnapshot) {
+      get().toast('error', t('history.snapshotUnavailable'));
+      return;
+    }
+    if (state.tabs.includes(entry.id)) {
+      get().setActiveTab(entry.id);
+      return;
+    }
+    set((current) => ({
+      tabs: [...current.tabs, entry.id],
+      activeTabId: entry.id,
+      historyTabs: { ...current.historyTabs, [entry.id]: entry },
+      hookRuns: { ...current.hookRuns, [entry.id]: [] },
+    }));
+    get().persistTabs();
+    await get().loadHistorySnapshot(entry.id);
+  },
+
+  async loadHistorySnapshot(id) {
     const state = get();
     const data = state.data;
-    if (!data) return;
-    if (entry.requestId) {
-      const existing = findRequest(data.tree, entry.requestId);
-      if (existing) {
-        get().openRequest(existing.id);
+    if (!data || !state.historyTabs[id]) return;
+    if (state.snapshotRequests[id] || state.responses[id]?.status === 'loading') return;
+    set((current) => ({
+      responses: {
+        ...current.responses,
+        [id]: { status: 'loading', startedAt: Date.now() },
+      },
+    }));
+    try {
+      const snapshot = await api.readHistorySnapshot(data.workspace.id, id);
+      if (get().data?.workspace.id !== data.workspace.id || !get().tabs.includes(id)) return;
+      if (!snapshot) {
+        set((current) => ({
+          responses: {
+            ...current.responses,
+            [id]: {
+              status: 'error',
+              response: makeFailureResponse(
+                id,
+                current.historyTabs[id]?.url ?? '',
+                t('history.snapshotMissing'),
+              ),
+            },
+          },
+        }));
         return;
       }
+      set((current) => ({
+        snapshotRequests: { ...current.snapshotRequests, [id]: snapshot.request },
+        responses: {
+          ...current.responses,
+          [id]: {
+            status: snapshot.response.error ? 'error' : 'success',
+            response: snapshot.response,
+          },
+        },
+      }));
+    } catch (error) {
+      if (get().data?.workspace.id !== data.workspace.id || !get().tabs.includes(id)) return;
+      set((current) => ({
+        responses: {
+          ...current.responses,
+          [id]: {
+            status: 'error',
+            response: makeFailureResponse(
+              id,
+              current.historyTabs[id]?.url ?? '',
+              String(error),
+            ),
+          },
+        },
+      }));
     }
-    const collections = collectCollections(data.tree);
-    let parentId = state.config.ui.lastCollectionId;
-    const parent = parentId ? findNode(data.tree, parentId) : null;
-    if (!parent || parent.type === 'request') parentId = collections[0]?.id ?? null;
-    if (!parentId) {
-      const collection = await get().createNode(null, 'collection', t('new.myCollection'));
-      parentId = collection?.id ?? null;
+  },
+
+  async resendHistory(id) {
+    const state = get();
+    const data = state.data;
+    const input = state.snapshotRequests[id];
+    const entry = state.historyTabs[id];
+    if (!data || !input || state.sending[id]) return;
+    const workspaceId = data.workspace.id;
+    const previous = state.responses[id];
+    set((current) => ({
+      sending: { ...current.sending, [id]: true },
+      responses: {
+        ...current.responses,
+        [id]: { status: 'loading', startedAt: Date.now() },
+      },
+      hookRuns: { ...current.hookRuns, [id]: [] },
+    }));
+    try {
+      const result = await api.sendRequest(workspaceId, entry?.requestName ?? null, {
+        ...input,
+        requestId: id,
+      });
+      if (get().data?.workspace.id !== workspaceId || !get().tabs.includes(id)) return;
+      const response = result.response;
+      let created = result.history;
+      if (!created) {
+        try {
+          created = await api.addHistory(workspaceId, {
+            method: input.method,
+            url: response.finalUrl || input.url,
+            status: response.status || null,
+            timeMs: response.timeMs || null,
+            size: response.size || null,
+            requestId: entry?.requestId ?? null,
+            requestName: entry?.requestName ?? null,
+            error: response.error?.message ?? null,
+          });
+        } catch (error) {
+          get().toast('error', t('toast.historySave', { error: String(error) }));
+        }
+      }
+      const status: ResponseState['status'] =
+        response.error?.kind === 'cancelled'
+          ? 'cancelled'
+          : response.error
+            ? 'error'
+            : 'success';
+      if (!created) {
+        set((current) => ({
+          sending: { ...current.sending, [id]: false },
+          responses: {
+            ...current.responses,
+            [id]:
+              status === 'cancelled' && previous
+                ? previous
+                : { status, response },
+          },
+        }));
+        return;
+      }
+      const createdEntry = created;
+      const newId = createdEntry.id;
+      set((current) => {
+        const responses = { ...current.responses };
+        const hookRuns = { ...current.hookRuns };
+        const sending = { ...current.sending };
+        const historyTabs = { ...current.historyTabs };
+        const snapshotRequests = { ...current.snapshotRequests };
+        delete responses[id];
+        delete hookRuns[id];
+        delete sending[id];
+        delete historyTabs[id];
+        delete snapshotRequests[id];
+        snapshotRequests[newId] = input;
+        historyTabs[newId] = createdEntry;
+        return {
+          tabs: current.tabs.map((tabId) => (tabId === id ? newId : tabId)),
+          activeTabId: current.activeTabId === id ? newId : current.activeTabId,
+          previewTabId: current.previewTabId === id ? newId : current.previewTabId,
+          responses: { ...responses, [newId]: { status, response } },
+          hookRuns: { ...hookRuns, [newId]: [] },
+          sending,
+          historyTabs,
+          snapshotRequests,
+          data: current.data
+            ? {
+                ...current.data,
+                history: [
+                  createdEntry,
+                  ...current.data.history.filter((item) => item.id !== newId),
+                ].slice(0, 150),
+              }
+            : current.data,
+        };
+      });
+      get().persistTabs();
+      queueGitRefresh(get);
+    } catch (error) {
+      if (get().data?.workspace.id !== workspaceId) return;
+      set((current) => ({
+        sending: { ...current.sending, [id]: false },
+        responses: {
+          ...current.responses,
+          [id]:
+            previous ??
+            {
+              status: 'error',
+              response: makeFailureResponse(id, input.url, String(error)),
+            },
+        },
+      }));
+      get().toast('error', t('history.resendFailed', { error: String(error) }));
     }
-    if (!parentId) return;
-    const node = await get().createNode(
-      parentId,
-      'request',
-      entry.requestName || t('new.replayRequest'),
-    );
-    if (!node || node.type !== 'request') return;
-    get().updateRequest(node.id, { method: entry.method, url: entry.url });
-    await get().saveRequestNow(node.id);
-    await get().sendRequest(node.id);
   },
 
   async refreshGit() {

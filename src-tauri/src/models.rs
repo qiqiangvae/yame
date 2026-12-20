@@ -373,6 +373,9 @@ pub struct HistoryEntry {
     pub request_id: Option<String>,
     pub request_name: Option<String>,
     pub error: Option<String>,
+    /// Whether a response snapshot file exists for this entry.
+    #[serde(default)]
+    pub has_snapshot: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -574,6 +577,23 @@ pub struct HttpResponse {
 /* ------------------------------------------------------------------ */
 /* Git                                                                 */
 /* ------------------------------------------------------------------ */
+
+/// One sent request plus the response it produced, persisted per history entry.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySnapshot {
+    pub request: SendRequestInput,
+    pub response: HttpResponse,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SendResult {
+    pub response: HttpResponse,
+    /// The history entry written for this send; `None` when the request was
+    /// cancelled or the snapshot could not be persisted.
+    pub history: Option<HistoryEntry>,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]

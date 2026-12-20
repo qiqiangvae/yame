@@ -136,6 +136,30 @@
   white-space: nowrap;
 }
 
+.tabbar .tab-snap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 17px;
+  padding: 0 5px 0 4px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+.tabbar .tab.active .tab-snap {
+  color: var(--accent-2);
+  background: var(--accent-2-soft);
+  box-shadow: inset 0 0 0 1px rgba(95, 216, 255, 0.18);
+}
+
+[data-theme='light'] .tabbar .tab-snap {
+  background: rgba(20, 20, 50, 0.04);
+}
+
 /* A preview tab is replaced by the next single click; italics set it apart. */
 .tabbar .tab.preview .tab-name {
   font-style: italic;
@@ -344,6 +368,109 @@
 
 .save-status .spinner {
   color: var(--accent-2);
+}
+
+/* ---------------- history snapshot ---------------- */
+
+.request-name-static {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+.snapshot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 19px;
+  padding: 0 7px 0 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  color: var(--accent-2);
+  background: var(--accent-2-soft);
+  box-shadow: inset 0 0 0 1px rgba(95, 216, 255, 0.18);
+}
+
+.snapshot-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.method-select.static {
+  cursor: default;
+}
+
+.method-select .method-lock {
+  margin-left: auto;
+  color: var(--text-4);
+}
+
+.url-field.readonly {
+  cursor: default;
+}
+
+.url-field.readonly .url-readonly-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.url-field .url-lock {
+  flex: none;
+  color: var(--text-4);
+}
+
+.snapshot-readonly {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+.snapshot-state {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--text-3);
+}
+
+.snapshot-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 160px;
+}
+
+.snapshot-binary {
+  padding: 10px 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.kv-input[readonly]:hover,
+.kv-input[readonly]:focus {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.kv-check:disabled {
+  cursor: default;
 }
 
 /* ---------------- url row ---------------- */

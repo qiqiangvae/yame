@@ -112,7 +112,11 @@ const ACTIONS: PaletteAction[] = [
         state.toast('info', t('palette.noRequestOpen'));
         return;
       }
-      void state.sendRequest(state.activeTabId);
+      if (state.historyTabs[state.activeTabId]) {
+        void state.resendHistory(state.activeTabId);
+      } else {
+        void state.sendRequest(state.activeTabId);
+      }
     },
   },
   {

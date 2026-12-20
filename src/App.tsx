@@ -113,7 +113,10 @@ export default function App() {
         state.openSettings();
       } else if (mod && event.key === 'Enter') {
         event.preventDefault();
-        if (active) void state.sendRequest(active);
+        if (active) {
+          if (state.historyTabs[active]) void state.resendHistory(active);
+          else void state.sendRequest(active);
+        }
       } else if (mod && key === 's') {
         event.preventDefault();
         if (active) void state.saveRequestNow(active);

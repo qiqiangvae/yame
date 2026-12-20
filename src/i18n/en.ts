@@ -406,6 +406,16 @@ export const en = {
   'history.clearSearch': 'Clear search',
   'history.entryAria': '{method} {url}, status {status}',
   'history.entryAriaNoStatus': '{method} {url}',
+  'history.snapshot': 'Snapshot',
+  'history.openSnapshot': 'Open snapshot in a new tab',
+  'history.snapshotUnavailable': 'This history entry has no response snapshot',
+  'history.snapshotMissing': 'Snapshot unavailable',
+  'history.snapshotMissingDesc': 'The snapshot file was removed from disk.',
+  'history.snapshotSections': 'Snapshot request sections',
+  'history.readonly': 'Read-only',
+  'history.resend': 'Resend',
+  'history.resendTitle': 'Send the saved request again and record a new history entry',
+  'history.resendFailed': 'Resend failed: {error}',
 
   /* ------------------------------------------------------------------ */
   /* Status bar                                                          */

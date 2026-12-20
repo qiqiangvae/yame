@@ -4,11 +4,11 @@
 >
 > - 关闭了 2 秒自动提交；写入磁盘仍会自动保存，但不会自动生成快照。
 > - 快照提交按工作区路径范围执行（`git add/commit -- workspaces/<slug>`），不再全仓提交。
-> - 变更、历史、恢复都按工作区过滤；恢复只替换该工作区的已跟踪文件，保留 `.secrets.yaml`、`history.yaml`。
+> - 变更、历史、恢复都按工作区过滤；恢复只替换该工作区的已跟踪文件，保留 `.secrets.yaml`、`history.yaml`、`snapshots/`。
 > - 敏感值检测在保存快照前执行：命中时返回告警，用户可强制保存。
 > - 推送是仓库级操作；仓库包含多个工作区时，前端先列出工作区清单并确认。
 > - 获取更新执行仓库级合并（fetch + merge），冲突按实体让用户选择保留本地 / 使用远端 / 合并。
-> - `.gitignore` 增加 `**/history.yaml` 与 `/config.yaml`。
+> - `.gitignore` 增加 `**/history.yaml`、`**/snapshots/` 与 `/config.yaml`。
 >
 > 新的实现主要位于 `src-tauri/src/version.rs` 与 `src/components/version/`。
 

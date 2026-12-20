@@ -11,6 +11,7 @@ interface KeyValueTableProps<T extends KeyValue> {
   emptyLabel: string;
   keyPlaceholder?: string;
   valuePlaceholder?: string;
+  readOnly?: boolean;
 }
 
 export function KeyValueTable<T extends KeyValue>({
@@ -21,6 +22,7 @@ export function KeyValueTable<T extends KeyValue>({
   emptyLabel,
   keyPlaceholder,
   valuePlaceholder,
+  readOnly = false,
 }: KeyValueTableProps<T>) {
   const t = useT();
   const keyLabel = keyPlaceholder ?? t('kv.key');
@@ -88,6 +90,7 @@ export function KeyValueTable<T extends KeyValue>({
               index: index + 1,
             })}
             className={`kv-check ${row.enabled ? 'on' : ''}`}
+            disabled={readOnly}
             onClick={() => updateRow(index, { enabled: !row.enabled })}
           >
             {row.enabled ? <Check size={10} strokeWidth={3} /> : null}
@@ -97,8 +100,9 @@ export function KeyValueTable<T extends KeyValue>({
             data-kv-row={index}
             value={row.key}
             placeholder={keyLabel}
+            readOnly={readOnly}
             onChange={(event) => updateRow(index, { key: event.target.value })}
-            onKeyDown={handleKeyDown}
+            onKeyDown={readOnly ? undefined : handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -108,28 +112,33 @@ export function KeyValueTable<T extends KeyValue>({
             className="kv-input kv-value"
             value={row.value}
             placeholder={valueLabel}
+            readOnly={readOnly}
             onChange={(event) => updateRow(index, { value: event.target.value })}
-            onKeyDown={handleKeyDown}
+            onKeyDown={readOnly ? undefined : handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
             aria-label={t('kv.valueAria', { noun, index: index + 1 })}
           />
-          <button
-            type="button"
-            className="kv-delete"
-            aria-label={t('kv.deleteAria', { noun, index: index + 1 })}
-            title={t('kv.deleteTitle', { noun })}
-            onClick={() => removeRow(index)}
-          >
-            <X size={12} />
-          </button>
+          {readOnly ? null : (
+            <button
+              type="button"
+              className="kv-delete"
+              aria-label={t('kv.deleteAria', { noun, index: index + 1 })}
+              title={t('kv.deleteTitle', { noun })}
+              onClick={() => removeRow(index)}
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
       ))}
-      <button type="button" className="kv-add" onClick={addRow}>
-        <Plus size={12} />
-        {t('kv.add', { noun })}
-      </button>
+      {readOnly ? null : (
+        <button type="button" className="kv-add" onClick={addRow}>
+          <Plus size={12} />
+          {t('kv.add', { noun })}
+        </button>
+      )}
     </div>
   );
 }

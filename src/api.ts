@@ -24,12 +24,13 @@ import type {
   UpdateResolution,
   HistoryEntry,
   HistoryInput,
+  HistorySnapshot,
   Hook,
-  HttpResponse,
   ImportSummary,
   MoveNodeInput,
   SaveEnvironmentInput,
   SendRequestInput,
+  SendResult,
   SetEnvironmentVariablesInput,
   TreeNode,
   WorkspaceData,
@@ -86,12 +87,17 @@ export const api = {
 
   addHistory: (workspaceId: string, entry: HistoryInput) =>
     invoke<HistoryEntry>('add_history', { workspaceId, entry }),
+  readHistorySnapshot: (workspaceId: string, id: string) =>
+    invoke<HistorySnapshot | null>('read_history_snapshot', { workspaceId, id }),
   clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
   importProject: (workspaceId: string, path: string) =>
     invoke<ImportSummary>('import_project', { workspaceId, path }),
 
-  sendRequest: (input: SendRequestInput) =>
-    invoke<HttpResponse>('send_request', { input }),
+  sendRequest: (
+    workspaceId: string | null,
+    requestName: string | null,
+    input: SendRequestInput,
+  ) => invoke<SendResult>('send_request', { workspaceId, requestName, input }),
   cancelRequest: (requestId: string) =>
     invoke<void>('cancel_request', { requestId }),
   writeExportFile: (path: string, contents: string, isBase64: boolean) =>

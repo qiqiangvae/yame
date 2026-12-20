@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { Command, Plus, X } from 'lucide-react';
+import { Clock, Command, Plus, X } from 'lucide-react';
 import { useApp } from '../../store';
 import type { RequestNode, TreeNode } from '../../types';
 import { Kbd, MethodBadge } from '../ui';
@@ -24,6 +24,7 @@ interface DropTarget {
 export function TabBar() {
   const t = useT();
   const tree = useApp((state) => state.data?.tree);
+  const historyTabs = useApp((state) => state.historyTabs);
   const tabs = useApp((state) => state.tabs);
   const activeTabId = useApp((state) => state.activeTabId);
   const previewTabId = useApp((state) => state.previewTabId);
@@ -227,7 +228,10 @@ export function TabBar() {
       >
         {tabs.map((id) => {
           const request = requestsById.get(id) ?? null;
-          if (!request) return null;
+          const snapshot = request ? null : (historyTabs[id] ?? null);
+          if (!request && !snapshot) return null;
+          const name = request?.name ?? snapshot?.requestName ?? snapshot?.url ?? '';
+          const method = request?.method ?? snapshot?.method ?? 'GET';
           const active = id === activeTabId;
           const isDirty = Boolean(dirty[id]);
           const target = dropTarget?.id === id ? dropTarget : null;
@@ -241,7 +245,9 @@ export function TabBar() {
               role="tab"
               tabIndex={0}
               aria-selected={active}
-              aria-label={`${request.name}, ${request.method}${isDirty ? `, ${t('request.unsaved')}` : ''}`}
+              aria-label={`${name}, ${method}${
+                snapshot ? `, ${t('history.snapshot')}` : ''
+              }${isDirty ? `, ${t('request.unsaved')}` : ''}`}
               data-tab-id={id}
               draggable
               className={[
@@ -273,15 +279,21 @@ export function TabBar() {
               onDrop={(event) => handleTabDrop(event, id)}
               onDragEnd={resetDrag}
             >
-              <MethodBadge method={request.method} size="xs" />
-              <span className="tab-name">{request.name}</span>
+              <MethodBadge method={method} size="xs" />
+              <span className="tab-name">{name}</span>
+              {snapshot ? (
+                <span className="tab-snap" title={t('history.snapshot')}>
+                  <Clock size={10} aria-hidden="true" />
+                  {t('history.snapshot')}
+                </span>
+              ) : null}
               {isDirty ? (
                 <span className="tab-dirty" title={t('request.unsaved')} aria-hidden="true" />
               ) : null}
               <button
                 type="button"
                 className="tab-close"
-                aria-label={`${t('common.close')} ${request.name}`}
+                aria-label={`${t('common.close')} ${name}`}
                 title={t('shortcut.closeTab')}
                 onClick={(event) => {
                   event.stopPropagation();

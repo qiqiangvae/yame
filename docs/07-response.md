@@ -37,7 +37,7 @@
   - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
 - 空白：请求未发送时显示 EmptyState（玻璃 orb + “Send a request to see the response” + `⌘↵` 提示）。
 - 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。
-- 错误/取消：错误卡片显示 kind + message + 重试按钮（调用 store.sendRequest(activeTabId)）；取消显示中性提示 + 重新发送。
+- 错误/取消：错误卡片显示 kind + message + 重试按钮；普通标签调用 `store.sendRequest(activeTabId)`，历史快照标签调用 `store.resendHistory`（快照文件缺失时改为重新读取）。取消显示中性提示 + 重新发送。
 
 ## 4. Body 展示
 
@@ -53,7 +53,7 @@
 - 大文本：CodeArea 虚拟化不要求；限制高度与滚动。10MB 文本渲染可能卡顿，先用 `content-visibility` / 只渲染前 1MB？Rust 已截断；仍需注意。使用 `<pre>` 显示，避免逐行 React 节点爆炸（行号可仅对 ≤ 5000 行显示）。
 - 复制：复制当前显示文本（Pretty 后），toast；二进制无复制。
 - Save：`@tauri-apps/plugin-dialog` save dialog（默认文件名 `response-<status>-<timestamp>.json/.txt/.bin`），然后 `api.writeExportFile(path, content, isBase64)`。
-- Clear：清空当前响应状态（不删除历史）。
+- Clear：清空当前响应状态（不删除历史）；历史快照标签不显示清空，关闭标签即释放内存。
 
 ## 5. Headers 与 Cookies
 

@@ -21,6 +21,9 @@
 - 右侧：`⌘K Quick open` chip（调用 store.openPalette）——由本模块渲染也可，样式与原型一致。
 - 标签过多时横向滚动，滚轮可横向滚动；不要挤压主区。
 - 关闭 active 标签后激活右邻，否则左邻；没有标签显示 EmptyState。
+- 历史快照标签：id 使用 `hist_`，显示方法徽标 + 名称 + 时钟「快照」标记；点击历史记录时新开标签，同一历史已打开则聚焦已有标签，不定位到原请求。
+- 快照标签按 pinned 打开（不走 preview），随 `ui.tabs` 持久化；启动/切换工作区时只恢复历史仍存在且 `hasSnapshot` 为真的标签。
+- 关闭标签或切换工作区时删除该标签的 `responses`、`hookRuns`、`sending`、`snapshotRequests` 与 `historyTabs` 条目；内存只保留当前打开标签的数据，磁盘快照不受影响。
 
 ## 3. 请求面板
 
@@ -52,6 +55,13 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
   - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）。
   - Auth：类型 Segmented（内容区首行）。
 - 内容区高度自适应；请求面板整体高度由主控 split 控制（最小 260px）。
+
+### 3.3.1 历史快照面板
+
+- 请求区只读：名称、方法、URL 静态显示；无保存/删除/更多操作。
+- 子标签为 Params / Headers / Body，均为只读表格或代码区；右侧显示锁标记与「只读」。
+- 「重发」使用快照内已解析的完整请求再次发送；成功后当前标签就地切换到最新历史 id，响应与时间更新，旧快照仍可从历史重新打开。
+- 快照文件缺失时响应区显示错误态；有 `snapshotRequests` 时重试走重发，否则重新读取快照文件。
 
 ### 3.4 EditableTable（共享组件使用）
 

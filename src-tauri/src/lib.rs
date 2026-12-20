@@ -296,6 +296,7 @@ pub fn run() {
             commands::storage::delete_environment,
             commands::storage::set_active_environment,
             commands::storage::add_history,
+            commands::storage::read_history_snapshot,
             commands::storage::clear_history,
             commands::storage::import_project,
             commands::http::send_request,
