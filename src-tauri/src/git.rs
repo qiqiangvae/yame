@@ -20,7 +20,14 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Entries that must always be present in the repository `.gitignore`.
-const GITIGNORE_ENTRIES: [&str; 5] = ["**/.secrets.yaml", "**/history.yaml", "/config.yaml", "*.tmp", ".DS_Store"];
+const GITIGNORE_ENTRIES: [&str; 6] = [
+    "**/.secrets.yaml",
+    "**/history.yaml",
+    "**/snapshots/",
+    "/config.yaml",
+    "*.tmp",
+    ".DS_Store",
+];
 
 const INITIAL_COMMIT_MESSAGE: &str = "chore: initialize Yame workspace";
 const DEFAULT_COMMIT_MESSAGE: &str = "chore: update workspace";

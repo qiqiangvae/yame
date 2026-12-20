@@ -33,7 +33,11 @@ use std::sync::MutexGuard;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
-const MAX_HISTORY: usize = 150;
+/// Upper bound for the configurable history limit, keeps the YAML small.
+const MAX_HISTORY_LIMIT: u32 = 1000;
+/// Response snapshots kept per workspace, oldest evicted first.
+const MAX_SNAPSHOT_BYTES: u64 = 500 * 1024 * 1024;
+const SNAPSHOTS_DIR: &str = "snapshots";
 const DEFAULT_BASE_URL: &str = "http://localhost:8080";
 
 /// Millisecond timestamp of the last write made by this process. The file
@@ -85,7 +89,14 @@ fn ensure_layout(state: &AppState) -> Result<(), String> {
 }
 
 fn ensure_gitignore(root: &Path) -> Result<(), String> {
-    const ENTRIES: [&str; 5] = ["**/.secrets.yaml", "**/history.yaml", "/config.yaml", "*.tmp", ".DS_Store"];
+    const ENTRIES: [&str; 6] = [
+        "**/.secrets.yaml",
+        "**/history.yaml",
+        "**/snapshots/",
+        "/config.yaml",
+        "*.tmp",
+        ".DS_Store",
+    ];
     let path = root.join(".gitignore");
     let existing = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -410,7 +421,7 @@ pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceD
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
     let tree = scan_collections(&record.dir)?;
     let environments = load_environments(&record.dir)?;
-    let history = read_history(&record.dir)?;
+    let history = read_history(&record.dir, history_limit(&state.config()))?;
     Ok(WorkspaceData {
         workspace: record.meta(),
         tree,
@@ -2001,10 +2012,14 @@ pub fn add_history(
             request_id: input.request_id,
             request_name: input.request_name,
             error: input.error,
+            has_snapshot: false,
         };
-        let mut history = read_history(&ws_dir)?;
+        let limit = history_limit(&state.config());
+        let mut history = read_history(&ws_dir, limit)?;
         history.insert(0, entry.clone());
-        history.truncate(MAX_HISTORY);
+        history.truncate(limit);
+        cleanup_orphan_snapshots(&ws_dir, &history)?;
+        trim_snapshots_to_budget(&ws_dir, &mut history);
         write_history(&ws_dir, &history)?;
         entry
     };
@@ -2012,24 +2027,103 @@ pub fn add_history(
     Ok(entry)
 }
 
+/// Persist the resolved request and its response, then prepend the matching
+/// history entry. Honors the configured history limit and 500 MB of snapshots.
+pub fn record_send(
+    state: &AppState,
+    workspace_id: &str,
+    input: &SendRequestInput,
+    response: &HttpResponse,
+    request_name: Option<String>,
+) -> Result<HistoryEntry, String> {
+    let entry = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        let id = new_id("hist_");
+        let snapshot = HistorySnapshot {
+            request: input.clone(),
+            response: response.clone(),
+        };
+        write_json(&snapshot_path(&ws_dir, &id)?, &snapshot)?;
+
+        let method = input.method.trim();
+        let entry = HistoryEntry {
+            id,
+            at: now_iso(),
+            method: if method.is_empty() {
+                "GET".into()
+            } else {
+                method.to_uppercase()
+            },
+            url: if response.final_url.trim().is_empty() {
+                input.url.clone()
+            } else {
+                response.final_url.clone()
+            },
+            status: Some(response.status),
+            time_ms: Some(response.time_ms),
+            size: Some(response.size),
+            request_id: Some(input.request_id.clone()),
+            request_name,
+            error: response.error.as_ref().map(|error| error.message.clone()),
+            has_snapshot: true,
+        };
+
+        let limit = history_limit(&state.config());
+        let mut history = read_history(&ws_dir, limit)?;
+        history.insert(0, entry.clone());
+        history.truncate(limit);
+        cleanup_orphan_snapshots(&ws_dir, &history)?;
+        trim_snapshots_to_budget(&ws_dir, &mut history);
+        write_history(&ws_dir, &history)?;
+        entry
+    };
+    schedule(state, "Record response snapshot");
+    Ok(entry)
+}
+
+pub fn read_history_snapshot(
+    state: &AppState,
+    workspace_id: &str,
+    id: &str,
+) -> Result<Option<HistorySnapshot>, String> {
+    let ws_dir = workspace_dir(state, workspace_id)?;
+    let path = snapshot_path(&ws_dir, id)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    read_json(&path)
+}
+
 pub fn clear_history(state: &AppState, workspace_id: &str) -> Result<(), String> {
     {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
         write_history(&ws_dir, &[])?;
+        let _ = fs::remove_dir_all(snapshots_dir(&ws_dir));
     }
     schedule(state, "Clear history");
     Ok(())
 }
 
-fn read_history(ws_dir: &Path) -> Result<Vec<HistoryEntry>, String> {
+fn history_limit(config: &AppConfig) -> usize {
+    config.history.limit.clamp(1, MAX_HISTORY_LIMIT) as usize
+}
+
+fn read_history(ws_dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>, String> {
     let file: HistoryFile = read_yaml_or_default(&ws_dir.join("history.yaml"))?;
     let mut history: Vec<HistoryEntry> = file
         .history
         .into_iter()
-        .map(HistoryEntry::from)
+        .map(|file| {
+            let mut entry = HistoryEntry::from(file);
+            entry.has_snapshot = snapshot_path(ws_dir, &entry.id)
+                .map(|path| path.is_file())
+                .unwrap_or(false);
+            entry
+        })
         .collect();
-    history.truncate(MAX_HISTORY);
+    history.truncate(limit);
     Ok(history)
 }
 
@@ -2038,6 +2132,73 @@ fn write_history(ws_dir: &Path, history: &[HistoryEntry]) -> Result<(), String> 
         history: history.iter().map(HistoryEntryFile::from).collect(),
     };
     write_yaml(&ws_dir.join("history.yaml"), &file)
+}
+
+fn snapshots_dir(ws_dir: &Path) -> PathBuf {
+    ws_dir.join(SNAPSHOTS_DIR)
+}
+
+fn snapshot_path(ws_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return Err(format!("Invalid snapshot id: {id}"));
+    }
+    Ok(snapshots_dir(ws_dir).join(format!("{id}.json")))
+}
+
+fn snapshot_size(ws_dir: &Path, id: &str) -> u64 {
+    snapshot_path(ws_dir, id)
+        .ok()
+        .and_then(|path| fs::metadata(path).ok())
+        .map(|meta| meta.len())
+        .unwrap_or(0)
+}
+
+fn remove_snapshot(ws_dir: &Path, id: &str) {
+    if let Ok(path) = snapshot_path(ws_dir, id) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Drop snapshot files whose history entry is gone (truncated or orphaned).
+fn cleanup_orphan_snapshots(ws_dir: &Path, history: &[HistoryEntry]) -> Result<(), String> {
+    let dir = snapshots_dir(ws_dir);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("Failed to read {}: {error}", dir.display())),
+    };
+    let keep: BTreeSet<&str> = history.iter().map(|entry| entry.id.as_str()).collect();
+    for item in entries.flatten() {
+        let path = item.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        if !keep.contains(stem) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+    Ok(())
+}
+
+fn trim_snapshots_to_budget(ws_dir: &Path, history: &mut Vec<HistoryEntry>) {
+    let mut total: u64 = history
+        .iter()
+        .map(|entry| snapshot_size(ws_dir, &entry.id))
+        .sum();
+    while total > MAX_SNAPSHOT_BYTES && history.len() > 1 {
+        let Some(entry) = history.pop() else {
+            break;
+        };
+        total = total.saturating_sub(snapshot_size(ws_dir, &entry.id));
+        remove_snapshot(ws_dir, &entry.id);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -2153,6 +2314,7 @@ impl From<HistoryEntryFile> for HistoryEntry {
             request_id: file.request_id,
             request_name: file.request_name,
             error: file.error,
+            has_snapshot: false,
         }
     }
 }
@@ -2425,6 +2587,26 @@ fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     atomic_write(path, &text)
 }
 
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Failed to read {}: {error}", path.display())),
+    };
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|e| format!("Invalid JSON in {}: {e}", path.display()))
+}
+
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let text = serde_json::to_string(value)
+        .map_err(|e| format!("Failed to serialize {}: {e}", path.display()))?;
+    atomic_write(path, &text)
+}
+
 fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
     let parent = path
         .parent()
@@ -2667,6 +2849,7 @@ mod tests {
         assert!(state.root.join("README.md").is_file());
         let gitignore = fs::read_to_string(state.root.join(".gitignore")).unwrap();
         assert!(gitignore.contains("**/.secrets.yaml"));
+        assert!(gitignore.contains("**/snapshots/"));
         assert!(gitignore.contains("*.tmp"));
         assert!(gitignore.contains(".DS_Store"));
         assert_eq!(boot.workspaces.len(), 1);
@@ -3136,10 +3319,13 @@ mod tests {
     }
 
     #[test]
-    fn history_is_prepended_and_capped() {
+    fn history_is_prepended_and_capped_by_config() {
         let state = test_state("history");
         let boot = bootstrap(&state).unwrap();
         let ws_id = boot.active_workspace.as_ref().unwrap().workspace.id.clone();
+        let mut config = state.config();
+        config.history.limit = 5;
+        state.set_config(config);
 
         for index in 0..160u16 {
             add_history(
@@ -3159,7 +3345,7 @@ mod tests {
             .unwrap();
         }
         let data = load_workspace(&state, &ws_id).unwrap();
-        assert_eq!(data.history.len(), MAX_HISTORY);
+        assert_eq!(data.history.len(), 5);
         assert_eq!(data.history[0].url, "https://example.com/159");
         assert!(data.history[0].id.starts_with("hist_"));
 
@@ -3167,6 +3353,65 @@ mod tests {
         let data = load_workspace(&state, &ws_id).unwrap();
         assert!(data.history.is_empty());
 
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn record_send_persists_and_clears_snapshots() {
+        let state = test_state("snapshots");
+        let boot = bootstrap(&state).unwrap();
+        let ws_id = boot.active_workspace.as_ref().unwrap().workspace.id.clone();
+        let input = SendRequestInput {
+            request_id: "req_1".into(),
+            method: "GET".into(),
+            url: "https://example.com/posts".into(),
+            headers: vec![KeyValue {
+                key: "Accept".into(),
+                value: "application/json".into(),
+                enabled: true,
+                description: None,
+            }],
+            body: WireBody::default(),
+            timeout_ms: 30_000,
+            follow_redirects: true,
+            max_redirects: 10,
+            verify_tls: true,
+        };
+        let response = HttpResponse {
+            request_id: "req_1".into(),
+            ok: true,
+            status: 200,
+            status_text: "OK".into(),
+            http_version: "HTTP/1.1".into(),
+            headers: vec![("content-type".into(), "application/json".into())],
+            body_text: Some("{\"ok\":true}".into()),
+            body_base64: None,
+            content_type: Some("application/json".into()),
+            size: 11,
+            time_ms: 8,
+            header_time_ms: 3,
+            final_url: "https://example.com/posts".into(),
+            truncated: false,
+            cookies: Vec::new(),
+            error: None,
+        };
+
+        let entry = record_send(&state, &ws_id, &input, &response, Some("Posts".into())).unwrap();
+        assert!(entry.has_snapshot);
+        let data = load_workspace(&state, &ws_id).unwrap();
+        assert!(data.history[0].has_snapshot);
+        let snapshot = read_history_snapshot(&state, &ws_id, &entry.id)
+            .unwrap()
+            .expect("snapshot");
+        assert_eq!(snapshot.request.url, input.url);
+        assert_eq!(snapshot.response.body_text.as_deref(), Some("{\"ok\":true}"));
+
+        clear_history(&state, &ws_id).unwrap();
+        assert!(read_history_snapshot(&state, &ws_id, &entry.id)
+            .unwrap()
+            .is_none());
+
+        assert!(read_history_snapshot(&state, &ws_id, "../config").is_err());
         fs::remove_dir_all(&state.root).unwrap();
     }
 

@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 历史快照标签</title>
+<style>
+  * { box-sizing: border-box; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  svg { display: block; }
+
+  body {
+    margin: 0; padding: 22px 24px 34px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1160px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); flex: none; }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1160px; height: 720px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 68px 268px minmax(0, 1fr);
+    border-radius: 16px; color: var(--text);
+    background:
+      radial-gradient(900px 640px at 8% 0%, var(--accent-wash), transparent 62%),
+      radial-gradient(760px 640px at 90% 104%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 13px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, .16); --accent-faint: rgba(139, 123, 255, .09);
+    --accent-glow: rgba(139, 123, 255, .35);
+    --accent-wash: rgba(139, 123, 255, .34); --accent-2-wash: rgba(95, 216, 255, .16);
+    --accent-contrast: #0a0a14;
+    --glass-bg: rgba(20, 20, 35, .57);
+    --glass-highlight: rgba(255, 255, 255, .12);
+    --card-bg-top: rgba(25, 25, 43, .72); --card-bg-bottom: rgba(11, 11, 21, .77);
+    --field-bg: rgba(3, 3, 10, .3);
+    --success: #7ee7a8; --success-bg: rgba(80, 230, 150, .11); --success-line: rgba(80, 230, 150, .2);
+    --warning: #ffd47e; --warning-bg: rgba(255, 200, 80, .12);
+    --info: #7fe6ff; --info-bg: rgba(56, 217, 255, .11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56, 217, 255, .11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80, 230, 150, .12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255, 200, 80, .12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255, 105, 125, .12);
+    --syn-key: #a8b8ff; --syn-str: #a8f0c8; --syn-num: #ffd28f; --syn-punc: #8686a3;
+    --scroll-thumb: rgba(255, 255, 255, .14);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background:
+      radial-gradient(900px 640px at 8% 0%, rgba(139, 123, 255, .22), transparent 62%),
+      radial-gradient(760px 640px at 90% 104%, rgba(95, 216, 255, .12), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72); --text-3: rgba(20, 19, 29, .54); --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1); --line-strong: rgba(20, 18, 40, .16); --line-faint: rgba(20, 18, 40, .055);
+    --accent-wash: rgba(139, 123, 255, .22); --accent-2-wash: rgba(95, 216, 255, .12);
+    --glass-bg: rgba(255, 255, 255, .66);
+    --glass-highlight: rgba(255, 255, 255, .9);
+    --card-bg-top: rgba(255, 255, 255, .9); --card-bg-bottom: rgba(255, 255, 255, .8);
+    --field-bg: rgba(255, 255, 255, .62);
+    --success: #0c7f4e; --success-bg: rgba(12, 150, 90, .11); --success-line: rgba(12, 150, 90, .2);
+    --warning: #9a6300; --warning-bg: rgba(200, 140, 0, .12);
+    --info: #067b9c; --info-bg: rgba(6, 140, 180, .1);
+    --method-get: #067b9c; --method-get-bg: rgba(6, 140, 180, .1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12, 150, 90, .11);
+    --method-put: #9a6300; --method-put-bg: rgba(200, 140, 0, .12);
+    --method-delete: #b02238; --method-delete-bg: rgba(200, 40, 60, .1);
+    --syn-key: #4a5cc4; --syn-str: #0c7f4e; --syn-num: #9a6300; --syn-punc: #7b7b8c;
+    --scroll-thumb: rgba(20, 20, 50, .16);
+  }
+
+  .window[data-theme="light"] .rail,
+  .window[data-theme="light"] .sidebar {
+    background: linear-gradient(180deg, rgba(252, 252, 255, .64), rgba(248, 248, 254, .44));
+  }
+  .window[data-theme="light"] .sidebar { box-shadow: inset -1px 0 0 rgba(255, 255, 255, .4); }
+  .window[data-theme="light"] .search { background: rgba(255, 255, 255, .62); }
+  .window[data-theme="light"] .side-seg { background: rgba(20, 20, 50, .05); }
+  .window[data-theme="light"] .side-seg button.on { background: #fff; box-shadow: 0 1px 2px rgba(40, 40, 90, .1); }
+  .window[data-theme="light"] .h-row:hover { background: rgba(20, 20, 50, .045); }
+  .window[data-theme="light"] .h-row.open { background: rgba(120, 95, 255, .09); }
+  .window[data-theme="light"] .count { background: rgba(20, 20, 50, .05); }
+  .window[data-theme="light"] .snap-tag { background: rgba(20, 20, 50, .04); }
+  .window[data-theme="light"] .tab:hover { background: rgba(20, 20, 50, .045); }
+  .window[data-theme="light"] .tab.active {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .6));
+    border-color: rgba(255, 255, 255, .95);
+    box-shadow: 0 8px 22px rgba(40, 40, 90, .1), inset 0 1px 0 #fff;
+  }
+  .window[data-theme="light"] .tab-close:hover,
+  .window[data-theme="light"] .tab-add:hover,
+  .window[data-theme="light"] .icon-btn:hover { background: rgba(20, 20, 50, .06); }
+  .window[data-theme="light"] .quick { background: rgba(255, 255, 255, .44); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .05); }
+  .window[data-theme="light"] .time-chip,
+  .window[data-theme="light"] .resp-meta { background: rgba(20, 20, 50, .04); }
+  .window[data-theme="light"] .chip { background: rgba(255, 255, 255, .44); }
+
+  /* ---------------- traffic lights ---------------- */
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 8; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  /* ---------------- rail ---------------- */
+  .rail { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center;
+    min-height: 0; padding: 0 0 14px;
+    background: linear-gradient(180deg, rgba(22, 22, 38, .44), rgba(12, 12, 22, .26));
+    box-shadow: inset 1px 0 0 var(--line-faint); }
+  .rail::after { content: ''; position: absolute; top: 64px; right: 0; width: 1px; height: calc(100% - 64px);
+    background: linear-gradient(180deg, transparent 0, var(--line-strong) 6px, var(--line-strong) 100%); }
+  .rail-drag { width: 100%; height: 52px; flex: none; }
+  .rail-ws { width: 40px; height: 40px; margin-top: 10px; border-radius: 13px; display: grid; place-items: center;
+    font-size: 14px; font-weight: 650; color: rgba(255,255,255,.94); text-shadow: 0 1px 2px rgba(0,0,0,.28);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(0,0,0,.18); }
+  .rail-ws[data-color="violet"] { background: linear-gradient(145deg, #b9aaff, #7d63ff); }
+  .rail-ws[data-color="mint"] { background: linear-gradient(145deg, #8af0c4, #2fbf8a); }
+  .rail-ws[data-color="amber"] { background: linear-gradient(145deg, #ffd78a, #eaa43a); }
+  .rail-ws.active { box-shadow: 0 0 0 3px rgba(139,123,255,.32), 0 8px 20px rgba(0,0,0,.28); }
+  .rail-spacer { flex: 1; }
+  .rail-btn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--text-3); }
+  .rail-btn:hover { color: var(--text); background: rgba(255,255,255,.06); }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar { position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0;
+    padding: 10px 16px 12px;
+    background: linear-gradient(180deg, rgba(22, 22, 38, .44), rgba(12, 12, 22, .26));
+    border-right: 1px solid var(--line); }
+  .ws-head { display: flex; align-items: center; gap: 8px; height: 42px; flex: none; }
+  .ws-mark { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, var(--accent-1), var(--accent-2));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.62), 0 4px 12px var(--accent-glow); }
+  .ws-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+  .ws-name b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-sub { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.055); }
+
+  .search { display: flex; align-items: center; gap: 8px; height: 34px; margin-top: 12px; padding: 0 10px;
+    border-radius: 9px; color: var(--text-3); background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
+  .search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); font-size: 12px; }
+  .search input::placeholder { color: var(--text-4); }
+
+  .side-row { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex: none; }
+  .side-seg { display: flex; gap: 2px; flex: 1; padding: 2px; border-radius: 8px; background: rgba(255,255,255,.045); }
+  .side-seg button { flex: 1; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; color: var(--text-3); }
+  .side-seg button.on { color: var(--text); background: rgba(255,255,255,.075); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .seg-count { font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px;
+    color: var(--text-3); background: rgba(255,255,255,.055); }
+  .side-seg button.on .seg-count { color: #c9c2ff; background: rgba(139,123,255,.14); }
+
+  .history { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+  .h-row { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    text-align: left; color: var(--text-2); }
+  .h-row:hover { color: var(--text); background: rgba(255,255,255,.045); }
+  .h-row.open { color: var(--text); background: rgba(139,123,255,.1); box-shadow: inset 2px 0 0 var(--accent-1); }
+  .h-main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .h-url { font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-meta { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .h-time { margin-left: auto; }
+  .h-open-hint { position: absolute; right: 8px; top: 6px; width: 20px; height: 20px; border-radius: 6px;
+    display: grid; place-items: center; color: var(--accent-2); background: rgba(95,216,255,.1); opacity: 0; }
+  .h-row:hover .h-open-hint { opacity: 1; }
+  
+  .status { font-family: var(--font-mono); font-size: 9.5px; }
+  .status.ok { color: var(--success); }
+  .status.warn { color: var(--warning); }
+
+  .side-foot { flex: none; padding-top: 10px; border-top: 1px solid var(--line-faint); }
+  .chip { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px;
+    font-size: 11.5px; color: var(--text-2); background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .chip b { font-weight: 600; color: var(--text); }
+  .chip .dim { color: var(--text-3); font-weight: 400; }
+  .chip + .chip { margin-top: 6px; }
+
+  /* ---------------- main ---------------- */
+  .main { position: relative; z-index: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    padding: 0 14px 9px; }
+
+  .tabbar { height: 52px; flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tabs { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .tab { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; max-width: 230px;
+    padding: 0 8px 0 11px; border-radius: 11px; border: 1px solid transparent;
+    color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,.05); }
+  .tab.active { color: var(--text);
+    background: linear-gradient(180deg, rgba(255,255,255,.105), rgba(255,255,255,.042));
+    border-color: rgba(255,255,255,.1);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 8px 22px rgba(0,0,0,.22); }
+  .tab-name { overflow: hidden; text-overflow: ellipsis; }
+  .tab .status { flex: none; font-size: 8.5px; font-weight: 700; letter-spacing: .03em; padding: 2px 4px; border-radius: 4px; }
+  .tab .status.m-get { color: var(--method-get); background: var(--method-get-bg); }
+  .tab .status.m-post { color: var(--method-post); background: var(--method-post-bg); }
+  .snap-tag { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 5px 0 4px; border-radius: 5px;
+    font-size: 9.5px; color: var(--text-3); background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .tab.active .snap-tag { color: var(--accent-2); background: rgba(95,216,255,.1); box-shadow: inset 0 0 0 1px rgba(95,216,255,.18); }
+  .tab-close { width: 18px; height: 18px; margin-right: -3px; border-radius: 5px; display: grid; place-items: center;
+    color: var(--text-3); opacity: 0; }
+  .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
+  .tab-close:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  .tab-add { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .tab-add:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  .tab-spacer { flex: 1; }
+  .quick { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px;
+    color: var(--text-3); font-size: 11px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.055); }
+  .kbd { font-family: var(--font-mono); font-size: 9.5px; padding: 1px 4px; border-radius: 4px;
+    background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line-faint); }
+
+  .panes { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .pane { display: flex; min-height: 0; min-width: 0; }
+  .pane.request { flex: 0 0 47%; }
+  .pane.response { flex: 1 1 0; }
+  .pane > * { flex: 1; min-width: 0; min-height: 0; }
+  .split { height: 10px; flex: 0 0 10px; }
+
+  .card { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden;
+    border-radius: 20px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--card-bg-top), var(--card-bg-bottom));
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 24px 60px rgba(0,0,0,.38); }
+  .window[data-theme="light"] .card { box-shadow: inset 0 1px 0 var(--glass-highlight), 0 24px 60px rgba(40,40,90,.12); }
+
+  /* request */
+  .req-head { height: 45px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 15px;
+    border-bottom: 1px solid var(--line-faint); }
+  .req-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snap-pill { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px 0 5px; border-radius: 6px;
+    font-size: 10px; color: var(--accent-2); background: rgba(95,216,255,.1); box-shadow: inset 0 0 0 1px rgba(95,216,255,.18); }
+  .req-head-right { margin-left: auto; display: flex; align-items: center; gap: 7px; flex: none; }
+  .time-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 7px;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); }
+
+  .url-row { display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px; flex: none; min-width: 0; }
+  .method { flex: none; height: 38px; min-width: 98px; display: flex; align-items: center; gap: 8px; padding: 0 11px;
+    border-radius: 10px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; letter-spacing: .03em;
+    background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.04));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), inset 0 1px 0 rgba(255,255,255,.12), 0 5px 14px rgba(0,0,0,.16); }
+  .window[data-theme="light"] .method { background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.6));
+    box-shadow: inset 0 0 0 1px rgba(20,18,40,.07), 0 5px 14px rgba(40,40,90,.06); }
+  .method.get { color: var(--method-get); }
+  .method.post { color: var(--method-post); }
+  .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+  .method .locked { margin-left: auto; color: var(--text-3); }
+
+  .url-readonly { flex: 1; min-width: 0; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-radius: 10px; border: 1px solid var(--line); background: var(--field-bg);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.18); font-family: var(--font-mono); font-size: 12.5px; color: var(--text); }
+  .window[data-theme="light"] .url-readonly { background: rgba(255,255,255,.62); box-shadow: inset 0 1px 2px rgba(20,20,60,.03); }
+  .url-readonly .u { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .url-readonly .u .host { color: var(--text-3); }
+  .url-readonly .u .var { color: #d8d1ff; background: rgba(139,123,255,.22); border-radius: 4px; padding: 1px 3px; }
+  .window[data-theme="light"] .url-readonly .u .var { color: #4f3ab8; background: rgba(120,95,255,.16); }
+  .lock { color: var(--text-4); }
+
+  .resend { flex: none; height: 38px; padding: 0 16px; border-radius: 10px; display: flex; align-items: center; gap: 8px;
+    font-size: 12.5px; font-weight: 650; color: var(--accent-contrast); background: var(--accent-1); white-space: nowrap; }
+  .resend:hover { filter: brightness(1.05); }
+
+  .subtabs { height: 37px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px;
+    border-top: 1px solid var(--line-faint); border-bottom: 1px solid var(--line); }
+  .subtab { position: relative; height: 37px; padding: 0 10px; display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--text-3); white-space: nowrap; }
+  .subtab:hover { color: var(--text-2); }
+  .subtab.on { color: var(--text); }
+  .subtab.on::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px;
+    border-radius: 2px; background: var(--accent-1); }
+  .count { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    background: rgba(255,255,255,.055); border-radius: 4px; padding: 1px 4px; }
+  .subtab.on .count { color: #c9c2ff; background: rgba(139,123,255,.14); }
+  .subtabs .readonly { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-4); }
+
+  .req-content { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 14px; }
+  .kv { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11.5px; }
+  .kv th { text-align: left; font-family: var(--font-ui); font-size: 10px; font-weight: 500; color: var(--text-4);
+    padding: 4px 8px 7px; letter-spacing: .04em; }
+  .kv td { padding: 7px 8px; border-top: 1px solid var(--line-faint); color: var(--text-2); }
+  .kv td.k { color: var(--syn-key); width: 34%; }
+  .kv td.v { color: var(--text); }
+  .kv tr:first-child td { border-top: 0; }
+  .kv .chk { width: 14px; height: 14px; border-radius: 4px; display: inline-grid; place-items: center;
+    color: var(--accent-contrast); background: var(--accent-1); box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
+  .kv .masked { color: var(--text-3); letter-spacing: .12em; }
+  .kv .row-lock { margin-left: 6px; color: var(--text-4); display: inline-flex; vertical-align: -2px; }
+
+  
+  /* response */
+  .resp-head { flex: 0 0 49px; height: 49px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--line-faint); min-width: 0; }
+  .resp-status { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 8px;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--success);
+    background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .resp-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor; }
+  .resp-meta { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px; border-radius: 7px;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); white-space: nowrap; }
+  .resp-meta b { font-weight: 600; color: var(--text-2); }
+  .resp-right { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+
+  .resp-tabs { flex: 0 0 35px; height: 35px; display: flex; align-items: center; padding: 0 12px;
+    border-bottom: 1px solid var(--line-faint); }
+  .resp-tab { position: relative; height: 35px; padding: 0 9px; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--text-3); }
+  .resp-tab:hover { color: var(--text-2); }
+  .resp-tab.on { color: var(--text); }
+  .resp-tab.on::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px;
+    border-radius: 2px; background: var(--accent-1); }
+
+  .resp-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 18px; }
+  .code { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; }
+  .gutter { flex: none; text-align: right; color: var(--text-4); user-select: none; }
+  .gutter span { display: block; }
+  .code pre { margin: 0; white-space: pre; color: var(--text-2); }
+  .k { color: var(--syn-key); } .s { color: var(--syn-str); } .n { color: var(--syn-num); } .p { color: var(--syn-punc); }
+
+  .legend { max-width: 1160px; margin: 14px auto 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .legend div { padding: 11px 13px; border-radius: 10px; background: #fff; font-size: 11px; line-height: 1.6;
+    color: #6d6d7a; box-shadow: 0 1px 2px rgba(20,20,50,.06); }
+  .legend b { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: #17171d; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>历史快照标签</h1>
+      <p>点击历史记录在新标签打开只读快照，原接口用例保持不变；关闭标签后响应只留在磁盘上。</p>
+    </div>
+    <div class="seg" id="themeSeg">
+      <button class="on" data-theme-mode="dark">深色</button>
+      <button data-theme-mode="light">浅色</button>
+    </div>
+  </div>
+
+  <div class="window" id="win" data-theme="dark">
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <!-- rail -->
+    <div class="rail">
+      <div class="rail-drag"></div>
+      <div class="rail-ws active" data-color="violet">P</div>
+      <div class="rail-ws" data-color="mint">A</div>
+      <div class="rail-ws" data-color="amber">D</div>
+      <div class="rail-spacer"></div>
+      <button class="rail-btn" title="设置">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+
+    <!-- sidebar -->
+    <aside class="sidebar">
+      <div class="ws-head">
+        <span class="ws-mark">P</span>
+        <span class="ws-name"><b>Playground</b><span class="ws-sub">本地工作区</span></span>
+        <button class="icon-btn" title="工作区设置">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg>
+        </button>
+      </div>
+
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input placeholder="搜索历史" />
+      </div>
+
+      <div class="side-row">
+        <div class="side-seg">
+          <button>集合 <span class="seg-count">3</span></button>
+          <button class="on">历史 <span class="seg-count">12</span></button>
+        </div>
+        <button class="icon-btn" title="清空历史">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        </button>
+      </div>
+
+      <div class="history">
+        <button class="h-row open">
+          <span class="status ok">200</span>
+          <span class="h-main">
+            <span class="h-url">GET /posts?_limit=8</span>
+            <span class="h-meta"><span>128 ms</span><span>1.2 KB</span><span class="h-time">2 分钟前</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+        <button class="h-row">
+          <span class="status ok">201</span>
+          <span class="h-main">
+            <span class="h-url">POST /posts</span>
+            <span class="h-meta"><span>96 ms</span><span>648 B</span><span class="h-time">14:31</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+        <button class="h-row">
+          <span class="status ok">200</span>
+          <span class="h-main">
+            <span class="h-url">GET /users/3</span>
+            <span class="h-meta"><span>64 ms</span><span>312 B</span><span class="h-time">14:28</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+        <button class="h-row">
+          <span class="status warn">0</span>
+          <span class="h-main">
+            <span class="h-url">GET /posts?_limit=8</span>
+            <span class="h-meta"><span>timeout</span><span class="h-time">14:20</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+        <button class="h-row">
+          <span class="status ok">200</span>
+          <span class="h-main">
+            <span class="h-url">GET /comments?postId=1</span>
+            <span class="h-meta"><span>71 ms</span><span>2.4 KB</span><span class="h-time">14:06</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+        <button class="h-row">
+          <span class="status ok">200</span>
+          <span class="h-main">
+            <span class="h-url">GET /posts/1</span>
+            <span class="h-meta"><span>82 ms</span><span>421 B</span><span class="h-time">昨天</span></span>
+          </span>
+          <span class="h-open-hint" title="在新标签打开">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <div class="side-foot">
+        <button class="chip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></svg>
+          <b>Default</b><span class="dim">3 vars</span>
+        </button>
+        <button class="chip">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="dim">版本</span><b>clean</b>
+        </button>
+      </div>
+    </aside>
+
+    <!-- main -->
+    <div class="main">
+      <div class="tabbar">
+        <div class="tabs">
+          <div class="tab">
+            <span class="status m-get">GET</span>
+            <span class="tab-name">获取文章</span>
+            <button class="tab-close" title="关闭">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="tab">
+            <span class="status m-post">POST</span>
+            <span class="tab-name">创建文章</span>
+            <button class="tab-close" title="关闭">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="tab active">
+            <span class="status m-get">GET</span>
+            <span class="tab-name">获取文章</span>
+            <span class="snap-tag">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              快照
+            </span>
+            <button class="tab-close" title="关闭">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <button class="tab-add" title="新建请求">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div class="tab-spacer"></div>
+        <button class="quick">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6a3 3 0 1 1 3 3H6M15 18a3 3 0 1 1-3-3h6"/></svg>
+          <span>快捷打开</span><span class="kbd">⌘K</span>
+        </button>
+      </div>
+
+      <div class="panes">
+        <!-- request -->
+        <div class="pane request">
+          <section class="card">
+            <header class="req-head">
+              <span class="req-name">获取文章</span>
+              <span class="snap-pill">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                快照
+              </span>
+              <div class="req-head-right">
+                <span class="time-chip">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  12-20 14:32
+                </span>
+                <button class="icon-btn" title="复制快照">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="url-row">
+              <div class="method get">
+                <span class="dot"></span>GET
+                <span class="locked">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                </span>
+              </div>
+              <div class="url-readonly">
+                <span class="u"><span class="host">https://jsonplaceholder.typicode.com</span>/posts?_limit=8</span>
+                <span class="lock">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                </span>
+              </div>
+              <button class="resend" title="用当时的完整请求重新发送，生成一条新历史">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+                重发
+              </button>
+            </div>
+
+            <div class="subtabs">
+              <button class="subtab">查询参数 <span class="count">1</span></button>
+              <button class="subtab on">请求头 <span class="count">3</span></button>
+              <button class="subtab">请求体</button>
+              <button class="subtab">认证</button>
+              <span class="readonly">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                只读
+              </span>
+            </div>
+
+            <div class="req-content">
+              <table class="kv">
+                <thead>
+                  <tr><th style="width:24px"></th><th>KEY</th><th>VALUE</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="chk"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></span></td>
+                    <td class="k">Accept</td>
+                    <td class="v">application/json</td>
+                  </tr>
+                  <tr>
+                    <td><span class="chk"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></span></td>
+                    <td class="k">User-Agent</td>
+                    <td class="v">Yame/0.2</td>
+                  </tr>
+                  <tr>
+                    <td><span class="chk"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></span></td>
+                    <td class="k">Authorization</td>
+                    <td class="v"><span class="masked">Bearer ••••••••••••</span><span class="row-lock"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span></td>
+                  </tr>
+                </tbody>
+              </table>
+                          </div>
+          </section>
+        </div>
+
+        <div class="split"></div>
+
+        <!-- response -->
+        <div class="pane response">
+          <section class="card">
+            <header class="resp-head">
+              <span class="resp-status"><i></i>200 OK</span>
+              <span class="resp-meta"><b>128</b> ms</span>
+              <span class="resp-meta"><b>1.2</b> KB</span>
+              <div class="resp-right">
+                <button class="icon-btn" title="复制响应">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                </button>
+                <button class="icon-btn" title="保存响应">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+                </button>
+                <button class="icon-btn" title="换行">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h13a3 3 0 0 1 0 6h-3"/><path d="m15 16-2 2 2 2"/></svg>
+                </button>
+                <button class="icon-btn" title="更多">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="resp-tabs">
+              <button class="resp-tab on">正文</button>
+              <button class="resp-tab">请求头 <span class="count">8</span></button>
+              <button class="resp-tab">Cookies <span class="count">1</span></button>
+              <button class="resp-tab">耗时</button>
+              <button class="resp-tab">Hook <span class="count">1</span></button>
+            </div>
+
+            <div class="resp-body">
+              <div class="code">
+                <div class="gutter"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div>
+                <pre><span class="p">[</span>
+  <span class="p">{</span>
+    <span class="k">"id"</span><span class="p">:</span> <span class="n">1</span><span class="p">,</span>
+    <span class="k">"title"</span><span class="p">:</span> <span class="s">"A quiet interface"</span><span class="p">,</span>
+    <span class="k">"body"</span><span class="p">:</span> <span class="s">"Whitespace is a feature, not an absence."</span><span class="p">,</span>
+    <span class="k">"userId"</span><span class="p">:</span> <span class="n">3</span>
+  <span class="p">},</span>
+  <span class="p">{</span>
+    <span class="k">"id"</span><span class="p">:</span> <span class="n">2</span><span class="p">,</span>
+    <span class="k">"title"</span><span class="p">:</span> <span class="s">"Small changes, kept"</span><span class="p">,</span>
+    <span class="k">"body"</span><span class="p">:</span> <span class="s">"Every request leaves a snapshot behind."</span><span class="p">,</span>
+    <span class="k">"userId"</span><span class="p">:</span> <span class="n">3</span>
+  <span class="p">}</span>
+<span class="p">]</span></pre>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div><b>点击历史 → 新标签</b>原接口用例标签保持不动；同一条历史已打开时聚焦已有快照标签。</div>
+    <div><b>只读快照</b>请求区禁用编辑；「重发」用快照里已解析的完整请求再次发送，并生成一条新历史。</div>
+    <div><b>关闭即释放</b>关闭快照标签后响应从内存移除，磁盘文件继续保留；历史淘汰或超出工作区上限时删除。</div>
+  </div>
+
+<script>
+  const win = document.getElementById('win');
+  const seg = document.getElementById('themeSeg');
+  seg.addEventListener('click', (event) => {
+    const btn = event.target.closest('button');
+    if (!btn) return;
+    win.dataset.theme = btn.dataset.themeMode;
+    for (const item of seg.querySelectorAll('button')) item.classList.toggle('on', item === btn);
+  });
+</script>
+</body>
+</html>

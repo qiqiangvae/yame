@@ -714,20 +714,14 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     if !missing.is_empty() {
         eprintln!("unresolved variables: {}", missing.join(", "));
     }
+    let snapshot_input = input.clone();
     let response = http::execute(&state, input).await;
-    storage::add_history(
+    storage::record_send(
         &state,
         &data.workspace.id,
-        HistoryInput {
-            method: request.method.clone(),
-            url: response.final_url.clone(),
-            status: Some(response.status),
-            time_ms: Some(response.time_ms),
-            size: Some(response.size),
-            request_id: Some(request.id.clone()),
-            request_name: Some(request.name.clone()),
-            error: response.error.as_ref().map(|error| error.message.clone()),
-        },
+        &snapshot_input,
+        &response,
+        Some(request.name.clone()),
     )?;
     if globals.json {
         return print_json(&response);

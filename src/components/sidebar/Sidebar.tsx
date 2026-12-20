@@ -4,6 +4,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { motion } from 'motion/react';
 import {
   ChevronDown,
   CircleOff,
@@ -266,9 +267,6 @@ export function Sidebar() {
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
-  const collectionCount = data
-    ? data.tree.filter((node) => node.type === 'collection').length
-    : 0;
   const historyCount = data?.history.length ?? 0;
   const showNewCollection =
     sidebarMode === 'collections' && searchQuery.trim().length === 0;
@@ -391,7 +389,7 @@ export function Sidebar() {
           </div>
 
           <div className="sidebar-tabs-row">
-            <div className="sidebar-segmented" role="group" aria-label={t('sidebar.view')}>
+            <div className="sidebar-tabs" role="group" aria-label={t('sidebar.view')}>
               <button
                 type="button"
                 className={sidebarMode === 'collections' ? 'on' : ''}
@@ -399,8 +397,12 @@ export function Sidebar() {
                 onClick={() => setSidebarMode('collections')}
               >
                 <span>{t('sidebar.collections')}</span>
-                {collectionCount > 0 ? (
-                  <span className="sidebar-seg-count">{collectionCount}</span>
+                {sidebarMode === 'collections' ? (
+                  <motion.span
+                    layoutId="sidebar-tab-underline"
+                    className="sidebar-tab-underline"
+                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                  />
                 ) : null}
               </button>
               <button
@@ -410,8 +412,12 @@ export function Sidebar() {
                 onClick={() => setSidebarMode('history')}
               >
                 <span>{t('sidebar.history')}</span>
-                {historyCount > 0 ? (
-                  <span className="sidebar-seg-count">{historyCount}</span>
+                {sidebarMode === 'history' ? (
+                  <motion.span
+                    layoutId="sidebar-tab-underline"
+                    className="sidebar-tab-underline"
+                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                  />
                 ) : null}
               </button>
             </div>

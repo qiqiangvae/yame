@@ -69,6 +69,18 @@ pub struct UpdateConfig {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
+pub struct HistoryConfig {
+    pub limit: u32,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self { limit: 150 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AgentConfig {
     pub skills_dir: String,
 }
@@ -128,6 +140,7 @@ pub struct AppConfig {
     pub request: RequestDefaults,
     pub git: GitConfig,
     pub updates: UpdateConfig,
+    pub history: HistoryConfig,
     pub agent: AgentConfig,
     pub ui: UiConfig,
 }
@@ -147,6 +160,7 @@ impl Default for AppConfig {
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
             updates: UpdateConfig::default(),
+            history: HistoryConfig::default(),
             agent: AgentConfig::default(),
             ui: UiConfig::default(),
         }
@@ -373,6 +387,9 @@ pub struct HistoryEntry {
     pub request_id: Option<String>,
     pub request_name: Option<String>,
     pub error: Option<String>,
+    /// Whether a response snapshot file exists for this entry.
+    #[serde(default)]
+    pub has_snapshot: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -574,6 +591,23 @@ pub struct HttpResponse {
 /* ------------------------------------------------------------------ */
 /* Git                                                                 */
 /* ------------------------------------------------------------------ */
+
+/// One sent request plus the response it produced, persisted per history entry.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySnapshot {
+    pub request: SendRequestInput,
+    pub response: HttpResponse,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SendResult {
+    pub response: HttpResponse,
+    /// The history entry written for this send; `None` when the request was
+    /// cancelled or the snapshot could not be persisted.
+    pub history: Option<HistoryEntry>,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]

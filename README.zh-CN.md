@@ -33,6 +33,15 @@
 - Rust stable
 - Xcode Command Line Tools
 
+## 安装
+
+从 [Releases](https://github.com/qiqiangvae/yame/releases) 下载 DMG，把 Yame 拖进「应用程序」。
+当前构建尚未公证，首次打开可能提示「已损坏」，执行一次以下命令即可：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Yame.app
+```
+
 ## 开发
 
 ```bash

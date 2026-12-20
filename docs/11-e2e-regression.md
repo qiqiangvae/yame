@@ -7,7 +7,7 @@ YAML fixture
   → storage::init / bootstrap      （数据目录、环境、树）
   → 环境变量替换 + Auth 注入         （与前端 wire builder 的语义一致）
   → http::execute                  （真实 reqwest 网络请求）
-  → storage::add_history           （真实历史写入）
+  → storage::record_send           （真实历史与响应快照写入）
   → git::commit                    （真实 Git 提交）
 ```
 

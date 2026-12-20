@@ -13,7 +13,7 @@
 
 use crate::git;
 use crate::http;
-use crate::models::{AppConfig, HistoryInput, RequestNode, TreeNode};
+use crate::models::{AppConfig, RequestNode, TreeNode};
 use crate::state::{AppState, GitRuntime};
 use crate::wire::{self, WireOverrides};
 use serde::Deserialize;
@@ -147,6 +147,7 @@ async fn public_api_regression() {
         }
 
         let started = Instant::now();
+        let snapshot_input = input.clone();
         let response = http::execute(&state, input).await;
         let elapsed = started.elapsed().as_millis();
         let note = response
@@ -204,19 +205,12 @@ async fn public_api_regression() {
             failures.push(format!("{}: {}", case.name, case_failures.join("; ")));
         }
 
-        let history = crate::storage::add_history(
+        let history = crate::storage::record_send(
             &state,
             &workspace_id,
-            HistoryInput {
-                method: request.method.clone(),
-                url: response.final_url.clone(),
-                status: Some(response.status),
-                time_ms: Some(response.time_ms),
-                size: Some(response.size),
-                request_id: Some(request.id.clone()),
-                request_name: Some(case.name.clone()),
-                error: response.error.as_ref().map(|error| error.message.clone()),
-            },
+            &snapshot_input,
+            &response,
+            Some(case.name.clone()),
         );
         if let Err(error) = history {
             failures.push(format!("{}: history failed: {error}", case.name));

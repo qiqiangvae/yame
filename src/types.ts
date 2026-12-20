@@ -61,6 +61,7 @@ export interface AppConfig {
   request: RequestDefaults;
   git: { autoCommit: boolean };
   updates: { autoDownload: boolean };
+  history: { limit: number };
   agent: { skillsDir: string };
   ui: UiConfig;
 }
@@ -284,6 +285,8 @@ export interface HistoryEntry {
   requestId: string | null;
   requestName: string | null;
   error: string | null;
+  /** Whether the response snapshot file is still on disk. */
+  hasSnapshot: boolean;
 }
 
 export interface WorkspaceData {
@@ -397,6 +400,16 @@ export interface HttpResponse {
   truncated: boolean;
   cookies: string[];
   error: HttpError | null;
+}
+
+export interface HistorySnapshot {
+  request: SendRequestInput;
+  response: HttpResponse;
+}
+
+export interface SendResult {
+  response: HttpResponse;
+  history: HistoryEntry | null;
 }
 
 export interface GitFileChange {

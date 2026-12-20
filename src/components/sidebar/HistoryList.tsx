@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Search } from 'lucide-react';
+import { Clock, CornerUpRight, Search } from 'lucide-react';
 import { useApp } from '../../store';
 import type { HistoryEntry } from '../../types';
 import { formatDuration, relativeTime, statusClass } from '../../lib/format';
@@ -13,9 +13,9 @@ export function HistoryList() {
   const history = useApp((state) => state.data?.history ?? EMPTY);
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
-  const replayHistory = useApp((state) => state.replayHistory);
+  const openHistorySnapshot = useApp((state) => state.openHistorySnapshot);
+  const tabs = useApp((state) => state.tabs);
 
-  const [pendingId, setPendingId] = useState<string | null>(null);
   const [, setTick] = useState(0);
 
   // Keep relative timestamps fresh while the history pane is visible.
@@ -32,16 +32,6 @@ export function HistoryList() {
           .includes(query),
       )
     : history;
-
-  const replay = async (entry: HistoryEntry) => {
-    if (pendingId) return;
-    setPendingId(entry.id);
-    try {
-      await replayHistory(entry);
-    } finally {
-      setPendingId(null);
-    }
-  };
 
   return (
     <div className="history-pane">
@@ -77,8 +67,12 @@ export function HistoryList() {
               <button
                 key={entry.id}
                 type="button"
-                className={`history-row ${pendingId === entry.id ? 'is-pending' : ''}`}
-                title={`${entry.method} ${entry.url}`}
+                className={`history-row ${tabs.includes(entry.id) ? 'is-open' : ''}`}
+                title={
+                  entry.hasSnapshot
+                    ? t('history.openSnapshot')
+                    : t('history.snapshotUnavailable')
+                }
                 aria-label={
                   entry.status
                     ? t('history.entryAria', {
@@ -91,7 +85,7 @@ export function HistoryList() {
                         url: entry.url,
                       })
                 }
-                onClick={() => void replay(entry)}
+                onClick={() => void openHistorySnapshot(entry)}
               >
                 <MethodBadge method={entry.method} size="xs" className="history-method" />
                 <span className="history-main">
@@ -114,6 +108,11 @@ export function HistoryList() {
                     <span className="history-time">{relativeTime(entry.at)}</span>
                   </span>
                 </span>
+                {entry.hasSnapshot ? (
+                  <span className="history-open-hint" aria-hidden="true">
+                    <CornerUpRight size={12} />
+                  </span>
+                ) : null}
               </button>
             );
           })}

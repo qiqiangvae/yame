@@ -25,6 +25,7 @@ import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
 import { REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
+import { HistoryRequestPanel } from './HistoryRequestPanel';
 import { useT, type MessageKey } from '../../i18n';
 
 type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks';
@@ -47,6 +48,12 @@ export function RequestPanel() {
   const t = useT();
   const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
+  const historyEntry = useApp((state) =>
+    state.activeTabId ? state.historyTabs[state.activeTabId] : undefined,
+  );
+  const snapshotRequest = useApp((state) =>
+    state.activeTabId ? state.snapshotRequests[state.activeTabId] : undefined,
+  );
   const dirty = useApp((state) =>
     state.activeTabId ? Boolean(state.dirty[state.activeTabId]) : false,
   );
@@ -116,6 +123,10 @@ export function RequestPanel() {
     }
     patch({ body: { ...request.body, raw: result.text } });
   };
+
+  if (historyEntry) {
+    return <HistoryRequestPanel entry={historyEntry} request={snapshotRequest} />;
+  }
 
   if (!request) {
     return (

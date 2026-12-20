@@ -21,8 +21,10 @@ import type {
   GitCommit,
   GitStatus,
   HistoryEntry,
+  HistorySnapshot,
   HttpResponse,
   RequestNode,
+  SendRequestInput,
   TreeNode,
   WorkspaceData,
   WorkspaceMeta,
@@ -34,6 +36,7 @@ interface Fixture extends Bootstrap {
 }
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
+const mockSnapshots = new Map<string, HistorySnapshot>();
 let mockCliInstalled = false;
 let mockSkillInstalled = false;
 
@@ -77,6 +80,10 @@ function syncSecretFlags(
 
 // Older fixtures predate hooks; keep the demo backend shaped like the Rust one.
 if (store.activeWorkspace) {
+  store.activeWorkspace.history = (store.activeWorkspace.history ?? []).map((entry) => ({
+    ...entry,
+    hasSnapshot: true,
+  }));
   store.activeWorkspace.hooks = store.activeWorkspace.hooks ?? [];
   for (const { request } of walkRequests(store.activeWorkspace.tree)) {
     request.hooks = request.hooks ?? [];
@@ -119,6 +126,56 @@ function activeData(): WorkspaceData {
     throw new Error('No active workspace in demo fixture');
   }
   return store.activeWorkspace;
+}
+
+/** Fixture history predates snapshots; synthesize one so the demo can open it. */
+function snapshotForEntry(entry: HistoryEntry): HistorySnapshot {
+  const requestId = entry.requestId ?? 'req_demo';
+  return {
+    request: {
+      requestId,
+      method: entry.method,
+      url: entry.url,
+      headers: [
+        { key: 'Accept', value: 'application/json', enabled: true },
+        { key: 'User-Agent', value: 'Yame/0.2', enabled: true },
+      ],
+      body: { kind: 'none', form: [] },
+      timeoutMs: 30_000,
+      followRedirects: true,
+      maxRedirects: 10,
+      verifyTls: true,
+    },
+    response: {
+      requestId,
+      ok: entry.error === null,
+      status: entry.status ?? 0,
+      statusText: '',
+      httpVersion: 'HTTP/1.1',
+      headers: [['content-type', 'application/json']],
+      bodyText: JSON.stringify(
+        { snapshot: true, method: entry.method, url: entry.url },
+        null,
+        2,
+      ),
+      bodyBase64: null,
+      contentType: 'application/json',
+      size: entry.size ?? 0,
+      timeMs: entry.timeMs ?? 0,
+      headerTimeMs: 0,
+      finalUrl: entry.url,
+      truncated: false,
+      cookies: [],
+      error: entry.error ? { kind: 'network', message: entry.error } : null,
+    },
+  };
+}
+
+function snapshotFor(id: string): HistorySnapshot | null {
+  const stored = mockSnapshots.get(id);
+  if (stored) return stored;
+  const entry = activeData().history.find((item) => item.id === id);
+  return entry ? snapshotForEntry(entry) : null;
 }
 
 function findRequest(id: string): RequestNode | null {
@@ -424,7 +481,7 @@ function mockVersionFindings() {
   ];
 }
 
-function mockSnapshots(path?: string) {
+function mockVersionSnapshots(path?: string) {
   const nowSeconds = Math.floor(Date.now() / 1000);
   const all = [
     {
@@ -817,15 +874,44 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         requestId: args.entry.requestId ?? null,
         requestName: args.entry.requestName ?? null,
         error: args.entry.error ?? null,
+        hasSnapshot: false,
       };
-      activeData().history = [entry, ...activeData().history].slice(0, 150);
+      activeData().history = [entry, ...activeData().history].slice(
+        0,
+        Math.max(1, Math.min(1000, store.config.history.limit)),
+      );
       return clone(entry);
     }
+    case 'read_history_snapshot':
+      return snapshotFor(args.id);
     case 'clear_history':
       activeData().history = [];
+      mockSnapshots.clear();
       return null;
-    case 'send_request':
-      return sendRequest(args);
+    case 'send_request': {
+      const response = await sendRequest(args);
+      const input = args.input as SendRequestInput;
+      if (!args.workspaceId) return { response, history: null };
+      const entry: HistoryEntry = {
+        id: newId('hist'),
+        at: now(),
+        method: input.method ?? 'GET',
+        url: response.finalUrl,
+        status: response.status || null,
+        timeMs: response.timeMs || null,
+        size: response.size || null,
+        requestId: input.requestId ?? null,
+        requestName: args.requestName ?? null,
+        error: response.error?.message ?? null,
+        hasSnapshot: true,
+      };
+      mockSnapshots.set(entry.id, { request: clone(input), response: clone(response) });
+      activeData().history = [entry, ...activeData().history].slice(
+        0,
+        Math.max(1, Math.min(1000, store.config.history.limit)),
+      );
+      return { response, history: clone(entry) };
+    }
     case 'cancel_request':
       return null;
     case 'write_export_file':
@@ -835,14 +921,14 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     case 'version_sensitive':
       return clone(mockVersionFindings());
     case 'version_snapshots':
-      return clone(mockSnapshots(args.path));
+      return clone(mockVersionSnapshots(args.path));
     case 'version_snapshot_detail':
       return clone(mockVersionChanges());
     case 'version_entity_diff':
       return clone(mockEntityDiff(args.entityId));
     case 'version_restore_preview':
       return clone({
-        snapshot: mockSnapshots()[0],
+        snapshot: mockVersionSnapshots()[0],
         entities: mockVersionChanges(),
         findings: mockVersionFindings(),
       });

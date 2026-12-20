@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { History } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
-import { formatDuration, statusClass } from '../../lib/format';
+import { statusClass } from '../../lib/format';
 import type { HttpResponse } from '../../types';
 import { t, useT } from '../../i18n';
 
@@ -31,6 +31,9 @@ export function StatusBar() {
   const cursor = useApp((state) => state.cursor);
   const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
+  const historyEntry = useApp((state) =>
+    state.activeTabId ? state.historyTabs[state.activeTabId] : undefined,
+  );
   const responses = useApp((state) => state.responses);
   const sending = useApp((state) => state.sending);
 
@@ -51,9 +54,10 @@ export function StatusBar() {
     response?.error?.message ||
     (response && response.status
       ? `${response.status} ${response.statusText}`.trim()
-      : request?.url) ||
+      : request?.url ?? historyEntry?.url) ||
     undefined;
-  const showStatusInfo = Boolean(request || cursor);
+  const method = request?.method ?? historyEntry?.method ?? null;
+  const showStatusInfo = Boolean(request || historyEntry || cursor);
   const changeCount = versionChanges.reduce(
     (total, entity) => total + 1 + entity.cascade.length,
     0,
@@ -96,15 +100,15 @@ export function StatusBar() {
       </div>
 
       <div className="statusbar-right">
-        {request ? (
+        {method ? (
           <span
             className="status-item status-request"
             title={responseTitle}
             aria-live="polite"
             aria-atomic="true"
           >
-            <span className={`status-method ${getMethodClass(request.method)}`}>
-              {request.method}
+            <span className={`status-method ${getMethodClass(method)}`}>
+              {method}
             </span>
             {isSending ? (
               <span className="status-item status-loading">
@@ -112,12 +116,7 @@ export function StatusBar() {
                 {t('status.sending')}
               </span>
             ) : responseLabel ? (
-              <>
-                <span className={`status-code ${responseTone}`}>{responseLabel}</span>
-                {response && response.timeMs > 0 ? (
-                  <span className="status-time">{formatDuration(response.timeMs)}</span>
-                ) : null}
-              </>
+              <span className={`status-code ${responseTone}`}>{responseLabel}</span>
             ) : null}
           </span>
         ) : null}

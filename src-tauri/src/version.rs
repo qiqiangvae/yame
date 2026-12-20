@@ -437,7 +437,11 @@ impl<'a> Mapper<'a> {
         let rel = path.strip_prefix(&format!("{ws_rel}/"))?;
         let kind = kind_of(&raw.status);
 
-        if rel == "history.yaml" || rel == ".secrets.yaml" || rel.starts_with('.') {
+        if rel == "history.yaml"
+            || rel == ".secrets.yaml"
+            || rel.starts_with("snapshots/")
+            || rel.starts_with('.')
+        {
             return None;
         }
 

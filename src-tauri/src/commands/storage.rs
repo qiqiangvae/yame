@@ -167,6 +167,15 @@ pub fn add_history(
 }
 
 #[tauri::command(async)]
+pub fn read_history_snapshot(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    id: String,
+) -> Result<Option<HistorySnapshot>, String> {
+    storage::read_history_snapshot(&state, &workspace_id, &id)
+}
+
+#[tauri::command(async)]
 pub fn clear_history(state: State<'_, AppState>, workspace_id: String) -> Result<(), String> {
     storage::clear_history(&state, &workspace_id)
 }

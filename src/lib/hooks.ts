@@ -360,10 +360,11 @@ export async function executeHook({
       if (!target) throw new Error(t('hooks.requestMissing'));
       const environment = environmentForWire(runtime);
       const built = buildWireRequest(target, environment, runtime.defaults);
-      const response = await api.sendRequest({
+      const result = await api.sendRequest(null, null, {
         ...built.input,
         requestId: `hook_${hook.id}_${Date.now()}`,
       });
+      const response = result.response;
       if (response.error) throw new Error(response.error.message);
       const { writes, missing } = extractValues(hook.extractions, response);
       await applyWrites(runtime, writes);

@@ -105,7 +105,7 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 2. 收集已启用的变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换；未解析的变量保留原样并在 stderr 列出。
 3. 合并 enabled 的 params 与 `apiKey` query 参数；注入 Bearer / Basic / API Key 认证。
 4. 通过 `http::execute` 发送；超时取 `--timeout`，否则取 config 的 `request.timeoutMs`，限制在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置。
-5. 无论成功或失败，都向 `history.yaml` 追加一条记录（URL 用最终 URL）。
+5. 无论成功或失败，都写入一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）。
 6. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse`。
 
 hooks 不执行。请求级和工作区级钩子需要在 app 内发送。

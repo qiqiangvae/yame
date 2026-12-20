@@ -17,7 +17,6 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api } from '../../api';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
-import { hookTimingSummary } from '../../lib/hooks';
 import { HookRunLog } from '../hooks/HookRunLog';
 import {
   contentTypeKind,
@@ -62,6 +61,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     tabId ? state.sending[tabId] === true : false,
   );
   const sendRequest = useApp((state) => state.sendRequest);
+  const isSnapshotTab = useApp((state) =>
+    Boolean(tabId ? state.historyTabs[tabId] : false),
+  );
   const cancelRequest = useApp((state) => state.cancelRequest);
   const clearResponse = useApp((state) => state.clearResponse);
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
@@ -69,7 +71,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const request = data ? findRequest(data.tree, tabId) : null;
   const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
-  const hookTiming = useMemo(() => hookTimingSummary(hookRuns), [hookRuns]);
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const loading = status === 'loading';
@@ -105,6 +106,16 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       rememberedStarts.set(tabId, startedAtFromState);
     }
   }, [tabId, loading, startedAtFromState]);
+
+  // Keep the clock across tab switches, but drop it once the tab is closed.
+  useEffect(
+    () => () => {
+      if (tabId && !useApp.getState().tabs.includes(tabId)) {
+        rememberedStarts.delete(tabId);
+      }
+    },
+    [tabId],
+  );
 
   const bodyText = response?.bodyText ?? null;
   const hasTextBody = bodyText !== null && bodyText.length > 0;
@@ -190,7 +201,14 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   };
 
   const handleRetry = () => {
-    if (tabId) void sendRequest(tabId);
+    if (!tabId) return;
+    const state = useApp.getState();
+    if (state.historyTabs[tabId]) {
+      if (state.snapshotRequests[tabId]) void state.resendHistory(tabId);
+      else void state.loadHistorySnapshot(tabId);
+      return;
+    }
+    void sendRequest(tabId);
   };
 
   const handleCancel = () => {
@@ -299,17 +317,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         ) : response ? (
           <>
             {status === 'success' || response.timeMs > 0 ? (
-              <span
-                className="response-meta"
-                title={`${response.timeMs} ms request + ${Math.round(hookTiming.hookMs)} ms hooks`}
-              >
+              <span className="response-meta" title={`${response.timeMs} ms`}>
                 <Clock size={11} aria-hidden="true" />
-                <b>{formatDuration(response.timeMs + hookTiming.hookMs)}</b>
-                {hookTiming.hookMs > 0 ? (
-                  <em className="response-hook-time">
-                    {t('response.hooksIncluded', { ms: Math.round(hookTiming.hookMs) })}
-                  </em>
-                ) : null}
+                <b>{formatDuration(response.timeMs)}</b>
               </span>
             ) : null}
             {status === 'success' ? (
@@ -399,12 +409,14 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 disabled={!canSave}
                 onClick={() => void handleSave()}
               />
-              <IconButton
-                label={t('response.clear')}
-                icon={<Trash2 size={14} />}
-                danger
-                onClick={handleClear}
-              />
+              {isSnapshotTab ? null : (
+                <IconButton
+                  label={t('response.clear')}
+                  icon={<Trash2 size={14} />}
+                  danger
+                  onClick={handleClear}
+                />
+              )}
             </>
           )}
         </div>

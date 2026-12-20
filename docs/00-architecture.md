@@ -168,7 +168,7 @@ interface GitStatus {
 | `create_workspace` / `rename_workspace` / `delete_workspace` / `set_active_workspace` | 工作空间 | 01 |
 | `create_node` / `update_request` / `rename_node` / `delete_node` / `move_node` | 树 | 01 |
 | `save_environment` / `delete_environment` / `set_active_environment` | 环境 | 01 |
-| `add_history` / `clear_history` | 历史 | 01 |
+| `add_history` / `read_history_snapshot` / `clear_history` | 历史与响应快照 | 01 |
 | `send_request` / `cancel_request` | HTTP | 02 |
 | `git_status` / `git_log` / `git_commit` | Git | 03 |
 | `write_export_file` | 保存响应到用户选择路径 | 02 |
