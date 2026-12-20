@@ -577,7 +577,10 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         requestName: args.entry.requestName ?? null,
         error: args.entry.error ?? null,
       };
-      activeData().history = [entry, ...activeData().history].slice(0, 150);
+      activeData().history = [entry, ...activeData().history].slice(
+        0,
+        Math.max(1, Math.min(1000, store.config.history.limit)),
+      );
       return clone(entry);
     }
     case 'clear_history':

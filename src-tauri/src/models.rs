@@ -69,6 +69,18 @@ pub struct UpdateConfig {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
+pub struct HistoryConfig {
+    pub limit: u32,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self { limit: 150 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AgentConfig {
     pub skills_dir: String,
 }
@@ -128,6 +140,7 @@ pub struct AppConfig {
     pub request: RequestDefaults,
     pub git: GitConfig,
     pub updates: UpdateConfig,
+    pub history: HistoryConfig,
     pub agent: AgentConfig,
     pub ui: UiConfig,
 }
@@ -147,6 +160,7 @@ impl Default for AppConfig {
             request: RequestDefaults::default(),
             git: GitConfig { auto_commit: true },
             updates: UpdateConfig::default(),
+            history: HistoryConfig::default(),
             agent: AgentConfig::default(),
             ui: UiConfig::default(),
         }
