@@ -1080,7 +1080,7 @@ export const zh: Record<MessageKey, string> = {
   'version.conflictMerge': '合并双方修改',
   'version.conflictMergeHint': '保留两边的内容，之后再手动调整。',
   'version.applyUpdate': '应用更新',
-  'version.mergeFailed': '无法自动合并这项修改，请选择保留我的或使用远端的版本。',
+  'version.mergeFailed': '无法自动合并，请重新检查更新并逐项选择处理方式。',
   'version.sensitiveTitle': '敏感值检测',
   'version.sensitiveBanner': '发现 {count} 处可能被提交的敏感值',
   'version.sensitiveBannerHint': '保存快照时会提示，仍然可以继续。',

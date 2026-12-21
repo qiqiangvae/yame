@@ -1121,7 +1121,7 @@ export const en = {
   'version.conflictMerge': 'Merge both',
   'version.conflictMergeHint': 'Keep both sides, then adjust manually.',
   'version.applyUpdate': 'Apply updates',
-  'version.mergeFailed': 'Could not merge automatically. Choose Keep mine or Use remote.',
+  'version.mergeFailed': 'Could not merge automatically. Check for updates again and choose per item.',
   'version.sensitiveTitle': 'Sensitive value check',
   'version.sensitiveBanner': '{count} possible sensitive values may be committed',
   'version.sensitiveBannerHint': 'You will be warned when saving a snapshot, but you can continue.',

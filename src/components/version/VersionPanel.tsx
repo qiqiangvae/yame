@@ -809,6 +809,8 @@ export function VersionPanel() {
         'error',
         /merge|合并/i.test(message) ? t('version.mergeFailed') : message,
       );
+      setModal(null);
+      void refreshVersion(false);
     } finally {
       setBusy(false);
     }

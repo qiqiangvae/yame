@@ -2766,6 +2766,55 @@ fn abort_merge(root: &Path) {
     let _ = run_git(root, &["merge", "--abort"]);
 }
 
+/// Files that merging `upstream` would conflict on. Runs in a detached
+/// worktree of HEAD, so the merge (including the autosave apply_update makes)
+/// happens for real and the workspace itself is left alone.
+fn preview_conflict_paths(root: &Path, upstream: &str) -> Result<Vec<String>, String> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "yame-merge-preview-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| {
+        if !status_changes(root, None)?.is_empty() {
+            commit_paths(root, None, "更新前自动保存", true, None, None)?;
+        }
+        let dir_arg = dir.to_string_lossy().to_string();
+        let added = run_git(root, &["worktree", "add", "--quiet", "--detach", &dir_arg, "HEAD"])?;
+        if !added.status.success() {
+            return Err(format!(
+                "获取远端更新失败：{}",
+                String::from_utf8_lossy(&added.stderr).trim()
+            ));
+        }
+        // The fetch update_preview just made is newer than the local branch, and
+        // a worktree does not inherit the upstream ref, so the merge names the
+        // fetched commit from here.
+        let fetched = git_ok(
+            root,
+            &["rev-parse", &format!("refs/remotes/{upstream}")],
+            "Read upstream",
+        )?;
+        let merge = run_git(&dir, &["merge", "--no-commit", "--no-ff", fetched.trim()])?;
+        if !merge.status.success() && merge.status.code() != Some(1) {
+            return Err(format!(
+                "获取远端更新失败：{}",
+                String::from_utf8_lossy(&merge.stderr).trim()
+            ));
+        }
+        let unmerged = git_ok(&dir, &["ls-files", "--unmerged"], "List conflicts")?;
+        Ok(unmerged
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(_, path)| path.to_string())
+            .collect())
+    })();
+    let _ = run_git(root, &["worktree", "remove", "--force", &dir.to_string_lossy()]);
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
 pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePreview, String> {
     let root = ensure_ready(state, workspace_id)?;
     let status = remote_status(state, workspace_id);
@@ -2823,35 +2872,11 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
         &raw,
     );
 
+    let paths = preview_conflict_paths(&root, &upstream)?;
     let merge_base = git_ok(&root, &["merge-base", "HEAD", &upstream], "Find merge base")
         .map(|value| value.trim().to_string())
         .unwrap_or_else(|_| "HEAD".into());
-
-    let remote_paths = git_ok(
-        &root,
-        &["diff", "--name-only", &format!("{merge_base}..{upstream}")],
-        "List remote paths",
-    )?;
-    let local_paths = git_ok(
-        &root,
-        &["diff", "--name-only", &format!("{merge_base}..HEAD")],
-        "List local paths",
-    )?;
-    let mut local: BTreeSet<String> = local_paths
-        .lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect();
-    for change in status_changes(&root, None)? {
-        local.insert(change.path);
-    }
-    let remote: BTreeSet<String> = remote_paths
-        .lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let overlap: Vec<String> = local.intersection(&remote).cloned().collect();
-    let mapped = map_conflict_paths(&root, &merge_base, &upstream, &overlap);
+    let mapped = map_conflict_paths(&root, &merge_base, &upstream, &paths);
     let mut seen = BTreeSet::new();
     let conflicts = mapped
         .into_iter()
@@ -2888,10 +2913,10 @@ pub fn apply_update(
         return Err("远端还没有可用的分支".into());
     };
 
-    // Keep the current workspace recoverable before merging.
+    // Keep the current workspace recoverable before merging. The preview
+    // already autosaved, so only check sensitivity when something is left.
     if !status_changes(&root, None)?.is_empty() {
-        let findings = sensitive_findings(state, workspace_id)?;
-        if !findings.is_empty() {
+        if !sensitive_findings(state, workspace_id)?.is_empty() {
             return Err(
                 "当前工作区有敏感值可能被提交，请先在环境变量里处理后再更新".into(),
             );
@@ -2949,7 +2974,10 @@ pub fn apply_update(
                 abort_merge(&root);
                 return Err(format!("无法处理冲突文件：{path}"));
             };
-            let choice = choices.get(entity_id).map(String::as_str).unwrap_or("mine");
+            let Some(choice) = choices.get(entity_id).map(String::as_str) else {
+                abort_merge(&root);
+                return Err("无法自动合并这项修改，请选择保留我的或使用远端的版本".into());
+            };
             match choice {
                 "theirs" => {
                     let checkout = run_git(&root, &["checkout", "--theirs", "--", path])?;
@@ -3661,6 +3689,40 @@ mod remote_tests {
         write(&fixture.root, file, &request_yaml("Local change"));
         commit(&fixture.state, "ws_test", "local", true).unwrap();
 
+        write(
+            &fixture.clone,
+            "collections/billing/get-invoices.req.yaml",
+            &request_yaml("Remote change"),
+        );
+        run(&fixture.clone, &["add", "-A"]);
+        run(&fixture.clone, &["commit", "-m", "remote update"]);
+        seed_remote(&fixture.clone, &fixture.remote);
+
+        let preview = update_preview(&fixture.state, "ws_test").unwrap();
+        assert_eq!(preview.conflicts.len(), 1);
+        let conflict_id = preview.conflicts[0].id.clone();
+        let outcome = apply_update(
+            &fixture.state,
+            "ws_test",
+            vec![UpdateResolution {
+                id: conflict_id,
+                choice: "theirs".into(),
+            }],
+        )
+        .unwrap();
+        assert!(outcome.updated);
+        let text = fs::read_to_string(fixture.root.join(file)).unwrap();
+        assert!(text.contains("name: Remote change"));
+        let _ = fixture.remote;
+    }
+
+    /// Local edits that were never committed (and touch a line the remote also
+    /// changed) must still show up, otherwise the merge fails with no choice UI.
+    #[test]
+    fn uncommitted_local_change_reports_a_conflict() {
+        let Some(fixture) = fixture() else { return };
+        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        write(&fixture.root, file, &request_yaml("Local change"));
         write(
             &fixture.clone,
             "collections/billing/get-invoices.req.yaml",
