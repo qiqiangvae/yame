@@ -81,7 +81,6 @@ auth: { type: none }
 docs: ""
 order: 1
 createdAt: 2026-12-19T00:00:00Z
-updatedAt: 2026-12-19T00:00:00Z
 ```
 
 - `params` 是 URL 的附加查询参数（前端合并），`url` 不强制拆分。
@@ -167,7 +166,7 @@ clear_history(workspace_id: String) -> ()
   - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。
   - 名称 trim；空名回退 `New collection/folder/request`。
   - 返回新节点（含 children: []）。
-- `update_request`：只允许 patch 请求字段；自动填 `updatedAt`；`name` 变化时安全重命名文件；ID / createdAt 不可变。前端传入保存时的 `relPath` 作为定位提示：仍指向同一 ID 的请求文件时直接更新该文件，不再扫描整个工作区；提示失效时才回退到全量扫描。
+- `update_request`：只允许 patch 请求字段；内容无变化时不重写文件；`name` 变化时安全重命名文件；ID / createdAt 不可变。前端传入保存时的 `relPath` 作为定位提示：仍指向同一 ID 的请求文件时直接更新该文件，不再扫描整个工作区；提示失效时才回退到全量扫描。
 - `rename_node`：collection/folder 需重命名目录并更新 meta；request 走 update。
 - `delete_node`：collection/folder 递归删除；request 删文件。
 - `move_node`：

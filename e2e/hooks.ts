@@ -142,7 +142,6 @@ function makeRequest(partial: Partial<RequestNode> & { id: string }): RequestNod
     disabledGlobalHookIds: [],
     order: 1,
     createdAt: '',
-    updatedAt: '',
     relPath: '',
     ...partial,
   };

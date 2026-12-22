@@ -22,4 +22,3 @@ auth:
 docs: Expected 404. Transport succeeds; the status is an HTTP error.
 order: 7
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

@@ -3104,7 +3104,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n",
+            "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
@@ -3114,7 +3114,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/legacy/old.req.yaml",
-            "id: req_old\nname: Old request\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n",
+            "id: req_old\nname: Old request\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         run(&ws, &["init", "-b", "main"]);
         run(&ws, &["config", "user.email", "test@example.com"]);
@@ -3130,12 +3130,12 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
             "workspaces/test/collections/billing/create-refund.req.yaml",
-            "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: mock-bearer-token\n",
+            "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: mock-bearer-token\n",
         );
         fs::remove_dir_all(root.join("workspaces/test/collections/legacy")).unwrap();
 
@@ -3222,7 +3222,7 @@ mod tests {
         write(
             &root,
             file,
-            "id: req_1\nname: Changed again\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-03T00:00:00Z\n",
+            "id: req_1\nname: Changed again\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         restore(&state, "ws_test", &hash, true).unwrap();
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
@@ -3234,7 +3234,7 @@ mod tests {
     fn restores_files_with_non_ascii_paths() {
         let Some((state, root)) = setup() else { return };
         let file = "workspaces/test/collections/中文/请求.req.yaml";
-        let original = "id: req_cn\nname: 中文请求\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n";
+        let original = "id: req_cn\nname: 中文请求\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n";
         write(
             &root,
             "workspaces/test/collections/中文/collection.yaml",
@@ -3252,7 +3252,7 @@ mod tests {
         write(
             &root,
             file,
-            "id: req_cn\nname: 已修改\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_cn\nname: 已修改\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         restore(&state, "ws_test", &hash, true).unwrap();
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
@@ -3274,7 +3274,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Get invoices v2\nmethod: POST\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nparams:\n  - {key: limit, value: \"50\", enabled: true}\nheaders:\n  - {key: Authorization, value: \"Bearer sk_live_123\", enabled: true}\n",
+            "id: req_1\nname: Get invoices v2\nmethod: POST\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nparams:\n  - {key: limit, value: \"50\", enabled: true}\nheaders:\n  - {key: Authorization, value: \"Bearer sk_live_123\", enabled: true}\n",
         );
 
         let changes = changes(&state, "ws_test").unwrap();
@@ -3311,7 +3311,7 @@ mod tests {
         write(
             &root,
             file,
-            "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices?limit=99\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
+            "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices?limit=99\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
         );
 
         let preview = restore_preview(&state, "ws_test", &hash).unwrap();
@@ -3337,13 +3337,13 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change invoices", true).unwrap();
         write(
             &root,
             "workspaces/test/collections/legacy/old.req.yaml",
-            "id: req_old\nname: Old request v2\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_old\nname: Old request v2\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change legacy", true).unwrap();
 
@@ -3389,7 +3389,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change invoices", true).unwrap();
         let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
@@ -3420,12 +3420,12 @@ mod tests {
         write(
             &root,
             file,
-            "id: req_1\nname: Get invoices\nmethod: POST\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
+            "id: req_1\nname: Get invoices\nmethod: POST\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nauth:\n  type: bearer\n  token: \"sk_live_123\"\n",
         );
         write(
             &root,
             other,
-            "id: req_old\nname: Other change\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_old\nname: Other change\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
 
         let blocked = restore_file(
@@ -3471,7 +3471,7 @@ mod tests {
         write(
             &root,
             new,
-            "id: req_1\nname: Renamed\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n",
+            "id: req_1\nname: Renamed\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
 
         let outcome = restore_file(
@@ -3617,7 +3617,7 @@ mod remote_tests {
         write(
             &repo,
             "collections/billing/get-invoices.req.yaml",
-            "id: req_1\nname: Original\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-01T00:00:00Z\n",
+            "id: req_1\nname: Original\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         run(&repo, &["init", "-b", "main"]);
         run(&repo, &["config", "user.email", "test@example.com"]);
@@ -3650,7 +3650,7 @@ mod remote_tests {
 
     fn request_yaml(name: &str) -> String {
         format!(
-            "id: req_1\nname: {name}\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\n"
+            "id: req_1\nname: {name}\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n"
         )
     }
 
@@ -3898,7 +3898,7 @@ mod remote_tests {
         write(
             &fixture.root,
             file,
-            "id: req_1\nname: Secret\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nupdatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: sk_live_secret\n",
+            "id: req_1\nname: Secret\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nauth:\n  type: bearer\n  token: sk_live_secret\n",
         );
         let blocked = switch_branch(&fixture.state, "ws_test", "staging", false).unwrap();
         assert!(blocked.blocked);

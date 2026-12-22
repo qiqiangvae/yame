@@ -533,7 +533,7 @@ export const en = {
   'request.configured': 'Configured',
   'request.saving': 'Saving…',
   'request.unsaved': 'Unsaved',
-  'request.saved': 'Saved {ago}',
+  'request.saved': 'Saved',
   'request.dirtyTitle': 'Changes save automatically',
   'request.savedTitle': 'All changes saved',
   'request.empty.title': 'Open a request or press ⌘T',

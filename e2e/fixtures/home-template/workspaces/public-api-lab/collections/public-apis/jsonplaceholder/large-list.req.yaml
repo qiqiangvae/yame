@@ -25,4 +25,3 @@ auth:
 docs: "~1 MB JSON response. Exercises size, scrolling and truncation guard."
 order: 8
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

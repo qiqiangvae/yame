@@ -22,4 +22,3 @@ auth:
 docs: A deliberate HTTP error status with a response body.
 order: 9
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

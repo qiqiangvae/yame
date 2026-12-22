@@ -22,4 +22,3 @@ auth:
 docs: The engine decompresses gzip and deflate automatically.
 order: 7
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

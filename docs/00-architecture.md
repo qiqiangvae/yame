@@ -115,7 +115,7 @@ interface WorkspaceData { workspace: WorkspaceMeta; tree: TreeNode[]; environmen
 type TreeNode = CollectionNode | FolderNode | RequestNode;
 interface CollectionNode { type:'collection'; id; name; description; order; relPath; children: TreeNode[] }
 interface FolderNode   { type:'folder'; id; name; order; relPath; children: TreeNode[] }
-interface RequestNode  { type:'request'; id; name; method; url; params; headers; body; auth; docs; order; createdAt; updatedAt; relPath }
+interface RequestNode  { type:'request'; id; name; method; url; params; headers; body; auth; docs; order; createdAt; relPath }
 ```
 
 ### 5.3 请求

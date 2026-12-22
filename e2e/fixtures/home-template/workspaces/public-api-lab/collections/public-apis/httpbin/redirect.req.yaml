@@ -22,4 +22,3 @@ auth:
 docs: Follows two redirects when Settings → Requests → Follow redirects is on.
 order: 6
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

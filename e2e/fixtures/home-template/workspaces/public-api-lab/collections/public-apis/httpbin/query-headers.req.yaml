@@ -28,4 +28,3 @@ auth:
 docs: Echoes query args and the custom X-Yame-Test header.
 order: 1
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

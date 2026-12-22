@@ -204,7 +204,6 @@ function defaultRequest(id: string, name: string): RequestNode {
     disabledGlobalHookIds: [],
     order: 999,
     createdAt: now(),
-    updatedAt: now(),
     relPath: `collections/demo/${id}.req.yaml`,
   };
 }
@@ -720,7 +719,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     case 'update_request': {
       const request = findRequest(args.requestId);
       if (!request || !store.activeWorkspace) throw new Error('Request not found');
-      const updated = { ...request, ...args.patch, updatedAt: now() };
+      const updated = { ...request, ...args.patch };
       store.activeWorkspace.tree = updateNodeInTree(
         store.activeWorkspace.tree,
         request.id,

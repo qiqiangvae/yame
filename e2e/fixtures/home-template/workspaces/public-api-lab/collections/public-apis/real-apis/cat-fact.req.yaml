@@ -22,4 +22,3 @@ auth:
 docs: Public Cat Fact Ninja API. Stable, no key; returns a short JSON fact.
 order: 3
 createdAt: '2026-12-18T21:45:52Z'
-updatedAt: '2026-12-18T21:45:52Z'

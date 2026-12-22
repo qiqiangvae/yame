@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
-  Check,
-  Cloud,
   MoreHorizontal,
   Plus,
   Save,
@@ -16,7 +14,7 @@ import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { missingVariables } from '../../lib/wire';
-import { prettyJson, relativeTime } from '../../lib/format';
+import { prettyJson } from '../../lib/format';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -160,12 +158,11 @@ export function RequestPanel() {
   const isCodeBody = request.body.type === 'json' || request.body.type === 'text' || request.body.type === 'xml';
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
   const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
-  const savedAgo = relativeTime(request.updatedAt);
   const saveLabel = saving
     ? t('request.saving')
     : dirty
       ? t('request.unsaved')
-      : t('request.saved', { ago: savedAgo || t('time.justNow') });
+      : t('request.saved');
 
   const bodyTypeOptions = BODY_TYPES.map((item) => ({ id: item.id, label: t(item.labelKey) }));
 
@@ -209,13 +206,7 @@ export function RequestPanel() {
             role="status"
             title={dirty ? t('request.dirtyTitle') : t('request.savedTitle')}
           >
-            {saving ? (
-              <Spinner size={11} />
-            ) : dirty ? (
-              <Cloud size={12} />
-            ) : (
-              <Check size={12} />
-            )}
+            {saving ? <Spinner size={11} /> : null}
             <span>{saveLabel}</span>
           </span>
           <IconButton

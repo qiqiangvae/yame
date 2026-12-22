@@ -501,7 +501,7 @@ export const zh: Record<MessageKey, string> = {
   'request.configured': '已配置',
   'request.saving': '保存中…',
   'request.unsaved': '未保存',
-  'request.saved': '已保存 {ago}',
+  'request.saved': '已保存',
   'request.dirtyTitle': '更改会自动保存',
   'request.savedTitle': '所有更改已保存',
   'request.empty.title': '打开一个请求或按 ⌘T',

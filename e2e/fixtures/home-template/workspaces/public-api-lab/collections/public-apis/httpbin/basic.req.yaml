@@ -22,4 +22,3 @@ auth:
 docs: Auth tab injects a Base64 Basic header.
 order: 5
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

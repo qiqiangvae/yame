@@ -218,7 +218,6 @@ export interface RequestNode {
   disabledGlobalHookIds: string[];
   order: number;
   createdAt: string;
-  updatedAt: string;
   relPath: string;
 }
 

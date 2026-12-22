@@ -322,7 +322,6 @@ pub struct RequestNode {
     pub disabled_global_hook_ids: Vec<String>,
     pub order: i64,
     pub created_at: String,
-    pub updated_at: String,
     pub rel_path: String,
 }
 

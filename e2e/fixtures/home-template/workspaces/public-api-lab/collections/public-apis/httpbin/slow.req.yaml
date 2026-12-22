@@ -22,4 +22,3 @@ auth:
 docs: Set Settings → Requests → Timeout to 1s to exercise the timeout state.
 order: 10
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

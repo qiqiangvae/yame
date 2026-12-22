@@ -22,4 +22,3 @@ auth:
 docs: No-key public weather API. JSON with current temperature.
 order: 2
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

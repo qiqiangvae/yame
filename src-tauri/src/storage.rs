@@ -671,7 +671,6 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         disabled_global_hook_ids: file.disabled_global_hook_ids,
         order: file.order,
         created_at: file.created_at,
-        updated_at: file.updated_at,
         rel_path,
     }
 }
@@ -850,7 +849,6 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     disabled_global_hook_ids: Vec::new(),
                     order: parent_order + 1,
                     created_at: now.clone(),
-                    updated_at: now,
                 };
                 write_yaml(&path, &file)?;
                 Ok(TreeNode::Request(request_node(
@@ -954,7 +952,6 @@ fn write_import_nodes(
                     disabled_global_hook_ids: Vec::new(),
                     order,
                     created_at: now.to_string(),
-                    updated_at: now.to_string(),
                 });
                 write_yaml(&path, &file)?;
             }
@@ -1030,31 +1027,18 @@ fn hinted_request_file(
     (file.id == request_id).then_some((path, file))
 }
 
-/// When an edit returns a request to its committed content, restore HEAD's
-/// updatedAt so the file matches HEAD byte-for-byte and Git stays clean.
-fn restore_committed_timestamp(ws_dir: &Path, rel_path: &str, file: &mut RequestFile) -> bool {
-    let Some(head_text) = crate::git::head_file(ws_dir, rel_path) else {
-        return false;
-    };
-    let Ok(mut committed) = serde_yaml::from_str::<RequestFile>(&head_text) else {
-        return false;
-    };
-    committed = normalize_request(committed);
-    let mut candidate = file.clone();
-    candidate.updated_at.clear();
-    let mut baseline = committed.clone();
-    baseline.updated_at.clear();
-    if serde_yaml::to_string(&candidate).ok() != serde_yaml::to_string(&baseline).ok() {
-        return false;
-    }
-    let previous = file.updated_at.clone();
-    file.updated_at = committed.updated_at;
-    if serde_yaml::to_string(file).ok().as_deref() == Some(head_text.as_str()) {
-        true
-    } else {
-        file.updated_at = previous;
-        false
-    }
+/// Old files still carry a committed `updatedAt` field. When an edit reverts a
+/// request to its committed content, keep the committed text verbatim so Git
+/// stays clean instead of reporting only that field's removal.
+fn committed_request_text(ws_dir: &Path, rel_path: &str, file: &RequestFile) -> Option<String> {
+    let head_text = crate::git::head_file(ws_dir, rel_path)?;
+    let mut committed: serde_yaml::Value = serde_yaml::from_str(&head_text).ok()?;
+    committed
+        .as_mapping_mut()?
+        .remove(serde_yaml::Value::String("updatedAt".into()));
+    let serialized = serde_yaml::to_string(file).ok()?;
+    let candidate: serde_yaml::Value = serde_yaml::from_str(&serialized).ok()?;
+    (candidate == committed).then_some(head_text)
 }
 
 fn update_request_inner(
@@ -1118,28 +1102,23 @@ fn update_request_inner(
         file.disabled_global_hook_ids = ids;
     }
 
-    let previous_updated_at = file.updated_at.clone();
     file = normalize_request(file);
-    if !previous_updated_at.trim().is_empty() {
-        file.updated_at = previous_updated_at;
-    }
 
     let parent = old_path
         .parent()
         .ok_or_else(|| "Invalid request path".to_string())?;
     let target = unique_path_except(parent, &slugify(&file.name), REQUEST_SUFFIX, Some(&old_path));
-    // Avoid rewriting identical content (and bumping updatedAt) when a save is a no-op.
+    let serialized = serde_yaml::to_string(&file)
+        .map_err(|e| format!("Failed to serialize {}: {e}", target.display()))?;
+    // Avoid rewriting identical content when a save is a no-op.
     let unchanged = target == old_path
-        && match (serde_yaml::to_string(&file), fs::read_to_string(&old_path)) {
-            (Ok(next), Ok(current)) => next == current,
-            _ => false,
-        };
+        && fs::read_to_string(&old_path)
+            .map(|current| current == serialized)
+            .unwrap_or(false);
     if !unchanged {
-        let next_rel = relative_path(ws_dir, &target);
-        if !restore_committed_timestamp(ws_dir, &next_rel, &mut file) {
-            file.updated_at = now_iso();
-        }
-        write_yaml(&target, &file)?;
+        let rel = relative_path(ws_dir, &target);
+        let next_text = committed_request_text(ws_dir, &rel, &file).unwrap_or(serialized);
+        atomic_write(&target, &next_text)?;
         if target != old_path {
             fs::remove_file(&old_path)
                 .map_err(|e| format!("Failed to remove old request file: {e}"))?;
@@ -1957,7 +1936,6 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         disabled_global_hook_ids: Vec::new(),
         order: 1,
         created_at: now.clone(),
-        updated_at: now.clone(),
     };
     write_yaml(&examples_dir.join("list-posts.req.yaml"), &list_posts)?;
 
@@ -1993,7 +1971,6 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         disabled_global_hook_ids: Vec::new(),
         order: 2,
         created_at: now.clone(),
-        updated_at: now,
     };
     write_yaml(&examples_dir.join("create-post.req.yaml"), &create_post)?;
 
@@ -2275,7 +2252,6 @@ struct RequestFile {
     disabled_global_hook_ids: Vec<String>,
     order: i64,
     created_at: String,
-    updated_at: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -2377,9 +2353,6 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
     } else {
         "header".into()
     };
-    if file.updated_at.trim().is_empty() {
-        file.updated_at = file.created_at.clone();
-    }
     file.hooks = normalize_hooks(file.hooks);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
     file
@@ -3172,20 +3145,20 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_request_update_keeps_file_and_updated_at() {
+    fn unchanged_request_update_keeps_file() {
         let state = test_state("noop-request");
         let data = bootstrap(&state).unwrap().active_workspace.unwrap();
         let ws_id = data.workspace.id.clone();
         let request = find_node(&data.tree, "List posts").expect("seeded request");
-        let (id, rel_path, url, updated_at) = match request {
+        let (id, rel_path, url) = match request {
             TreeNode::Request(node) => (
                 node.id.clone(),
                 node.rel_path.clone(),
                 node.url.clone(),
-                node.updated_at.clone(),
             ),
             _ => panic!("expected a request node"),
         };
+        let url_original = url.clone();
         let path = workspace_dir(&state, &ws_id)
             .unwrap()
             .join(&rel_path);
@@ -3202,7 +3175,7 @@ mod tests {
         )
         .unwrap();
         match saved {
-            TreeNode::Request(node) => assert_eq!(node.updated_at, updated_at),
+            TreeNode::Request(node) => assert_eq!(node.url, url_original),
             _ => panic!("expected a request node"),
         }
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
@@ -3219,15 +3192,17 @@ mod tests {
         let data = bootstrap(&state).unwrap().active_workspace.unwrap();
         let ws_id = data.workspace.id.clone();
         let request = find_node(&data.tree, "List posts").expect("seeded request");
-        let (id, original_body, updated_at) = match request {
-            TreeNode::Request(node) => (
-                node.id.clone(),
-                node.body.clone(),
-                node.updated_at.clone(),
-            ),
+        let (id, rel_path, original_body) = match request {
+            TreeNode::Request(node) => (node.id.clone(), node.rel_path.clone(), node.body.clone()),
             _ => panic!("expected a request node"),
         };
         let ws_dir = workspace_dir(&state, &ws_id).unwrap();
+        let request_path = ws_dir.join(&rel_path);
+        let legacy = format!(
+            "{}updatedAt: 2026-01-01T00:00:00Z\n",
+            fs::read_to_string(&request_path).unwrap()
+        );
+        fs::write(&request_path, &legacy).unwrap();
         let run_git = |args: &[&str]| {
             let status = std::process::Command::new("git")
                 .args(args)
@@ -3265,7 +3240,7 @@ mod tests {
             .unwrap();
         assert!(!diff.success());
 
-        let reverted = update_request(
+        update_request(
             &state,
             &ws_id,
             &id,
@@ -3275,10 +3250,7 @@ mod tests {
             },
         )
         .unwrap();
-        match reverted {
-            TreeNode::Request(node) => assert_eq!(node.updated_at, updated_at),
-            _ => panic!("expected a request node"),
-        }
+        assert_eq!(fs::read_to_string(&request_path).unwrap(), legacy);
         let clean = std::process::Command::new("git")
             .args(["status", "--porcelain"])
             .current_dir(&ws_dir)

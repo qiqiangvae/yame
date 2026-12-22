@@ -22,4 +22,3 @@ auth:
 docs: 'Auth tab injects Authorization: Bearer ….'
 order: 4
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

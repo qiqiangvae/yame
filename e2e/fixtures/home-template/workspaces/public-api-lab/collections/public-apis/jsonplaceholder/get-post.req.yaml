@@ -25,4 +25,3 @@ auth:
 docs: 200 JSON, HTTP/2. Verifies a simple successful GET.
 order: 1
 createdAt: '2026-12-18T21:26:28Z'
-updatedAt: '2026-12-18T21:26:28Z'

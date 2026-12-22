@@ -178,7 +178,6 @@
                 "disabledGlobalHookIds": ["hook_global_rate"],
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "updatedAt": "2026-12-19T00:18:00Z",
                 "relPath": "collections/acme-pay/customers/create-customer.req.yaml"
               },
               {
@@ -222,7 +221,6 @@
                 "docs": "",
                 "order": 2,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "updatedAt": "2026-12-19T00:17:00Z",
                 "relPath": "collections/acme-pay/customers/list-customers.req.yaml"
               },
               {
@@ -259,7 +257,6 @@
                 "docs": "",
                 "order": 3,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "updatedAt": "2026-12-19T00:00:00Z",
                 "relPath": "collections/acme-pay/customers/retrieve-customer.req.yaml"
               }
             ]
@@ -305,7 +302,6 @@
                 "docs": "",
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "updatedAt": "2026-12-19T00:15:00Z",
                 "relPath": "collections/acme-pay/payments/list-payments.req.yaml"
               }
             ]
@@ -351,7 +347,6 @@
                 "docs": "",
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "updatedAt": "2026-12-19T00:00:00Z",
                 "relPath": "collections/acme-pay/webhooks/deliver-webhook.req.yaml"
               }
             ]
@@ -383,7 +378,6 @@
             "docs": "",
             "order": 4,
             "createdAt": "2026-12-19T00:00:00Z",
-            "updatedAt": "2026-12-19T00:11:00Z",
             "relPath": "collections/acme-pay/health-check.req.yaml"
           }
         ]
@@ -423,7 +417,6 @@
             "docs": "",
             "order": 1,
             "createdAt": "2026-12-19T00:00:00Z",
-            "updatedAt": "2026-12-19T00:00:00Z",
             "relPath": "collections/internal-tools/feature-flags.req.yaml"
           }
         ]
