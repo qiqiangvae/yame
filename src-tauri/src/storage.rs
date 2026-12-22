@@ -1030,6 +1030,33 @@ fn hinted_request_file(
     (file.id == request_id).then_some((path, file))
 }
 
+/// When an edit returns a request to its committed content, restore HEAD's
+/// updatedAt so the file matches HEAD byte-for-byte and Git stays clean.
+fn restore_committed_timestamp(ws_dir: &Path, rel_path: &str, file: &mut RequestFile) -> bool {
+    let Some(head_text) = crate::git::head_file(ws_dir, rel_path) else {
+        return false;
+    };
+    let Ok(mut committed) = serde_yaml::from_str::<RequestFile>(&head_text) else {
+        return false;
+    };
+    committed = normalize_request(committed);
+    let mut candidate = file.clone();
+    candidate.updated_at.clear();
+    let mut baseline = committed.clone();
+    baseline.updated_at.clear();
+    if serde_yaml::to_string(&candidate).ok() != serde_yaml::to_string(&baseline).ok() {
+        return false;
+    }
+    let previous = file.updated_at.clone();
+    file.updated_at = committed.updated_at;
+    if serde_yaml::to_string(file).ok().as_deref() == Some(head_text.as_str()) {
+        true
+    } else {
+        file.updated_at = previous;
+        false
+    }
+}
+
 fn update_request_inner(
     ws_dir: &Path,
     request_id: &str,
@@ -1108,7 +1135,10 @@ fn update_request_inner(
             _ => false,
         };
     if !unchanged {
-        file.updated_at = now_iso();
+        let next_rel = relative_path(ws_dir, &target);
+        if !restore_committed_timestamp(ws_dir, &next_rel, &mut file) {
+            file.updated_at = now_iso();
+        }
         write_yaml(&target, &file)?;
         if target != old_path {
             fs::remove_file(&old_path)
@@ -3176,6 +3206,86 @@ mod tests {
             _ => panic!("expected a request node"),
         }
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn reverting_request_to_committed_content_clears_git_diff() {
+        if !crate::git::available() {
+            return;
+        }
+        let state = test_state("revert-request");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let request = find_node(&data.tree, "List posts").expect("seeded request");
+        let (id, original_body, updated_at) = match request {
+            TreeNode::Request(node) => (
+                node.id.clone(),
+                node.body.clone(),
+                node.updated_at.clone(),
+            ),
+            _ => panic!("expected a request node"),
+        };
+        let ws_dir = workspace_dir(&state, &ws_id).unwrap();
+        let run_git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&ws_dir)
+                .output()
+                .unwrap();
+            assert!(
+                status.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&status.stderr)
+            );
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test"]);
+        run_git(&["add", "-A"]);
+        run_git(&["commit", "-m", "init"]);
+
+        let mut changed_body = original_body.clone();
+        changed_body.body_type = "json".into();
+        update_request(
+            &state,
+            &ws_id,
+            &id,
+            RequestPatch {
+                body: Some(changed_body),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let diff = std::process::Command::new("git")
+            .args(["diff", "--quiet"])
+            .current_dir(&ws_dir)
+            .status()
+            .unwrap();
+        assert!(!diff.success());
+
+        let reverted = update_request(
+            &state,
+            &ws_id,
+            &id,
+            RequestPatch {
+                body: Some(original_body),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match reverted {
+            TreeNode::Request(node) => assert_eq!(node.updated_at, updated_at),
+            _ => panic!("expected a request node"),
+        }
+        let clean = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&ws_dir)
+            .output()
+            .unwrap();
+        assert!(clean.status.success());
+        assert!(String::from_utf8_lossy(&clean.stdout).trim().is_empty());
 
         fs::remove_dir_all(&state.root).unwrap();
     }

@@ -244,6 +244,19 @@ fn has_staged_changes(root: &Path) -> Result<bool, String> {
     }
 }
 
+/// Contents of `rel_path` at HEAD, or `None` when the repo/file has no committed version.
+pub(crate) fn head_file(root: &Path, rel_path: &str) -> Option<String> {
+    if !git_available() || !is_repo(root) {
+        return None;
+    }
+    let spec = format!("HEAD:{rel_path}");
+    let output = run_git(root, &["show", &spec]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
 /* ------------------------------------------------------------------ */
 /* status + log                                                        */
 /* ------------------------------------------------------------------ */
