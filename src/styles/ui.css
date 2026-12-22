@@ -652,7 +652,7 @@
   background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  caret-color: var(--accent-2);
+  caret-color: transparent;
   white-space: pre;
   border: 0;
   border-radius: 0;
@@ -661,9 +661,21 @@
   background: var(--selection);
   -webkit-text-fill-color: transparent;
 }
-.code-area.custom-selection .code-input::selection,
-.code-area.custom-selection .code-pre::selection {
+.code-area.custom-selection *::selection {
   background: transparent;
+}
+.code-caret {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent-2);
+  pointer-events: none;
+  animation: code-caret-blink 1.06s steps(1) infinite;
+}
+@keyframes code-caret-blink {
+  50% {
+    opacity: 0;
+  }
 }
 .code-selection {
   position: absolute;

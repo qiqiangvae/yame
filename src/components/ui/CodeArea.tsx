@@ -110,6 +110,19 @@ function rangeAcross(pre: Node, start: number, end: number): Range | null {
   return null;
 }
 
+function pointAt(pre: Node, offset: number): [Text, number] | null {
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  let consumed = 0;
+  let last: Text | null = null;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const length = node.textContent?.length ?? 0;
+    if (offset <= consumed + length) return [node, offset - consumed];
+    consumed += length;
+    last = node;
+  }
+  return last ? [last, last.textContent?.length ?? 0] : null;
+}
+
 function textareaRange(textarea: HTMLTextAreaElement | null, pre: Node): Range | null {
   if (!textarea || document.activeElement !== textarea) return null;
   const { selectionStart: start, selectionEnd: end } = textarea;
@@ -148,6 +161,7 @@ export function CodeArea({
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const caretRef = useRef<HTMLDivElement>(null);
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
@@ -173,9 +187,53 @@ export function CodeArea({
     syncSelection();
   };
 
+  // WebKit sizes the native caret to line-height, not the glyph box, so draw it from the
+  // pre's collapsed Range rect to match the highlighted text height and vertical position.
+  const syncCaret = () => {
+    const textarea = textareaRef.current;
+    const pre = preRef.current;
+    const caret = caretRef.current;
+    if (!textarea || !pre || !caret) return;
+    if (document.activeElement !== textarea || textarea.selectionStart !== textarea.selectionEnd) {
+      caret.hidden = true;
+      return;
+    }
+    const point = pointAt(pre, textarea.selectionStart);
+    if (!point) {
+      caret.hidden = true;
+      return;
+    }
+    const range = document.createRange();
+    range.setStart(point[0], point[1]);
+    range.collapse(true);
+    let rect = range.getClientRects()[0];
+    let left = rect ? rect.left : 0;
+    if (!rect || rect.height === 0) {
+      const previous = textarea.selectionStart > 0 ? pointAt(pre, textarea.selectionStart - 1) : null;
+      const previousRange = document.createRange();
+      if (previous) {
+        previousRange.setStart(previous[0], previous[1]);
+        previousRange.setEnd(point[0], point[1]);
+        const rects = previousRange.getClientRects();
+        rect = rects[rects.length - 1];
+        left = rect ? rect.right : 0;
+      }
+      if (!rect || rect.height === 0) {
+        caret.hidden = true;
+        return;
+      }
+    }
+    const box = pre.getBoundingClientRect();
+    caret.hidden = false;
+    caret.style.left = `${left - box.left}px`;
+    caret.style.top = `${rect.top - box.top}px`;
+    caret.style.height = `${rect.height}px`;
+  };
+
   // WebKit paints a textarea's own selection above the line box when line-height exceeds
   // the font's natural height, so mirror the selection on an overlay positioned from Range rects.
   const syncSelection = () => {
+    syncCaret();
     const overlay = overlayRef.current;
     const pre = preRef.current;
     if (!overlay || !pre) return;
@@ -226,7 +284,11 @@ export function CodeArea({
     while (overlay.childElementCount > blocks.length) overlay.lastElementChild?.remove();
   };
 
-  const clearSelection = () => overlayRef.current?.replaceChildren();
+  const clearSelection = () => {
+    overlayRef.current?.replaceChildren();
+    const caret = caretRef.current;
+    if (caret) caret.hidden = true;
+  };
 
   useEffect(() => {
     syncScroll();
@@ -320,6 +382,7 @@ export function CodeArea({
         >
           {highlighted}
           {value.endsWith('\n') ? '\n' : ''}
+          {value ? null : '\u200b'}
         </pre>
         {!readOnly ? (
           <textarea
@@ -341,6 +404,7 @@ export function CodeArea({
             placeholder={placeholder && !value ? placeholder : undefined}
           />
         ) : null}
+        {!readOnly ? <div className="code-caret" ref={caretRef} hidden aria-hidden="true" /> : null}
         {!value && placeholder ? <div className="code-placeholder">{placeholder}</div> : null}
       </div>
     </div>
