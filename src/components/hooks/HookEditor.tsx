@@ -86,6 +86,9 @@ export function HookEditor({
 
   if (!open || !draft) return null;
 
+  // Shortcut: a blank-name hook is a fresh one, so its pristine default script is dropped on type switch. Give new hooks a real submit handler if blank names ever become allowed.
+  const pristineScript = isNew && !hook?.name.trim();
+
   const update = (patch: Partial<Hook>) => {
     setDraft((current) => {
       if (!current) return current;
@@ -123,6 +126,7 @@ export function HookEditor({
     if (!canSave) return;
     onSave({
       ...draft,
+      script: pristineScript && draft.type !== 'script' ? '' : draft.script,
       name: draft.name.trim(),
       extractions: draft.extractions.filter((item) => item.variable.trim()),
     });

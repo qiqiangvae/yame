@@ -240,7 +240,7 @@
               </div>
               <p id="skillDesc">写入该目录下的 yame-cli skill · 可改成 ~/.claude/skills 等</p>
               <div class="path-row">
-                <input class="path-input" id="skillDir" value="~/agents/skills" spellcheck="false" aria-label="Skill 安装目录" />
+                <input class="path-input" id="skillDir" value="~/.agents/skills" spellcheck="false" aria-label="Skill 安装目录" />
                 <button class="reset-dir" id="skillReset">默认</button>
                 <button class="copy" aria-label="复制路径"><svg class="ico sm"><use href="#i-copy"/></svg></button>
               </div>
@@ -313,7 +313,7 @@
     });
   });
   document.getElementById('skillReset').addEventListener('click', () => {
-    document.getElementById('skillDir').value = '~/agents/skills';
+    document.getElementById('skillDir').value = '~/.agents/skills';
   });
   document.querySelectorAll('.copy').forEach((button) => {
     button.addEventListener('click', () => {

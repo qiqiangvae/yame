@@ -1005,7 +1005,7 @@ function RequestsSection() {
   );
 }
 
-const DEFAULT_SKILLS_DIR = '~/agents/skills';
+const DEFAULT_SKILLS_DIR = '~/.agents/skills';
 
 function validSkillDir(dir: string): boolean {
   return dir === '~' || dir.startsWith('~/') || dir.startsWith('/');

@@ -58,7 +58,7 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 
 ### CLI
 
-`yame-cli` 读写同一份 `~/.yame` 数据，面向脚本和 agent：请求、环境、导入、Git 和更新检查。在**设置 → Agent** 中安装命令和 agent skill；启动器写入 `~/.local/bin/yame-cli`，skill 写入你选择的目录（默认 `~/agents/skills`）。应用二进制本身即 CLI，没有第二个可执行文件。应用会监听数据目录，CLI 写入后自动重载，除非还有未保存的请求编辑。
+`yame-cli` 读写同一份 `~/.yame` 数据，面向脚本和 agent：请求、环境、导入、Git 和更新检查。在**设置 → Agent** 中安装命令和 agent skill；启动器写入 `~/.local/bin/yame-cli`，skill 写入你选择的目录（默认 `~/.agents/skills`）。应用二进制本身即 CLI，没有第二个可执行文件。应用会监听数据目录，CLI 写入后自动重载，除非还有未保存的请求编辑。
 
 ```bash
 yame-cli --help

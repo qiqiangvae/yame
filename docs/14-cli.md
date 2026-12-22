@@ -199,7 +199,7 @@ Settings → Agent：
   exec '/Applications/Yame.app/Contents/MacOS/yame' --cli "$@"
   ```
   脚本指向 app 自身，app 更新替换 bundle 后路径不变。目标位置已有普通文件时拒绝覆盖；旧版本留下的软链会被迁移为脚本；从 DMG / App Translocation 运行时禁止安装，提示先移入 Applications。卸载只删除带生成标记的脚本，普通文件保留。
-- **Skill**：读取 `config.agent.skillsDir`（默认 `~/agents/skills`，可在界面改成任意 `~/...` 或绝对路径），写入 `<skillsDir>/yame-cli/SKILL.md`。文件内容与内置版本不同时状态显示“可更新”。卸载只删除该 `SKILL.md`，目录内其他文件保留。
+- **Skill**：读取 `config.agent.skillsDir`（默认 `~/.agents/skills`，可在界面改成任意 `~/...` 或绝对路径），写入 `<skillsDir>/yame-cli/SKILL.md`。文件内容与内置版本不同时状态显示“可更新”。卸载只删除该 `SKILL.md`，目录内其他文件保留。
 - 不写 `/usr/local/bin`，不修改 shell rc；PATH 提示只提供可复制的命令。
 - 状态由 `agent_status` 返回：CLI 启动脚本是否已安装、目标路径、版本，skill 是否安装、是否与当前版本一致。
 

@@ -1029,7 +1029,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     case 'plugin:opener|reveal_item_in_dir':
       return null;
     case 'agent_status': {
-      const dir = args.skillsDir || '~/agents/skills';
+      const dir = args.skillsDir || '~/.agents/skills';
       return {
         cli: {
           installed: mockCliInstalled,

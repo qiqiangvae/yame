@@ -172,7 +172,17 @@ pub fn patch_config(state: &AppState, patch: serde_json::Value) -> Result<AppCon
 
 fn load_config(root: &Path) -> Result<AppConfig, String> {
     let mut merged = default_config_value()?;
-    if let Some(current) = read_yaml_opt::<serde_json::Value>(&config_path(root))? {
+    let path = config_path(root);
+    if let Some(mut current) = read_yaml_opt::<serde_json::Value>(&path)? {
+        // Older builds defaulted to a visible folder; migrate an untouched default in place.
+        if current
+            .pointer("/agent/skillsDir")
+            .and_then(|value| value.as_str())
+            == Some("~/agents/skills")
+        {
+            current["agent"]["skillsDir"] = serde_json::json!("~/.agents/skills");
+            write_yaml(&path, &current)?;
+        }
         deep_merge(&mut merged, current);
     }
     serde_json::from_value(merged).map_err(|e| format!("Invalid config.yaml: {e}"))
@@ -1081,17 +1091,29 @@ fn update_request_inner(
         file.disabled_global_hook_ids = ids;
     }
 
+    let previous_updated_at = file.updated_at.clone();
     file = normalize_request(file);
-    file.updated_at = now_iso();
+    if !previous_updated_at.trim().is_empty() {
+        file.updated_at = previous_updated_at;
+    }
 
     let parent = old_path
         .parent()
         .ok_or_else(|| "Invalid request path".to_string())?;
     let target = unique_path_except(parent, &slugify(&file.name), REQUEST_SUFFIX, Some(&old_path));
-    write_yaml(&target, &file)?;
-    if target != old_path {
-        fs::remove_file(&old_path)
-            .map_err(|e| format!("Failed to remove old request file: {e}"))?;
+    // Avoid rewriting identical content (and bumping updatedAt) when a save is a no-op.
+    let unchanged = target == old_path
+        && match (serde_yaml::to_string(&file), fs::read_to_string(&old_path)) {
+            (Ok(next), Ok(current)) => next == current,
+            _ => false,
+        };
+    if !unchanged {
+        file.updated_at = now_iso();
+        write_yaml(&target, &file)?;
+        if target != old_path {
+            fs::remove_file(&old_path)
+                .map_err(|e| format!("Failed to remove old request file: {e}"))?;
+        }
     }
 
     Ok(TreeNode::Request(request_node(
@@ -3115,6 +3137,66 @@ mod tests {
             TreeNode::Request(node) => assert_eq!(node.url, "https://example.com/fallback"),
             _ => panic!("expected a request node"),
         }
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn unchanged_request_update_keeps_file_and_updated_at() {
+        let state = test_state("noop-request");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let request = find_node(&data.tree, "List posts").expect("seeded request");
+        let (id, rel_path, url, updated_at) = match request {
+            TreeNode::Request(node) => (
+                node.id.clone(),
+                node.rel_path.clone(),
+                node.url.clone(),
+                node.updated_at.clone(),
+            ),
+            _ => panic!("expected a request node"),
+        };
+        let path = workspace_dir(&state, &ws_id)
+            .unwrap()
+            .join(&rel_path);
+        let before = fs::read_to_string(&path).unwrap();
+
+        let saved = update_request(
+            &state,
+            &ws_id,
+            &id,
+            RequestPatch {
+                url: Some(url),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        match saved {
+            TreeNode::Request(node) => assert_eq!(node.updated_at, updated_at),
+            _ => panic!("expected a request node"),
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn legacy_default_skills_dir_is_migrated() {
+        let state = test_state("skills-migrate");
+        bootstrap(&state).unwrap();
+        let config_path = state.root.join("config.yaml");
+        let mut raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        raw["agent"]["skillsDir"] = json!("~/agents/skills");
+        raw["futureFeature"] = json!({ "enabled": true });
+        fs::write(&config_path, serde_yaml::to_string(&raw).unwrap()).unwrap();
+
+        let config = load_config(&state.root).unwrap();
+        assert_eq!(config.agent.skills_dir, "~/.agents/skills");
+        let saved: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(saved["agent"]["skillsDir"], json!("~/.agents/skills"));
+        assert_eq!(saved["futureFeature"]["enabled"], json!(true));
 
         fs::remove_dir_all(&state.root).unwrap();
     }

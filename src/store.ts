@@ -81,7 +81,7 @@ const defaultConfig: AppConfig = {
   git: { autoCommit: true },
   updates: { autoDownload: false },
   history: { limit: 150 },
-  agent: { skillsDir: '~/agents/skills' },
+  agent: { skillsDir: '~/.agents/skills' },
   ui: {
     sidebarWidth: 286,
     sidebarCollapsed: false,
@@ -443,7 +443,7 @@ export const useApp = create<AppStore>((set, get) => ({
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
         updates: boot.config.updates ?? { autoDownload: false },
-        agent: boot.config.agent ?? { skillsDir: '~/agents/skills' },
+        agent: boot.config.agent ?? { skillsDir: '~/.agents/skills' },
       });
       applyLanguage(config.language);
       applyTheme(config.theme);
@@ -814,7 +814,7 @@ export const useApp = create<AppStore>((set, get) => ({
           ...state.data,
           tree: updateNodeInTree(state.data.tree, id, (node) =>
             node.type === 'request'
-              ? ({ ...node, ...patch, updatedAt: new Date().toISOString() } as RequestNode)
+              ? ({ ...node, ...patch } as RequestNode)
               : node,
           ),
         },

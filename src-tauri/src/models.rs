@@ -88,7 +88,7 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
-            skills_dir: "~/agents/skills".into(),
+            skills_dir: "~/.agents/skills".into(),
         }
     }
 }

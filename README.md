@@ -61,7 +61,7 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 requests, environments, import, Git and update checks. Install it together with
 the agent skill from **Settings → Agent**; a small launcher is written to
 `~/.local/bin/yame-cli` and the skill goes to the directory you choose (default
-`~/agents/skills`). The app binary doubles as the CLI, so there is no second
+`~/.agents/skills`). The app binary doubles as the CLI, so there is no second
 binary. The app watches the data directory and reloads after CLI writes, unless
 a request still has unsaved edits.
 
