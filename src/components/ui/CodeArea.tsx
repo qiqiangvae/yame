@@ -130,13 +130,6 @@ function textareaRange(textarea: HTMLTextAreaElement | null, pre: Node): Range |
   return rangeAcross(pre, start, end);
 }
 
-function documentRange(pre: Node): Range | null {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
-  return pre.contains(range.commonAncestorContainer) ? range : null;
-}
-
 function cursorOf(value: string, position: number) {
   const before = value.slice(0, position);
   const line = before.split('\n').length;
@@ -238,7 +231,7 @@ export function CodeArea({
     const pre = preRef.current;
     if (!overlay || !pre) return;
     const transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
-    const range = readOnly ? documentRange(pre) : textareaRange(textareaRef.current, pre);
+    const range = textareaRange(textareaRef.current, pre);
     if (!range) {
       if (overlay.childElementCount) overlay.replaceChildren();
       if (overlay.style.transform !== transform) overlay.style.transform = transform;
@@ -293,12 +286,6 @@ export function CodeArea({
   useEffect(() => {
     syncScroll();
   }, [value, wrap]);
-
-  useEffect(() => {
-    if (!readOnly) return;
-    document.addEventListener('selectionchange', syncSelection);
-    return () => document.removeEventListener('selectionchange', syncSelection);
-  }, [readOnly]);
 
   useEffect(() => {
     // WebKit holds back selectionchange/select events while the mouse is held down,
@@ -376,34 +363,34 @@ export function CodeArea({
         <div className="code-selection" ref={overlayRef} aria-hidden="true" />
         <pre
           ref={preRef}
-          className={`code-pre ${readOnly ? 'is-readonly' : ''}`}
+          className="code-pre"
           aria-hidden="true"
-          onScroll={readOnly ? syncScroll : undefined}
         >
           {highlighted}
           {value.endsWith('\n') ? '\n' : ''}
           {value ? null : '\u200b'}
         </pre>
-        {!readOnly ? (
-          <textarea
-            ref={textareaRef}
-            className="code-input"
-            value={value}
-            onChange={(event) => handleChange(event.target.value)}
-            onKeyDown={handleKeyDown}
-            onSelect={handleSelect}
-            onClick={handleSelect}
-            onKeyUp={handleSelect}
-            onFocus={syncSelection}
-            onBlur={clearSelection}
-            onScroll={syncScroll}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            aria-label={ariaLabel}
-            placeholder={placeholder && !value ? placeholder : undefined}
-          />
-        ) : null}
+        {/* A readonly textarea keeps native drag selection and auto-scroll alive; a
+            scrollable pre stalls once the pointer leaves the panel. */}
+        <textarea
+          ref={textareaRef}
+          className="code-input"
+          value={value}
+          readOnly={readOnly}
+          onChange={readOnly ? undefined : (event) => handleChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          onSelect={handleSelect}
+          onClick={handleSelect}
+          onKeyUp={handleSelect}
+          onFocus={syncSelection}
+          onBlur={clearSelection}
+          onScroll={syncScroll}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          aria-label={ariaLabel}
+          placeholder={readOnly ? undefined : placeholder && !value ? placeholder : undefined}
+        />
         {!readOnly ? <div className="code-caret" ref={caretRef} hidden aria-hidden="true" /> : null}
         {!value && placeholder ? <div className="code-placeholder">{placeholder}</div> : null}
       </div>

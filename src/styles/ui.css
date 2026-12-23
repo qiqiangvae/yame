@@ -636,11 +636,6 @@
   color: var(--text);
   background: transparent;
 }
-.code-pre.is-readonly {
-  pointer-events: auto;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
 .code-input {
   position: absolute;
   inset: 0;
