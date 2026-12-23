@@ -24,13 +24,16 @@ interface CodeAreaProps {
 }
 
 const MAX_HIGHLIGHT = 260_000;
-const DRAG_EDGE = 8;
+const DRAG_EDGE = 32;
 const DRAG_SCROLL_STEP = 8;
+const DRAG_THRESHOLD = 4;
 
 interface DragState {
   anchor: number;
   x: number;
   y: number;
+  originX: number;
+  originY: number;
   frame: number;
   manual: boolean;
 }
@@ -102,36 +105,45 @@ function highlightJson(value: string): ReactNode {
 }
 
 function rangeAcross(pre: Node, start: number, end: number): Range | null {
-  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  const startPoint = pointAt(pre, start);
+  const endPoint = pointAt(pre, end);
+  if (!startPoint || !endPoint) return null;
   const range = document.createRange();
-  let offset = 0;
-  let started = false;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const length = node.textContent?.length ?? 0;
-    if (!started && start <= offset + length) {
-      range.setStart(node, start - offset);
-      started = true;
-    }
-    if (started && end <= offset + length) {
-      range.setEnd(node, end - offset);
-      return range;
-    }
-    offset += length;
+  range.setStart(startPoint[0], startPoint[1]);
+  range.setEnd(endPoint[0], endPoint[1]);
+  return range;
+}
+
+function selectedLineRanges(value: string, start: number, end: number): [number, number][] {
+  const ranges: [number, number][] = [];
+  let cursor = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0;
+  while (cursor < end) {
+    const lineBreak = value.indexOf('\n', cursor);
+    const lineEnd = lineBreak === -1 ? value.length : lineBreak;
+    const from = Math.max(start, cursor);
+    const to = Math.min(end, lineEnd);
+    if (from < to) ranges.push([from, to]);
+    if (lineBreak === -1 || lineBreak >= end) break;
+    cursor = lineBreak + 1;
   }
-  return null;
+  return ranges;
 }
 
 function pointAt(pre: Node, offset: number): [Text, number] | null {
   const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
   let consumed = 0;
+  let boundary: [Text, number] | null = null;
   let last: Text | null = null;
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const length = node.textContent?.length ?? 0;
-    if (offset <= consumed + length) return [node, offset - consumed];
+    // Prefer the next node at a boundary so a line start resolves to that line, not
+    // to the end of the previous node (which may be its newline).
+    if (offset < consumed + length) return [node, offset - consumed];
+    if (offset === consumed + length) boundary = [node, length];
     consumed += length;
     last = node;
   }
-  return last ? [last, last.textContent?.length ?? 0] : null;
+  return boundary ?? (last ? [last, last.textContent?.length ?? 0] : null);
 }
 
 function caretRect(pre: Node, offset: number): { left: number; top: number; height: number } | null {
@@ -185,13 +197,6 @@ function offsetAtPoint(pre: Element, length: number, x: number, y: number): numb
     else high = middle;
   }
   return low;
-}
-
-function textareaRange(textarea: HTMLTextAreaElement | null, pre: Node): Range | null {
-  if (!textarea || document.activeElement !== textarea) return null;
-  const { selectionStart: start, selectionEnd: end } = textarea;
-  if (start === end) return null;
-  return rangeAcross(pre, start, end);
 }
 
 function cursorOf(value: string, position: number) {
@@ -275,36 +280,44 @@ export function CodeArea({
     const overlay = overlayRef.current;
     const pre = preRef.current;
     if (!overlay || !pre) return;
-    const transform = `translate(${-pre.scrollLeft}px, ${-pre.scrollTop}px)`;
-    const range = textareaRange(textareaRef.current, pre);
-    if (!range) {
+    const textarea = textareaRef.current;
+    const selected =
+      textarea && document.activeElement === textarea && textarea.selectionStart !== textarea.selectionEnd;
+    if (!selected) {
       if (overlay.childElementCount) overlay.replaceChildren();
-      if (overlay.style.transform !== transform) overlay.style.transform = transform;
       return;
     }
     const box = pre.getBoundingClientRect();
-    const originX = box.left - pre.scrollLeft;
-    const originY = box.top - pre.scrollTop;
+    const originX = box.left;
+    const originY = box.top;
     const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
     // WebKit returns duplicate and overlapping rects for a single run of selected text,
     // so collapse each line into one band; painting them separately darkens the overlaps.
     const rows = new Map<number, [number, number, number, number]>();
-    for (const rect of range.getClientRects()) {
-      if (rect.bottom < box.top || rect.top > box.bottom) continue;
-      const height = Number.isFinite(lineHeight) ? lineHeight : rect.height;
-      const left = rect.left - originX;
-      const top = rect.top - (height - rect.height) / 2 - originY;
-      const row = rows.get(Math.round(top));
-      if (row) {
-        const right = Math.max(row[0] + row[2], left + rect.width);
-        row[0] = Math.min(row[0], left);
-        row[2] = right - row[0];
-      } else {
-        rows.set(Math.round(top), [left, top, rect.width, height]);
+    const addRects = (range: Range | null) => {
+      if (!range) return;
+      for (const rect of range.getClientRects()) {
+        if (rect.bottom < box.top || rect.top > box.bottom) continue;
+        const height = Number.isFinite(lineHeight) ? lineHeight : rect.height;
+        const left = rect.left - originX;
+        const top = rect.top - (height - rect.height) / 2 - originY;
+        const row = rows.get(Math.round(top));
+        if (row) {
+          const right = Math.max(row[0] + row[2], left + rect.width);
+          row[0] = Math.min(row[0], left);
+          row[2] = right - row[0];
+        } else {
+          rows.set(Math.round(top), [left, top, rect.width, height]);
+        }
       }
+    };
+    // A whole Range can omit its trailing rects in WebKit, so query each selected line
+    // separately and add its last character as well.
+    for (const [from, to] of selectedLineRanges(textarea.value, textarea.selectionStart, textarea.selectionEnd)) {
+      addRects(rangeAcross(pre, from, to));
+      if (to - from > 1) addRects(rangeAcross(pre, to - 1, to));
     }
     const blocks = [...rows.values()];
-    overlay.style.transform = transform;
     const children = overlay.children;
     for (let index = 0; index < blocks.length; index += 1) {
       const [left, top, width, height] = blocks[index];
@@ -341,10 +354,11 @@ export function CodeArea({
 
   useEffect(() => {
     // WebKit holds back selectionchange/select events while the mouse is held down,
-    // so drive the overlay from pointer movement during a drag. It also stops a
-    // readonly textarea's native selection at the visible edge, so take over once
-    // the pointer reaches that edge and scroll/extend the selection ourselves.
-    const extendDrag = () => {
+    // so drive the overlay from pointer movement during a drag. WebKit can stop a
+    // readonly textarea's native selection inside the visible area, so take over
+    // once the pointer has moved past the click threshold and scroll only near the
+    // top and bottom edges.
+    const extendDrag = (schedule = true) => {
       const drag = dragRef.current;
       const textarea = textareaRef.current;
       const pre = preRef.current;
@@ -366,36 +380,47 @@ export function CodeArea({
         offset < drag.anchor ? 'backward' : 'forward',
       );
       syncSelection();
-      drag.frame = requestAnimationFrame(extendDrag);
+      if (schedule) drag.frame = requestAnimationFrame(() => extendDrag());
     };
     const onMove = (event: MouseEvent) => {
       const drag = dragRef.current;
-      if (event.buttons !== 1 && !drag) return;
-      const textarea = textareaRef.current;
-      if (textarea?.readOnly && document.activeElement === textarea) {
-        const anchor =
-          textarea.selectionDirection === 'backward'
-            ? textarea.selectionEnd
-            : textarea.selectionStart;
-        const current = drag ?? { anchor, x: 0, y: 0, frame: 0, manual: false };
-        if (Number.isNaN(current.anchor)) current.anchor = anchor;
-        current.x = event.clientX;
-        current.y = event.clientY;
-        dragRef.current = current;
-        const box = textarea.getBoundingClientRect();
-        if (
-          !current.manual &&
-          (event.clientY <= box.top + DRAG_EDGE || event.clientY >= box.bottom - DRAG_EDGE)
-        ) {
-          current.manual = true;
-          current.frame = requestAnimationFrame(extendDrag);
-        }
+      if (!drag) {
+        if (event.buttons === 1) syncSelection();
+        return;
       }
-      syncSelection();
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.manual) {
+        // A press that stays within a few pixels is a click, which WebKit collapses by
+        // itself; taking over here would turn every click into a drag.
+        if (Math.hypot(drag.x - drag.originX, drag.y - drag.originY) < DRAG_THRESHOLD) return;
+        drag.manual = true;
+        extendDrag(false);
+        drag.frame = requestAnimationFrame(() => extendDrag());
+      } else {
+        extendDrag(false);
+      }
     };
     const onUp = () => {
-      stopDrag();
-      syncSelection();
+      const drag = dragRef.current;
+      if (!drag) {
+        syncSelection();
+        return;
+      }
+      if (!drag.manual) {
+        stopDrag();
+        syncSelection();
+        return;
+      }
+      // WebKit applies its own mouse-up selection after this listener, so reapply the
+      // drag result on the next frame before dropping the drag state.
+      extendDrag(false);
+      requestAnimationFrame(() => {
+        if (dragRef.current !== drag) return;
+        extendDrag(false);
+        stopDrag();
+        syncSelection();
+      });
     };
     document.addEventListener('mousemove', onMove, { passive: true });
     document.addEventListener('mouseup', onUp, { passive: true });
@@ -417,24 +442,21 @@ export function CodeArea({
   }, []);
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
-    if (!event.currentTarget.readOnly) return;
     stopDrag();
+    // Multi-click and shift-click keep WebKit's own word, line and extend selection.
+    if (!event.currentTarget.readOnly || event.detail > 1 || event.shiftKey) return;
+    const pre = preRef.current;
+    if (!pre) return;
     dragRef.current = {
-      anchor: Number.NaN,
+      // Anchoring on the press point makes a drag start there, not at the old selection.
+      anchor: offsetAtPoint(pre, event.currentTarget.value.length, event.clientX, event.clientY),
       x: event.clientX,
       y: event.clientY,
+      originX: event.clientX,
+      originY: event.clientY,
       frame: 0,
       manual: false,
     };
-    requestAnimationFrame(() => {
-      const drag = dragRef.current;
-      const textarea = textareaRef.current;
-      if (!drag || !textarea || !Number.isNaN(drag.anchor)) return;
-      drag.anchor =
-        textarea.selectionDirection === 'backward'
-          ? textarea.selectionEnd
-          : textarea.selectionStart;
-    });
   };
 
   const handleChange = (next: string) => {

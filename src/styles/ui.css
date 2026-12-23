@@ -675,6 +675,7 @@
 .code-selection {
   position: absolute;
   inset: 0;
+  z-index: 2;
   overflow: hidden;
   pointer-events: none;
   contain: layout paint style;
