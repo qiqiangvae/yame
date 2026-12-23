@@ -6,7 +6,7 @@ import {
 } from 'react';
 import { formatDuration } from '../../lib/format';
 import { useApp } from '../../store';
-import type { HttpResponse } from '../../types';
+import type { HttpResponse, KeyValue } from '../../types';
 import { percentOf, timingValues } from './responseUtils';
 import { useT } from '../../i18n';
 
@@ -21,13 +21,19 @@ function clampWidth(width: number): number {
 interface ResponseDetailsProps {
   response: HttpResponse;
   overlay: boolean;
-  onCopyHeader: (key: string, value: string) => void;
+  requestHeaders: KeyValue[] | null;
+  onCopyHeader: (
+    key: string,
+    value: string,
+    source: 'response' | 'request',
+  ) => void;
   startedAt?: number;
 }
 
 export function ResponseDetails({
   response,
   overlay,
+  requestHeaders,
   onCopyHeader,
   startedAt,
 }: ResponseDetailsProps) {
@@ -35,8 +41,15 @@ export function ResponseDetails({
   const responseDetailsWidth = useApp((state) => state.config.ui.responseDetailsWidth);
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
+  const [headerSide, setHeaderSide] = useState<'response' | 'request'>('response');
   const { waiting, download, total } = timingValues(response);
-  const headers = response.headers;
+  const responseRows = response.headers;
+  const requestRows: [string, string][] = (requestHeaders ?? [])
+    .filter((header) => header.enabled && header.key.trim())
+    .map((header) => [header.key.trim(), header.value]);
+  const activeSide =
+    headerSide === 'request' && requestHeaders !== null ? 'request' : 'response';
+  const activeRows = activeSide === 'request' ? requestRows : responseRows;
   const width = clampWidth(responseDetailsWidth);
 
   const setWidth = (next: number) => {
@@ -112,20 +125,48 @@ export function ResponseDetails({
         aria-label={t('response.details.aria')}
       >
       <div className="response-details-head">
-        <span>{t('response.details.headers')}</span>
-        <span className="response-details-count">{headers.length}</span>
+        <div
+          className="details-switch"
+          role="group"
+          aria-label={t('response.details.switchAria')}
+        >
+          <button
+            type="button"
+            aria-pressed={activeSide === 'response'}
+            className={activeSide === 'response' ? 'on' : ''}
+            onClick={() => setHeaderSide('response')}
+          >
+            {t('response.details.headers')}
+            <span className="response-details-count">{responseRows.length}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeSide === 'request'}
+            className={activeSide === 'request' ? 'on' : ''}
+            disabled={requestHeaders === null}
+            onClick={() => setHeaderSide('request')}
+          >
+            {t('response.details.requestHeaders')}
+            <span className="response-details-count">{requestRows.length}</span>
+          </button>
+        </div>
         <span className="response-details-line" />
       </div>
-      {headers.length > 0 ? (
+      {activeRows.length > 0 ? (
         <div className="response-header-list">
-          {headers.map(([key, value], index) => (
+          {activeRows.map(([key, value], index) => (
             <button
               key={`${key}-${index}`}
               type="button"
               className="response-header-row"
-              onClick={() => onCopyHeader(key, value)}
+              onClick={() => onCopyHeader(key, value, activeSide)}
               title={`${key}: ${value}`}
-              aria-label={t('response.details.copyHeader', { key })}
+              aria-label={t(
+                activeSide === 'request'
+                  ? 'response.details.copyRequestHeader'
+                  : 'response.details.copyHeader',
+                { key },
+              )}
             >
               <span className="response-header-key">{key}</span>
               <span className="response-header-value">{value}</span>
@@ -133,7 +174,13 @@ export function ResponseDetails({
           ))}
         </div>
       ) : (
-        <p className="response-details-empty">{t('response.details.emptyHeaders')}</p>
+        <p className="response-details-empty">
+          {t(
+            activeSide === 'request'
+              ? 'response.details.emptyRequestHeaders'
+              : 'response.details.emptyHeaders',
+          )}
+        </p>
       )}
 
       <div className="response-details-head response-timing-head">

@@ -59,7 +59,8 @@
 
 ## 5. Headers 与 Cookies
 
-- Headers 保留重复项；Details 栏每行 key（10px mono 三级）+ value（10.5px 二级，单行省略，title 完整）；hover 可复制单条（可选）。
+- Details 栏顶部用 `响应头 / 请求头` 分段切换展示两组 headers 并带各自数量，默认响应头；请求头取本次实际发送的 `sentRequest.headers`（历史快照取 `snapshot.request.headers`），无发送请求时禁用请求头切换。
+- Headers 保留重复项；每行 key（`9.5px` mono 三级）+ value（`10.5px` 二级，单行省略，title 完整）；点击复制单条并按当前分组提示“已复制响应头 / 已复制请求头”。
 - 可切换 `Raw` 查看完整 headers 文本？v1 Details 足够；不额外做。
 - Cookies：解析 `headers` 中所有 `set-cookie`；字段解析容错；无 cookies 显示空状态。
 - Headers 数量 tab 不单独存在（常驻 Details），避免与原型不一致；Cookies 计数使用解析数量。

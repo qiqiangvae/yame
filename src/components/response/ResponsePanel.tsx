@@ -563,9 +563,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                     <ResponseDetails
                       response={response}
                       overlay={windowNarrow}
+                      requestHeaders={sentRequest?.headers ?? null}
                       startedAt={startedAt}
-                      onCopyHeader={(key, value) =>
-                        void copyValue(`${key}: ${value}`, t('response.headerCopied'))
+                      onCopyHeader={(key, value, source) =>
+                        void copyValue(
+                          `${key}: ${value}`,
+                          t(
+                            source === 'request'
+                              ? 'response.requestHeaderCopied'
+                              : 'response.headerCopied',
+                          ),
+                        )
                       }
                     />
                   </>
