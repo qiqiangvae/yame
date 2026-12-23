@@ -861,6 +861,58 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
     }
 }
 
+pub fn duplicate_request(
+    state: &AppState,
+    workspace_id: &str,
+    request_id: &str,
+    name: &str,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        duplicate_request_inner(&ws_dir, request_id, name)?
+    };
+    schedule(state, format!("Duplicate request {}", node_name(&node)));
+    Ok(node)
+}
+
+fn duplicate_request_inner(
+    ws_dir: &Path,
+    request_id: &str,
+    name: &str,
+) -> Result<TreeNode, String> {
+    let tree = scan_collections(ws_dir)?;
+    let source = find_in_tree(&tree, request_id)
+        .ok_or_else(|| format!("Request not found: {request_id}"))?;
+    let TreeNode::Request(source) = source else {
+        return Err("Only requests can be duplicated".into());
+    };
+    let source_path = ws_dir.join(&source.rel_path);
+    let parent_dir = source_path
+        .parent()
+        .ok_or_else(|| "Invalid request path".to_string())?;
+    let entries = scan_child_entries(ws_dir, parent_dir)?;
+    let source_index = entries
+        .iter()
+        .position(|entry| entry.path() == source_path)
+        .ok_or_else(|| format!("Request not found: {request_id}"))?;
+
+    let mut file = read_request(&source_path, ws_dir)?;
+    file.id = new_id("req_");
+    file.name = normalize_name(name, &format!("{} copy", file.name));
+    file.order = source.order;
+    file.created_at = now_iso();
+    let target = unique_path_except(parent_dir, &slugify(&file.name), REQUEST_SUFFIX, None);
+    write_yaml(&target, &file)?;
+    reorder_children(ws_dir, parent_dir, Some(&target), Some(source_index as i64 + 1))?;
+
+    let file = read_request(&target, ws_dir)?;
+    Ok(TreeNode::Request(request_node(
+        file,
+        relative_path(ws_dir, &target),
+    )))
+}
+
 /// One node of an imported tree. Requests carry their content inline so the
 /// whole import can be written with a single tree scan.
 pub struct ImportBatchNode {
@@ -3058,6 +3110,47 @@ mod tests {
             .map(|node| node_name(node).to_string())
             .collect();
         assert_eq!(roots, ["Second", "Examples"]);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_request_clones_and_inserts_after_source() {
+        let state = test_state("duplicate-request");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let source_id = request_id(find_node(&data.tree, "List posts").unwrap());
+        update_request(
+            &state,
+            &ws_id,
+            &source_id,
+            RequestPatch {
+                method: Some("POST".into()),
+                url: Some("https://example.com/copied".into()),
+                docs: Some("copy me".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let copy = duplicate_request(&state, &ws_id, &source_id, "List posts 副本").unwrap();
+        let TreeNode::Request(copy_node) = &copy else {
+            panic!("expected a request node");
+        };
+        assert_ne!(copy_node.id, source_id);
+        assert_eq!(copy_node.name, "List posts 副本");
+        assert_eq!(copy_node.method, "POST");
+        assert_eq!(copy_node.url, "https://example.com/copied");
+        assert_eq!(copy_node.docs, "copy me");
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let names: Vec<String> = match find_node(&loaded.tree, "Examples").unwrap() {
+            TreeNode::Collection(node) => {
+                node.children.iter().map(|node| node_name(node).to_string()).collect()
+            }
+            _ => unreachable!(),
+        };
+        assert_eq!(names, ["List posts", "List posts 副本", "Create post"]);
 
         fs::remove_dir_all(&state.root).unwrap();
     }

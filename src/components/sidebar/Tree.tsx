@@ -14,6 +14,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   FilePlus2,
   Folder,
   FolderInput,
@@ -554,6 +555,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   const renameNode = useApp((state) => state.renameNode);
   const deleteNode = useApp((state) => state.deleteNode);
   const moveNode = useApp((state) => state.moveNode);
+  const duplicateNode = useApp((state) => state.duplicateNode);
   const askConfirm = useApp((state) => state.askConfirm);
   const dragNodeId = useApp((state) => state.dragNodeId);
   const setDragNode = useApp((state) => state.setDragNode);
@@ -763,6 +765,12 @@ const startMove = useCallback((node: TreeNode) => {
             onSelect: () => startMove(node),
           },
           {
+            id: 'duplicate',
+            label: t('tree.duplicate'),
+            icon: <Copy size={14} />,
+            onSelect: () => void duplicateNode(node.id),
+          },
+          {
             id: 'history',
             label: t('tree.viewHistory'),
             icon: <History size={14} />,
@@ -820,7 +828,7 @@ const startMove = useCallback((node: TreeNode) => {
         },
       ];
     },
-    [beginCreate, openVersionPanel, removeNode, startMove, startRename, t],
+    [beginCreate, duplicateNode, openVersionPanel, removeNode, startMove, startRename, t],
   );
 
   const openRowMenu = useCallback(

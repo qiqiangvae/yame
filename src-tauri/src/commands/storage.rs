@@ -124,6 +124,16 @@ pub fn move_node(state: State<'_, AppState>, input: MoveNodeInput) -> Result<(),
 }
 
 #[tauri::command(async)]
+pub fn duplicate_request(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    request_id: String,
+    name: String,
+) -> Result<TreeNode, String> {
+    storage::duplicate_request(&state, &workspace_id, &request_id, &name)
+}
+
+#[tauri::command(async)]
 pub fn save_environment(
     state: State<'_, AppState>,
     input: SaveEnvironmentInput,

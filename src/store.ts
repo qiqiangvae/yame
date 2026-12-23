@@ -5,6 +5,7 @@ import {
   collectCollections,
   collectRequestIds,
   findNode,
+  findParentId,
   findRequest,
   firstRequest,
   updateNodeInTree,
@@ -210,6 +211,7 @@ export interface AppStoreActions {
   renameNode: (id: string, name: string) => Promise<void>;
   deleteNode: (id: string) => Promise<void>;
   moveNode: (nodeId: string, parentId: string | null, index?: number) => Promise<void>;
+  duplicateNode: (id: string) => Promise<void>;
 
   updateRequest: (id: string, patch: RequestPatch) => void;
   saveRequestNow: (id: string) => Promise<void>;
@@ -803,6 +805,33 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
     } catch (error) {
       get().toast('error', t('toast.move', { error: String(error) }));
+    }
+  },
+
+  async duplicateNode(id) {
+    const data = get().data;
+    if (!data) return;
+    const source = findRequest(data.tree, id);
+    if (!source) return;
+    const parent = findNode(data.tree, findParentId(data.tree, id));
+    const siblings = parent && parent.type !== 'request' ? parent.children : [];
+    const taken = new Set(siblings.map((node) => node.name));
+    let name = t('tree.copyName', { name: source.name });
+    for (let n = 2; taken.has(name); n += 1) {
+      name = t('tree.copyNameNumbered', { name: source.name, n });
+    }
+    try {
+      await get().flushSaves();
+      const copy = await api.duplicateRequest(data.workspace.id, id, name);
+      await get().reloadWorkspace();
+      if (copy.type === 'request') get().openRequest(copy.id, true);
+      queueGitRefresh(get);
+      get().toast(
+        'success',
+        t('toast.requestDuplicated', { source: source.name, name: copy.name }),
+      );
+    } catch (error) {
+      get().toast('error', t('toast.duplicateRequest', { error: String(error) }));
     }
   },
 

@@ -9,6 +9,7 @@
 import fixtureJson from './fixture.json';
 import {
   findNode,
+  findParentId,
   isDescendant,
   removeNodeFromTree,
   updateNodeInTree,
@@ -768,6 +769,33 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       data.tree = removeNodeFromTree(data.tree, node.id);
       insertNode(parent.id, node, input.index);
       return null;
+    }
+    case 'duplicate_request': {
+      const data = activeData();
+      const source = findRequest(args.requestId);
+      if (!source) throw new Error('Request not found');
+      const copy: RequestNode = {
+        ...structuredClone(source),
+        id: newId('req'),
+        name: args.name || `${source.name} copy`,
+        createdAt: now(),
+        relPath: source.relPath.replace(/\.req\.yaml$/, `-${newId('copy')}.req.yaml`),
+      };
+      const insertAfterSource = (children: TreeNode[]) => {
+        const index = children.findIndex((node) => node.id === source.id);
+        return insertAt(children, copy, index + 1);
+      };
+      const parentId = findParentId(data.tree, source.id);
+      if (!parentId) {
+        data.tree = insertAfterSource(data.tree);
+      } else {
+        data.tree = updateNodeInTree(data.tree, parentId, (parent) =>
+          parent.type === 'request'
+            ? parent
+            : ({ ...parent, children: insertAfterSource(parent.children) } as TreeNode),
+        );
+      }
+      return clone(copy);
     }
     case 'save_environment': {
       const envInput = args.input.env;

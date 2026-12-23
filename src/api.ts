@@ -76,6 +76,8 @@ export const api = {
   deleteNode: (workspaceId: string, nodeId: string) =>
     invoke<void>('delete_node', { workspaceId, nodeId }),
   moveNode: (input: MoveNodeInput) => invoke<void>('move_node', { input }),
+  duplicateRequest: (workspaceId: string, requestId: string, name: string) =>
+    invoke<TreeNode>('duplicate_request', { workspaceId, requestId, name }),
 
   saveEnvironment: (input: SaveEnvironmentInput) =>
     invoke<Environment>('save_environment', { input }),

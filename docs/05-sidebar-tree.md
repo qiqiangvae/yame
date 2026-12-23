@@ -43,13 +43,14 @@
 
 - 新建：Collection（侧栏 `+` 或空状态按钮）弹出名称 Dialog，输入名称并确认后创建（名称为空时不可确认）；Folder / Request（collection/folder 右键菜单或 hover `···`）直接创建后自动展开父级、进入内联重命名（request 可直接打开）。
 - 重命名：双击名称或右键 Rename → 行内 input；Enter 提交，Esc 取消；空名不提交。调用 `renameNode`。
+- 复制：请求右键 Duplicate → 在原请求正下方创建内容完整的副本（新 id，名称“原名 副本”，重名递增“（2）”），创建后自动打开副本；调用 `duplicateNode` → `duplicate_request`。
 - 删除：右键 Delete → 确认弹窗（共享 ConfirmDialog）；调用 `deleteNode`；若删除的是打开中的请求，closeTabs 由 store 处理。
 - 拖拽：
   - 使用 HTML5 drag events（draggable rows）。
   - 可放置目标：collection / folder 行（移入末尾）、同级行之间（排序，v1 简化为移到末尾）。
   - 视觉：拖拽行 40% 透明；目标行 accent 内描边；禁止拖入 request。
   - 放下后调用 store.moveNode；失败 toast 并刷新树。
-- 右键菜单：New request / New folder（collection/folder）、Rename、Duplicate?（v1 不做）、Delete、Reveal in Finder?（不做）。菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。
+- 右键菜单：New request / New folder（collection/folder）、Rename、Move to、Duplicate（仅请求）、View version history（仅请求）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。
 
