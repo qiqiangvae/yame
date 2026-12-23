@@ -315,8 +315,54 @@
 
 /* ---------------- details sidebar ---------------- */
 
+.response-details-resizer {
+  position: relative;
+  flex: none;
+  width: 8px;
+  margin: 0 -4px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.response-details-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    var(--accent-1) 18%,
+    var(--accent-2) 82%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.response-details-resizer:hover::after,
+.response-details-resizer.dragging::after {
+  opacity: 0.9;
+}
+
+.response-details-resizer:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+body.response-details-resizing,
+body.response-details-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 .response-details {
-  width: 296px;
+  width: var(--response-details-width, 360px);
   flex: none;
   min-height: 0;
   overflow: auto;
@@ -336,7 +382,7 @@
   right: 0;
   bottom: 0;
   z-index: 30;
-  width: min(296px, calc(100% - 44px));
+  width: min(var(--response-details-width, 360px), calc(100% - 44px));
   border-left: 1px solid var(--line-strong);
   background: var(--glass-bg-strong);
   box-shadow: -20px 0 46px rgba(0, 0, 0, 0.38),

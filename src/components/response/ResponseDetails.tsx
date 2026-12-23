@@ -1,7 +1,22 @@
+import {
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { formatDuration } from '../../lib/format';
+import { useApp } from '../../store';
 import type { HttpResponse } from '../../types';
 import { percentOf, timingValues } from './responseUtils';
 import { useT } from '../../i18n';
+
+const DEFAULT_DETAILS_WIDTH = 360;
+const MIN_DETAILS_WIDTH = 220;
+const MAX_DETAILS_WIDTH = 640;
+
+function clampWidth(width: number): number {
+  return Math.round(Math.min(MAX_DETAILS_WIDTH, Math.max(MIN_DETAILS_WIDTH, width)));
+}
 
 interface ResponseDetailsProps {
   response: HttpResponse;
@@ -17,14 +32,85 @@ export function ResponseDetails({
   startedAt,
 }: ResponseDetailsProps) {
   const t = useT();
+  const responseDetailsWidth = useApp((state) => state.config.ui.responseDetailsWidth);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const [dragging, setDragging] = useState(false);
   const { waiting, download, total } = timingValues(response);
   const headers = response.headers;
+  const width = clampWidth(responseDetailsWidth);
+
+  const setWidth = (next: number) => {
+    patchConfig({ ui: { responseDetailsWidth: clampWidth(next) } });
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const aside = event.currentTarget.nextElementSibling as HTMLElement | null;
+    if (!aside) return;
+    const startX = event.clientX;
+    const startWidth = width;
+    let latest = startWidth;
+    setDragging(true);
+    document.body.classList.add('response-details-resizing');
+
+    // Resize via the CSS variable; persist once on release so dragging does
+    // not re-render the response panel on every pointer move.
+    const onMove = (moveEvent: PointerEvent) => {
+      latest = clampWidth(startWidth - (moveEvent.clientX - startX));
+      aside.style.setProperty('--response-details-width', `${latest}px`);
+    };
+    const onUp = () => {
+      setDragging(false);
+      document.body.classList.remove('response-details-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (latest !== width) {
+        patchConfig({ ui: { responseDetailsWidth: latest } });
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setWidth(width + 8);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setWidth(width - 8);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setWidth(DEFAULT_DETAILS_WIDTH);
+    }
+  };
 
   return (
-    <aside
-      className={`response-details ${overlay ? 'is-overlay' : ''}`}
-      aria-label={t('response.details.aria')}
-    >
+    <>
+      {!overlay ? (
+        <div
+          className={`response-details-resizer ${dragging ? 'dragging' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('response.details.resize')}
+          aria-valuemin={MIN_DETAILS_WIDTH}
+          aria-valuemax={MAX_DETAILS_WIDTH}
+          aria-valuenow={width}
+          tabIndex={0}
+          title={t('response.details.resizeHint')}
+          onPointerDown={onPointerDown}
+          onDoubleClick={() => setWidth(DEFAULT_DETAILS_WIDTH)}
+          onKeyDown={onKeyDown}
+        />
+      ) : null}
+      <aside
+        className={`response-details ${overlay ? 'is-overlay' : ''}`}
+        style={{ '--response-details-width': `${width}px` } as CSSProperties}
+        aria-label={t('response.details.aria')}
+      >
       <div className="response-details-head">
         <span>{t('response.details.headers')}</span>
         <span className="response-details-count">{headers.length}</span>
@@ -89,7 +175,8 @@ export function ResponseDetails({
           </div>
         ) : null}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 

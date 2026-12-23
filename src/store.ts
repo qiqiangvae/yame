@@ -86,6 +86,7 @@ const defaultConfig: AppConfig = {
     sidebarWidth: 286,
     sidebarCollapsed: false,
     split: 0.46,
+    responseDetailsWidth: 360,
     tabs: {},
     treeExpanded: {},
     lastCollectionId: null,
@@ -1084,13 +1085,19 @@ export const useApp = create<AppStore>((set, get) => ({
       error: { kind: 'cancelled', message: t('response.cancelledBody') },
     });
 
+    let built;
+    let sentInput: SendRequestInput | undefined;
+
     const finishWith = (
       status: ResponseState['status'],
       response?: HttpResponse,
     ) => {
       set((current) => ({
         sending: { ...current.sending, [id]: false },
-        responses: { ...current.responses, [id]: { status, response } },
+        responses: {
+          ...current.responses,
+          [id]: { status, response, sentRequest: sentInput },
+        },
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
       }));
     };
@@ -1154,7 +1161,6 @@ export const useApp = create<AppStore>((set, get) => ({
       return;
     }
 
-    let built;
     try {
       built = buildWireRequest(draft, environmentForWire(runtime), state.config.request);
     } catch (error) {
@@ -1165,6 +1171,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
 
     const input = { ...built.input, requestId: id };
+    sentInput = input;
     if (built.missing.length) {
       get().toast(
         'info',
@@ -1513,6 +1520,7 @@ export const useApp = create<AppStore>((set, get) => ({
           [id]: {
             status: snapshot.response.error ? 'error' : 'success',
             response: snapshot.response,
+            sentRequest: snapshot.request,
           },
         },
       }));
@@ -1588,7 +1596,7 @@ export const useApp = create<AppStore>((set, get) => ({
             [id]:
               status === 'cancelled' && previous
                 ? previous
-                : { status, response },
+                : { status, response, sentRequest: input },
           },
         }));
         return;
@@ -1612,7 +1620,10 @@ export const useApp = create<AppStore>((set, get) => ({
           tabs: current.tabs.map((tabId) => (tabId === id ? newId : tabId)),
           activeTabId: current.activeTabId === id ? newId : current.activeTabId,
           previewTabId: current.previewTabId === id ? newId : current.previewTabId,
-          responses: { ...responses, [newId]: { status, response } },
+          responses: {
+            ...responses,
+            [newId]: { status, response, sentRequest: input },
+          },
           hookRuns: { ...hookRuns, [newId]: [] },
           sending,
           historyTabs,
@@ -1641,6 +1652,7 @@ export const useApp = create<AppStore>((set, get) => ({
             {
               status: 'error',
               response: makeFailureResponse(id, input.url, String(error)),
+              sentRequest: input,
             },
         },
       }));

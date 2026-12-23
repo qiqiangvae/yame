@@ -44,6 +44,8 @@ export interface UiConfig {
   /** When true the collection sidebar collapses to the workspace rail. */
   sidebarCollapsed: boolean;
   split: number;
+  /** Width of the response details sidebar in pixels. */
+  responseDetailsWidth: number;
   tabs: Record<string, TabState>;
   /** Expanded container ids per workspace; nodes absent here start collapsed. */
   treeExpanded: Record<string, string[]>;
@@ -424,6 +426,8 @@ export interface ResponseState {
   status: ResponseStatus;
   response?: HttpResponse;
   startedAt?: number;
+  /** The wire input that produced this response, for copying it as cURL. */
+  sentRequest?: SendRequestInput;
 }
 
 export interface ToastItem {

@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 响应详情栏可拖动原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, 0.74);
+    --text-3: rgba(238, 238, 250, 0.52);
+    --text-4: rgba(238, 238, 250, 0.36);
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --line-faint: rgba(255, 255, 255, 0.045);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-faint: rgba(139, 123, 255, 0.09);
+    --success: #7ee7a8;
+    --success-bg: rgba(80, 230, 150, 0.11);
+    --success-line: rgba(80, 230, 150, 0.2);
+    --card-top: rgba(25, 25, 43, 0.72);
+    --card-bottom: rgba(11, 11, 21, 0.77);
+    --details-bg: rgba(0, 0, 0, 0.13);
+  }
+  [data-theme='light'] {
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, 0.72);
+    --text-3: rgba(20, 19, 29, 0.54);
+    --text-4: rgba(20, 19, 29, 0.38);
+    --line: rgba(20, 18, 40, 0.1);
+    --line-strong: rgba(20, 18, 40, 0.16);
+    --line-faint: rgba(20, 18, 40, 0.055);
+    --accent-faint: rgba(139, 123, 255, 0.12);
+    --success: #0c7f4e;
+    --success-bg: rgba(12, 150, 90, 0.11);
+    --card-top: rgba(255, 255, 255, 0.9);
+    --card-bottom: rgba(255, 255, 255, 0.8);
+    --details-bg: rgba(245, 245, 252, 0.55);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: var(--font-ui); -webkit-font-smoothing: antialiased; color: var(--text);
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(120, 88, 255, 0.28), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, 0.14), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(150, 130, 255, 0.2), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, 0.14), transparent 62%),
+      linear-gradient(158deg, #f3f2fa 0%, #faf9ff 46%, #eef1fb 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 22px 0; }
+  .toolbar .sp { margin-left: auto; }
+  .toggle {
+    height: 28px; padding: 0 12px; border-radius: 8px; font-size: 11px; color: var(--text-2);
+    background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  [data-theme='light'] .toggle { background: rgba(255, 255, 255, 0.6); }
+  .toggle.on { color: var(--text); background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.35); }
+  .readout { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .readout b { color: var(--text-2); font-weight: 600; }
+  .stage { display: flex; justify-content: center; padding: 20px 22px 24px; }
+  .card {
+    width: 1000px; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(var(--card-top), var(--card-bottom));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38), inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .response-head {
+    display: flex; align-items: center; gap: 8px; height: 49px; padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .status {
+    display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line);
+  }
+  .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .meta {
+    display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px;
+    border-radius: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .meta b { font-weight: 600; color: var(--text-2); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 6px; color: var(--text-3);
+  }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .segmented { display: inline-flex; height: 25px; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); }
+  .segmented button { padding: 0 8px; border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; color: var(--text-3); }
+  .segmented button.on { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+  .divider-v { width: 1px; height: 16px; background: var(--line-faint); }
+  .response-tabs {
+    display: flex; align-items: center; height: 35px; padding: 0 12px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .response-tabs button {
+    height: 35px; padding: 0 9px; font-size: 11.5px; color: var(--text-3);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .response-tabs button.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-1); }
+  .count { font-family: var(--font-mono); font-size: 8.5px; color: var(--text-4); }
+  .response-body {
+    position: relative; display: flex; height: 470px; min-width: 0; overflow: hidden;
+  }
+  .response-main {
+    flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: rgba(0, 0, 0, 0.05);
+  }
+  .code-area {
+    flex: 1; padding: 14px 16px; overflow: auto; font-family: var(--font-mono); font-size: 11px;
+    line-height: 1.65; color: var(--text-2); white-space: pre;
+  }
+  .response-details::-webkit-scrollbar { width: 8px; }
+  .response-details::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 999px; }
+  [data-theme='light'] .response-details::-webkit-scrollbar-thumb { background: rgba(20,20,50,.14); }
+  .line-no { display: inline-block; width: 30px; color: var(--text-4); user-select: none; }
+  .json-key { color: #a8b8ff; }
+  .json-str { color: #a8f0c8; }
+  .json-num { color: #ffd28f; }
+  [data-theme='light'] .json-key { color: #4b5ecb; }
+  [data-theme='light'] .json-str { color: #0c7f4e; }
+  [data-theme='light'] .json-num { color: #9a6300; }
+
+  /* details + resizer (matches planned implementation) */
+  .response-details-resizer {
+    position: relative; flex: none; width: 8px; margin: 0 -4px; z-index: 5;
+    cursor: col-resize; touch-action: none;
+  }
+  .response-details-resizer::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
+    transform: translateX(-50%);
+    background: linear-gradient(180deg, transparent, var(--accent-1) 18%, var(--accent-2) 82%, transparent);
+    opacity: 0; transition: opacity 0.16s ease;
+  }
+  .response-details-resizer:hover::after,
+  .response-details-resizer.dragging::after { opacity: 0.9; }
+  .response-details-resizer:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+  .response-details-resizer .grip {
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+    width: 3px; height: 18px; border-radius: 2px; background: var(--line-strong);
+    opacity: 0.55; transition: opacity 0.16s ease;
+  }
+  .response-details-resizer:hover .grip,
+  .response-details-resizer.dragging .grip { opacity: 0; }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; -webkit-user-select: none !important; }
+
+  .response-details {
+    width: var(--details-width, 360px); flex: none; min-height: 0; overflow: auto; overscroll-behavior: contain;
+    padding: 11px 13px 14px; border-left: 1px solid var(--line-faint); background: var(--details-bg);
+  }
+  .response-details.is-overlay {
+    position: absolute; top: 0; right: 0; bottom: 0; z-index: 30;
+    width: min(var(--details-width, 360px), calc(100% - 44px));
+    border-left: 1px solid var(--line-strong);
+    background: rgba(26, 26, 46, 0.9);
+    box-shadow: -20px 0 46px rgba(0, 0, 0, 0.38), inset 1px 0 0 rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(31px) saturate(1.44);
+  }
+  [data-theme='light'] .response-details.is-overlay { background: rgba(255, 255, 255, 0.92); }
+  .response-details-head {
+    display: flex; align-items: center; gap: 6px; height: 26px; font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3); white-space: nowrap;
+  }
+  .count-pill {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0; padding: 1px 4px; border-radius: 4px;
+    color: var(--text-3); background: rgba(255, 255, 255, 0.05);
+  }
+  [data-theme='light'] .count-pill { background: rgba(20, 20, 50, 0.05); }
+  .details-line { flex: 1; height: 1px; background: var(--line-faint); }
+  .header-row {
+    display: flex; flex-direction: column; gap: 1px; width: calc(100% + 8px); margin: 0 -4px;
+    padding: 5px 7px; border-radius: 6px; text-align: left;
+  }
+  .header-key {
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .header-value {
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .timing-head { margin-top: 11px; }
+  .timing-row { display: flex; align-items: center; gap: 8px; height: 22px; font-size: 10px; color: var(--text-3); }
+  .timing-label { width: 52px; flex: none; }
+  .timing-bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+  .timing-bar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); }
+  .timing-value { width: 52px; flex: none; text-align: right; font-family: var(--font-mono); color: var(--text-2); }
+  .conn { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.08); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  [data-theme='light'] .conn { background: rgba(255, 255, 255, 0.5); }
+  .conn-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 10px; }
+  .conn-row span { color: var(--text-3); flex: none; }
+  .conn-row b {
+    min-width: 0; font-family: var(--font-mono); font-weight: 500; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .scrim { position: absolute; inset: 0; z-index: 29; background: rgba(4, 4, 10, 0.28); }
+  .annotation { max-width: 1000px; margin: 0 auto; padding: 0 26px 34px; font-size: 11px; line-height: 1.75; color: var(--text-3); }
+  .annotation b { color: var(--text-2); font-weight: 600; }
+  .annotation code { font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .annotation code { background: rgba(20, 20, 50, 0.06); }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="toggle on" data-scene="many">多请求头</button>
+    <button class="toggle" data-scene="few">少请求头</button>
+    <button class="toggle" data-scene="overlay">窄窗口浮层</button>
+    <span class="readout">当前宽度 <b id="widthReadout">360 px</b></span>
+    <span class="sp"></span>
+    <button class="toggle" id="btnTheme">切换浅色</button>
+  </div>
+
+  <div class="stage">
+    <section class="card">
+      <header class="response-head">
+        <span class="status"><i></i>200 OK</span>
+        <span class="meta"><b>182 ms</b></span>
+        <span class="meta">1.34 KB</span>
+        <span class="meta">HTTP/2</span>
+        <div class="head-right">
+          <div class="segmented"><button class="on">JSON</button><button>原始</button></div>
+          <div class="divider-v"></div>
+          <button class="icon-btn" title="复制响应正文"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          <button class="icon-btn" title="复制 cURL"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button>
+          <button class="icon-btn" title="保存响应"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+          <button class="icon-btn" title="清空响应"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+        </div>
+      </header>
+      <div class="response-tabs">
+        <button class="on">正文</button>
+        <button>Cookie <span class="count">2</span></button>
+        <button>耗时</button>
+        <button>钩子 <span class="count">2</span></button>
+      </div>
+      <div class="response-body" id="responseBody"></div>
+    </section>
+  </div>
+
+  <p class="annotation">
+    <b>改动点：</b>结果面板右侧详情栏（请求头 / 耗时 / URL）左边新增 8px 横向拖拽区，悬停或拖动时显示紫青渐变细线；宽度范围 <code>220–640px</code>，双击拖拽条恢复默认 <code>360px</code>，也支持 ← / → 每次 8px 与 Home 重置。拖动时直接改 CSS 变量，松手后写入 <code>config.ui.responseDetailsWidth</code> 持久化。窄窗口（&lt;1100px）下详情以浮层显示，复用保存的宽度（上限为容器宽减 44px），浮层不显示拖拽条。
+  </p>
+
+<script>
+  const MANY_HEADERS = [
+    ['date', 'Wed, 23 Dec 2026 03:03:12 GMT'],
+    ['content-type', 'text/plain; charset=utf-8'],
+    ['content-length', '21'],
+    ['strict-transport-security', 'max-age=31536000; includeSubDomains'],
+    ['x-request-id', 'req_8f21c0d9e7'],
+    ['cache-control', 'no-store, max-age=0'],
+    ['server', 'envoy'],
+  ];
+  const FEW_HEADERS = [
+    ['content-type', 'application/json']
+  ];
+  const BODY = [
+    `<span class="line-no">1</span>{`,
+    `<span class="line-no">2</span>&nbsp;&nbsp;<span class="json-key">"orderId"</span>: <span class="json-str">"ord_72k1"</span>,`,
+    `<span class="line-no">3</span>&nbsp;&nbsp;<span class="json-key">"status"</span>: <span class="json-str">"open"</span>,`,
+    `<span class="line-no">4</span>&nbsp;&nbsp;<span class="json-key">"total"</span>: <span class="json-num">298</span>`,
+    `<span class="line-no">5</span>}`,
+  ].join('\n');
+
+  const MIN = 220, MAX = 640, DEFAULT = 360;
+  let width = DEFAULT;
+  let scene = 'many';
+  let dragging = false;
+
+  const body = document.getElementById('responseBody');
+  const readout = document.getElementById('widthReadout');
+
+  function detailsHtml(headers) {
+    const rows = headers.map(([key, value]) => `
+      <div class="header-row" title="${key}: ${value}">
+        <span class="header-key">${key}</span>
+        <span class="header-value">${value}</span>
+      </div>`).join('');
+    return `
+      <div class="response-details-head">
+        <span>请求头</span><span class="count-pill">${headers.length}</span><span class="details-line"></span>
+      </div>
+      ${rows || '<p style="margin:4px 0 0;font-size:10.5px;color:var(--text-3)">没有响应头。</p>'}
+      <div class="response-details-head timing-head">
+        <span>耗时</span><span class="count-pill">1.40 s</span><span class="details-line"></span>
+      </div>
+      <div class="timing-row"><span class="timing-label">等待</span><span class="timing-bar"><i style="width:100%"></i></span><span class="timing-value">1.40 s</span></div>
+      <div class="timing-row"><span class="timing-label">下载</span><span class="timing-bar"><i style="width:0%"></i></span><span class="timing-value">0 ms</span></div>
+      <div class="timing-row"><span class="timing-label">总计</span><span class="timing-bar"><i style="width:100%"></i></span><span class="timing-value">1.40 s</span></div>
+      <div class="conn">
+        <div class="conn-row"><span>URL</span><b title="https://id-kun-gateway.pingpongx.com/v1/orders?page=2">https://id-kun-gateway.pingpongx.com/v1/orders?page=2</b></div>
+        <div class="conn-row"><span>HTTP</span><b>HTTP/2</b></div>
+        <div class="conn-row"><span>开始时间</span><b>03:03:10</b></div>
+      </div>`;
+  }
+
+  function clamp(value) {
+    return Math.round(Math.min(MAX, Math.max(MIN, value)));
+  }
+
+  function render() {
+    const headers = scene === 'few' ? FEW_HEADERS : MANY_HEADERS;
+    const overlay = scene === 'overlay';
+    body.innerHTML = `
+      <div class="response-main"><div class="code-area">${BODY}</div></div>
+      ${overlay ? '' : `<div class="response-details-resizer" id="resizer" role="separator" aria-orientation="vertical"
+        aria-label="调整响应详情宽度" aria-valuemin="${MIN}" aria-valuemax="${MAX}" aria-valuenow="${width}"
+        tabIndex="0" title="拖动调整大小 · 双击重置">
+        <span class="grip"></span>
+      </div>`}
+      ${overlay ? '<div class="scrim"></div>' : ''}
+      <aside class="response-details ${overlay ? 'is-overlay' : ''}" id="details" style="--details-width:${width}px">
+        ${detailsHtml(headers)}
+      </aside>`;
+    readout.textContent = `${width} px`;
+    if (!overlay) bindResizer();
+  }
+
+  function setWidth(next) {
+    width = clamp(next);
+    const details = document.getElementById('details');
+    const resizer = document.getElementById('resizer');
+    if (details) details.style.setProperty('--details-width', `${width}px`);
+    if (resizer) resizer.setAttribute('aria-valuenow', String(width));
+    readout.textContent = `${width} px`;
+  }
+
+  function bindResizer() {
+    const resizer = document.getElementById('resizer');
+    resizer.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = width;
+      dragging = true;
+      resizer.classList.add('dragging');
+      document.body.classList.add('resizing');
+      const onMove = (move) => setWidth(startWidth - (move.clientX - startX));
+      const onUp = () => {
+        dragging = false;
+        resizer.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+    resizer.addEventListener('dblclick', () => setWidth(DEFAULT));
+    resizer.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); setWidth(width + 8); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); setWidth(width - 8); }
+      else if (event.key === 'Home') { event.preventDefault(); setWidth(DEFAULT); }
+    });
+  }
+
+  document.querySelectorAll('[data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      scene = btn.dataset.scene;
+      document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b === btn));
+      render();
+    });
+  });
+  document.getElementById('btnTheme').addEventListener('click', (event) => {
+    const root = document.documentElement;
+    const light = root.dataset.theme === 'light';
+    root.dataset.theme = light ? 'dark' : 'light';
+    event.currentTarget.textContent = light ? '切换浅色' : '切换深色';
+  });
+  render();
+</script>
+</body>
+</html>

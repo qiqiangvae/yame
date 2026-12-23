@@ -31,14 +31,15 @@ else
   mkdir -p "$DEST"
 fi
 
-if pgrep -x "$NAME" >/dev/null 2>&1; then
+APP_PROCESS="$DEST/$NAME.app/Contents/MacOS/"
+if pgrep -f "$APP_PROCESS" >/dev/null 2>&1; then
   osascript -e "tell application \"$NAME\" to quit" >/dev/null 2>&1 || true
   i=0
-  while pgrep -x "$NAME" >/dev/null 2>&1 && [ "$i" -lt 5 ]; do
+  while pgrep -f "$APP_PROCESS" >/dev/null 2>&1 && [ "$i" -lt 5 ]; do
     sleep 1
     i=$((i + 1))
   done
-  pkill -x "$NAME" >/dev/null 2>&1 || true
+  pkill -f "$APP_PROCESS" >/dev/null 2>&1 || true
 fi
 
 rm -rf "$DEST/$NAME.app"

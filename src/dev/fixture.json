@@ -26,6 +26,7 @@
     "ui": {
       "sidebarWidth": 286,
       "split": 0.46,
+      "responseDetailsWidth": 360,
       "tabs": {
         "ws_playground": {
           "open": [

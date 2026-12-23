@@ -5,7 +5,7 @@ import {
   prettyJson,
   type ParsedCookie,
 } from '../../lib/format';
-import type { HookRun, HttpResponse } from '../../types';
+import type { HookRun, HttpResponse, SendRequestInput } from '../../types';
 import { hookTimingSummary } from '../../lib/hooks';
 import { t } from '../../i18n';
 
@@ -142,4 +142,65 @@ export async function copyToClipboard(text: string): Promise<void> {
   const copied = document.execCommand('copy');
   area.remove();
   if (!copied) throw new Error(t('shared.clipboardUnavailable'));
+}
+
+const DEFAULT_CONTENT_TYPES: Record<string, string> = {
+  json: 'application/json',
+  text: 'text/plain',
+  xml: 'application/xml',
+  'x-www-form-urlencoded': 'application/x-www-form-urlencoded',
+};
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/** Renders the actual wire input that produced a response as a curl command. */
+export function buildCurlCommand(input: SendRequestInput): string {
+  const lines = [`curl -X ${input.method.toUpperCase()} ${shellQuote(input.url)}`];
+  const bodyKind = (input.body.kind || 'none').trim().toLowerCase();
+  const isMultipart = bodyKind === 'form-data';
+  const headers = input.headers.filter(
+    (header) =>
+      header.enabled &&
+      header.key.trim() &&
+      !(isMultipart && header.key.trim().toLowerCase() === 'content-type'),
+  );
+  for (const header of headers) {
+    lines.push(`-H ${shellQuote(`${header.key.trim()}: ${header.value}`)}`);
+  }
+  const defaultType = DEFAULT_CONTENT_TYPES[bodyKind];
+  const hasContentType = headers.some(
+    (header) => header.key.trim().toLowerCase() === 'content-type',
+  );
+  if (defaultType && !hasContentType) {
+    lines.push(`-H ${shellQuote(`Content-Type: ${defaultType}`)}`);
+  }
+  if (bodyKind === 'json' || bodyKind === 'text' || bodyKind === 'xml') {
+    lines.push(`--data-raw ${shellQuote(input.body.raw ?? '')}`);
+  } else if (bodyKind === 'x-www-form-urlencoded') {
+    const params = new URLSearchParams();
+    for (const field of input.body.form) {
+      if (!field.enabled || field.type === 'file' || !field.key.trim()) continue;
+      params.append(field.key.trim(), field.value);
+    }
+    lines.push(`--data-raw ${shellQuote(params.toString())}`);
+  } else if (isMultipart) {
+    for (const field of input.body.form) {
+      if (!field.enabled || !field.key.trim()) continue;
+      if (field.type === 'file') {
+        const path = field.filePath?.trim();
+        if (!path) continue;
+        const fileName = field.fileName?.trim();
+        const spec = `@${path}${fileName ? `;filename=${fileName}` : ''}`;
+        lines.push(`-F ${shellQuote(`${field.key.trim()}=${spec}`)}`);
+      } else {
+        lines.push(`--form-string ${shellQuote(`${field.key.trim()}=${field.value}`)}`);
+      }
+    }
+  } else if (bodyKind === 'binary') {
+    const path = input.body.filePath?.trim();
+    if (path) lines.push(`--data-binary ${shellQuote(`@${path}`)}`);
+  }
+  return lines.join(' \\\n  ');
 }

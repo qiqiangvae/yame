@@ -14,9 +14,11 @@
   ```ts
   { status: 'idle' | 'loading' | 'success' | 'error' | 'cancelled';
     response?: HttpResponse;
-    startedAt?: number; }
+    startedAt?: number;
+    sentRequest?: SendRequestInput; }
   ```
 - 当前标签的请求快照（method / url）用于空状态展示。
+- `sentRequest` 保存本次实际发送的解析后请求（变量已替换、含预请求钩子改动），供复制 cURL 使用；历史快照标签在加载快照时写入 `snapshot.request`。
 - actions：`cancelRequest(id)`、`clearResponse(id)`、`saveResponse(id, path)`、`toast`。
 
 ## 3. 布局
@@ -27,11 +29,11 @@
   - 成功：绿色状态 pill `201 Created`（圆点 + 文本，非仅颜色）。
   - 4xx/5xx：红色 pill；3xx：琥珀；1xx/其它：中性。
   - 元信息 pill：`<182> ms`、`<1.34> KB`、`HTTP/2`；hover title 显示精确字节 / 毫秒。
-  - 右侧：Pretty / Raw segmented、Copy、Save、Clear（带 title/aria-label）。
+  - 右侧：Pretty / Raw segmented、Copy、Copy cURL、Save、Clear（带 title/aria-label）。Copy cURL 在所有结果 tab、错误、取消与历史快照状态可用，取本次实际发送的 URL、headers、auth、body（含默认 Content-Type）；加载中沿用仅 Cancel，不显示 Copy cURL。
 - Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
   - 当前激活 tab 使用共享下划线。
 - 内容区：
-  - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（296px）显示 Headers + Timing（沿用原型）。
+  - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（默认 360px，可在 220–640px 间拖动调整，双击拖拽条恢复默认）显示 Headers + Timing（沿用原型）。
   - Cookies 模式：表格 name / value / domain / path / expires / httpOnly / secure；Set-Cookie 原始行可复制。
   - Timing 模式：完整执行时间线（钩子 + 主请求）+ 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
   - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
@@ -87,7 +89,7 @@ Details 栏的简版 Timing 只展示主请求的等待 / 下载 / 总耗时，�
 - 状态 pill、方法色、状态色使用 token；错误红 `--danger`。
 - Header/Details 字体与原型一致；深/浅主题适配。
 - 所有按钮 28×28 命中区；键盘可达；Copy/Save 有 toast。
-- resize split 时两侧内容不溢出；Details 在窗口 < 1200px 时可折叠为 tab 或隐藏（响应式：宽度 < 1000 时 Details 收起，Header 提供 `Details` 按钮）。v1 至少保证最小窗口 1080 下可用。
+- resize split 时两侧内容不溢出；Details 左边缘可横向拖动调整宽度，宽度写入 `config.ui.responseDetailsWidth`，窄窗口（< 1100px）下以浮层显示并复用该宽度（不显示拖拽条）。
 - reduce motion：加载 spinner 仍可（低强度），骨架渐隐关闭。
 
 ## 8. 验收

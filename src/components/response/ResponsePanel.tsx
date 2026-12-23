@@ -8,6 +8,7 @@ import {
   PanelBottom,
   PanelRight,
   RotateCcw,
+  Terminal,
   Timer,
   Trash2,
   WrapText,
@@ -31,6 +32,7 @@ import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
 import { ResponseTiming } from './ResponseTiming';
 import {
+  buildCurlCommand,
   collectResponseCookies,
   copyToClipboard,
   makeSaveFileName,
@@ -73,6 +75,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
+  const sentRequest = responseState?.sentRequest;
+  const curlCommand = sentRequest ? buildCurlCommand(sentRequest) : null;
   const loading = status === 'loading';
   const startedAtFromState = responseState?.startedAt;
   const startedAt =
@@ -402,6 +406,16 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 icon={<Copy size={14} />}
                 disabled={copyPayload === null}
                 onClick={() => void copyValue(copyPayload ?? '', copyMessage)}
+              />
+              <IconButton
+                label={t('response.copyCurl')}
+                icon={<Terminal size={14} />}
+                disabled={curlCommand === null}
+                onClick={() => {
+                  if (curlCommand !== null) {
+                    void copyValue(curlCommand, t('response.curlCopied'));
+                  }
+                }}
               />
               <IconButton
                 label={t('response.save')}

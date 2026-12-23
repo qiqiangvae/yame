@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 复制 cURL 原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, 0.74);
+    --text-3: rgba(238, 238, 250, 0.52);
+    --text-4: rgba(238, 238, 250, 0.36);
+    --line: rgba(255, 255, 255, 0.085);
+    --line-faint: rgba(255, 255, 255, 0.045);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-faint: rgba(139, 123, 255, 0.09);
+    --success: #7ee7a8;
+    --success-bg: rgba(80, 230, 150, 0.11);
+    --success-line: rgba(80, 230, 150, 0.2);
+    --danger: #ff8fa3;
+    --danger-bg: rgba(255, 105, 125, 0.12);
+    --danger-line: rgba(255, 105, 125, 0.24);
+    --info: #7fe6ff;
+    --info-bg: rgba(56, 217, 255, 0.11);
+    --card-top: rgba(25, 25, 43, 0.72);
+    --card-bottom: rgba(11, 11, 21, 0.77);
+    --row-bg: rgba(255, 255, 255, 0.024);
+    --field-bg: rgba(3, 3, 10, 0.3);
+  }
+  [data-theme='light'] {
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, 0.72);
+    --text-3: rgba(20, 19, 29, 0.54);
+    --text-4: rgba(20, 19, 29, 0.38);
+    --line: rgba(20, 18, 40, 0.1);
+    --line-faint: rgba(20, 18, 40, 0.055);
+    --accent-faint: rgba(139, 123, 255, 0.12);
+    --success: #0c7f4e;
+    --success-bg: rgba(12, 150, 90, 0.11);
+    --danger: #b02238;
+    --danger-bg: rgba(220, 50, 70, 0.08);
+    --info: #067b9c;
+    --info-bg: rgba(56, 170, 200, 0.1);
+    --card-top: rgba(255, 255, 255, 0.9);
+    --card-bottom: rgba(255, 255, 255, 0.8);
+    --row-bg: rgba(20, 20, 50, 0.03);
+    --field-bg: rgba(20, 20, 50, 0.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: var(--font-ui); -webkit-font-smoothing: antialiased; color: var(--text);
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(120, 88, 255, 0.28), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, 0.14), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(150, 130, 255, 0.2), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, 0.14), transparent 62%),
+      linear-gradient(158deg, #f3f2fa 0%, #faf9ff 46%, #eef1fb 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 22px 0; }
+  .toolbar .sp { margin-left: auto; }
+  .toggle {
+    height: 28px; padding: 0 12px; border-radius: 8px; font-size: 11px; color: var(--text-2);
+    background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  [data-theme='light'] .toggle { background: rgba(255, 255, 255, 0.6); }
+  .toggle.on { color: var(--text); background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.35); }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 22px 40px; }
+  .card {
+    width: 960px; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(var(--card-top), var(--card-bottom));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38), inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .response-head {
+    display: flex; align-items: center; gap: 8px; height: 49px; padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .status {
+    display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line);
+  }
+  .status.danger { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .status.neutral { color: var(--text-2); background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  [data-theme='light'] .status.neutral { background: rgba(20, 20, 50, 0.045); }
+  .status.info { color: var(--info); background: var(--info-bg); box-shadow: inset 0 0 0 1px rgba(56, 217, 255, 0.18); }
+  .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .meta {
+    display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px;
+    border-radius: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3);
+    background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .meta b { font-weight: 600; color: var(--text-2); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; height: 25px; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); }
+  .segmented button { padding: 0 8px; border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; color: var(--text-3); }
+  .segmented button.on { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+  [data-theme='light'] .segmented button.on { background: rgba(20, 20, 50, 0.07); }
+  .divider-v { width: 1px; height: 16px; margin: 0 1px; background: var(--line-faint); }
+  .icon-btn {
+    position: relative; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 6px; color: var(--text-3);
+    transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+  [data-theme='light'] .icon-btn:hover { background: rgba(20, 20, 50, 0.06); }
+  .icon-btn:active { transform: scale(0.94); }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .icon-btn:disabled { opacity: 0.35; cursor: default; }
+  .icon-btn.is-danger:hover { color: var(--danger); background: var(--danger-bg); }
+  .icon-btn.is-new { color: var(--accent-2); background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(95, 216, 255, 0.22); }
+  .tip {
+    position: absolute; top: 34px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+    padding: 4px 7px; border-radius: 6px; font-size: 10px; color: var(--text-2);
+    background: rgba(20, 20, 35, 0.92); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+    pointer-events: none; opacity: 0; transition: opacity 0.16s ease;
+  }
+  [data-theme='light'] .tip { background: rgba(255, 255, 255, 0.96); }
+  .icon-btn:hover .tip, .icon-btn.show-tip .tip { opacity: 1; }
+  .response-tabs {
+    display: flex; align-items: center; height: 36px; padding: 0 8px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .response-tabs button {
+    height: 26px; padding: 0 9px; border-radius: 7px; font-size: 10.5px; color: var(--text-3);
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .response-tabs button.on { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+  [data-theme='light'] .response-tabs button.on { background: rgba(20, 20, 50, 0.06); }
+  .count { font-family: var(--font-mono); font-size: 8.5px; color: var(--text-4); }
+  .body-area { padding: 16px 18px; min-height: 170px; font-family: var(--font-mono); font-size: 11px; line-height: 1.6; color: var(--text-2); }
+  .body-area .line-no { display: inline-block; width: 28px; color: var(--text-4); user-select: none; }
+  .body-area .json-key { color: #a8b8ff; }
+  .body-area .json-str { color: #a8f0c8; }
+  [data-theme='light'] .body-area .json-key { color: #4b5ecb; }
+  [data-theme='light'] .body-area .json-str { color: #0c7f4e; }
+  .state-center {
+    min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px;
+  }
+  .state-center .orb {
+    width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line);
+  }
+  .state-center h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .state-center p { margin: 0; font-size: 11px; color: var(--text-3); }
+  .skeleton { display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+  .skeleton span { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .skeleton span { background: rgba(20, 20, 50, 0.06); }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(10px);
+    padding: 9px 14px; border-radius: 10px; font-size: 11.5px; color: var(--text);
+    background: rgba(26, 26, 46, 0.86); backdrop-filter: blur(20px);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+    opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  [data-theme='light'] .toast { background: rgba(255, 255, 255, 0.94); }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .preview {
+    width: 960px; border-radius: 14px; padding: 14px 16px;
+    background: rgba(0, 0, 0, 0.18); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  [data-theme='light'] .preview { background: rgba(255, 255, 255, 0.55); }
+  .preview-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-4); }
+  .preview pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.65; color: var(--text-2); }
+  .annotation { width: 960px; margin: 0 auto; padding: 0 4px 30px; font-size: 11px; line-height: 1.75; color: var(--text-3); }
+  .annotation b { color: var(--text-2); font-weight: 600; }
+  .annotation code { font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .annotation code { background: rgba(20, 20, 50, 0.06); }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="toggle on" data-scene="body">正文（成功）</button>
+    <button class="toggle" data-scene="cookies">Cookie</button>
+    <button class="toggle" data-scene="timing">耗时</button>
+    <button class="toggle" data-scene="hooks">钩子</button>
+    <button class="toggle" data-scene="error">报错</button>
+    <button class="toggle" data-scene="cancelled">已取消</button>
+    <button class="toggle" data-scene="history">历史快照</button>
+    <button class="toggle" data-scene="loading">加载中</button>
+    <button class="toggle" data-scene="idle">未发送</button>
+    <span class="sp"></span>
+    <button class="toggle" id="btnTheme">切换浅色</button>
+  </div>
+
+  <div class="stage">
+    <section class="card">
+      <header class="response-head" id="head"></header>
+      <div id="content"></div>
+    </section>
+
+    <div class="preview">
+      <div class="preview-head">复制结果预览</div>
+      <pre id="curlPreview"></pre>
+    </div>
+  </div>
+
+  <p class="annotation">
+    <b>改动点：</b>结果面板 header 右侧在现有“复制”和“保存”之间新增一个 28×28 图标按钮（终端图标），文案为“复制 cURL / Copy as cURL”。按钮在所有结果 tab（正文 / Cookie / 耗时 / 钩子）以及错误、取消、历史快照状态都可用；加载中沿用现有 header（仅显示取消），未发送不显示。点击后复制以本次实际发送参数生成的 cURL 并给出 toast，历史快照使用快照里保存的请求参数。
+  </p>
+
+  <div class="toast" id="toast">已复制 cURL</div>
+
+<script>
+  const icons = {
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+    save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    ban: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>',
+  };
+
+  const curlCommand = `curl -X POST 'https://api.example.com/v1/orders?page=2&status=open' \\
+  -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-Request-Id: req_8f21' \\
+  --data '{"customerId":"cus_N9x2kP","items":[{"sku":"A-102","qty":2}],"note":"rush"}'`;
+
+  const scenes = {
+    body: {
+      status: { text: '200 OK', cls: '' },
+      meta: ['<b>182 ms</b>', '1.34 KB', 'HTTP/2'],
+      controls: 'body',
+      tabs: 'body',
+      content: `<div class="body-area">
+        <div><span class="line-no">1</span>{</div>
+        <div><span class="line-no">2</span>&nbsp;&nbsp;<span class="json-key">"orderId"</span>: <span class="json-str">"ord_72k1"</span>,</div>
+        <div><span class="line-no">3</span>&nbsp;&nbsp;<span class="json-key">"status"</span>: <span class="json-str">"open"</span>,</div>
+        <div><span class="line-no">4</span>&nbsp;&nbsp;<span class="json-key">"total"</span>: 298</div>
+        <div><span class="line-no">5</span>}</div>
+      </div>`,
+    },
+    cookies: {
+      status: { text: '200 OK', cls: '' },
+      meta: ['<b>182 ms</b>', '1.34 KB', 'HTTP/2'],
+      controls: 'body',
+      tabs: 'cookies',
+      content: `<div class="body-area">
+        <div>session_id=abc123; Path=/; HttpOnly; Secure</div>
+        <div>theme=dark; Path=/; Max-Age=31536000</div>
+      </div>`,
+    },
+    timing: {
+      status: { text: '200 OK', cls: '' },
+      meta: ['<b>182 ms</b>', '1.34 KB', 'HTTP/2'],
+      controls: 'body',
+      tabs: 'timing',
+      content: `<div class="body-area">
+        <div>等待 148 ms · 下载 34 ms · 总计 182 ms</div>
+      </div>`,
+    },
+    hooks: {
+      status: { text: '200 OK', cls: '' },
+      meta: ['<b>182 ms</b>', '1.34 KB', 'HTTP/2'],
+      controls: 'body',
+      tabs: 'hooks',
+      content: `<div class="body-area">
+        <div>pre · 注入 Token · ok · 52 ms</div>
+        <div>post · 保存资源 ID · ok · 8 ms</div>
+      </div>`,
+    },
+    error: {
+      status: { text: '请求失败', cls: 'danger' },
+      meta: [],
+      controls: 'plain',
+      tabs: null,
+      content: `<div class="state-center">
+        <div class="orb">${icons.warn}</div>
+        <h3>请求失败</h3>
+        <p>连接被拒绝 · 无法访问 api.example.com:443</p>
+      </div>`,
+    },
+    cancelled: {
+      status: { text: '已取消', cls: 'neutral' },
+      meta: [],
+      controls: 'plain',
+      tabs: null,
+      content: `<div class="state-center">
+        <div class="orb" style="color:var(--text-3);background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px var(--line-faint)">${icons.ban}</div>
+        <h3>请求已取消</h3>
+        <p>请求在完成前被取消</p>
+      </div>`,
+    },
+    history: {
+      status: { text: '200 OK', cls: '' },
+      meta: ['<b>205 ms</b>', '1.34 KB', 'HTTP/2'],
+      controls: 'body',
+      tabs: 'body',
+      content: `<div class="body-area">
+        <div><span class="line-no">1</span>{</div>
+        <div><span class="line-no">2</span>&nbsp;&nbsp;<span class="json-key">"source"</span>: <span class="json-str">"history snapshot"</span>,</div>
+        <div><span class="line-no">3</span>&nbsp;&nbsp;<span class="json-key">"orderId"</span>: <span class="json-str">"ord_72k1"</span></div>
+        <div><span class="line-no">4</span>}</div>
+      </div>`,
+    },
+    loading: {
+      status: { text: '发送中…', cls: 'info' },
+      meta: ['<b>0.4 s</b>'],
+      controls: 'loading',
+      tabs: null,
+      content: `<div class="skeleton">
+        <span style="width:62%"></span>
+        <span style="width:88%"></span>
+        <span style="width:71%"></span>
+        <span style="width:46%"></span>
+      </div>`,
+    },
+    idle: {
+      status: null,
+      meta: [],
+      controls: null,
+      tabs: null,
+      content: `<div class="state-center">
+        <h3>发送请求后查看结果</h3>
+        <p>按 ⌘ ↵ 发送</p>
+      </div>`,
+    },
+  };
+
+  let scene = 'body';
+
+  function render() {
+    const s = scenes[scene];
+    const head = document.getElementById('head');
+    if (!s.status) {
+      head.innerHTML = `<div class="state-center" style="min-height:49px;padding:0;align-items:flex-start"><span style="font-size:11px;color:var(--text-3)">未发送请求</span></div>`;
+    } else {
+      const controls = s.controls === 'loading'
+        ? `<button class="toggle" style="height:28px;padding:0 10px;font-size:11px">取消</button>`
+        : s.controls
+          ? `${s.controls === 'body' ? `<div class="segmented"><button class="on">JSON</button><button>原始</button></div><div class="divider-v"></div>` : ''}
+             <button class="icon-btn" aria-label="复制响应正文" title="复制响应正文">${icons.copy}<span class="tip">复制响应正文</span></button>
+             <button class="icon-btn is-new show-tip" id="curlBtn" aria-label="复制 cURL" title="复制 cURL">${icons.terminal}<span class="tip">复制 cURL</span></button>
+             <button class="icon-btn" aria-label="保存响应" title="保存响应">${icons.save}<span class="tip">保存响应</span></button>
+             <button class="icon-btn is-danger" aria-label="清空响应" title="清空响应">${icons.trash}<span class="tip">清空响应</span></button>`
+          : '';
+      head.innerHTML = `
+        <span class="status ${s.status.cls}"><i></i>${s.status.text}</span>
+        ${s.meta.map((m) => `<span class="meta">${m}</span>`).join('')}
+        <div class="head-right">${controls}</div>`;
+    }
+
+    const content = document.getElementById('content');
+    if (s.tabs) {
+      const tabs = [
+        ['body', '正文'],
+        ['cookies', 'Cookie <span class="count">2</span>'],
+        ['timing', '耗时'],
+        ['hooks', '钩子 <span class="count">2</span>'],
+      ];
+      content.innerHTML = `
+        <div class="response-tabs">
+          ${tabs.map(([id, label]) => `<button class="${s.tabs === id ? 'on' : ''}">${label}</button>`).join('')}
+        </div>
+        ${s.content}`;
+    } else {
+      content.innerHTML = s.content;
+    }
+
+    const curlBtn = document.getElementById('curlBtn');
+    if (curlBtn) {
+      curlBtn.addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(curlCommand).catch(() => {});
+        showToast();
+      });
+    }
+  }
+
+  let toastTimer;
+  function showToast() {
+    const toast = document.getElementById('toast');
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+  }
+
+  document.querySelectorAll('[data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      scene = btn.dataset.scene;
+      document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b === btn));
+      render();
+    });
+  });
+  document.getElementById('btnTheme').addEventListener('click', (event) => {
+    const root = document.documentElement;
+    const light = root.dataset.theme === 'light';
+    root.dataset.theme = light ? 'dark' : 'light';
+    event.currentTarget.textContent = light ? '切换浅色' : '切换深色';
+  });
+  document.getElementById('curlPreview').textContent = curlCommand;
+  render();
+</script>
+</body>
+</html>
