@@ -369,25 +369,26 @@ export function CodeArea({
       drag.frame = requestAnimationFrame(extendDrag);
     };
     const onMove = (event: MouseEvent) => {
-      if (event.buttons !== 1) return;
+      const drag = dragRef.current;
+      if (event.buttons !== 1 && !drag) return;
       const textarea = textareaRef.current;
       if (textarea?.readOnly && document.activeElement === textarea) {
         const anchor =
           textarea.selectionDirection === 'backward'
             ? textarea.selectionEnd
             : textarea.selectionStart;
-        const drag = dragRef.current ?? { anchor, x: 0, y: 0, frame: 0, manual: false };
-        if (Number.isNaN(drag.anchor)) drag.anchor = anchor;
-        drag.x = event.clientX;
-        drag.y = event.clientY;
-        dragRef.current = drag;
+        const current = drag ?? { anchor, x: 0, y: 0, frame: 0, manual: false };
+        if (Number.isNaN(current.anchor)) current.anchor = anchor;
+        current.x = event.clientX;
+        current.y = event.clientY;
+        dragRef.current = current;
         const box = textarea.getBoundingClientRect();
         if (
-          !drag.manual &&
+          !current.manual &&
           (event.clientY <= box.top + DRAG_EDGE || event.clientY >= box.bottom - DRAG_EDGE)
         ) {
-          drag.manual = true;
-          drag.frame = requestAnimationFrame(extendDrag);
+          current.manual = true;
+          current.frame = requestAnimationFrame(extendDrag);
         }
       }
       syncSelection();
