@@ -296,15 +296,44 @@ export function HookEditor({
                 </div>
                 {draft.extractions.map((extraction, index) => (
                   <div className="hook-extract-row" key={index}>
-                    <input
-                      className="project-input"
-                      value={extraction.jsonPath}
-                      onChange={(event) =>
-                        updateExtraction(index, { jsonPath: event.target.value })
-                      }
-                      placeholder="$.data.token"
-                      spellCheck={false}
-                    />
+                    <span className="hook-extract-source">
+                      <button
+                        type="button"
+                        className="hook-extract-toggle"
+                        title={t('hooks.sourceHint')}
+                        onClick={() =>
+                          updateExtraction(
+                            index,
+                            extraction.header
+                              ? { header: null }
+                              : { header: 'ETag' },
+                          )
+                        }
+                      >
+                        {extraction.header ? 'Header' : 'JSON'}
+                      </button>
+                      {extraction.header ? (
+                        <input
+                          className="project-input"
+                          value={extraction.header}
+                          onChange={(event) =>
+                            updateExtraction(index, { header: event.target.value })
+                          }
+                          placeholder="ETag"
+                          spellCheck={false}
+                        />
+                      ) : (
+                        <input
+                          className="project-input"
+                          value={extraction.jsonPath}
+                          onChange={(event) =>
+                            updateExtraction(index, { jsonPath: event.target.value })
+                          }
+                          placeholder="$.data.token"
+                          spellCheck={false}
+                        />
+                      )}
+                    </span>
                     <input
                       className="project-input"
                       value={extraction.variable}

@@ -1,6 +1,6 @@
 ---
 name: yame-cli
-description: Operate Yame's local REST workspace (requests, collections, environments, history, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests stored in Yame, manage environment variables, import OpenAPI/Postman/Apifox files, or check and install Yame updates.
+description: Operate Yame's local REST workspace (requests, collections, flows, environments, history, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables, import OpenAPI/Postman/Apifox files, or check and install Yame updates.
 ---
 
 # Yame CLI
@@ -75,6 +75,62 @@ $YAME history --limit 10
 HTTP engine and appends a history entry. It does not execute JavaScript hooks —
 the app runs those in its renderer.
 
+## Flows (multi-step API e2e)
+
+A flow is a leaf node (`*.flow.yaml`) inside a collection or folder, listed
+beside requests. It holds an ordered list of `requestId`s. Flows are usually
+authored and run by agents through this CLI; the app shows the same flow with a
+step panel and live hook timeline.
+
+```bash
+# create and fill a flow in one go (steps are request ids or display paths)
+$YAME flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create,Orders/Pay"
+$YAME --json show "E2E/Checkout"
+# replace steps later (JSON FlowPatch, same --patch forms as req update)
+$YAME flow update "E2E/Checkout" --patch '{"steps":[{"requestId":"req_..."}]}'
+
+$YAME --json flow run "E2E/Checkout" --env Staging
+$YAME run "E2E/Checkout"                    # `run` accepts a flow path too
+```
+
+Run semantics:
+
+- Steps execute in order and share one in-memory variable set seeded from the
+  environment (`--env` or the active one). Variables written by hooks are
+  **run-scoped**: they are never written back to the environment. The JSON
+  result includes the final `variables` map.
+- Each step runs the request with its own hooks plus the workspace global
+  hooks: `pre` = globals then request hooks, `post` = request hooks then
+  globals. `disabledGlobalHookIds` on the request is respected.
+- A hook result of `warn` (an extraction that matched nothing) or `error`
+  fails the step unless that hook has `continueOnError: true`. A transport
+  error, a missing request or a failed step stops the flow; remaining steps are
+  reported as `skipped`. Exit code is non-zero when the flow fails.
+- Hook types supported by the CLI runner: `extract` and `request`. `script`
+  hooks need the app's Web Worker runtime and report an error here — design
+  flows around `extract` / `request` hooks so they stay CLI-runnable, and use
+  the app for script-heavy flows.
+
+Extracting from headers (for example an upload ETag) uses the same `extract`
+hook with `header` set instead of `jsonPath`:
+
+```bash
+$YAME req update "E2E/Upload" --patch '{
+  "hooks": [{
+    "id": "hook_etag", "name": "Save etag", "enabled": true,
+    "timing": "post", "type": "extract", "script": "", "requestId": null,
+    "continueOnError": false,
+    "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag", "secret": false}]
+  }]
+}'
+```
+
+Chaining pattern: step 1 extracts a dynamic host/id (`$.data.tempFileId`), step
+2 uses `{{tempFileId}}` and an `uploadUrl` variable in its URL/form fields,
+step 3 posts the extracted header value. Any step whose URL depends on the
+previous response should be written with `{{var}}` placeholders rather than
+hard-coded values.
+
 ## Workspaces, import, Git, updates
 
 ```bash
@@ -106,5 +162,6 @@ drag into Applications.
   long edit sessions, quitting the app is still the safest option.
 - Do not edit `~/.yame/**/*.yaml` directly. Secrets, slug renames, IDs, ordering
   and atomic writes are handled by the CLI.
+- Flow runs do not append history entries (single `run` does).
 - `history.yaml` and `config.yaml` are git-ignored by the app; other YAML is
   meant to be committed.

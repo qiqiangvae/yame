@@ -11,7 +11,7 @@ use crate::models::{
 use base64::Engine as _;
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct WireOverrides {
     pub timeout_ms: Option<u64>,
     pub follow_redirects: Option<bool>,
@@ -86,13 +86,7 @@ fn resolved_form(
         .collect()
 }
 
-pub fn build_send_input(
-    request: &RequestNode,
-    env: Option<&Environment>,
-    config: &AppConfig,
-    request_id: &str,
-    overrides: WireOverrides,
-) -> Result<(SendRequestInput, Vec<String>), String> {
+pub fn env_variables(env: Option<&Environment>) -> HashMap<String, String> {
     let mut variables = HashMap::new();
     if let Some(environment) = env {
         for variable in &environment.variables {
@@ -101,24 +95,45 @@ pub fn build_send_input(
             }
         }
     }
+    variables
+}
+
+pub fn build_send_input(
+    request: &RequestNode,
+    env: Option<&Environment>,
+    config: &AppConfig,
+    request_id: &str,
+    overrides: WireOverrides,
+) -> Result<(SendRequestInput, Vec<String>), String> {
+    let variables = env_variables(env);
+    build_send_input_with_variables(request, &variables, config, request_id, overrides)
+}
+
+pub fn build_send_input_with_variables(
+    request: &RequestNode,
+    variables: &HashMap<String, String>,
+    config: &AppConfig,
+    request_id: &str,
+    overrides: WireOverrides,
+) -> Result<(SendRequestInput, Vec<String>), String> {
     let mut missing = Vec::new();
 
-    let mut url = interpolate(&request.url, &variables, &mut missing);
+    let mut url = interpolate(&request.url, variables, &mut missing);
     let mut query_pairs = Vec::new();
     for param in &request.params {
         if !param.enabled || param.key.trim().is_empty() {
             continue;
         }
         query_pairs.push((
-            interpolate(&param.key, &variables, &mut missing),
-            interpolate(&param.value, &variables, &mut missing),
+            interpolate(&param.key, variables, &mut missing),
+            interpolate(&param.value, variables, &mut missing),
         ));
     }
-    let mut headers = resolved_headers(&request.headers, &variables, &mut missing);
+    let mut headers = resolved_headers(&request.headers, variables, &mut missing);
     let auth = &request.auth;
     match auth.auth_type.as_str() {
         "bearer" => {
-            let token = interpolate(&auth.token, &variables, &mut missing);
+            let token = interpolate(&auth.token, variables, &mut missing);
             if !token.is_empty() {
                 headers.push(KeyValue {
                     key: "Authorization".into(),
@@ -129,8 +144,8 @@ pub fn build_send_input(
             }
         }
         "basic" => {
-            let username = interpolate(&auth.username, &variables, &mut missing);
-            let password = interpolate(&auth.password, &variables, &mut missing);
+            let username = interpolate(&auth.username, variables, &mut missing);
+            let password = interpolate(&auth.password, variables, &mut missing);
             let encoded = base64::engine::general_purpose::STANDARD
                 .encode(format!("{username}:{password}"));
             headers.push(KeyValue {
@@ -141,8 +156,8 @@ pub fn build_send_input(
             });
         }
         "apiKey" => {
-            let key = interpolate(&auth.key, &variables, &mut missing);
-            let value = interpolate(&auth.value, &variables, &mut missing);
+            let key = interpolate(&auth.key, variables, &mut missing);
+            let value = interpolate(&auth.value, variables, &mut missing);
             if !key.is_empty() {
                 if auth.add_to == "query" {
                     query_pairs.push((key, value));
@@ -171,8 +186,8 @@ pub fn build_send_input(
         url = parsed.to_string();
     }
 
-    let raw = interpolate(&request.body.raw, &variables, &mut missing);
-    let form = resolved_form(&request.body.form, &variables, &mut missing);
+    let raw = interpolate(&request.body.raw, variables, &mut missing);
+    let form = resolved_form(&request.body.form, variables, &mut missing);
     let body = WireBody {
         kind: request.body.body_type.clone(),
         raw: Some(raw),

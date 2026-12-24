@@ -1,0 +1,421 @@
+//! Flow execution for the CLI.
+//!
+//! Mirrors `src/lib/flow.ts`: steps run in order against one in-memory
+//! variable set seeded from the environment. Writes never persist. Any hook
+//! that reports `warn` or `error` fails its step unless `continueOnError` is
+//! set, and a failed step stops the flow.
+//!
+//! `script` hooks are a browser Worker feature and are rejected here.
+
+use crate::http;
+use crate::jsonpath;
+use crate::models::*;
+use crate::state::AppState;
+use crate::wire::{self, WireOverrides};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::time::Instant;
+
+pub async fn run_flow(
+    state: &AppState,
+    data: &WorkspaceData,
+    flow: &FlowNode,
+    env_name: Option<&str>,
+    overrides: WireOverrides,
+) -> Result<FlowRunResult, String> {
+    let env = match env_name {
+        Some(name) => Some(
+            data.environments
+                .iter()
+                .find(|item| item.name == name || item.id == name)
+                .ok_or_else(|| format!("Environment not found: {name}"))?,
+        ),
+        None => wire::active_environment(data),
+    };
+    let mut variables = wire::env_variables(env);
+    let mut steps = Vec::new();
+    let mut status = "ok";
+    let mut stopped: Option<String> = None;
+
+    for step in &flow.steps {
+        let request = find_request(&data.tree, &step.request_id);
+        if let Some(reason) = &stopped {
+            steps.push(FlowStepRun {
+                request_id: step.request_id.clone(),
+                request_name: request.map(|item| item.name.clone()).unwrap_or_else(|| step.request_id.clone()),
+                status: "skipped".into(),
+                response: None,
+                hooks: Vec::new(),
+                error: Some(reason.clone()),
+                duration_ms: 0,
+            });
+            continue;
+        }
+        let Some(request) = request else {
+            let reason = format!("Request not found: {}", step.request_id);
+            status = "failed";
+            stopped = Some(reason.clone());
+            steps.push(FlowStepRun {
+                request_id: step.request_id.clone(),
+                request_name: step.request_id.clone(),
+                status: "failed".into(),
+                response: None,
+                hooks: Vec::new(),
+                error: Some(reason),
+                duration_ms: 0,
+            });
+            continue;
+        };
+
+        let started = Instant::now();
+        let mut hooks = Vec::new();
+        let mut failure: Option<String> = None;
+
+        for (hook, global) in ordered_hooks(data, request, "pre") {
+            let run = execute_hook(state, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
+            let stop = fails_step(&run, hook);
+            let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
+            hooks.push(run);
+            if let Some(reason) = reason {
+                failure = Some(reason);
+                break;
+            }
+        }
+
+        let mut response = None;
+        if failure.is_none() {
+            let (input, _missing) = wire::build_send_input_with_variables(
+                request,
+                &variables,
+                &state.config(),
+                &request.id,
+                overrides.clone(),
+            )?;
+            let received = http::execute(state, input).await;
+            if let Some(error) = &received.error {
+                failure = Some(error.message.clone());
+            }
+            response = Some(received);
+        }
+
+        if failure.is_none() {
+            let main_response = response.as_ref().expect("response set above");
+            for (hook, global) in ordered_hooks(data, request, "post") {
+                let run = execute_hook(state, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
+                let stop = fails_step(&run, hook);
+                let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
+                hooks.push(run);
+                if let Some(reason) = reason {
+                    failure = Some(reason);
+                    break;
+                }
+            }
+        }
+
+        if let Some(reason) = &failure {
+            status = "failed";
+            stopped = Some(reason.clone());
+        }
+        steps.push(FlowStepRun {
+            request_id: request.id.clone(),
+            request_name: request.name.clone(),
+            status: if failure.is_some() { "failed".into() } else { "ok".into() },
+            response,
+            hooks,
+            error: failure,
+            duration_ms: started.elapsed().as_millis() as u64,
+        });
+    }
+
+    Ok(FlowRunResult {
+        flow_id: flow.id.clone(),
+        flow_name: flow.name.clone(),
+        status: status.into(),
+        steps,
+        variables: variables.into_iter().collect(),
+    })
+}
+
+fn fails_step(run: &FlowHookRun, hook: &Hook) -> bool {
+    matches!(run.status.as_str(), "error" | "warn") && !hook.continue_on_error
+}
+
+fn hook_failure(hook: &Hook, run: &FlowHookRun) -> String {
+    match &run.error {
+        Some(error) => format!("Hook \"{}\" failed: {error}", hook.name),
+        None => format!(
+            "Hook \"{}\" {}: {}",
+            hook.name,
+            run.status,
+            run.message.clone().unwrap_or_default()
+        ),
+    }
+}
+
+fn find_request<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a RequestNode> {
+    for node in tree {
+        match node {
+            TreeNode::Request(request) => {
+                if request.id == id {
+                    return Some(request);
+                }
+            }
+            TreeNode::Collection(container) => {
+                if let Some(found) = find_request(&container.children, id) {
+                    return Some(found);
+                }
+            }
+            TreeNode::Folder(container) => {
+                if let Some(found) = find_request(&container.children, id) {
+                    return Some(found);
+                }
+            }
+            TreeNode::Flow(_) => {}
+        }
+    }
+    None
+}
+
+fn ordered_hooks<'a>(
+    data: &'a WorkspaceData,
+    request: &'a RequestNode,
+    timing: &str,
+) -> Vec<(&'a Hook, bool)> {
+    let disabled = &request.disabled_global_hook_ids;
+    let globals = data
+        .hooks
+        .iter()
+        .filter(|hook| hook.timing == timing && !disabled.contains(&hook.id))
+        .map(|hook| (hook, true));
+    let locals = request
+        .hooks
+        .iter()
+        .filter(|hook| hook.timing == timing)
+        .map(|hook| (hook, false));
+    if timing == "pre" {
+        globals.chain(locals).collect()
+    } else {
+        locals.chain(globals).collect()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_hook(
+    state: &AppState,
+    data: &WorkspaceData,
+    variables: &mut HashMap<String, String>,
+    hook: &Hook,
+    global: bool,
+    timing: &str,
+    main_response: Option<&HttpResponse>,
+    overrides: WireOverrides,
+) -> FlowHookRun {
+    let started = Instant::now();
+    let mut run = FlowHookRun {
+        hook_id: hook.id.clone(),
+        name: hook.name.clone(),
+        timing: timing.into(),
+        hook_type: hook.hook_type.clone(),
+        global,
+        status: "ok".into(),
+        message: None,
+        error: None,
+        writes: Vec::new(),
+        duration_ms: 0,
+    };
+    if !hook.enabled {
+        run.status = "skipped".into();
+        run.message = Some("Hook is disabled".into());
+        return run;
+    }
+
+    let outcome: Result<FlowHookRun, String> = match hook.hook_type.as_str() {
+        "script" => Err(
+            "script hooks run in the Yame app; yame-cli supports extract and request hooks only"
+                .into(),
+        ),
+        "extract" => {
+            if timing != "post" {
+                Err("Extract hooks only run after the response".into())
+            } else {
+                match main_response {
+                    None => Err("Extract hook has no response to read".into()),
+                    Some(response) => match extract(response, &hook.extractions, variables) {
+                        Ok((writes, missing)) => {
+                            let mut next = run.clone();
+                            next.writes = mask(writes);
+                            if !missing.is_empty() {
+                                next.status = "warn".into();
+                                next.message = Some(format!("Path missing: {}", missing.join(", ")));
+                            } else {
+                                next.message = Some(writes_summary(&next.writes));
+                            }
+                            Ok(next)
+                        }
+                        Err(error) => Err(error),
+                    },
+                }
+            }
+        }
+        "request" => {
+            match hook.request_id.as_deref().and_then(|id| find_request(&data.tree, id)) {
+                None => Err("Hook target request is missing".into()),
+                Some(target) => {
+                    match wire::build_send_input_with_variables(
+                        target,
+                        variables,
+                        &state.config(),
+                        &format!("hook_{}", hook.id),
+                        overrides,
+                    ) {
+                        Err(error) => Err(error),
+                        Ok((input, _missing)) => {
+                            let response = http::execute(state, input).await;
+                            match &response.error {
+                                Some(error) => Err(error.message.clone()),
+                                None => match extract(&response, &hook.extractions, variables) {
+                                    Err(error) => Err(error),
+                                    Ok((writes, missing)) => {
+                                        let mut next = run.clone();
+                                        next.writes = mask(writes);
+                                        let status_text = if response.status_text.is_empty() {
+                                            response.status.to_string()
+                                        } else {
+                                            format!("{} {}", response.status, response.status_text)
+                                        };
+                                        if !missing.is_empty() {
+                                            next.status = "warn".into();
+                                            next.message = Some(format!(
+                                                "{status_text} · Path missing: {}",
+                                                missing.join(", ")
+                                            ));
+                                        } else if next.writes.is_empty() {
+                                            next.message = Some(status_text);
+                                        } else {
+                                            next.message = Some(format!(
+                                                "{status_text} · {}",
+                                                writes_summary(&next.writes)
+                                            ));
+                                        }
+                                        Ok(next)
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        other => Err(format!("Unknown hook type: {other}")),
+    };
+
+    match outcome {
+        Ok(mut next) => {
+            next.duration_ms = started.elapsed().as_millis() as u64;
+            next
+        }
+        Err(error) => {
+            run.status = "error".into();
+            run.error = Some(error);
+            run.duration_ms = started.elapsed().as_millis() as u64;
+            run
+        }
+    }
+}
+
+/// Returns the writes in declaration order plus the paths/headers that matched nothing.
+fn extract(
+    response: &HttpResponse,
+    extractions: &[HookExtraction],
+    variables: &mut HashMap<String, String>,
+) -> Result<(Vec<FlowVariableWrite>, Vec<String>), String> {
+    let mut writes = Vec::new();
+    let mut missing = Vec::new();
+    if extractions.is_empty() {
+        return Ok((writes, missing));
+    }
+
+    let mut body: Option<Value> = None;
+    for extraction in extractions {
+        let variable = extraction.variable.trim();
+        if variable.is_empty() {
+            continue;
+        }
+        let value = match &extraction.header {
+            Some(header) => response
+                .headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(header.trim()))
+                .map(|(_, value)| value.clone()),
+            None => {
+                if body.is_none() {
+                    let text = response
+                        .body_text
+                        .as_deref()
+                        .ok_or_else(|| "Response has no body".to_string())?;
+                    body = Some(
+                        serde_json::from_str(text)
+                            .map_err(|_| "Response body is not valid JSON".to_string())?,
+                    );
+                }
+                let root = body.as_ref().expect("body parsed above");
+                let values = jsonpath::query(root, &extraction.json_path);
+                if values.is_empty() {
+                    None
+                } else if values.len() == 1 {
+                    Some(jsonpath::stringify(values[0]))
+                } else {
+                    Some(
+                        serde_json::to_string(
+                            &values.into_iter().cloned().collect::<Vec<Value>>(),
+                        )
+                        .unwrap_or_default(),
+                    )
+                }
+            }
+        };
+        match value {
+            Some(value) => {
+                variables.insert(variable.to_string(), value.clone());
+                writes.push(FlowVariableWrite {
+                    key: variable.to_string(),
+                    value,
+                    secret: extraction.secret,
+                });
+            }
+            None => missing.push(if extraction.header.is_some() {
+                extraction.header.clone().unwrap_or_default()
+            } else {
+                extraction.json_path.clone()
+            }),
+        }
+    }
+    Ok((writes, missing))
+}
+
+fn mask(writes: Vec<FlowVariableWrite>) -> Vec<FlowVariableWrite> {
+    writes
+        .into_iter()
+        .map(|mut write| {
+            if write.secret {
+                write.value = "••••".into();
+            }
+            write
+        })
+        .collect()
+}
+
+fn writes_summary(writes: &[FlowVariableWrite]) -> String {
+    writes
+        .iter()
+        .take(4)
+        .map(|write| {
+            if write.secret {
+                write.key.clone()
+            } else {
+                format!("{} = {}", write.key, write.value)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}

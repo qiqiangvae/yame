@@ -100,6 +100,16 @@ pub fn update_request(
 }
 
 #[tauri::command(async)]
+pub fn update_flow(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    flow_id: String,
+    patch: FlowPatch,
+) -> Result<TreeNode, String> {
+    storage::update_flow(&state, &workspace_id, &flow_id, patch)
+}
+
+#[tauri::command(async)]
 pub fn rename_node(
     state: State<'_, AppState>,
     workspace_id: String,

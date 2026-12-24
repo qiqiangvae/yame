@@ -8,9 +8,9 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { Clock, Command, History, Plus, X } from 'lucide-react';
+import { Clock, Command, History, Plus, Workflow, X } from 'lucide-react';
 import { useApp } from '../../store';
-import type { RequestNode, TreeNode } from '../../types';
+import type { FlowNode, RequestNode, TreeNode } from '../../types';
 import { Kbd, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from '../sidebar/ContextMenu';
 import { requestNameFocus } from './events';
@@ -47,16 +47,18 @@ export function TabBar() {
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
 
   // One pass over the tree replaces a full lookup per tab and per render.
-  const requestsById = useMemo(() => {
-    const map = new Map<string, RequestNode>();
+  const { requestsById, flowsById } = useMemo(() => {
+    const requests = new Map<string, RequestNode>();
+    const flows = new Map<string, FlowNode>();
     const visit = (nodes: TreeNode[]) => {
       for (const node of nodes) {
-        if (node.type === 'request') map.set(node.id, node);
+        if (node.type === 'request') requests.set(node.id, node);
+        else if (node.type === 'flow') flows.set(node.id, node);
         else visit(node.children);
       }
     };
     if (tree) visit(tree);
-    return map;
+    return { requestsById: requests, flowsById: flows };
   }, [tree]);
 
   const updateOverflow = useCallback(() => {
@@ -240,9 +242,10 @@ export function TabBar() {
       >
         {tabs.map((id) => {
           const request = requestsById.get(id) ?? null;
-          const snapshot = request ? null : (historyTabs[id] ?? null);
-          if (!request && !snapshot) return null;
-          const name = request?.name ?? snapshot?.requestName ?? snapshot?.url ?? '';
+          const flow = request ? null : (flowsById.get(id) ?? null);
+          const snapshot = request || flow ? null : (historyTabs[id] ?? null);
+          if (!request && !flow && !snapshot) return null;
+          const name = request?.name ?? flow?.name ?? snapshot?.requestName ?? snapshot?.url ?? '';
           const method = request?.method ?? snapshot?.method ?? 'GET';
           const active = id === activeTabId;
           const isDirty = Boolean(dirty[id]);
@@ -257,7 +260,7 @@ export function TabBar() {
               role="tab"
               tabIndex={0}
               aria-selected={active}
-              aria-label={`${name}, ${method}${
+              aria-label={`${name}, ${flow ? t('common.flow') : method}${
                 snapshot ? `, ${t('history.snapshot')}` : ''
               }${isDirty ? `, ${t('request.unsaved')}` : ''}`}
               data-tab-id={id}
@@ -291,7 +294,13 @@ export function TabBar() {
               onDrop={(event) => handleTabDrop(event, id)}
               onDragEnd={resetDrag}
             >
-              <MethodBadge method={method} size="xs" />
+              {flow ? (
+                <span className="tab-flow-icon" aria-hidden="true">
+                  <Workflow size={13} />
+                </span>
+              ) : (
+                <MethodBadge method={method} size="xs" />
+              )}
               <span className="tab-name">{name}</span>
               {snapshot ? (
                 <span className="tab-snap" title={t('history.snapshot')}>

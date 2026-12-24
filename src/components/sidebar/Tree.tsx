@@ -26,10 +26,11 @@ import {
   Pencil,
   Search,
   Trash2,
+  Workflow,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { findNode, findParentId, isDescendant } from '../../lib/tree';
-import type { CollectionNode, FolderNode, RequestNode, TreeNode } from '../../types';
+import { findNode, findParentId, isContainer, isDescendant } from '../../lib/tree';
+import type { CollectionNode, FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { MoveDialog } from './MoveDialog';
@@ -70,7 +71,7 @@ function findAncestorIds(
 ): string[] | null {
   for (const node of tree) {
     if (node.id === targetId) return trail;
-    if (node.type !== 'request') {
+    if (isContainer(node)) {
       const found = findAncestorIds(node.children, targetId, [...trail, node.id]);
       if (found) return found;
     }
@@ -88,7 +89,7 @@ function collectSearchHits(tree: TreeNode[], needle: string): SearchHit[] {
           node.name.toLowerCase().includes(needle) ||
           node.url.toLowerCase().includes(needle);
         if (selfMatched || ancestorMatched) hits.push({ request: node, path: trail });
-      } else {
+      } else if (isContainer(node)) {
         visit(
           node.children,
           [...trail, node.name],
@@ -111,6 +112,7 @@ function collectRequestCounts(tree: TreeNode[]): Map<string, number> {
         total += 1;
         continue;
       }
+      if (node.type === 'flow') continue;
       const children = visit(node.children);
       counts.set(node.id, children);
       total += children;
@@ -124,12 +126,12 @@ function collectRequestCounts(tree: TreeNode[]): Map<string, number> {
 function siblingsOf(tree: TreeNode[], parentId: string | null): TreeNode[] {
   if (!parentId) return tree;
   const parent = findNode(tree, parentId);
-  return parent && parent.type !== 'request' ? parent.children : [];
+  return parent && isContainer(parent) ? parent.children : [];
 }
 
 /** Collections stay at the root; everything else can nest in a container. */
 function canDropInside(tree: TreeNode[], dragged: TreeNode, target: TreeNode): boolean {
-  if (target.type === 'request' || dragged.type === 'collection') return false;
+  if (!isContainer(target) || dragged.type === 'collection') return false;
   if (target.id === dragged.id) return false;
   return !(dragged.type === 'folder' && isDescendant(tree, dragged.id, target.id));
 }
@@ -166,7 +168,7 @@ function planDrop(
       : { draggedId: dragged.id, id: target.id, position, parentId: null, index };
   }
   if (position === 'inside') {
-    if (!canDropInside(tree, dragged, target) || target.type === 'request') return null;
+    if (!canDropInside(tree, dragged, target) || !isContainer(target)) return null;
     let index = target.children.length;
     const draggedIndex = target.children.findIndex((node) => node.id === dragged.id);
     if (draggedIndex >= 0 && draggedIndex < index) index -= 1;
@@ -406,6 +408,8 @@ const ContainerRow = memo(function ContainerRow({
             {node.children.map((child) =>
               child.type === 'request' ? (
                 <RequestRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
+              ) : child.type === 'flow' ? (
+                <FlowRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
               ) : (
                 <ContainerRow
                   key={child.id}
@@ -468,6 +472,66 @@ const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProp
       onDrop={ctx.callbacks.drop}
     >
       <MethodBadge method={node.method} size="xs" className="tree-method" />
+      {isEditing ? (
+        <InlineNameInput
+          initial={ctx.editing?.draft ?? node.name}
+          onCommit={(name) => ctx.callbacks.commitRename(node.id, name)}
+          onCancel={ctx.callbacks.cancelRename}
+        />
+      ) : (
+        <span
+          className="tree-name"
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            ctx.callbacks.startRename(node);
+          }}
+        >
+          {node.name}
+        </span>
+      )}
+      <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
+    </div>
+  );
+});
+
+interface FlowRowProps {
+  node: FlowNode;
+  depth: number;
+  ctx: TreeContextValue;
+}
+
+const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
+  const active = node.id === ctx.activeTabId;
+  const isEditing = ctx.editing?.id === node.id;
+  const drop =
+    ctx.dropTarget?.id === node.id ? ctx.dropTarget.position : null;
+  return (
+    <div
+      className={`tree-row flow ${active ? 'is-active' : ''} ${
+        ctx.dragNodeId === node.id ? 'is-dragging' : ''
+      } ${drop === 'before' ? 'is-drop-before' : ''} ${
+        drop === 'after' ? 'is-drop-after' : ''
+      }`}
+      style={{ '--depth': depth } as CSSProperties}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={active}
+      tabIndex={0}
+      data-tree-row
+      data-node-id={node.id}
+      title={node.name}
+      draggable={!isEditing}
+      onClick={() => {
+        if (!isEditing) ctx.callbacks.openRequest(node.id);
+      }}
+      onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
+      onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
+      onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
+      onDragEnd={ctx.callbacks.dragEnd}
+      onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
+      onDrop={ctx.callbacks.drop}
+    >
+      <Workflow size={13} className="tree-node-icon tree-flow-icon" aria-hidden="true" />
       {isEditing ? (
         <InlineNameInput
           initial={ctx.editing?.draft ?? node.name}
@@ -717,7 +781,7 @@ const startMove = useCallback((node: TreeNode) => {
   const cancelRename = useCallback(() => setEditing(null), []);
 
   const beginCreate = useCallback(
-    async (parentId: string | null, type: 'collection' | 'folder' | 'request') => {
+    async (parentId: string | null, type: 'collection' | 'folder' | 'request' | 'flow') => {
       const node = await createNode(parentId, type);
       if (!node) return;
       if (parentId) setNodeOpen(parentId, true);
@@ -728,15 +792,20 @@ const startMove = useCallback((node: TreeNode) => {
 
   const removeNode = useCallback(
     async (node: TreeNode) => {
-      const isRequest = node.type === 'request';
+      const isLeafNode = node.type === 'request' || node.type === 'flow';
       const ok = await askConfirm({
-        title: isRequest
+        title: node.type === 'request'
           ? t('tree.deleteRequestTitle', { name: node.name })
           : t('tree.deleteNodeTitle', {
               name: node.name,
-              type: node.type === 'folder' ? t('common.folder') : t('common.collection'),
+              type:
+                node.type === 'folder'
+                  ? t('common.folder')
+                  : node.type === 'flow'
+                    ? t('common.flow')
+                    : t('common.collection'),
             }),
-        message: isRequest ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
+        message: isLeafNode ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
         confirmLabel: t('common.delete'),
         danger: true,
       });
@@ -749,6 +818,31 @@ const startMove = useCallback((node: TreeNode) => {
 
   const buildMenu = useCallback(
     (node: TreeNode): ContextMenuItem[] => {
+      if (node.type === 'flow') {
+        return [
+          {
+            id: 'rename',
+            label: t('tree.rename'),
+            icon: <Pencil size={14} />,
+            hint: 'F2',
+            onSelect: () => startRename(node),
+          },
+          {
+            id: 'move',
+            label: t('tree.moveTo'),
+            icon: <FolderInput size={14} />,
+            onSelect: () => startMove(node),
+          },
+          {
+            id: 'delete',
+            label: t('tree.delete'),
+            icon: <Trash2 size={14} />,
+            danger: true,
+            separator: true,
+            onSelect: () => void removeNode(node),
+          },
+        ];
+      }
       if (node.type === 'request') {
         return [
           {
@@ -800,6 +894,12 @@ const startMove = useCallback((node: TreeNode) => {
           label: t('tree.newFolder'),
           icon: <FolderPlus size={14} />,
           onSelect: () => void beginCreate(node.id, 'folder'),
+        },
+        {
+          id: 'new-flow',
+          label: t('tree.newFlow'),
+          icon: <Workflow size={14} />,
+          onSelect: () => void beginCreate(node.id, 'flow'),
         },
         {
           id: 'rename',
@@ -877,13 +977,13 @@ const startMove = useCallback((node: TreeNode) => {
           focusRelativeRow(event.currentTarget, -1);
           break;
         case 'ArrowRight':
-          if (node.type !== 'request') {
+          if (isContainer(node)) {
             event.preventDefault();
             setNodeOpen(node.id, true);
           }
           break;
         case 'ArrowLeft':
-          if (node.type !== 'request') {
+          if (isContainer(node)) {
             event.preventDefault();
             setNodeOpen(node.id, false);
           }
@@ -891,8 +991,8 @@ const startMove = useCallback((node: TreeNode) => {
         case 'Enter':
         case ' ':
           event.preventDefault();
-          if (node.type === 'request') openRequest(node.id);
-          else setNodeOpen(node.id, !open);
+          if (isContainer(node)) setNodeOpen(node.id, !open);
+          else openRequest(node.id);
           break;
         case 'F2':
           event.preventDefault();

@@ -96,7 +96,7 @@ ym.console.log/warn/error           // 写入执行日志
 
 ### `extract`
 
-仅允许 `post`，从**当前主请求**的响应中提取。适合保存新建资源的 id 等。
+仅允许 `post`，从响应中提取。默认按 JSON Path 读响应体；把提取项的 `header` 设为响应头名（大小写不敏感，例如 `ETag`）时改为读取响应头，`jsonPath` 留空即可。适合保存新建资源的 id、上传后的 ETag 等。
 
 ## 4. JSON Path
 

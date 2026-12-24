@@ -8,7 +8,7 @@
 use crate::models::*;
 use crate::state::AppState;
 use crate::wire::{self, WireOverrides};
-use crate::{git, http, importer, storage, update};
+use crate::{flow, git, http, importer, storage, update};
 use serde::Serialize;
 use std::io::Read;
 use std::path::Path;
@@ -47,6 +47,11 @@ Environments:
   env list
   env show <name> [--show-secrets]
   env set <name> KEY=VALUE... [--secret] [--disabled]
+
+Flows:
+  flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
+  flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
+  flow run <path> [--env NAME] [--timeout MS]  run steps in order; stops at the first failure
 
 Import and Git:
   import <file>
@@ -125,6 +130,7 @@ async fn run() -> Result<(), String> {
         "mv" => move_node(&globals, &mut args),
         "rm" => remove_node(&globals, &mut args),
         "run" => run_request(&globals, &mut args).await,
+        "flow" => flow_command(&globals, &mut args).await,
         "history" => history(&globals, &mut args),
         "env" => env_command(&globals, &mut args),
         "import" => import_project(&globals, &mut args),
@@ -356,6 +362,14 @@ fn summarize(path: &str, node: &TreeNode) -> NodeSummary {
             method: Some(item.method.clone()),
             url: Some(item.url.clone()),
         },
+        TreeNode::Flow(item) => NodeSummary {
+            node_type: "flow".into(),
+            name: item.name.clone(),
+            path: path.into(),
+            id: item.id.clone(),
+            method: None,
+            url: None,
+        },
     }
 }
 
@@ -364,6 +378,7 @@ fn node_name(node: &TreeNode) -> &str {
         TreeNode::Collection(item) => &item.name,
         TreeNode::Folder(item) => &item.name,
         TreeNode::Request(item) => &item.name,
+        TreeNode::Flow(item) => &item.name,
     }
 }
 
@@ -372,6 +387,7 @@ fn node_id(node: &TreeNode) -> &str {
         TreeNode::Collection(item) => &item.id,
         TreeNode::Folder(item) => &item.id,
         TreeNode::Request(item) => &item.id,
+        TreeNode::Flow(item) => &item.id,
     }
 }
 
@@ -380,6 +396,7 @@ fn node_rel_path(node: &TreeNode) -> &str {
         TreeNode::Collection(item) => &item.rel_path,
         TreeNode::Folder(item) => &item.rel_path,
         TreeNode::Request(item) => &item.rel_path,
+        TreeNode::Flow(item) => &item.rel_path,
     }
 }
 
@@ -387,7 +404,7 @@ fn children(node: &TreeNode) -> Option<&[TreeNode]> {
     match node {
         TreeNode::Collection(item) => Some(&item.children),
         TreeNode::Folder(item) => Some(&item.children),
-        TreeNode::Request(_) => None,
+        TreeNode::Request(_) | TreeNode::Flow(_) => None,
     }
 }
 
@@ -494,6 +511,7 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
             TreeNode::Collection(_) => ("col", String::new()),
             TreeNode::Folder(_) => ("dir", String::new()),
             TreeNode::Request(item) => ("req", format!("  {} {}", item.method, item.url)),
+            TreeNode::Flow(item) => ("flow", format!("  {} steps", item.steps.len())),
         };
         println!("{kind:<4} {path}{suffix}");
     }
@@ -689,8 +707,22 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
+    if let TreeNode::Flow(flow) = node {
+        return print_flow_run(
+            globals,
+            &state,
+            &data,
+            flow,
+            env_name.as_deref(),
+            WireOverrides {
+                timeout_ms: timeout,
+                follow_redirects: no_redirects.then_some(false),
+            },
+        )
+        .await;
+    }
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request"));
+        return Err(format!("{path} is not a request or flow"));
     };
     let env = match env_name {
         Some(name) => Some(
@@ -744,6 +776,175 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             response.size,
             response.content_type.as_deref().unwrap_or("unknown")
         );
+    }
+    Ok(())
+}
+
+async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli flow create|update|run <path>".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "create" => flow_create(globals, args),
+        "update" => flow_update(globals, args),
+        "run" => flow_run(globals, args).await,
+        other => Err(format!("Unknown flow action: {other}")),
+    }
+}
+
+fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
+    let nodes = all_nodes(data);
+    let mut steps = Vec::new();
+    for token in raw.split(',').map(str::trim).filter(|token| !token.is_empty()) {
+        let by_id = nodes
+            .iter()
+            .find(|(_, node)| node_id(node) == token)
+            .map(|(_, node)| *node);
+        let id = match by_id {
+            Some(TreeNode::Request(request)) => request.id.clone(),
+            Some(_) => return Err(format!("{token} is not a request")),
+            None => {
+                let (_, node) = resolve(data, token)?;
+                match node {
+                    TreeNode::Request(request) => request.id.clone(),
+                    _ => return Err(format!("{token} is not a request")),
+                }
+            }
+        };
+        steps.push(FlowStep { request_id: id });
+    }
+    Ok(steps)
+}
+
+fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let steps_raw = take_value(args, "--steps")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli flow create <parent>/<name> [--steps id,id]")?;
+    let (parent, name) = split_parent(path)?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, parent_node) = resolve(&data, parent)?;
+    let node = storage::create_node(
+        &state,
+        CreateNodeInput {
+            workspace_id: data.workspace.id.clone(),
+            parent_id: Some(node_id(parent_node).to_string()),
+            node_type: "flow".into(),
+            name: name.to_string(),
+        },
+    )?;
+    if let Some(raw) = steps_raw {
+        let steps = parse_steps(&data, &raw)?;
+        let updated = storage::update_flow(
+            &state,
+            &data.workspace.id,
+            node_id(&node),
+            FlowPatch {
+                steps: Some(steps),
+                ..Default::default()
+            },
+        )?;
+        return print_node(globals, &updated);
+    }
+    print_node(globals, &node)
+}
+
+fn flow_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let patch_source = take_value(args, "--patch")?
+        .ok_or("Usage: yame-cli flow update <path> --patch <json|@file|->")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli flow update <path> --patch ...")?;
+    let raw = read_patch(&patch_source)?;
+    let patch: FlowPatch =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Flow(flow) = node else {
+        return Err(format!("{path} is not a flow"));
+    };
+    let updated = storage::update_flow(&state, &data.workspace.id, &flow.id, patch)?;
+    print_node(globals, &updated)
+}
+
+async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let env_name = take_value(args, "--env")?;
+    let timeout = take_value(args, "--timeout")?
+        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
+        .transpose()?;
+    let no_redirects = take_switch(args, "--no-follow-redirects");
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Flow(flow) = node else {
+        return Err(format!("{path} is not a flow"));
+    };
+    print_flow_run(
+        globals,
+        &state,
+        &data,
+        flow,
+        env_name.as_deref(),
+        WireOverrides {
+            timeout_ms: timeout,
+            follow_redirects: no_redirects.then_some(false),
+        },
+    )
+    .await
+}
+
+async fn print_flow_run(
+    globals: &Globals,
+    state: &AppState,
+    data: &WorkspaceData,
+    flow: &FlowNode,
+    env_name: Option<&str>,
+    overrides: WireOverrides,
+) -> Result<(), String> {
+    let result = flow::run_flow(state, data, flow, env_name, overrides).await?;
+    if globals.json {
+        print_json(&result)?;
+    } else {
+        for step in &result.steps {
+            let status = match step.status.as_str() {
+                "ok" => "ok    ",
+                "failed" => "failed",
+                _ => "skip  ",
+            };
+            let code = step
+                .response
+                .as_ref()
+                .map(|response| response.status.to_string())
+                .unwrap_or_else(|| "-".into());
+            println!(
+                "{status} {} {:<6} {:>5}ms  {}",
+                code, step.request_name, step.duration_ms, step.request_id
+            );
+            for hook in &step.hooks {
+                let detail = hook
+                    .error
+                    .clone()
+                    .or_else(|| hook.message.clone())
+                    .unwrap_or_default();
+                println!(
+                    "         {} [{}] {}ms  {}",
+                    hook.name, hook.status, hook.duration_ms, detail
+                );
+            }
+            if let Some(error) = &step.error {
+                println!("         {error}");
+            }
+        }
+    }
+    if result.status != "ok" {
+        return Err(format!("Flow failed: {}", result.flow_name));
     }
     Ok(())
 }
@@ -1052,6 +1253,7 @@ fn node_kind(node: &TreeNode) -> &'static str {
         TreeNode::Collection(_) => "collection",
         TreeNode::Folder(_) => "folder",
         TreeNode::Request(_) => "request",
+        TreeNode::Flow(_) => "flow",
     }
 }
 

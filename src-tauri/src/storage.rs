@@ -34,6 +34,7 @@ use std::sync::MutexGuard;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
+const FLOW_SUFFIX: &str = ".flow.yaml";
 /// Upper bound for the configurable history limit, keeps the YAML small.
 const MAX_HISTORY_LIMIT: u32 = 1000;
 /// Response snapshots kept per workspace, oldest evicted first.
@@ -548,6 +549,9 @@ fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
                     relative_path(ws_dir, &path),
                 )));
             }
+            ChildEntry::Flow { path, file } => {
+                nodes.push(TreeNode::Flow(flow_node(file, relative_path(ws_dir, &path))));
+            }
         }
     }
     Ok(nodes)
@@ -556,12 +560,15 @@ fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
 enum ChildEntry {
     Folder { path: PathBuf, file: FolderFile },
     Request { path: PathBuf, file: RequestFile },
+    Flow { path: PathBuf, file: FlowFile },
 }
 
 impl ChildEntry {
     fn path(&self) -> &Path {
         match self {
-            ChildEntry::Folder { path, .. } | ChildEntry::Request { path, .. } => path,
+            ChildEntry::Folder { path, .. }
+            | ChildEntry::Request { path, .. }
+            | ChildEntry::Flow { path, .. } => path,
         }
     }
 
@@ -569,6 +576,7 @@ impl ChildEntry {
         match self {
             ChildEntry::Folder { file, .. } => file.order,
             ChildEntry::Request { file, .. } => file.order,
+            ChildEntry::Flow { file, .. } => file.order,
         }
     }
 
@@ -576,6 +584,7 @@ impl ChildEntry {
         match self {
             ChildEntry::Folder { file, .. } => &file.name,
             ChildEntry::Request { file, .. } => &file.name,
+            ChildEntry::Flow { file, .. } => &file.name,
         }
     }
 }
@@ -598,6 +607,9 @@ fn scan_child_entries(ws_dir: &Path, dir: &Path) -> Result<Vec<ChildEntry>, Stri
             if name.ends_with(REQUEST_SUFFIX) {
                 let file = read_request(&path, ws_dir)?;
                 entries.push(ChildEntry::Request { path, file });
+            } else if name.ends_with(FLOW_SUFFIX) {
+                let file = read_flow(&path, ws_dir)?;
+                entries.push(ChildEntry::Flow { path, file });
             }
         }
     }
@@ -675,6 +687,34 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
     }
 }
 
+fn read_flow(path: &Path, ws_dir: &Path) -> Result<FlowFile, String> {
+    let mut file: FlowFile = read_yaml_or_default(path)?;
+    if file.id.trim().is_empty() {
+        file.id = fallback_id("flow_", &relative_path(ws_dir, path));
+    }
+    if file.name.trim().is_empty() {
+        let stem = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.trim_end_matches(FLOW_SUFFIX))
+            .filter(|stem| !stem.is_empty())
+            .unwrap_or("Untitled flow");
+        file.name = stem.replace('-', " ");
+    }
+    Ok(file)
+}
+
+fn flow_node(file: FlowFile, rel_path: String) -> FlowNode {
+    FlowNode {
+        id: file.id,
+        name: file.name,
+        steps: file.steps,
+        order: file.order,
+        created_at: file.created_at,
+        rel_path,
+    }
+}
+
 fn sort_tree(nodes: &mut [TreeNode]) {
     nodes.sort_by(|a, b| order_name_cmp(node_order(a), node_name(a), node_order(b), node_name(b)));
 }
@@ -699,6 +739,7 @@ fn node_order(node: &TreeNode) -> i64 {
         TreeNode::Collection(node) => node.order,
         TreeNode::Folder(node) => node.order,
         TreeNode::Request(node) => node.order,
+        TreeNode::Flow(node) => node.order,
     }
 }
 
@@ -707,6 +748,7 @@ fn node_name(node: &TreeNode) -> &str {
         TreeNode::Collection(node) => &node.name,
         TreeNode::Folder(node) => &node.name,
         TreeNode::Request(node) => &node.name,
+        TreeNode::Flow(node) => &node.name,
     }
 }
 
@@ -715,6 +757,7 @@ fn node_rel_path(node: &TreeNode) -> &str {
         TreeNode::Collection(node) => &node.rel_path,
         TreeNode::Folder(node) => &node.rel_path,
         TreeNode::Request(node) => &node.rel_path,
+        TreeNode::Flow(node) => &node.rel_path,
     }
 }
 
@@ -724,6 +767,7 @@ fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
             TreeNode::Collection(node) => node.id == id,
             TreeNode::Folder(node) => node.id == id,
             TreeNode::Request(node) => node.id == id,
+            TreeNode::Flow(node) => node.id == id,
         };
         if matches {
             return Some(node);
@@ -731,7 +775,7 @@ fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
         let children = match node {
             TreeNode::Collection(node) => &node.children,
             TreeNode::Folder(node) => &node.children,
-            TreeNode::Request(_) => continue,
+            TreeNode::Request(_) | TreeNode::Flow(_) => continue,
         };
         if let Some(found) = find_in_tree(children, id) {
             return Some(found);
@@ -753,6 +797,7 @@ pub fn create_node(state: &AppState, input: CreateNodeInput) -> Result<TreeNode,
         TreeNode::Collection(_) => "collection",
         TreeNode::Folder(_) => "folder",
         TreeNode::Request(_) => "request",
+        TreeNode::Flow(_) => "flow",
     };
     schedule(state, format!("Create {label} {}", node_name(&node)));
     Ok(node)
@@ -792,7 +837,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                 children: Vec::new(),
             }))
         }
-        "folder" | "request" => {
+        "folder" | "request" | "flow" => {
             let parent_id = input
                 .parent_id
                 .as_deref()
@@ -808,8 +853,8 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     ws_dir.join(&node.rel_path),
                     node.children.iter().map(node_order).max().unwrap_or(0),
                 ),
-                TreeNode::Request(_) => {
-                    return Err("Requests cannot contain other nodes".into())
+                TreeNode::Request(_) | TreeNode::Flow(_) => {
+                    return Err("Requests and flows cannot contain other nodes".into())
                 }
             };
 
@@ -832,6 +877,21 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     rel_path: relative_path(&ws_dir, &path),
                     children: Vec::new(),
                 }))
+            } else if input.node_type.eq_ignore_ascii_case("flow") {
+                let name = normalize_name(&input.name, "New flow");
+                let path = unique_path_except(&parent_dir, &slugify(&name), FLOW_SUFFIX, None);
+                let file = FlowFile {
+                    id: new_id("flow_"),
+                    name,
+                    steps: Vec::new(),
+                    order: parent_order + 1,
+                    created_at: now.clone(),
+                };
+                write_yaml(&path, &file)?;
+                Ok(TreeNode::Flow(flow_node(
+                    file,
+                    relative_path(&ws_dir, &path),
+                )))
             } else {
                 let name = normalize_name(&input.name, "New request");
                 let path = unique_path_except(&parent_dir, &slugify(&name), REQUEST_SUFFIX, None);
@@ -1183,6 +1243,57 @@ fn update_request_inner(
     )))
 }
 
+pub fn update_flow(
+    state: &AppState,
+    workspace_id: &str,
+    flow_id: &str,
+    patch: FlowPatch,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        update_flow_inner(&ws_dir, flow_id, patch)?
+    };
+    schedule(state, format!("Update flow {}", node_name(&node)));
+    Ok(node)
+}
+
+fn update_flow_inner(ws_dir: &Path, flow_id: &str, patch: FlowPatch) -> Result<TreeNode, String> {
+    let tree = scan_collections(ws_dir)?;
+    let node = find_in_tree(&tree, flow_id)
+        .ok_or_else(|| format!("Flow not found: {flow_id}"))?;
+    let TreeNode::Flow(flow) = node else {
+        return Err("Node is not a flow".into());
+    };
+    let old_path = ws_dir.join(&flow.rel_path);
+    let mut file = read_flow(&old_path, ws_dir)?;
+    if let Some(name) = patch.name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            file.name = trimmed.to_string();
+        }
+    }
+    if let Some(steps) = patch.steps {
+        file.steps = steps
+            .into_iter()
+            .filter(|step| !step.request_id.trim().is_empty())
+            .collect();
+    }
+    let parent = old_path
+        .parent()
+        .ok_or_else(|| "Invalid flow path".to_string())?;
+    let target = unique_path_except(parent, &slugify(&file.name), FLOW_SUFFIX, Some(&old_path));
+    write_yaml(&target, &file)?;
+    if target != old_path {
+        fs::remove_file(&old_path)
+            .map_err(|e| format!("Failed to remove old flow file: {e}"))?;
+    }
+    Ok(TreeNode::Flow(flow_node(
+        file,
+        relative_path(ws_dir, &target),
+    )))
+}
+
 pub fn rename_node(
     state: &AppState,
     workspace_id: &str,
@@ -1211,6 +1322,13 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
                 ..Default::default()
             };
             update_request_inner(ws_dir, node_id, None, patch)
+        }
+        TreeNode::Flow(_) => {
+            let patch = FlowPatch {
+                name: Some(name.to_string()),
+                ..Default::default()
+            };
+            update_flow_inner(ws_dir, node_id, patch)
         }
         TreeNode::Collection(collection) => {
             let path = ws_dir.join(&collection.rel_path);
@@ -1280,6 +1398,10 @@ pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Resul
                 fs::remove_file(&path)
                     .map_err(|e| format!("Failed to delete request: {e}"))?;
             }
+            TreeNode::Flow(_) => {
+                fs::remove_file(&path)
+                    .map_err(|e| format!("Failed to delete flow: {e}"))?;
+            }
         }
     }
     schedule(state, "Delete node");
@@ -1310,7 +1432,7 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
             }
             reorder_collections(&ws_dir, Some(&node_path), input.index)?;
         }
-        TreeNode::Folder(_) | TreeNode::Request(_) => {
+        TreeNode::Folder(_) | TreeNode::Request(_) | TreeNode::Flow(_) => {
             let parent_id = input
                 .parent_id
                 .as_deref()
@@ -1320,8 +1442,8 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
             let parent_dir = match parent {
                 TreeNode::Collection(node) => ws_dir.join(&node.rel_path),
                 TreeNode::Folder(node) => ws_dir.join(&node.rel_path),
-                TreeNode::Request(_) => {
-                    return Err("Requests cannot contain other nodes".into())
+                TreeNode::Request(_) | TreeNode::Flow(_) => {
+                    return Err("Requests and flows cannot contain other nodes".into())
                 }
             };
 
@@ -1344,6 +1466,9 @@ fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String>
                     }
                     TreeNode::Request(_) => {
                         unique_path_except(&parent_dir, &slugify(name), REQUEST_SUFFIX, None)
+                    }
+                    TreeNode::Flow(_) => {
+                        unique_path_except(&parent_dir, &slugify(name), FLOW_SUFFIX, None)
                     }
                     TreeNode::Collection(_) => {
                         return Err("Collections cannot be moved into a folder".into())
@@ -1410,6 +1535,13 @@ fn reorder_children(
                 write_yaml(&path.join("folder.yaml"), file)?;
             }
             ChildEntry::Request { path, file } => {
+                if file.order == order {
+                    continue;
+                }
+                file.order = order;
+                write_yaml(path, file)?;
+            }
+            ChildEntry::Flow { path, file } => {
                 if file.order == order {
                     continue;
                 }
@@ -2308,6 +2440,16 @@ struct RequestFile {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
+struct FlowFile {
+    id: String,
+    name: String,
+    steps: Vec<FlowStep>,
+    order: i64,
+    created_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 struct EnvironmentFile {
     id: String,
     name: String,
@@ -2444,6 +2586,10 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
             let mut extractions = Vec::with_capacity(hook.extractions.len());
             for mut extraction in hook.extractions {
                 extraction.json_path = extraction.json_path.trim().to_string();
+                extraction.header = extraction
+                    .header
+                    .map(|header| header.trim().to_string())
+                    .filter(|header| !header.is_empty());
                 extraction.variable = extraction.variable.trim().to_string();
                 if extraction.variable.is_empty() {
                     continue;
@@ -2865,7 +3011,7 @@ mod tests {
             let children = match node {
                 TreeNode::Collection(node) => &node.children,
                 TreeNode::Folder(node) => &node.children,
-                TreeNode::Request(_) => continue,
+                TreeNode::Request(_) | TreeNode::Flow(_) => continue,
             };
             if let Some(found) = find_node(children, name) {
                 return Some(found);
@@ -3675,6 +3821,7 @@ mod tests {
             request_id: None,
             extractions: vec![HookExtraction {
                 json_path: "$.id".into(),
+                header: None,
                 variable: "customerId".into(),
                 secret: true,
             }],
@@ -3990,6 +4137,107 @@ mod tests {
         )
         .unwrap();
         assert!(!staging_yaml.contains("staging-token"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn flows_roundtrip_create_update_rename_move_and_delete() {
+        let state = test_state("flows");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples = find_node(&data.tree, "Examples").unwrap();
+        let examples_id = match examples {
+            TreeNode::Collection(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+        let request = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id.clone()),
+                node_type: "request".into(),
+                name: "Login".into(),
+            },
+        )
+        .unwrap();
+        let request_id = request_id(&request);
+        let flow = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id.clone()),
+                node_type: "flow".into(),
+                name: "Checkout".into(),
+            },
+        )
+        .unwrap();
+        let TreeNode::Flow(flow_node) = &flow else {
+            panic!("expected a flow node");
+        };
+        assert_eq!(flow_node.rel_path, "collections/examples/checkout.flow.yaml");
+
+        let updated = update_flow(
+            &state,
+            &ws_id,
+            &flow_node.id,
+            FlowPatch {
+                name: None,
+                steps: Some(vec![
+                    FlowStep { request_id: request_id.clone() },
+                    FlowStep { request_id: String::new() },
+                ]),
+            },
+        )
+        .unwrap();
+        let TreeNode::Flow(updated_node) = &updated else {
+            panic!("expected a flow node");
+        };
+        assert_eq!(updated_node.steps.len(), 1);
+        assert_eq!(updated_node.steps[0].request_id, request_id);
+
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        let stored = find_node(&reloaded.tree, "Checkout").unwrap();
+        assert!(matches!(stored, TreeNode::Flow(node) if node.steps.len() == 1));
+
+        let renamed = rename_node(&state, &ws_id, &flow_node.id, "Purchase").unwrap();
+        assert_eq!(node_name(&renamed), "Purchase");
+        assert_eq!(node_rel_path(&renamed), "collections/examples/purchase.flow.yaml");
+
+        let folder = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id.clone()),
+                node_type: "folder".into(),
+                name: "Flows".into(),
+            },
+        )
+        .unwrap();
+        let folder_id = match &folder {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: flow_node.id.clone(),
+                parent_id: Some(folder_id.clone()),
+                index: None,
+            },
+        )
+        .unwrap();
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(
+            node_rel_path(find_node(&reloaded.tree, "Purchase").unwrap()),
+            "collections/examples/flows/purchase.flow.yaml"
+        );
+
+        delete_node(&state, &ws_id, &flow_node.id).unwrap();
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        assert!(find_node(&reloaded.tree, "Purchase").is_none());
 
         fs::remove_dir_all(&state.root).unwrap();
     }

@@ -221,7 +221,7 @@ function insertNode(parentId: string | null, node: TreeNode, index?: number): vo
     return;
   }
   data.tree = updateNodeInTree(data.tree, parentId, (parent) => {
-    if (parent.type === 'request') return parent;
+    if (parent.type === 'request' || parent.type === 'flow') return parent;
     return { ...parent, children: insertAt(parent.children, node, index) };
   });
 }
@@ -790,7 +790,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         data.tree = insertAfterSource(data.tree);
       } else {
         data.tree = updateNodeInTree(data.tree, parentId, (parent) =>
-          parent.type === 'request'
+          parent.type === 'request' || parent.type === 'flow'
             ? parent
             : ({ ...parent, children: insertAfterSource(parent.children) } as TreeNode),
         );

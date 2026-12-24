@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Check, Folder, FolderPlus, Layers } from 'lucide-react';
 import { useApp } from '../../store';
-import { findParentId, isDescendant } from '../../lib/tree';
+import { findParentId, isContainer, isDescendant } from '../../lib/tree';
 import type { CollectionNode, FolderNode, TreeNode } from '../../types';
 import { Modal } from '../ui';
 import { useT } from '../../i18n';
@@ -20,7 +20,7 @@ function collectContainers(
   const rows: ContainerRow[] = [];
   const visit = (nodes: TreeNode[], depth: number) => {
     for (const node of nodes) {
-      if (node.type === 'request') continue;
+      if (!isContainer(node)) continue;
       if (!isExcluded(node)) rows.push({ node, depth });
       visit(node.children, depth + 1);
     }
@@ -88,7 +88,13 @@ export function MoveDialog({ node, onClose }: { node: TreeNode; onClose: () => v
       open
       onClose={onClose}
       title={t('tree.moveTitle')}
-      subtitle={node.type === 'request' ? `${node.method} ${node.name}` : node.name}
+      subtitle={
+        node.type === 'request'
+          ? `${node.method} ${node.name}`
+          : node.type === 'flow'
+            ? t('common.flow')
+            : node.name
+      }
       width={452}
       footer={
         <>

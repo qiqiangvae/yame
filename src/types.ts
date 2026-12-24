@@ -168,6 +168,8 @@ export type HookType = 'script' | 'request' | 'extract';
 
 export interface HookExtraction {
   jsonPath: string;
+  /** When set, read this response header (case-insensitive) instead of the JSON body. */
+  header?: string | null;
   variable: string;
   secret: boolean;
 }
@@ -258,7 +260,44 @@ export interface FolderNode {
   children: TreeNode[];
 }
 
-export type TreeNode = CollectionNode | FolderNode | RequestNode;
+export interface FlowStep {
+  requestId: string;
+}
+
+export interface FlowNode {
+  type: 'flow';
+  id: string;
+  name: string;
+  steps: FlowStep[];
+  order: number;
+  createdAt: string;
+  relPath: string;
+}
+
+export type FlowPatch = Partial<Pick<FlowNode, 'name' | 'steps'>>;
+
+export type TreeNode = CollectionNode | FolderNode | RequestNode | FlowNode;
+
+export type FlowStepStatus = 'idle' | 'running' | 'ok' | 'failed' | 'skipped';
+
+export interface FlowStepRun {
+  requestId: string;
+  requestName: string;
+  status: FlowStepStatus;
+  response: HttpResponse | null;
+  hooks: HookRun[];
+  error?: string;
+  durationMs: number;
+}
+
+export interface FlowRunState {
+  status: 'idle' | 'running' | 'ok' | 'failed';
+  steps: FlowStepRun[];
+  /** Variables as they stood at the end of the run; never persisted. */
+  variables: Record<string, string>;
+  startedAt?: number;
+  finishedAt?: number;
+}
 
 export interface EnvironmentVariable {
   key: string;
@@ -311,7 +350,7 @@ export interface Bootstrap {
 export interface CreateNodeInput {
   workspaceId: string;
   parentId: string | null;
-  type: 'collection' | 'folder' | 'request';
+  type: 'collection' | 'folder' | 'request' | 'flow';
   name: string;
 }
 

@@ -28,6 +28,7 @@ import type {
   HistorySnapshot,
   Hook,
   ImportSummary,
+  FlowPatch,
   MoveNodeInput,
   SaveEnvironmentInput,
   SendRequestInput,
@@ -71,6 +72,8 @@ export const api = {
     relPath?: string,
   ) =>
     invoke<TreeNode>('update_request', { workspaceId, requestId, relPath, patch }),
+  updateFlow: (workspaceId: string, flowId: string, patch: FlowPatch) =>
+    invoke<TreeNode>('update_flow', { workspaceId, flowId, patch }),
   renameNode: (workspaceId: string, nodeId: string, name: string) =>
     invoke<TreeNode>('rename_node', { workspaceId, nodeId, name }),
   deleteNode: (workspaceId: string, nodeId: string) =>

@@ -202,21 +202,39 @@ function extractValues(
   const missing: string[] = [];
   if (!extractions.length) return { writes, missing };
 
-  const body = response.bodyText;
-  if (body === null) throw new Error(t('hooks.noJsonBody'));
   let json: unknown;
-  try {
-    json = JSON.parse(body);
-  } catch {
-    throw new Error(t('hooks.invalidJson'));
-  }
+  let parsed = false;
+  const parseBody = () => {
+    if (parsed) return json;
+    parsed = true;
+    const body = response.bodyText;
+    if (body === null) throw new Error(t('hooks.noJsonBody'));
+    try {
+      json = JSON.parse(body);
+    } catch {
+      throw new Error(t('hooks.invalidJson'));
+    }
+    return json;
+  };
 
   for (const extraction of extractions) {
+    const variable = extraction.variable.trim();
+    if (!variable) continue;
+    const header = extraction.header?.trim();
+    if (header) {
+      const lower = header.toLowerCase();
+      const found = response.headers.find(([key]) => key.toLowerCase() === lower);
+      if (!found) {
+        missing.push(header);
+        continue;
+      }
+      writes.push({ key: variable, value: found[1], secret: extraction.secret });
+      continue;
+    }
     const path = extraction.jsonPath.trim();
-    if (!extraction.variable.trim()) continue;
-    const result = queryJsonPath(json, path);
+    const result = queryJsonPath(parseBody(), path);
     if (!result.found) {
-      missing.push(path || extraction.variable);
+      missing.push(path || variable);
       continue;
     }
     const value =
@@ -224,7 +242,7 @@ function extractValues(
         ? stringifyJsonValue(result.values[0])
         : stringifyJsonValue(result.values);
     writes.push({
-      key: extraction.variable.trim(),
+      key: variable,
       value,
       secret: extraction.secret,
     });

@@ -23,7 +23,11 @@ function requestBody(input: SendRequestInput): string | undefined {
 }
 
 export const api = {
-  async sendRequest(input: SendRequestInput): Promise<HttpResponse> {
+  async sendRequest(
+    _workspaceId: string | null,
+    _requestName: string | null,
+    input: SendRequestInput,
+  ): Promise<{ response: HttpResponse; history: null }> {
     const started = Date.now();
     const headers = input.headers
       .filter((header) => header.enabled)
@@ -34,22 +38,25 @@ export const api = {
     const response = await fetch(input.url, { method: input.method, headers, body });
     const text = await response.text();
     return {
-      requestId: input.requestId,
-      ok: response.ok,
-      status: response.status,
-      statusText: response.statusText,
-      httpVersion: 'HTTP/1.1',
-      headers: [...response.headers],
-      bodyText: text,
-      bodyBase64: null,
-      contentType: response.headers.get('content-type'),
-      size: Buffer.byteLength(text),
-      timeMs: Date.now() - started,
-      headerTimeMs: 0,
-      finalUrl: input.url,
-      truncated: false,
-      cookies: [],
-      error: null,
+      response: {
+        requestId: input.requestId,
+        ok: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        httpVersion: 'HTTP/1.1',
+        headers: [...response.headers],
+        bodyText: text,
+        bodyBase64: null,
+        contentType: response.headers.get('content-type'),
+        size: Buffer.byteLength(text),
+        timeMs: Date.now() - started,
+        headerTimeMs: 0,
+        finalUrl: input.url,
+        truncated: false,
+        cookies: [],
+        error: null,
+      },
+      history: null,
     };
   },
 };

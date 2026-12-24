@@ -104,6 +104,7 @@ export function RequestPicker({ tree, value, onChange }: RequestPickerProps) {
     if (node.type === 'request') {
       return matches(node, []) ? renderRequest(node, [], depth) : null;
     }
+    if (node.type === 'flow') return null;
     const isCollapsed = collapsed.has(node.id);
     const Icon = node.type === 'collection' ? Layers : Folder;
     return (

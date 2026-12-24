@@ -68,6 +68,7 @@ fn collect_requests(nodes: &[TreeNode], out: &mut Vec<RequestNode>) {
             TreeNode::Request(request) => out.push(request.clone()),
             TreeNode::Collection(collection) => collect_requests(&collection.children, out),
             TreeNode::Folder(folder) => collect_requests(&folder.children, out),
+            TreeNode::Flow(_) => {}
         }
     }
 }

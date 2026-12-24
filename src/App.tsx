@@ -6,6 +6,7 @@ import { WorkspaceRail } from './components/sidebar/WorkspaceRail';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { TabBar } from './components/request/TabBar';
 import { RequestPanel } from './components/request/RequestPanel';
+import { FlowPanel } from './components/flow/FlowPanel';
 import { ResponsePanel } from './components/response/ResponsePanel';
 import { CommandPalette } from './components/palette/CommandPalette';
 import { SystemSettings } from './components/settings/SystemSettings';
@@ -15,7 +16,7 @@ import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
 import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
-import { walkRequests } from './lib/tree';
+import { findFlow, walkRequests } from './lib/tree';
 import { useT } from './i18n';
 
 const hasIpc = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -75,6 +76,9 @@ export default function App() {
   // App is the shell: keep its subscriptions narrow so per-keystroke edits and
   // splitter drags do not re-render every panel.
   const hasData = useApp((state) => Boolean(state.data));
+  const activeFlow = useApp((state) =>
+    state.data && state.activeTabId ? findFlow(state.data.tree, state.activeTabId) : null,
+  );
   const background = useApp((state) => state.config.theme.background);
   const backgroundImage = useApp((state) => state.config.theme.backgroundImage);
   const backgroundScrim = useApp((state) => state.config.theme.backgroundScrim);
@@ -115,6 +119,7 @@ export default function App() {
         event.preventDefault();
         if (active) {
           if (state.historyTabs[active]) void state.resendHistory(active);
+          else if (state.data && findFlow(state.data.tree, active)) void state.runFlow(active);
           else void state.sendRequest(active);
         }
       } else if (mod && key === 's') {
@@ -207,7 +212,7 @@ export default function App() {
             };
             const snapshot = useApp.getState();
             const treeSummary = (snapshot.data?.tree ?? [])
-              .map((node) => `${node.name}:${node.type === 'request' ? 0 : node.children.length}`)
+              .map((node) => `${node.name}:${node.type === 'collection' || node.type === 'folder' ? node.children.length : 0}`)
               .join(', ');
             pre.textContent = [
               `viewport ${window.innerWidth}x${window.innerHeight}`,
@@ -386,15 +391,19 @@ export default function App() {
         <main className="workspace-main">
           <TabBar />
           {hasData ? (
-            <div className="panes" style={panesStyle}>
-              <div className="pane-request">
-                <RequestPanel />
+            activeFlow ? (
+              <FlowPanel flow={activeFlow} />
+            ) : (
+              <div className="panes" style={panesStyle}>
+                <div className="pane-request">
+                  <RequestPanel />
+                </div>
+                <PaneSplitter />
+                <div className="pane-response">
+                  <ResponsePanel />
+                </div>
               </div>
-              <PaneSplitter />
-              <div className="pane-response">
-                <ResponsePanel />
-              </div>
-            </div>
+            )
           ) : (
             <div className="workspace-empty">
               <h2>{t('app.noWorkspace')}</h2>

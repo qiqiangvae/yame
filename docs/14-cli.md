@@ -14,7 +14,7 @@
 
 **非目标**
 
-- 不执行 JavaScript hooks（`pre` / `post` 钩子在渲染进程中运行）。
+- 不执行 JavaScript hooks（`pre` / `post` 钩子在渲染进程中运行）；流程运行支持 `extract` / `request` 钩子，`script` 钩子仍需在 app 内运行。
 - 不编辑 `config.yaml` 的界面设置；主题、窗口布局等仍由 app 管理。
 - 不做多用户或远程协作；`--workspace` 只切换本机工作区。
 - 不替代 MCP；CLI 是更轻的进程边界，MCP 可在其上封装。
@@ -77,7 +77,10 @@ Collection/Folder/Request
 | `req update <path> --patch <json\|@file\|->` | 按 `RequestPatch` 更新请求 |
 | `mv <path> <parent-path>` | 移动文件夹或请求到目标容器末尾 |
 | `rm <path>` | 删除节点；集合/文件夹递归删除 |
-| `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]` | 解析并发送请求，写历史 |
+| `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]` | 解析并发送请求，写历史；`<path>` 是流程时等价于 `flow run` |
+| `flow create <parent>/<name> [--steps id,id]` | 在容器下创建流程；步骤接受请求 id 或显示名路径 |
+| `flow update <path> --patch <json\|@file\|->` | 按 `FlowPatch` 更新名称与步骤 |
+| `flow run <path> [--env NAME] [--timeout MS]` | 顺序执行流程步骤，输出步骤结果与运行期变量 |
 | `history [--limit N]` | 最近的请求历史（默认 20） |
 | `env list` | 环境列表 |
 | `env show <name> [--show-secrets]` | 环境变量；secret 默认显示 `********` |
@@ -108,9 +111,19 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 5. 无论成功或失败，都写入一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）。
 6. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse`。
 
-hooks 不执行。请求级和工作区级钩子需要在 app 内发送。
+单请求 `run` 不执行钩子；需要串联多步或执行 `extract` / `request` 钩子时用流程（见 5.3）。
 
-### 5.3 环境与 secret
+### 5.3 流程运行
+
+流程由 `flow create` / `flow update` 维护，步骤保存为 `requestId` 列表。`flow run`（或 `run <flow>`）：
+
+1. 用 `--env` 或活动环境的已启用变量初始化本次运行的内存变量集，不写回环境，结束后丢弃。
+2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）；每步是请求自身，含请求的 `disabledGlobalHookIds`。
+3. 钩子 `script` 类型报错（无 JS 运行时）；`extract` 支持 `jsonPath` 读响应体和 `header` 读响应头，`request` 调用同工作区请求并提取。
+4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
+5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`error`、`durationMs`。
+
+### 5.4 环境与 secret
 
 - `env set` 走 `set_environment_variables`，只更新指定的 key，不覆盖其他变量。
 - `--secret` 把值写入 `.secrets.yaml`，环境 YAML 中只留空值；secret 标记会按 storage 规则同步到其他含同名 key 的环境。

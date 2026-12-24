@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /* ------------------------------------------------------------------ */
 /* config                                                              */
@@ -271,6 +271,9 @@ pub struct AuthConfig {
 #[serde(rename_all = "camelCase", default)]
 pub struct HookExtraction {
     pub json_path: String,
+    /// When set, the extraction reads this response header (case-insensitive)
+    /// instead of `json_path` on the JSON body.
+    pub header: Option<String>,
     pub variable: String,
     pub secret: bool,
 }
@@ -348,12 +351,37 @@ pub struct FolderNode {
     pub children: Vec<TreeNode>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FlowStep {
+    pub request_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowNode {
+    pub id: String,
+    pub name: String,
+    pub steps: Vec<FlowStep>,
+    pub order: i64,
+    pub created_at: String,
+    pub rel_path: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FlowPatch {
+    pub name: Option<String>,
+    pub steps: Option<Vec<FlowStep>>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TreeNode {
     Collection(CollectionNode),
     Folder(FolderNode),
     Request(RequestNode),
+    Flow(FlowNode),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -587,6 +615,59 @@ pub struct HttpResponse {
     pub truncated: bool,
     pub cookies: Vec<String>,
     pub error: Option<HttpError>,
+}
+
+/* ------------------------------------------------------------------ */
+/* Flow runs (CLI)                                                     */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowVariableWrite {
+    pub key: String,
+    pub value: String,
+    pub secret: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowHookRun {
+    pub hook_id: String,
+    pub name: String,
+    pub timing: String,
+    #[serde(rename = "type")]
+    pub hook_type: String,
+    pub global: bool,
+    /// `ok`, `warn`, `error` or `skipped`.
+    pub status: String,
+    pub message: Option<String>,
+    pub error: Option<String>,
+    pub writes: Vec<FlowVariableWrite>,
+    pub duration_ms: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowStepRun {
+    pub request_id: String,
+    pub request_name: String,
+    /// `ok`, `failed` or `skipped`.
+    pub status: String,
+    pub response: Option<HttpResponse>,
+    pub hooks: Vec<FlowHookRun>,
+    pub error: Option<String>,
+    pub duration_ms: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowRunResult {
+    pub flow_id: String,
+    pub flow_name: String,
+    /// `ok` or `failed`.
+    pub status: String,
+    pub steps: Vec<FlowStepRun>,
+    pub variables: BTreeMap<String, String>,
 }
 
 /* ------------------------------------------------------------------ */

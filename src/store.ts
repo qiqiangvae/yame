@@ -1,13 +1,16 @@
 import { create } from 'zustand';
 import { api } from './api';
 import {
+  allNodeIds,
   allRequestIds,
   collectCollections,
   collectRequestIds,
+  findFlow,
   findNode,
   findParentId,
   findRequest,
   firstRequest,
+  isContainer,
   updateNodeInTree,
   walkRequests,
 } from './lib/tree';
@@ -20,16 +23,20 @@ import {
   secretVariableKeys,
   type HookRuntime,
 } from './lib/hooks';
+import { runFlow as executeFlow, runRequestWithHooks } from './lib/flow';
 import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
   ChangeEntity,
+  FlowNode,
   CommitOutcome,
   ConfirmOptions,
   Environment,
   EnvironmentInput,
   EnvironmentVariableUpdate,
+  FlowPatch,
+  FlowRunState,
   HistoryEntry,
   Hook,
   HookRun,
@@ -116,6 +123,8 @@ function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined): T {
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Requests the user cancelled while hooks or HTTP are still in flight. */
 const cancelledSends = new Set<string>();
+/** Flows the user stopped; checked between steps, hooks and transport calls. */
+const cancelledFlows = new Set<string>();
 const editVersions = new Map<string, number>();
 const bodySizes = new Map<string, number>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
@@ -166,6 +175,7 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   hookRuns: Record<string, HookRun[]>;
+  flowRuns: Record<string, FlowRunState>;
     versionOpen: boolean;
   versionTab: VersionTab;
   versionFilter: VersionFilter | null;
@@ -205,7 +215,7 @@ export interface AppStoreActions {
   applyExternalChange: () => Promise<void>;
   createNode: (
     parentId: string | null,
-    type: 'collection' | 'folder' | 'request',
+    type: 'collection' | 'folder' | 'request' | 'flow',
     name?: string,
   ) => Promise<TreeNode | null>;
   renameNode: (id: string, name: string) => Promise<void>;
@@ -228,6 +238,9 @@ export interface AppStoreActions {
 
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
+  updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
+  runFlow: (id: string) => Promise<void>;
+  stopFlow: (id: string) => void;
   clearResponse: (id: string) => void;
 
   saveEnvironment: (env: EnvironmentInput) => Promise<Environment | null>;
@@ -320,7 +333,7 @@ function indexBodySizes(tree: TreeNode[]) {
   for (const node of tree) {
     if (node.type === 'request') {
       bodySizes.set(node.id, node.body.raw?.length ?? 0);
-    } else {
+    } else if (node.type !== 'flow') {
       indexBodySizes(node.children);
     }
   }
@@ -335,10 +348,11 @@ function activeEnvironmentOf(state: Pick<AppStoreState, 'data'>): Environment | 
 
 function resolveWorkspaceTabs(data: WorkspaceData, saved: TabState | undefined) {
   const requestIds = allRequestIds(data.tree);
+  const nodeIds = allNodeIds(data.tree);
   const snapshotIds = new Set(
     data.history.filter((entry) => entry.hasSnapshot).map((entry) => entry.id),
   );
-  const valid = (id: string) => requestIds.has(id) || snapshotIds.has(id);
+  const valid = (id: string) => requestIds.has(id) || nodeIds.has(id) || snapshotIds.has(id);
   let tabs = (saved?.open ?? []).filter(valid);
   let active = saved?.active && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null);
   let preview =
@@ -411,6 +425,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sending: {},
   responses: {},
   hookRuns: {},
+  flowRuns: {},
     versionOpen: false,
   versionTab: 'changes',
   versionFilter: null,
@@ -471,6 +486,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        flowRuns: {},
         sending: {},
         dirty: {},
         saving: {},
@@ -554,6 +570,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        flowRuns: {},
         sending: {},
         dirty: {},
         saving: {},
@@ -645,6 +662,7 @@ export const useApp = create<AppStore>((set, get) => ({
             snapshotRequests: {},
             responses: {},
             hookRuns: {},
+            flowRuns: {},
             sending: {},
           });
       }
@@ -726,7 +744,9 @@ export const useApp = create<AppStore>((set, get) => ({
         ? t('new.collection')
         : type === 'folder'
           ? t('new.folder')
-          : t('new.request');
+          : type === 'flow'
+            ? t('new.flow')
+            : t('new.request');
     try {
       const node = await api.createNode({
         workspaceId: data.workspace.id,
@@ -736,7 +756,7 @@ export const useApp = create<AppStore>((set, get) => ({
       });
       await get().reloadWorkspace();
       if (parentId) get().patchConfig({ ui: { lastCollectionId: parentId } });
-      if (node.type === 'request') get().openRequest(node.id, true);
+      if (node.type === 'request' || node.type === 'flow') get().openRequest(node.id, true);
       queueGitRefresh(get);
       return node;
     } catch (error) {
@@ -748,7 +768,9 @@ export const useApp = create<AppStore>((set, get) => ({
               ? t('common.collection')
               : type === 'folder'
                 ? t('common.folder')
-                : t('common.request'),
+                : type === 'flow'
+                  ? t('common.flow')
+                  : t('common.request'),
           error: String(error),
         }),
       );
@@ -814,7 +836,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const source = findRequest(data.tree, id);
     if (!source) return;
     const parent = findNode(data.tree, findParentId(data.tree, id));
-    const siblings = parent && parent.type !== 'request' ? parent.children : [];
+    const siblings = parent && isContainer(parent) ? parent.children : [];
     const taken = new Set(siblings.map((node) => node.name));
     let name = t('tree.copyName', { name: source.name });
     for (let n = 2; taken.has(name); n += 1) {
@@ -922,14 +944,16 @@ export const useApp = create<AppStore>((set, get) => ({
 
   openRequest(id, pinned = false) {
     const state = get();
-    if (!state.data || !findRequest(state.data.tree, id)) return;
+    if (!state.data) return;
+    const node = findNode(state.data.tree, id);
+    if (!node || node.type === 'collection' || node.type === 'folder') return;
     const isOpen = state.tabs.includes(id);
     // Opening the current preview a second time keeps it for good.
     if (isOpen && state.previewTabId === id) {
       get().promoteTab(id);
       return;
     }
-    if (isOpen || pinned) {
+    if (isOpen || pinned || node.type === 'flow') {
       set((current) => ({
         tabs: current.tabs.includes(id) ? current.tabs : [...current.tabs, id],
         activeTabId: id,
@@ -975,11 +999,13 @@ export const useApp = create<AppStore>((set, get) => ({
       const sending = { ...current.sending };
       const historyTabs = { ...current.historyTabs };
       const snapshotRequests = { ...current.snapshotRequests };
+      const flowRuns = { ...current.flowRuns };
       delete responses[id];
       delete hookRuns[id];
       delete sending[id];
       delete historyTabs[id];
       delete snapshotRequests[id];
+      delete flowRuns[id];
       return {
         tabs: next,
         activeTabId: active,
@@ -989,6 +1015,7 @@ export const useApp = create<AppStore>((set, get) => ({
         sending,
         historyTabs,
         snapshotRequests,
+        flowRuns,
       };
     });
     get().persistTabs();
@@ -1011,6 +1038,7 @@ export const useApp = create<AppStore>((set, get) => ({
         sending: drop(current.sending),
         historyTabs: drop(current.historyTabs),
         snapshotRequests: drop(current.snapshotRequests),
+        flowRuns: drop(current.flowRuns),
       };
     });
     get().persistTabs();
@@ -1027,6 +1055,7 @@ export const useApp = create<AppStore>((set, get) => ({
       sending: {},
       historyTabs: {},
       snapshotRequests: {},
+      flowRuns: {},
     });
     get().persistTabs();
   },
@@ -1073,30 +1102,6 @@ export const useApp = create<AppStore>((set, get) => ({
     const lifecycleStart = performance.now();
     cancelledSends.delete(id);
 
-    // Pre-request scripts and request hooks work on a draft; the stored
-    // request stays untouched until the user edits it explicitly.
-    const draft: RequestNode = {
-      ...request,
-      params: request.params.map((item) => ({ ...item })),
-      headers: request.headers.map((item) => ({ ...item })),
-      body: {
-        ...request.body,
-        form: (request.body.form ?? []).map((item) => ({ ...item })),
-      },
-      auth: { ...request.auth },
-      hooks: (request.hooks ?? []).map((hook) => ({
-        ...hook,
-        extractions: (hook.extractions ?? []).map((item) => ({ ...item })),
-      })),
-      disabledGlobalHookIds: [...(request.disabledGlobalHookIds ?? [])],
-    };
-
-    const runs: HookRun[] = [];
-    const flushRuns = () =>
-      set((current) => ({
-        hookRuns: { ...current.hookRuns, [id]: [...runs] },
-      }));
-
     set((current) => ({
       sending: { ...current.sending, [id]: true },
       responses: {
@@ -1106,16 +1111,15 @@ export const useApp = create<AppStore>((set, get) => ({
       hookRuns: { ...current.hookRuns, [id]: [] },
     }));
 
+    let sentInput: SendRequestInput | undefined;
+    let runs: HookRun[] = [];
+
     const failureResponse = (message: string, finalUrl: string): HttpResponse =>
       makeFailureResponse(id, finalUrl, message);
-
-    const cancelResponse = (): HttpResponse => ({
-      ...failureResponse('', draft.url),
+    const cancelResponse = (finalUrl: string): HttpResponse => ({
+      ...failureResponse('', finalUrl),
       error: { kind: 'cancelled', message: t('response.cancelledBody') },
     });
-
-    let built;
-    let sentInput: SendRequestInput | undefined;
 
     const finishWith = (
       status: ResponseState['status'],
@@ -1154,138 +1158,84 @@ export const useApp = create<AppStore>((set, get) => ({
       persist: persistWrites,
     };
 
-    const preHooks = orderedHooks(
-      data.hooks ?? [],
-      request.hooks ?? [],
-      'pre',
-      request.disabledGlobalHookIds ?? [],
-    );
-    for (const { hook, global } of preHooks) {
-      const run = await executeHook({
-        hook,
-        global,
-        timing: 'pre',
-        runtime,
-        draft,
-        lifecycleStart,
-      });
-      runs.push(run);
-      flushRuns();
-      if (cancelledSends.has(id)) {
-        cancelledSends.delete(id);
-        finishWith('cancelled', cancelResponse());
-        return;
-      }
-      if (run.status === 'error' && !hook.continueOnError) {
-        const message = run.error ?? t('hooks.abortedShort', { name: hook.name });
-        get().toast('error', t('hooks.aborted', { name: hook.name, error: message }));
-        finishWith('error', failureResponse(message, draft.url));
-        return;
-      }
-    }
+    const outcome = await runRequestWithHooks({
+      request,
+      runtime,
+      globalHooks: data.hooks ?? [],
+      defaults: state.config.request,
+      workspaceId,
+      requestName: request.name,
+      transportId: id,
+      lifecycleStart,
+      isCancelled: () => cancelledSends.has(id),
+      onRuns: (next) => {
+        runs = next;
+        set((current) => ({
+          hookRuns: { ...current.hookRuns, [id]: next },
+        }));
+      },
+    });
+    runs = outcome.runs;
+    sentInput = outcome.sentInput;
 
-    if (cancelledSends.has(id)) {
+    if (outcome.cancelled && !outcome.response) {
       cancelledSends.delete(id);
-      finishWith('cancelled', cancelResponse());
+      finishWith('cancelled', cancelResponse(outcome.draft.url));
       return;
     }
-
-    try {
-      built = buildWireRequest(draft, environmentForWire(runtime), state.config.request);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      get().toast('error', message);
-      finishWith('error', failureResponse(message, draft.url));
+    if (outcome.aborted) {
+      cancelledSends.delete(id);
+      if (outcome.aborted.hook) {
+        get().toast(
+          'error',
+          t('hooks.aborted', {
+            name: outcome.aborted.hook.name,
+            error: outcome.aborted.message,
+          }),
+        );
+      } else {
+        get().toast('error', outcome.aborted.message);
+      }
+      finishWith('error', failureResponse(outcome.aborted.message, outcome.draft.url));
       return;
     }
-
-    const input = { ...built.input, requestId: id };
-    sentInput = input;
-    if (built.missing.length) {
+    if (outcome.missing.length) {
       get().toast(
         'info',
         t('toast.unresolvedVariables', {
-          count: built.missing.length,
-          names: built.missing.join(', '),
+          count: outcome.missing.length,
+          names: outcome.missing.join(', '),
+        }),
+      );
+    }
+    if (outcome.postError) {
+      get().toast(
+        'error',
+        t('hooks.postFailed', {
+          name: outcome.postError.hook.name,
+          error: outcome.postError.message,
         }),
       );
     }
 
-    let response: HttpResponse;
-    let sendHistory: HistoryEntry | null = null;
-    try {
-      const result = await api.sendRequest(workspaceId, request.name, input);
-      response = result.response;
-      sendHistory = result.history;
-    } catch (error) {
-      response = {
-        requestId: id,
-        ok: false,
-        status: 0,
-        statusText: '',
-        httpVersion: '',
-        headers: [],
-        bodyText: null,
-        bodyBase64: null,
-        contentType: null,
-        size: 0,
-        timeMs: 0,
-        headerTimeMs: 0,
-        finalUrl: input.url,
-        truncated: false,
-        cookies: [],
-        error: { kind: 'network', message: String(error) },
-      };
-    }
-
-    const cancelled = response.error?.kind === 'cancelled';
-
-    if (!cancelled) {
-      const postHooks = orderedHooks(
-        data.hooks ?? [],
-        request.hooks ?? [],
-        'post',
-        request.disabledGlobalHookIds ?? [],
-      );
-      for (const { hook, global } of postHooks) {
-        if (cancelledSends.has(id)) break;
-        const run = await executeHook({
-          hook,
-          global,
-          timing: 'post',
-          runtime,
-          draft,
-          mainResponse: response,
-          lifecycleStart,
-        });
-        runs.push(run);
-        flushRuns();
-        if (run.status === 'error' && !hook.continueOnError) {
-          get().toast(
-            'error',
-            t('hooks.postFailed', { name: hook.name, error: run.error ?? '' }),
-          );
-          break;
-        }
-      }
-    }
-
-    const userCancelled = cancelledSends.has(id);
-    cancelledSends.delete(id);
-    const status = cancelled || userCancelled
+    const response = outcome.response ?? failureResponse('', outcome.draft.url);
+    const interrupted = outcome.cancelled || response.error?.kind === 'cancelled';
+    const userCancelled = cancelledSends.delete(id);
+    const status = interrupted || userCancelled
       ? 'cancelled'
       : response.error
         ? 'error'
         : 'success';
     finishWith(status, response);
 
-    if (!cancelled && !userCancelled) {
-      let entry: HistoryEntry | null = sendHistory;
-      if (!entry) {
+    if (!interrupted && !userCancelled) {
+      let entry: HistoryEntry | null = outcome.history ?? null;
+      if (!entry && sentInput) {
+        const input = sentInput;
         try {
           entry = await api.addHistory(workspaceId, {
             method: input.method,
-            url: built.finalUrl,
+            url: outcome.finalUrl,
             status: response.status || null,
             timeMs: response.timeMs || null,
             size: response.size || null,
@@ -1315,6 +1265,107 @@ export const useApp = create<AppStore>((set, get) => ({
         queueGitRefresh(get);
       }
     }
+  },
+
+  async updateFlow(id, patch) {
+    const data = get().data;
+    if (!data) return;
+    const current = findFlow(data.tree, id);
+    if (!current) return;
+    set((state) =>
+      state.data
+        ? {
+            data: {
+              ...state.data,
+              tree: updateNodeInTree(state.data.tree, id, (node) =>
+                node.type === 'flow' ? ({ ...node, ...patch } as FlowNode) : node,
+              ),
+            },
+          }
+        : state,
+    );
+    try {
+      const saved = await api.updateFlow(data.workspace.id, id, patch);
+      set((state) =>
+        state.data
+          ? {
+              data: {
+                ...state.data,
+                tree: updateNodeInTree(state.data.tree, id, () => saved),
+              },
+            }
+          : state,
+      );
+      queueGitRefresh(get);
+    } catch (error) {
+      get().toast('error', t('toast.saveFlow', { error: String(error) }));
+      await get().reloadWorkspace();
+    }
+  },
+
+  async runFlow(id) {
+    const state = get();
+    const data = state.data;
+    if (!data) return;
+    const flow = findFlow(data.tree, id);
+    if (!flow || state.flowRuns[id]?.status === 'running') return;
+    cancelledFlows.delete(id);
+    const environment = activeEnvironmentOf(state);
+    const startedAt = Date.now();
+    set((current) => ({
+      flowRuns: {
+        ...current.flowRuns,
+        [id]: {
+          status: 'running',
+          steps: flow.steps.map((step) => ({
+            requestId: step.requestId,
+            requestName: findRequest(data.tree, step.requestId)?.name ?? step.requestId,
+            status: 'idle',
+            response: null,
+            hooks: [],
+            durationMs: 0,
+          })),
+          variables: {},
+          startedAt,
+        },
+      },
+    }));
+    try {
+      const result = await executeFlow({
+        flow,
+        data,
+        environment,
+        defaults: state.config.request,
+        workspaceId: data.workspace.id,
+        onUpdate: (run) =>
+          set((current) => ({
+            flowRuns: { ...current.flowRuns, [id]: { ...run, startedAt } },
+          })),
+        isCancelled: () => cancelledFlows.has(id),
+      });
+      cancelledFlows.delete(id);
+      set((current) => ({
+        flowRuns: {
+          ...current.flowRuns,
+          [id]: { ...result, startedAt, finishedAt: Date.now() },
+        },
+      }));
+    } catch (error) {
+      cancelledFlows.delete(id);
+      const message = error instanceof Error ? error.message : String(error);
+      get().toast('error', t('toast.runFlow', { error: message }));
+      set((current) => ({
+        flowRuns: {
+          ...current.flowRuns,
+          [id]: { ...current.flowRuns[id], status: 'failed' },
+        },
+      }));
+    }
+  },
+
+  stopFlow(id) {
+    if (get().flowRuns[id]?.status !== 'running') return;
+    cancelledFlows.add(id);
   },
 
   cancelRequest(id) {

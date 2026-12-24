@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Flow 工具栏原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52); --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085); --line-strong: rgba(255,255,255,.14); --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff; --accent-faint: rgba(139,123,255,.09);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.24);
+    --warning: #ffd47e; --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.22);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  svg { flex: none; }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50; font-size: 11px; color: var(--text-4); padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.6); }
+
+  .wrap { height: 100%; padding: 62px 14px 14px; }
+  .panel {
+    height: 100%; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px rgba(0,0,0,.38);
+  }
+
+  /* header: same as request panel */
+  .request-head { height: 45px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line-faint); }
+  .request-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .request-name-input { min-width: 60px; max-width: 340px; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font-size: 14px; font-weight: 600; }
+  .request-path { min-width: 0; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* toolbar row: same geometry as request panel's URL row */
+  .request-url-row { display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px; flex: none; min-width: 0; }
+  .send-btn { height: 38px; padding: 0 19px; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 12.5px; font-weight: 650; color: #0a0a14; background: var(--accent-1); white-space: nowrap; }
+  .send-btn.cancel { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .send-btn:disabled { opacity: .45; }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- variant A: progress rail ---- */
+  .rail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .rail-top { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); }
+  .rail-top b { font-weight: 600; color: var(--text-2); }
+  .rail-top .spacer { flex: 1; }
+  .rail-top .time { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .rail-bar { display: flex; gap: 3px; height: 8px; }
+  .rail-seg { flex: 1; min-width: 8px; border-radius: 3px; background: rgba(255,255,255,.07); }
+  .rail-seg.ok { background: linear-gradient(90deg, rgba(80,230,150,.55), rgba(126,231,168,.9)); }
+  .rail-seg.failed { background: linear-gradient(90deg, rgba(255,105,125,.55), rgba(255,143,163,.9)); }
+  .rail-seg.running { background: linear-gradient(90deg, rgba(95,216,255,.5), rgba(95,216,255,.9)); }
+  .rail-seg.skipped { background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 4px, transparent 4px 8px); }
+
+  /* ---- variant B: step chips ---- */
+  .chips { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+  .chip { flex: 0 1 auto; min-width: 0; max-width: 190px; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px 0 7px;
+    border-radius: 9px; background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); font-size: 11.5px; color: var(--text-2); }
+  .chip.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.3); }
+  .chip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .idx { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: rgba(255,255,255,.18); }
+  .chip.ok .dot { background: var(--success); } .chip.failed .dot { background: var(--danger); } .chip.running .dot { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
+  .chip.skipped { opacity: .5; }
+  .chip .ms { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .chip-sep { flex: none; width: 10px; height: 1px; background: var(--line-strong); }
+  .chips-more { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-4); padding: 0 4px; }
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; padding: 1px 2px; border-radius: var(--radius-2xs); font-family: var(--font-mono); font-size: 7.5px; font-weight: 700; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); } .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+
+  /* body stub */
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(0,1fr); border-top: 1px solid var(--line-faint); }
+  .steps { padding: 12px 10px 14px 12px; border-right: 1px solid var(--line-faint); }
+  .steps-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; font-size: 9px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .steps-head b { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 9.5px; color: var(--text-3); }
+  .step { display: flex; align-items: center; gap: 8px; padding: 8px; margin-bottom: 4px; border-radius: 9px; background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.26); }
+  .step .state { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-3); background: rgba(255,255,255,.06); }
+  .step.ok .state { color: var(--success); background: var(--success-bg); } .step.failed .state { color: var(--danger); background: var(--danger-bg); } .step.running .state { color: var(--accent-2); background: var(--info-bg); }
+  .step.skipped { opacity: .55; }
+  .step-main { flex: 1; min-width: 0; }
+  .step-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: var(--text-2); }
+  .step-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-time { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .detail { padding: 14px 18px; color: var(--text-4); font-size: 12px; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .hint { position: absolute; left: 18px; top: 116px; font-size: 10px; color: var(--text-4); pointer-events: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-variant="a" class="on">方案 A · 进度条</button>
+  <button data-variant="b">方案 B · 步骤胶囊</button>
+  <span class="sep"></span>
+  <button data-scene="idle" class="on">未运行</button>
+  <button data-scene="running">运行中</button>
+  <button data-scene="failed">有失败</button>
+</div>
+<div class="proto-note">页面按钮切换方案与状态 · 工具栏行与请求面板 URL 行同高（按钮 y 坐标一致）</div>
+
+<div class="wrap">
+  <div class="panel" style="position:relative">
+    <header class="request-head">
+      <div class="request-title">
+        <input class="request-name-input" value="Policy 上传流程" style="width:14ch" readonly />
+        <span class="request-path">kun-统一文件服务 / policy-三步上传</span>
+      </div>
+    </header>
+
+    <div class="request-url-row">
+      <!-- A -->
+      <div class="rail" id="rail" hidden>
+        <div class="rail-top">
+          <b id="rail-title">5 个步骤</b>
+          <span id="rail-state"></span>
+          <span class="spacer"></span>
+          <span class="time" id="rail-time"></span>
+        </div>
+        <div class="rail-bar" id="rail-bar"></div>
+      </div>
+      <!-- B -->
+      <div class="chips" id="chips" hidden></div>
+
+      <button class="send-btn" id="run"><span id="run-label">运行</span></button>
+    </div>
+
+    <div class="body">
+      <div class="steps">
+        <div class="steps-head">步骤 <b id="steps-count">5 步</b></div>
+        <div id="steps"></div>
+      </div>
+      <div class="detail" id="detail">选中步骤的响应、钩子时间线和变量快照（此原型只演示工具栏行）</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const STEPS = [
+    { name: '申请上传凭证', method: 'POST', ms: 132 },
+    { name: '直传对象存储', method: 'POST', ms: 284 },
+    { name: '上传文件到 OSS', method: 'POST', ms: 196 },
+    { name: '确认上传结果', method: 'POST', ms: 88 },
+    { name: '校验文件可下载', method: 'GET', ms: 64 }
+  ];
+  const SCENES = {
+    idle:    { states: ['idle','idle','idle','idle','idle'], text: '尚未运行', time: '', label: '运行' },
+    running: { states: ['ok','ok','running','idle','idle'], text: '正在执行第 3 步', time: '已用 0.6 s', label: '停止' },
+    failed:  { states: ['ok','ok','ok','failed','skipped'], text: '第 4 步失败，流程已停止', time: '用时 0.7 s', label: '运行' }
+  };
+  let variant = 'a', scene = 'idle';
+
+  const $ = (id) => document.getElementById(id);
+
+  function render() {
+    const s = SCENES[scene];
+    const done = s.states.filter((x) => x === 'ok').length;
+
+    // rail
+    $('rail').hidden = variant !== 'a';
+    $('chips').hidden = variant !== 'b';
+    $('rail-bar').innerHTML = s.states.map((st) => `<span class="rail-seg ${st}"></span>`).join('');
+    $('rail-title').textContent = scene === 'idle' ? `${STEPS.length} 个步骤` : `通过 ${done} / ${STEPS.length}`;
+    $('rail-state').textContent = scene === 'idle' ? '尚未运行' : s.text;
+    $('rail-state').style.color = scene === 'failed' ? 'var(--danger)' : 'var(--text-3)';
+    $('rail-time').textContent = s.time;
+
+    // chips
+    $('chips').innerHTML = STEPS.map((step, i) => {
+      const st = s.states[i];
+      const sel = i === (scene === 'running' ? 2 : scene === 'failed' ? 3 : 0);
+      return `${i ? '<span class="chip-sep"></span>' : ''}<div class="chip ${st} ${sel ? 'sel' : ''}">
+        <span class="idx">${i + 1}</span><span class="dot"></span>
+        <span class="method-badge ${step.method.toLowerCase()}">${step.method}</span>
+        <span class="name">${step.name}</span>
+        ${st === 'ok' || st === 'failed' ? `<span class="ms">${step.ms} ms</span>` : ''}
+      </div>`;
+    }).join('') + (STEPS.length > 4 ? '<span class="chips-more">…</span>' : '');
+
+    // button
+    const btn = $('run');
+    btn.classList.toggle('cancel', scene === 'running');
+    $('run-label').textContent = s.label;
+    btn.innerHTML = scene === 'running' ? `<span class="spin"></span><span>停止</span>` : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>运行</span>`;
+
+    // steps stub
+    $('steps').innerHTML = STEPS.map((step, i) => {
+      const st = s.states[i];
+      const mark = st === 'ok' ? '✓' : st === 'failed' ? '✕' : st === 'running' ? '…' : i + 1;
+      return `<div class="step ${st} ${i === (scene === 'running' ? 2 : scene === 'failed' ? 3 : 0) ? 'sel' : ''}">
+        <span class="state">${mark}</span>
+        <span class="step-main"><span class="step-name">${step.name}</span>
+        <span class="step-sub"><span class="method-badge ${step.method.toLowerCase()}">${step.method}</span>${
+          st === 'failed' ? '断言失败' : st === 'skipped' ? '未执行' : st === 'running' ? '执行中' : st === 'ok' ? '200 · 412 B' : step.url ?? '/policy'
+        }</span></span>
+        <span class="step-time">${st === 'ok' || st === 'failed' ? step.ms + ' ms' : ''}</span>
+      </div>`;
+    }).join('');
+    $('steps-count').textContent = scene === 'idle' ? `${STEPS.length} 步` : `${done} / ${STEPS.length} · 通过 ${done}`;
+  }
+
+  document.querySelectorAll('[data-variant]').forEach((el) => el.addEventListener('click', () => {
+    variant = el.dataset.variant;
+    document.querySelectorAll('[data-variant]').forEach((b) => b.classList.toggle('on', b === el));
+    render();
+  }));
+  document.querySelectorAll('[data-scene]').forEach((el) => el.addEventListener('click', () => {
+    scene = el.dataset.scene;
+    document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b === el));
+    render();
+  }));
+  render();
+</script>
+</body>
+</html>

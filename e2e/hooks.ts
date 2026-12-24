@@ -18,12 +18,15 @@ import {
   type HookRuntime,
   type OrderedHook,
 } from '../src/lib/hooks';
+import { runFlow } from '../src/lib/flow';
 import type {
   Environment,
   EnvironmentVariableUpdate,
+  FlowRunState,
   Hook,
   HttpResponse,
   RequestNode,
+  WorkspaceData,
 } from '../src/types';
 import { resetSent, sent } from './support/hooks-api';
 
@@ -76,6 +79,11 @@ const server = http.createServer((request, response) => {
         trace: request.headers['x-trace'] ?? null,
         authorization: request.headers.authorization ?? null,
       });
+      return;
+    }
+    if (url.pathname === '/upload') {
+      response.writeHead(200, { 'content-type': 'application/json', ETag: '"etag_1"' });
+      response.end('{}');
       return;
     }
     if (url.pathname === '/items' && request.method === 'POST') {
@@ -538,6 +546,131 @@ async function main(): Promise<void> {
     const missingResult = await run(missing, context, makeRequest({ id: 'req_main' }));
     assert.equal(missingResult.status, 'error');
     assert.equal(missingResult.error, 'hooks.noRequestSelected');
+  });
+
+  await scenario('flow · chains steps, extracts body and header, keeps variables run-scoped', async () => {
+    const login = makeRequest({
+      id: 'flow_login',
+      url: `${base}/token`,
+      hooks: [
+        makeHook({
+          id: 'h_token',
+          name: 'Save token',
+          timing: 'post',
+          type: 'extract',
+          extractions: [{ jsonPath: '$.token', variable: 'token', secret: false }],
+        }),
+      ],
+    });
+    const upload = makeRequest({
+      id: 'flow_upload',
+      method: 'POST',
+      url: `${base}/upload`,
+      headers: [{ key: 'X-Token', value: '{{token}}', enabled: true }],
+      hooks: [
+        makeHook({
+          id: 'h_etag',
+          name: 'Save etag',
+          timing: 'post',
+          type: 'extract',
+          extractions: [{ jsonPath: '', header: 'ETag', variable: 'etag', secret: false }],
+        }),
+      ],
+    });
+    const echo = makeRequest({
+      id: 'flow_echo',
+      url: `${base}/echo`,
+      headers: [{ key: 'X-Etag', value: '{{etag}}', enabled: true }],
+    });
+    const environment = makeEnvironment([
+      { key: 'baseUrl', value: base, enabled: true, secret: false },
+    ]);
+    const data = {
+      workspace: { id: 'ws_flow' },
+      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [login, upload, echo] }],
+      environments: [environment],
+      history: [],
+      hooks: [],
+      dataDir: '',
+    } as unknown as WorkspaceData;
+    const updates: FlowRunState[] = [];
+    const result = await runFlow({
+      flow: {
+        type: 'flow',
+        id: 'flow_test',
+        name: 'Chain',
+        steps: [
+          { requestId: 'flow_login' },
+          { requestId: 'flow_upload' },
+          { requestId: 'flow_echo' },
+        ],
+        order: 1,
+        createdAt: '',
+        relPath: '',
+      },
+      data,
+      environment,
+      defaults: harness().runtime.defaults,
+      workspaceId: 'ws_flow',
+      onUpdate: (state) => updates.push(state),
+    });
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.steps.map((step) => step.status), ['ok', 'ok', 'ok']);
+    assert.equal(result.variables.token, 'tok_123');
+    assert.equal(result.variables.etag, '"etag_1"');
+    assert.equal(
+      sent[2].headers.find(([key]) => key.toLowerCase() === 'x-etag')?.[1],
+      '"etag_1"',
+    );
+    assert.equal(sent[1].headers.find(([key]) => key.toLowerCase() === 'x-token')?.[1], 'tok_123');
+    assert.ok(updates.length > 1, 'run reports live updates');
+  });
+
+  await scenario('flow · a missing extraction fails its step and skips the rest', async () => {
+    const first = makeRequest({
+      id: 'flow_fail',
+      url: `${base}/token`,
+      hooks: [
+        makeHook({
+          id: 'h_missing',
+          name: 'Expect missing',
+          timing: 'post',
+          type: 'extract',
+          extractions: [{ jsonPath: '$.nope', variable: 'missing', secret: false }],
+        }),
+      ],
+    });
+    const second = makeRequest({ id: 'flow_next', url: `${base}/echo` });
+    const environment = makeEnvironment([
+      { key: 'baseUrl', value: base, enabled: true, secret: false },
+    ]);
+    const data = {
+      workspace: { id: 'ws_flow' },
+      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      environments: [environment],
+      history: [],
+      hooks: [],
+      dataDir: '',
+    } as unknown as WorkspaceData;
+    const result = await runFlow({
+      flow: {
+        type: 'flow',
+        id: 'flow_fail',
+        name: 'Broken',
+        steps: [{ requestId: 'flow_fail' }, { requestId: 'flow_next' }],
+        order: 1,
+        createdAt: '',
+        relPath: '',
+      },
+      data,
+      environment,
+      defaults: harness().runtime.defaults,
+      workspaceId: 'ws_flow',
+      onUpdate: () => {},
+    });
+    assert.equal(result.status, 'failed');
+    assert.deepEqual(result.steps.map((step) => step.status), ['failed', 'skipped']);
+    assert.equal(sent.length, 1);
   });
 
   server.close();

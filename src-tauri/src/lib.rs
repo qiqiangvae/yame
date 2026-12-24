@@ -3,9 +3,11 @@ pub mod cli;
 mod commands;
 #[cfg(test)]
 mod e2e;
+mod flow;
 mod git;
 mod http;
 mod importer;
+mod jsonpath;
 mod models;
 mod state;
 mod storage;
@@ -288,6 +290,7 @@ pub fn run() {
             commands::storage::save_workspace_hooks,
             commands::storage::create_node,
             commands::storage::update_request,
+            commands::storage::update_flow,
             commands::storage::rename_node,
             commands::storage::delete_node,
             commands::storage::move_node,
