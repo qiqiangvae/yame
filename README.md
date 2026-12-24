@@ -12,13 +12,14 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
 - **App icon** — switch between the ivory and celadon glazed slingshot in Settings → Appearance; the Dock updates immediately.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
-- **Collections** — collections, nested folders, drag-and-drop, search, context menus.
+- **Collections** — collections, nested folders, drag-and-drop, search, context menus, duplicate requests.
 - **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, response and request headers, cookies, timing, binary previews, copy as cURL, save, and a drag-resizable details sidebar.
 - **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
-- **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request and extract JSON Path values into the active environment.
+- **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request, and extract JSON Path or response header values into the active environment.
+- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.
@@ -58,7 +59,7 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 ### CLI
 
 `yame-cli` reads and writes the same `~/.yame` tree for scripts and agents:
-requests, environments, import, Git and update checks. Install it together with
+requests, flows, environments, import, Git and update checks. Install it together with
 the agent skill from **Settings → Agent**; a small launcher is written to
 `~/.local/bin/yame-cli` and the skill goes to the directory you choose (default
 `~/.agents/skills`). The app binary doubles as the CLI, so there is no second
@@ -69,6 +70,8 @@ a request still has unsaved edits.
 yame-cli --help
 yame-cli ls
 yame-cli run "Collection/Request"
+yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create"
+yame-cli flow run "E2E/Checkout" --json
 ```
 
 For a repo checkout, `npm run cli:install` builds the app binary and writes the
@@ -138,6 +141,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
       collection.yaml
       <folder>/folder.yaml
       <request>.req.yaml
+      <flow>.flow.yaml
     environments/<env>.yaml
     history.yaml
 ```
@@ -177,6 +181,7 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [API import](docs/13-import.md)
 - [CLI](docs/14-cli.md)
 - [UI design](docs/15-ui-design.md)
+- [Flows](docs/16-flow.md)
 
 ## Local QA API
 

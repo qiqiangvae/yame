@@ -328,7 +328,7 @@
         <span>macOS 13+</span><i></i>
         <span>Apple Silicon</span><i></i>
         <span>完全离线</span><i></i>
-        <span>v0.3.1</span>
+        <span>v0.4.0</span>
       </div>
     </div>
 
@@ -373,6 +373,10 @@
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+          树中右键复制请求，快速派生相似用例
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
           <code>⌘K</code> 打开命令面板，<code>⌘↵</code> 发送，<code>⌘S</code> 保存
         </li>
       </ul>
@@ -393,16 +397,16 @@
     <span class="kicker">Beyond requests</span>
     <h2>不止能发请求。</h2>
     <p class="section-lede">
-      请求之外，Yame 也照顾那些让 API 工作真正顺手的部分：历史、环境、钩子，以及一套始终跟着你的键盘。
+      请求之外，Yame 也照顾那些让 API 工作真正顺手的部分：流程编排、历史、环境、钩子，以及一套始终跟着你的键盘。
     </p>
 
     <div class="bento">
       <article class="card">
         <div class="card-media"><img src="shots/hooks.png" alt="Yame 工作区钩子设置" /></div>
         <div class="card-body">
-          <h3>钩子，不必写胶水代码</h3>
-          <p>发送前后跑一点自己的逻辑：沙箱 JavaScript、调用另一个请求、用 JSON Path 提取变量写回环境。</p>
-          <div class="card-tags"><span>请求前</span><span>响应后</span><span>JSON PATH</span></div>
+          <h3>流程与钩子，不必写胶水代码</h3>
+          <p>把多个请求按顺序串成端到端流程：上一步的响应变量传给下一步，运行期变量只属于本次运行。钩子支持沙箱 JavaScript、调用另一个请求，以及从 JSON Path 或响应头提取值。</p>
+          <div class="card-tags"><span>流程编排</span><span>请求前</span><span>响应后</span><span>JSON PATH</span></div>
         </div>
       </article>
 
@@ -503,8 +507,9 @@
         ├── <span class="dir">collections/</span>
         │   └── <span class="dir">acme-pay-api/</span>
         │       ├── <span class="file">collection.yaml</span>
-        │       └── <span class="dir">customers/</span>
-        │           └── <span class="file">create-customer.req.yaml</span>
+        │       ├── <span class="dir">customers/</span>
+        │       │   └── <span class="file">create-customer.req.yaml</span>
+        │       └── <span class="file">checkout.flow.yaml</span>
         └── <span class="file">history.yaml</span></pre>
     </div>
   </section>
@@ -580,7 +585,7 @@
         <a class="btn btn-ghost" href="https://github.com/qiqiangvae/yame" target="_blank" rel="noreferrer">查看源码</a>
       </div>
       <p class="download-hint">未公证版本首次打开可能提示「已损坏」，在终端执行一次即可：<br><code>xattr -dr com.apple.quarantine /Applications/Yame.app</code></p>
-      <div class="download-meta">v0.3.1 · macOS 13+ · Apple Silicon（arm64）· 完整玻璃效果需 macOS 26</div>
+      <div class="download-meta">v0.4.0 · macOS 13+ · Apple Silicon（arm64）· 完整玻璃效果需 macOS 26</div>
     </div>
   </section>
 

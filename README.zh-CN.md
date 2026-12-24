@@ -14,12 +14,13 @@
 - **背景** — 氛围渐变、透出桌面，或使用自己的图片；可调暗化和模糊。
 - **App 图标** — 在设置 → 外观中切换白瓷 / 青瓷弹弓图标，Dock 立即生效。
 - **工作区与标签页** — 每个工作区有独立的集合树、环境、历史和标签页；侧边轨道可拖动排序，右键可隐藏或删除。
-- **集合** — 集合、嵌套文件夹、拖拽排序、搜索、右键菜单；单击标签可预览。
+- **集合** — 集合、嵌套文件夹、拖拽排序、搜索、右键菜单、复制请求；单击标签可预览。
 - **导入** — Apifox（含接口用例）、Postman v2.1、OpenAPI 3.0/3.1 和 Swagger 2.0 导出会还原为集合、文件夹、请求和环境。
 - **请求构建** — 方法、参数、请求头，JSON / 文本 / XML / URL 编码 / 表单 / 文件 / 二进制请求体，Bearer / Basic / API Key 认证，`{{name}}` 环境变量即时解析。
 - **响应** — pretty / raw JSON、响应头与请求头切换、Cookie、分阶段耗时、二进制预览、复制 cURL、保存，以及可拖动调宽的详情栏。
 - **历史快照** — 每条历史都保留解析后的请求与完整响应，可以只读快照打开，也可以一键重发。
-- **钩子** — 工作区和单请求的前置 / 后置钩子：沙箱 JavaScript、调用另一个请求、用 JSON Path 提取值写回当前环境。
+- **钩子** — 工作区和单请求的前置 / 后置钩子：沙箱 JavaScript、调用另一个请求、用 JSON Path 或响应头提取值写回当前环境。
+- **流程** — 将多个请求按顺序串成端到端链路，以 `*.flow.yaml` 作为树中的一等节点；可在独立流程面板或 `yame-cli flow` 中运行，变量仅作用于本次运行，并展示每步的响应与钩子日志。
 - **Agent** — 设置 → Agent 安装 `yame-cli` 命令及其 skill；CLI 修改数据后应用自动重载，保存中的编辑不会被覆盖。
 - **环境** — 按工作区管理变量，机密值在界面中遮蔽，并保存在 Git 忽略的文件中。
 - **Git** — 每个工作区是独立的 Git 仓库，支持手动快照、字段级差异、恢复预览、回滚、分支切换与按工作区备份。
@@ -58,12 +59,14 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 
 ### CLI
 
-`yame-cli` 读写同一份 `~/.yame` 数据，面向脚本和 agent：请求、环境、导入、Git 和更新检查。在**设置 → Agent** 中安装命令和 agent skill；启动器写入 `~/.local/bin/yame-cli`，skill 写入你选择的目录（默认 `~/.agents/skills`）。应用二进制本身即 CLI，没有第二个可执行文件。应用会监听数据目录，CLI 写入后自动重载，除非还有未保存的请求编辑。
+`yame-cli` 读写同一份 `~/.yame` 数据，面向脚本和 agent：请求、流程、环境、导入、Git 和更新检查。在**设置 → Agent** 中安装命令和 agent skill；启动器写入 `~/.local/bin/yame-cli`，skill 写入你选择的目录（默认 `~/.agents/skills`）。应用二进制本身即 CLI，没有第二个可执行文件。应用会监听数据目录，CLI 写入后自动重载，除非还有未保存的请求编辑。
 
 ```bash
 yame-cli --help
 yame-cli ls
 yame-cli run "Collection/Request"
+yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create"
+yame-cli flow run "E2E/Checkout" --json
 ```
 
 在仓库中开发时，`npm run cli:install` 会构建应用二进制并写入同样的启动器。skill 源码在 `skills/yame-cli`，设计见 [docs/14-cli.md](docs/14-cli.md)。
@@ -110,6 +113,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
       collection.yaml
       <folder>/folder.yaml
       <request>.req.yaml
+      <flow>.flow.yaml
     environments/<env>.yaml
     history.yaml
 ```
@@ -147,6 +151,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - [钩子](docs/12-hooks.md)
 - [API 导入](docs/13-import.md)
 - [CLI](docs/14-cli.md)
+- [流程](docs/16-flow.md)
 
 ## 本地 QA API
 
