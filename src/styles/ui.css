@@ -126,7 +126,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 33px;
+  width: 42px;
   padding: 2px 3px;
   border-radius: var(--radius-2xs);
   font-family: var(--font-mono);
@@ -136,12 +136,12 @@
   line-height: 1.35;
 }
 .method-badge.xs {
-  width: 28px;
+  width: 36px;
   font-size: 7.5px;
   padding: 1px 2px;
 }
 .method-badge.md {
-  width: 38px;
+  width: 48px;
   font-size: 9.5px;
   padding: 3px 4px;
   border-radius: var(--radius-2xs);

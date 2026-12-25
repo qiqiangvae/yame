@@ -985,7 +985,7 @@
 }
 
 .tree-row .tree-method {
-  width: 32px;
+  width: 42px;
   font-size: 8.5px;
   padding: 2px 3px;
 }
@@ -1232,7 +1232,7 @@
 }
 
 .history-row .history-method {
-  width: 32px;
+  width: 42px;
   margin-top: 2px;
   font-size: 8.5px;
   padding: 2px 3px;
