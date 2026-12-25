@@ -8,3 +8,5 @@ src-tauri/gen/
 .env.*
 *.pem
 *.key
+.workbuddy
+.zcode
