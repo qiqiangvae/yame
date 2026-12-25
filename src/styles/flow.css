@@ -126,15 +126,26 @@
 .flow-steps {
   min-width: 0;
   overflow: auto;
-  padding: 12px 10px 14px 12px;
+  padding: 0 10px 14px 12px;
   border-right: 1px solid var(--line-faint);
+}
+
+.flow-steps-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0 -10px 0 -12px;
+  padding: 12px 10px 8px 12px;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
 }
 
 .flow-steps-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 4px 10px;
+  margin: 0 4px 8px;
   font-size: 9px;
   font-weight: 650;
   letter-spacing: 0.08em;
@@ -149,6 +160,91 @@
   letter-spacing: 0;
   text-transform: none;
   color: var(--text-3);
+}
+
+.flow-steps-head b.filtered {
+  color: var(--accent-2);
+}
+
+.flow-steps-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0 2px 2px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.14);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+[data-theme='light'] .flow-steps-filter {
+  box-shadow: inset 0 1px 0 rgba(20, 20, 50, 0.03);
+}
+
+.flow-steps-filter:focus-within {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 3px var(--accent-faint);
+}
+
+.flow-steps-filter > svg {
+  flex: none;
+  opacity: 0.9;
+}
+
+.flow-steps-filter input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.flow-steps-filter input::placeholder {
+  color: var(--text-3);
+}
+
+.flow-steps-filter-clear {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--radius-2xs);
+  color: var(--text-3);
+}
+
+.flow-steps-filter-clear:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .flow-steps-filter-clear:hover {
+  background: rgba(20, 20, 50, 0.07);
+}
+
+.flow-steps-filter-esc {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: var(--radius-2xs);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--text-4);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.flow-step-index {
+  flex: none;
+  width: 18px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-4);
 }
 
 .flow-step {
@@ -309,6 +405,30 @@
   color: var(--text-2);
   font-weight: 550;
   font-size: 12px;
+}
+
+.flow-empty-action {
+  margin-top: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.flow-empty-action:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .flow-empty-action {
+  background: rgba(20, 18, 40, 0.04);
+}
+
+[data-theme='light'] .flow-empty-action:hover {
+  background: rgba(20, 18, 40, 0.07);
 }
 
 .flow-detail {

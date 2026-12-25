@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Flow 步骤过滤原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52); --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085); --line-strong: rgba(255,255,255,.14); --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.24);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255,200,80,.12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255,105,125,.12);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.22);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.1);
+    --method-put: #9a6300; --method-put-bg: rgba(200,140,0,.12);
+    --method-delete: #b02238; --method-delete-bg: rgba(200,40,60,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  input { font: inherit; }
+  svg { flex: none; }
+  [hidden] { display: none !important; }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50; font-size: 11px; color: var(--text-4);
+    padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.6); white-space: nowrap; }
+
+  .wrap { height: 100%; padding: 62px 14px 14px; }
+  .panel {
+    height: 100%; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px rgba(0,0,0,.38);
+  }
+  [data-theme="light"] .panel { background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(244,244,252,.9)); }
+
+  /* header */
+  .request-head { height: 45px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line-faint); }
+  .request-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .request-name-input { min-width: 60px; max-width: 340px; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font-size: 14px; font-weight: 600; }
+  .request-path { min-width: 0; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* toolbar row */
+  .request-url-row { display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px; flex: none; min-width: 0; }
+  .rail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .rail-top { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .rail-top b { font-weight: 600; color: var(--text-2); }
+  .rail-top .spacer { flex: 1; }
+  .rail-top .bad { color: var(--danger); }
+  .rail-top .time { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .rail-bar { display: flex; gap: 3px; height: 8px; overflow: hidden; }
+  .rail-col { flex: 1; min-width: 5px; display: flex; flex-direction: column; gap: 2px; }
+  .rail-seg { height: 8px; border-radius: 3px; background: rgba(255,255,255,.07); }
+  .rail-seg.ok { background: linear-gradient(90deg, rgba(80,230,150,.55), rgba(126,231,168,.9)); }
+  .rail-seg.failed { background: linear-gradient(90deg, rgba(255,105,125,.55), rgba(255,143,163,.9)); }
+  .rail-seg.running { background: linear-gradient(90deg, rgba(95,216,255,.5), rgba(95,216,255,.9)); }
+  .rail-seg.skipped { background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 4px, transparent 4px 8px); }
+  .send-btn { height: 38px; padding: 0 19px; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 12.5px; font-weight: 650; color: #0a0a14; background: var(--accent-1); white-space: nowrap; }
+  .send-btn.cancel { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* body */
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(0,1fr); border-top: 1px solid var(--line-faint); }
+  .steps { min-width: 0; min-height: 0; overflow: auto; padding: 12px 10px 14px 12px; border-right: 1px solid var(--line-faint); }
+  .steps-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 9px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .steps-head b { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 9.5px; color: var(--text-3); }
+  .steps-head b.filtered { color: var(--accent-2); }
+
+  /* ---- 过滤输入框 ---- */
+  .steps-filter { position: relative; display: flex; align-items: center; gap: 6px; height: 28px; margin: 0 2px 10px; padding: 0 6px 0 8px;
+    border-radius: var(--radius-sm); color: var(--text-3); background: var(--field); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(0,0,0,.14); transition: border-color .16s ease, box-shadow .16s ease; }
+  [data-theme="light"] .steps-filter { box-shadow: inset 0 1px 0 rgba(20,20,50,.03); }
+  .steps-filter:focus-within { border-color: var(--accent-1); box-shadow: 0 0 0 3px var(--accent-faint); }
+  .steps-filter > svg { flex: none; opacity: .9; }
+  .steps-filter input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 11.5px; outline: none; }
+  .steps-filter input::placeholder { color: var(--text-3); }
+  .steps-filter-clear { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: var(--radius-2xs); color: var(--text-3); cursor: pointer; }
+  .steps-filter-clear:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  [data-theme="light"] .steps-filter-clear:hover { background: rgba(20,20,50,.07); }
+  .steps-filter kbd { flex: none; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-4); padding: 1px 4px; border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--line); }
+
+  .steps-list { min-width: 0; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 8px; margin-bottom: 4px; border-radius: var(--radius-sm);
+    background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); cursor: pointer; }
+  [data-theme="light"] .step { background: rgba(20,18,40,.025); }
+  .step:hover { background: rgba(255,255,255,.04); }
+  [data-theme="light"] .step:hover { background: rgba(20,18,40,.045); }
+  .step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.26); }
+  .step.failed { background: rgba(255,105,125,.05); box-shadow: inset 0 0 0 1px rgba(255,105,125,.16); }
+  .step.failed.sel { box-shadow: inset 0 0 0 1px rgba(255,105,125,.34); }
+  .step.skipped { opacity: .55; }
+  .step-index { flex: none; width: 18px; text-align: right; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-state { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--text-4); background: rgba(255,255,255,.05); }
+  .step-state.ok { color: var(--success); background: var(--success-bg); }
+  .step-state.failed { color: var(--danger); background: var(--danger-bg); }
+  .step-state.running { color: var(--accent-2); background: var(--info-bg); }
+  .step-main { flex: 1; min-width: 0; }
+  .step-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: var(--text-2); }
+  .step-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; overflow: hidden; white-space: nowrap; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-sub .u { overflow: hidden; text-overflow: ellipsis; }
+  .step.failed .step-sub { color: var(--danger); }
+  .step-time { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; padding: 1px 2px; border-radius: var(--radius-2xs);
+    font-family: var(--font-mono); font-size: 7.5px; font-weight: 700; letter-spacing: .03em; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .method-badge.put { color: var(--method-put); background: var(--method-put-bg); }
+  .method-badge.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+
+  .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 6px 10px; color: var(--text-4); font-size: 11px; }
+  .empty b { color: var(--text-2); font-weight: 550; font-size: 12px; }
+  .empty button { margin-top: 4px; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 11px; color: var(--text-2);
+    background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+  .empty button:hover { color: var(--text); background: rgba(255,255,255,.08); }
+
+  .add-step { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 4px 4px 8px; border-radius: var(--radius-sm);
+    border: 1px dashed var(--line-strong); color: var(--text-4); font-size: 11px; }
+  .add-step .placeholder { flex: 1; height: 26px; display: flex; align-items: center; color: var(--text-3); }
+
+  .detail { min-width: 0; min-height: 0; overflow: hidden; padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .detail-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); }
+  .detail-head b { color: var(--text); font-size: 12px; font-weight: 600; }
+  .detail-card { padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); font-size: 11px; color: var(--text-3); line-height: 1.7; }
+  .detail-card .k { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); display: block; margin-bottom: 2px; }
+  .detail-card .v { color: var(--text-2); font-family: var(--font-mono); font-size: 10.5px; word-break: break-all; }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-scene="all" class="on">全部步骤</button>
+  <button data-scene="filtered">过滤中</button>
+  <button data-scene="running">运行中 + 过滤</button>
+  <button data-scene="empty">无匹配</button>
+  <span class="sep"></span>
+  <button id="theme-btn">浅色</button>
+</div>
+<div class="proto-note">页面按钮切换场景 · 输入框可真实过滤（匹配请求名 / 方法 / URL）· Esc 清除 · 回车选中第一条匹配</div>
+
+<div class="wrap">
+  <div class="panel">
+    <header class="request-head">
+      <div class="request-title">
+        <input class="request-name-input" value="白名单回归 - 全部..." style="width:18ch" readonly />
+        <span class="request-path">KUN-统一文件服务 / policy 三步上传 / policy</span>
+      </div>
+    </header>
+
+    <div class="request-url-row">
+      <div class="rail">
+        <div class="rail-top">
+          <b id="rail-title">76 个步骤</b>
+          <span id="rail-state">尚未运行</span>
+          <span class="spacer"></span>
+          <span class="time" id="rail-time"></span>
+        </div>
+        <div class="rail-bar" id="rail-bar"></div>
+      </div>
+      <button class="send-btn" id="run-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+        <span id="run-label">运行</span>
+      </button>
+    </div>
+
+    <div class="body">
+      <div class="steps">
+        <div class="steps-head">
+          <span>步骤</span>
+          <b id="steps-count">76 步</b>
+        </div>
+        <div class="steps-filter">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="filter" type="text" placeholder="过滤步骤（名称 / 方法 / URL）" autocomplete="off" spellcheck="false" />
+          <button class="steps-filter-clear" id="filter-clear" aria-label="清除过滤" title="清除过滤" hidden>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+          <kbd id="filter-kbd">esc</kbd>
+        </div>
+        <div class="steps-list" id="steps-list"></div>
+        <div class="add-step">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="placeholder">选择请求加入流程</span>
+        </div>
+      </div>
+
+      <div class="detail">
+        <div class="detail-head"><span id="detail-index">第 1 步</span><b id="detail-name">policy - 不传 contentTypes</b></div>
+        <div class="detail-card">
+          <span class="k">过滤后的列表行为</span>
+          <span class="v">保留原始步骤序号；上移 / 下移按原始位置移动；右侧详情始终跟随选中步骤。</span>
+        </div>
+        <div class="detail-card">
+          <span class="k">当前选中</span>
+          <span class="v" id="detail-sel">#1 · policy - 不传 contentTypes</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const GROUPS = [
+    ['policy', '{{baseUrl}}/kun/file/api/policy', [
+      '不传 contentTypes', '扩展名白名单', 'MIME 混传归一化', '空数组不限制', '扩展名大小写',
+      '黑名单拦截 exe', '多扩展名匹配', '无扩展名文件', '路径穿越拦截', '超长扩展名',
+      '重复 contentTypes', 'contentTypes 为空串', '通配符 */*', 'image/* 匹配', 'application/* 匹配',
+      'MIME 与扩展名冲突', '白名单优先级', '黑名单优先级', '策略不存在', '策略已禁用',
+      '策略跨空间', '策略名重复', '策略备注更新', '策略并发修改', '策略版本回滚'
+    ]],
+    ['upload', '{{baseUrl}}/kun/file/api/upload', [
+      '单文件小文件', '单文件大文件', '分片初始化', '分片上传', '分片合并',
+      '断点续传', '秒传命中', '秒传未命中', '同名覆盖', '同名重命名',
+      '空文件上传', '超限文件拦截', '并发上传 5 个', '取消上传', '校验 MD5',
+      '校验 SHA256', '直传 OSS', '回调通知', '临时凭证过期', '凭证续期',
+      '文件夹上传', '压缩包上传', '图片缩略图', '视频转码', '下载链接生成'
+    ]],
+    ['auth', '{{baseUrl}}/kun/file/api/auth', [
+      '登录成功', '密码错误', 'Token 过期', '刷新 Token', '无权限访问',
+      '跨租户访问', '只读用户上传', '管理员删除', '匿名访问', '签名 URL 过期',
+      '签名 URL 篡改', 'IP 白名单', 'IP 黑名单', '限流触发', '验证码校验',
+      '二次验证', '登出失效', '多端登录', '会话超时', '权限变更即时生效',
+      '角色继承', '租户隔离', 'API Key 认证', 'API Key 轮换', '审计日志写入'
+    ]]
+  ];
+  const STEPS = [];
+  for (const [group, url, names] of GROUPS) {
+    for (const name of names) {
+      STEPS.push({ name: `${group} - ${name}`, method: group === 'file' && /详情|列表|搜索|下载|预览|版本列表|访问统计/.test(name) ? 'GET' : 'POST', url });
+    }
+  }
+  // 补足到 76 步
+  STEPS.push({ name: 'policy - 全量回归 1', method: 'POST', url: '{{baseUrl}}/kun/file/api/policy' });
+  const TOTAL = STEPS.length;
+
+  const SCENES = {
+    all:      { query: '', selected: 0,  states: {} },
+    filtered: { query: 'policy', selected: 2, states: {} },
+    running:  { query: 'policy', selected: 2, states: { 0: 'ok', 1: 'ok', 2: 'running', 3: 'idle', 4: 'idle', 5: 'failed' }, running: true },
+    empty:    { query: 'webhook', selected: 0, states: {} }
+  };
+
+  let scene = 'all';
+  let query = '';
+  let selected = 0;
+  let states = {};
+  let running = false;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function matches(step, rawQuery) {
+    const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return true;
+    const haystack = `${step.name} ${step.method} ${step.url}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  }
+
+  function stateIcon(state) {
+    if (state === 'ok') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>';
+    if (state === 'failed') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
+    if (state === 'running') return '<span class="spin" style="width:11px;height:11px"></span>';
+    if (state === 'skipped') return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>';
+    return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/></svg>';
+  }
+
+  function render() {
+    const q = query.trim();
+    const filtered = Boolean(q);
+    const rows = [];
+    STEPS.forEach((step, index) => { if (matches(step, q)) rows.push({ step, index }); });
+
+    // count
+    $('steps-count').textContent = filtered ? `${rows.length} / ${TOTAL} 步` : `${TOTAL} 步`;
+    $('steps-count').classList.toggle('filtered', filtered);
+    $('filter-clear').hidden = !query;
+    $('filter-kbd').hidden = Boolean(query);
+
+    // list
+    if (!STEPS.length) {
+      $('steps-list').innerHTML = '<div class="empty"><b>还没有步骤</b><span>从下面选择一个请求加入流程</span></div>';
+    } else if (!rows.length) {
+      $('steps-list').innerHTML = `<div class="empty">
+        <b>没有匹配的步骤</b>
+        <span>没有步骤匹配“${esc(q)}”，试试请求名、方法或 URL</span>
+        <button type="button" id="empty-clear">清除过滤</button>
+      </div>`;
+    } else {
+      $('steps-list').innerHTML = rows.map(({ step, index }) => {
+        const state = states[index] || 'idle';
+        const sub = state === 'failed' ? '断言失败：contentTypes 不匹配'
+          : state === 'running' ? '运行中…'
+          : state === 'skipped' ? '未执行'
+          : step.url;
+        return `<div class="step ${state} ${index === selected ? 'sel' : ''}" data-index="${index}">
+          ${filtered ? `<span class="step-index">${index + 1}</span>` : ''}
+          <span class="step-state ${state}">${stateIcon(state)}</span>
+          <span class="step-main">
+            <span class="step-name">${esc(step.name)}</span>
+            <span class="step-sub"><span class="method-badge ${step.method.toLowerCase()}">${step.method}</span><span class="u">${esc(sub)}</span></span>
+          </span>
+          <span class="step-time">${state === 'ok' ? '132 ms' : state === 'failed' ? '88 ms' : ''}</span>
+        </div>`;
+      }).join('');
+    }
+
+    // rail
+    $('rail-bar').innerHTML = STEPS.map((_, index) => `<span class="rail-col"><span class="rail-seg ${states[index] || 'idle'}"></span></span>`).join('');
+    const done = Object.values(states).filter((s) => s === 'ok').length;
+    if (running) {
+      $('rail-title').textContent = `通过 ${done} / ${TOTAL}`;
+      $('rail-state').textContent = '正在执行第 3 步';
+      $('rail-time').textContent = '已用 0.6 s';
+      $('run-btn').classList.add('cancel');
+      $('run-label').textContent = '停止';
+    } else {
+      $('rail-title').textContent = `${TOTAL} 个步骤`;
+      $('rail-state').textContent = '尚未运行';
+      $('rail-time').textContent = '';
+      $('run-btn').classList.remove('cancel');
+      $('run-label').textContent = '运行';
+    }
+
+    // detail
+    const step = STEPS[selected];
+    $('detail-index').textContent = `第 ${selected + 1} 步`;
+    $('detail-name').textContent = step ? step.name : '—';
+    $('detail-sel').textContent = step ? `#${selected + 1} · ${step.name}` : '—';
+  }
+
+  function applyScene(name) {
+    scene = name;
+    const config = SCENES[name];
+    query = config.query;
+    selected = config.selected;
+    states = { ...config.states };
+    running = Boolean(config.running);
+    $('filter').value = query;
+    document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === name));
+    render();
+  }
+
+  document.querySelectorAll('[data-scene]').forEach((el) => el.addEventListener('click', () => applyScene(el.dataset.scene)));
+  $('filter').addEventListener('input', (event) => { query = event.target.value; render(); });
+  $('filter').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (query) { query = ''; $('filter').value = ''; render(); }
+      else event.target.blur();
+    }
+    if (event.key === 'Enter') {
+      const first = STEPS.findIndex((step) => matches(step, query));
+      if (first >= 0) { selected = first; render(); }
+    }
+  });
+  $('filter-clear').addEventListener('click', () => { query = ''; $('filter').value = ''; $('filter').focus(); render(); });
+  $('steps-list').addEventListener('click', (event) => {
+    if (event.target.closest('#empty-clear')) { query = ''; $('filter').value = ''; $('filter').focus(); render(); return; }
+    const row = event.target.closest('.step');
+    if (!row) return;
+    selected = Number(row.dataset.index);
+    render();
+  });
+  $('theme-btn').addEventListener('click', () => {
+    const root = document.documentElement;
+    const light = root.dataset.theme === 'light';
+    root.dataset.theme = light ? 'dark' : 'light';
+    $('theme-btn').textContent = light ? '浅色' : '深色';
+  });
+
+  applyScene('all');
+</script>
+</body>
+</html>

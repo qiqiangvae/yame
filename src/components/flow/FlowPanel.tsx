@@ -8,9 +8,11 @@ import {
   Circle,
   FolderPlus,
   MinusCircle,
+  Search,
   Send,
   Terminal,
   TriangleAlert,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../store';
@@ -82,10 +84,18 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const splitRef = useRef<HTMLDivElement>(null);
   const [hookRatio, setHookRatio] = useStoredRatio('yame.flow.hookRatio', 0.45);
   const detailRef = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState('');
+  const filterRef = useRef<HTMLInputElement>(null);
+  const stepsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setNameDraft(flow.name);
+    setFilter('');
   }, [flow.id]);
+
+  useEffect(() => {
+    stepsRef.current?.scrollTo({ top: 0 });
+  }, [filter]);
 
   useEffect(() => {
     window.localStorage.setItem(
@@ -108,6 +118,33 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     const request = data && step ? findRequest(data.tree, step.requestId) : null;
     return [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
   }, [data, flow.steps, selected]);
+
+  const stepRows = useMemo(
+    () =>
+      flow.steps.map((step, index) => ({
+        step,
+        index,
+        request: data ? findRequest(data.tree, step.requestId) : null,
+      })),
+    [flow.steps, data],
+  );
+
+  const filterTokens = useMemo(
+    () => filter.trim().toLowerCase().split(/\s+/).filter(Boolean),
+    [filter],
+  );
+
+  const visibleRows = useMemo(() => {
+    if (!filterTokens.length) return stepRows;
+    return stepRows.filter(({ step, request }) => {
+      const haystack = `${request?.name ?? step.requestId} ${request?.method ?? ''} ${
+        request?.url ?? ''
+      }`.toLowerCase();
+      return filterTokens.every((token) => haystack.includes(token));
+    });
+  }, [stepRows, filterTokens]);
+
+  const filterActive = filterTokens.length > 0;
 
   const running = run?.status === 'running';
   const path = data ? nodePathNames(data.tree, flow.id).join(' / ') : '';
@@ -179,6 +216,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       steps: [...flow.steps, { requestId }],
     });
     setSelected(flow.steps.length);
+    setFilter('');
   };
 
   const removeStep = (index: number) => {
@@ -340,15 +378,74 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       </div>
 
       <div className="flow-body">
-        <div className="flow-steps">
-          <div className="flow-steps-head">
-            <span>{t('flow.steps')}</span>
-            <b>{t('flow.stepCount', { count: flow.steps.length })}</b>
+        <div className="flow-steps" ref={stepsRef}>
+          <div className="flow-steps-top">
+            <div className="flow-steps-head">
+              <span>{t('flow.steps')}</span>
+              <b className={filterActive ? 'filtered' : ''}>
+                {filterActive
+                  ? t('flow.stepCountFiltered', {
+                      matched: visibleRows.length,
+                      total: flow.steps.length,
+                    })
+                  : t('flow.stepCount', { count: flow.steps.length })}
+              </b>
+            </div>
+            {flow.steps.length ? (
+              <div className="flow-steps-filter">
+                <Search size={12} aria-hidden="true" />
+                <input
+                  ref={filterRef}
+                  type="text"
+                  value={filter}
+                  placeholder={t('flow.filterPlaceholder')}
+                  aria-label={t('flow.filterAria')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setFilter(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (filter) setFilter('');
+                      else event.currentTarget.blur();
+                      return;
+                    }
+                    if (
+                      event.key === 'Enter' &&
+                      filterTokens.length &&
+                      visibleRows.length
+                    ) {
+                      event.preventDefault();
+                      setSelected(visibleRows[0].index);
+                    }
+                  }}
+                />
+                {filter ? (
+                  <IconButton
+                    size="sm"
+                    className="flow-steps-filter-clear"
+                    label={t('flow.clearFilter')}
+                    icon={<X size={12} />}
+                    onClick={() => {
+                      setFilter('');
+                      filterRef.current?.focus();
+                    }}
+                  />
+                ) : (
+                  <span className="flow-steps-filter-esc">esc</span>
+                )}
+              </div>
+            ) : null}
           </div>
-          {flow.steps.length ? (
-            flow.steps.map((step, index) => {
+          {!flow.steps.length ? (
+            <div className="flow-empty">
+              <b>{t('flow.noSteps')}</b>
+              <span>{t('flow.noStepsHint')}</span>
+            </div>
+          ) : visibleRows.length ? (
+            visibleRows.map(({ step, index, request }) => {
               const stepRun = runState[index];
-              const request = findRequest(data?.tree ?? [], step.requestId);
               const status = stepRun?.status ?? 'idle';
               return (
                 <div
@@ -364,6 +461,9 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                     }
                   }}
                 >
+                  {filterActive ? (
+                    <span className="flow-step-index">{index + 1}</span>
+                  ) : null}
                   <span className={`flow-step-state ${status}`}>
                     <StepStateIcon status={status} />
                   </span>
@@ -438,8 +538,18 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             })
           ) : (
             <div className="flow-empty">
-              <b>{t('flow.noSteps')}</b>
-              <span>{t('flow.noStepsHint')}</span>
+              <b>{t('flow.noFilterMatch')}</b>
+              <span>{t('flow.noFilterMatchHint', { query: filter.trim() })}</span>
+              <button
+                type="button"
+                className="flow-empty-action"
+                onClick={() => {
+                  setFilter('');
+                  filterRef.current?.focus();
+                }}
+              >
+                {t('flow.clearFilter')}
+              </button>
             </div>
           )}
           <div className="flow-add-step">
