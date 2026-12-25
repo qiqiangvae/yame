@@ -1,0 +1,9 @@
+---
+id: flow_json_chain
+name: JSONPlaceholder · User → post → comments
+steps:
+- requestId: req_flow_json_user
+- requestId: req_flow_json_user_posts
+- requestId: req_flow_json_post_comments
+order: 4
+createdAt: '2026-12-25T12:00:00Z'

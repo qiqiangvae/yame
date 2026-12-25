@@ -1,0 +1,40 @@
+---
+id: req_flow_httpbin_bearer_echo
+name: Reuse bearer token
+method: GET
+url: "{{httpbinBase}}/get"
+params: []
+headers:
+- key: X-Flow-Token
+  value: "{{bearerToken}}"
+  enabled: true
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_echoed_token
+  name: Save echoed token
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $.headers['X-Flow-Token']
+    variable: echoedToken
+    secret: false
+  continueOnError: false
+docs: Step 2 · sends bearerToken in X-Flow-Token and extracts the echoed header.
+order: 14
+createdAt: '2026-12-25T12:00:00Z'

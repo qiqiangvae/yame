@@ -1,0 +1,44 @@
+---
+id: req_flow_httpbin_repo_post
+name: Relay repo stats
+method: POST
+url: "{{httpbinBase}}/post"
+params: []
+headers:
+- key: Content-Type
+  value: application/json
+  enabled: true
+body:
+  type: json
+  raw: |-
+    {
+      "repo": "{{repoFullName}}",
+      "stars": {{repoStars}}
+    }
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_echoed_repo
+  name: Save echoed repo
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $.json.repo
+    variable: echoedRepo
+    secret: false
+  continueOnError: false
+docs: Step 2 · posts repoFullName and repoStars to httpbin and extracts the echo.
+order: 16
+createdAt: '2026-12-25T12:00:00Z'

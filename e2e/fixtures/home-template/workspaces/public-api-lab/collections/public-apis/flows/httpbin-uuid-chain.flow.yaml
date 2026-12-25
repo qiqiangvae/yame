@@ -1,0 +1,9 @@
+---
+id: flow_httpbin_uuid_chain
+name: httpbin · UUID echo chain
+steps:
+- requestId: req_flow_httpbin_uuid
+- requestId: req_flow_httpbin_echo_post
+- requestId: req_flow_httpbin_echo_get
+order: 1
+createdAt: '2026-12-25T12:00:00Z'

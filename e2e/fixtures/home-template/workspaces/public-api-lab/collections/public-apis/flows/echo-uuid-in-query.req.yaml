@@ -1,0 +1,37 @@
+---
+id: req_flow_httpbin_echo_get
+name: Echo UUID in query
+method: GET
+url: "{{httpbinBase}}/get?uuid={{echoedUuid}}"
+params: []
+headers: []
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_final_uuid
+  name: Save final UUID
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $.args.uuid
+    variable: finalUuid
+    secret: false
+  continueOnError: false
+docs: Step 3 · sends echoedUuid as a query argument and extracts the final echo.
+order: 12
+createdAt: '2026-12-25T12:00:00Z'

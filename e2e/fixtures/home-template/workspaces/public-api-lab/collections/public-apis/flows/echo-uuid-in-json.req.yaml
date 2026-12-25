@@ -1,0 +1,44 @@
+---
+id: req_flow_httpbin_echo_post
+name: Echo UUID in JSON
+method: POST
+url: "{{httpbinBase}}/post"
+params: []
+headers:
+- key: Content-Type
+  value: application/json
+  enabled: true
+body:
+  type: json
+  raw: |-
+    {
+      "uuid": "{{flowUuid}}",
+      "source": "yame-flow"
+    }
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_echoed_uuid
+  name: Save echoed UUID
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $.json.uuid
+    variable: echoedUuid
+    secret: false
+  continueOnError: false
+docs: Step 2 · sends flowUuid in the JSON body and extracts it back.
+order: 11
+createdAt: '2026-12-25T12:00:00Z'

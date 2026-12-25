@@ -1,0 +1,37 @@
+---
+id: req_flow_httpbin_bearer
+name: Bearer token source
+method: GET
+url: "{{httpbinBase}}/bearer"
+params: []
+headers: []
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: bearer
+  token: yame-qa-token
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_bearer_token
+  name: Save bearer token
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $.token
+    variable: bearerToken
+    secret: false
+  continueOnError: false
+docs: Step 1 · authenticates with Bearer and extracts the echoed token into bearerToken.
+order: 13
+createdAt: '2026-12-25T12:00:00Z'

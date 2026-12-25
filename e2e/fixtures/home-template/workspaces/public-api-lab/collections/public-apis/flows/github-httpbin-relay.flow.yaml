@@ -1,0 +1,8 @@
+---
+id: flow_github_httpbin_relay
+name: GitHub → httpbin · Repo stats relay
+steps:
+- requestId: req_flow_github_repo
+- requestId: req_flow_httpbin_repo_post
+order: 3
+createdAt: '2026-12-25T12:00:00Z'

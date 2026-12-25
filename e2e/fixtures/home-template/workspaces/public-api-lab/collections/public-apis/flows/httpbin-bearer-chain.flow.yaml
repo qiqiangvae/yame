@@ -1,0 +1,8 @@
+---
+id: flow_httpbin_bearer_chain
+name: httpbin · Bearer token reuse
+steps:
+- requestId: req_flow_httpbin_bearer
+- requestId: req_flow_httpbin_bearer_echo
+order: 2
+createdAt: '2026-12-25T12:00:00Z'

@@ -1,0 +1,40 @@
+---
+id: req_flow_json_user_posts
+name: Posts by user
+method: GET
+url: "{{jsonBase}}/posts?userId={{flowUserId}}"
+params: []
+headers:
+- key: Accept
+  value: application/json
+  enabled: true
+body:
+  type: none
+  raw: ''
+  form: []
+  filePath:
+  fileName:
+auth:
+  type: none
+  token: ''
+  username: ''
+  password: ''
+  key: ''
+  value: ''
+  addTo: header
+hooks:
+- id: hook_flow_json_post
+  name: Save first post id
+  enabled: true
+  timing: post
+  type: extract
+  script: ''
+  requestId: null
+  extractions:
+  - jsonPath: $[0].id
+    variable: flowPostId
+    secret: false
+  continueOnError: false
+docs: Step 2 · lists posts for flowUserId and extracts the first post id into flowPostId.
+order: 18
+createdAt: '2026-12-25T12:00:00Z'
