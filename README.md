@@ -12,17 +12,17 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
 - **App icon** — switch between the ivory and celadon glazed slingshot in Settings → Appearance; the Dock updates immediately.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
-- **Collections** — collections, nested folders, drag-and-drop, search, context menus, duplicate requests.
+- **Collections** — collections, nested folders, drag-and-drop, search, context menus, duplicate requests, hide requests per folder.
 - **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key auth, environment variables with `{{name}}` substitution.
 - **Responses** — pretty/raw JSON, response and request headers, cookies, timing, binary previews, copy as cURL, save, and a drag-resizable details sidebar.
 - **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request, and extract JSON Path or response header values into the active environment.
-- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. Flows are searchable from the sidebar and command palette.
+- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. Inspect each step's resolved request and response, filter steps by name, method or URL, and search flows from the sidebar and command palette.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
-- **Command palette** — `⌘K` for requests, workspaces, environments and actions.
+- **Command palette** — `⌘K` for requests, flows, workspaces, environments and actions, grouped into category tabs.
 - **Git inside** — each workspace is its own Git repository with manual snapshots, field-level diff, restore, branch switching and per-workspace backup.
 - **Languages** — English and Simplified Chinese, following your macOS language by default and switchable in
   Settings → General → Language. The preference is stored in `config.yaml` as `language`.

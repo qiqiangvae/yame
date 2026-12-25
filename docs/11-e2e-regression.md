@@ -17,7 +17,7 @@ YAML fixture
 
 | 路径 | 作用 |
 | --- | --- |
-| `e2e/fixtures/home-template/` | 隔离的 `YAME_HOME` 模板：`config.yaml` + `workspaces/public-api-lab` |
+| `e2e/fixtures/home-template/` | 隔离的 `YAME_HOME` 模板：`config.yaml` + `workspaces/public-api-lab`（含 4 条示例流程） |
 | `e2e/cases.json` | 23 个 case 的期望值（状态码、body 标记、content-type、大小、timeout、redirect 覆盖） |
 | `src-tauri/src/e2e.rs` | 文件驱动测试：复制 fixture、启动真实存储、执行、写历史、提交 Git |
 | `scripts/e2e.mjs` | `npm run test:e2e` 入口 |
@@ -48,6 +48,7 @@ cargo test --lib public_api_matrix -- --ignored --nocapture
 - GitHub API：公开仓库信息
 - Open-Meteo：公开天气 API
 - Cat Fact Ninja：公开 JSON API（替代已不稳定的 Dog CEO）
+- 流程：4 条示例链路（httpbin UUID / Bearer、GitHub → httpbin、JSONPlaceholder），可用 `yame-cli flow run` 直接执行
 - 存储：history 落盘数量校验
 - Git：工作区仓库真实初始化后的手动提交校验
 
