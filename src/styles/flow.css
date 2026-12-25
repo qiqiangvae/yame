@@ -879,6 +879,10 @@
   overflow-wrap: anywhere;
 }
 
+[data-theme='light'] .flow-var .v {
+  color: var(--success);
+}
+
 .flow-var .v.muted {
   color: var(--text-4);
 }

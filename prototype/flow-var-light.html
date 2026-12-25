@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 变量快照亮色主题对比度修复原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+    --radius-sm: 8px; --radius-xs: 6px;
+    --text: #f5f5fb;
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line-faint: rgba(255,255,255,.045);
+    --bg: #07070d;
+    --card: rgba(18,18,30,.62);
+    --row: rgba(255,255,255,.028);
+    --var-value: #9be7c4;
+  }
+  [data-theme="light"] {
+    --text: #14131e;
+    --text-3: rgba(20,19,29,.54);
+    --text-4: rgba(20,19,29,.38);
+    --line-faint: rgba(20,18,40,.055);
+    --bg: #eef0f6;
+    --card: rgba(255,255,255,.72);
+    --row: rgba(20,18,40,.035);
+    --success: #0c7f4e;
+    --var-value: #9be7c4;
+  }
+  [data-theme="light"].fixed {
+    --var-value: var(--success);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-ui); }
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  [data-theme="light"] .proto-bar { background: rgba(255,255,255,.86); box-shadow: inset 0 0 0 1px rgba(20,18,40,.1), 0 16px 40px rgba(20,18,40,.14); }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  [data-theme="light"] .proto-bar button.on { background: rgba(20,18,40,.07); box-shadow: inset 0 0 0 1px rgba(20,18,40,.08); }
+  .proto-note { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--text-4); }
+  .win { height: 100%; padding: 68px 18px 48px; display: flex; justify-content: center; }
+  .panel {
+    width: min(760px, 100%); border-radius: 12px; background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--line-faint); padding: 18px 16px; display: flex; flex-direction: column; min-height: 0;
+  }
+  .vars-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 10.5px; font-weight: 650; color: var(--text-3); }
+  .vars-head .note { margin-left: auto; font-weight: 400; font-size: 10px; color: var(--text-4); }
+  .var-grid { display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .var-row {
+    display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 10px; align-items: baseline;
+    padding: 6px 8px; border-radius: var(--radius-xs); background: var(--row);
+    font-family: var(--font-mono); font-size: 11px;
+  }
+  .var-row .k { color: var(--text-3); word-break: break-all; }
+  .var-row .v { color: var(--var-value); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .var-row .v.muted { color: var(--text-4); }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-scene="dark" class="on">深色主题</button>
+  <button data-scene="before">浅色 · 修复前</button>
+  <button data-scene="after">浅色 · 修复后</button>
+</div>
+<div class="proto-note">页面按钮切换场景 · 修复后浅色主题变量值使用 --success（#0c7f4e）</div>
+
+<div class="win">
+  <section class="panel">
+    <div class="vars-head"><span>变量快照</span><span class="note">本次运行，结束后丢弃</span></div>
+    <div class="var-grid">
+      <div class="var-row"><span class="k">baseUrl</span><span class="v">https://dev-kun-gateway.pingpongx.com</span></div>
+      <div class="var-row"><span class="k">baseUrl_server</span><span class="v">https://dev2-cn-meta-gateway.pingpongx.com</span></div>
+      <div class="var-row"><span class="k">baseUrl_sdk</span><span class="v">http://localhost:6666</span></div>
+      <div class="var-row"><span class="k">baseUrl_oss-service</span><span class="v">dev-inner-object-storage.pingpongx.com</span></div>
+      <div class="var-row"><span class="k">baseUrl_Inner</span><span class="v">http://localhost:8083</span></div>
+      <div class="var-row"><span class="k">appId</span><span class="v">kun_dev</span></div>
+      <div class="var-row"><span class="k">secret</span><span class="v">123456</span></div>
+      <div class="var-row"><span class="k">Area</span><span class="v">CN</span></div>
+      <div class="var-row"><span class="k">Token</span><span class="v muted">—</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const root = document.documentElement;
+  document.querySelectorAll('.proto-bar [data-scene]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const scene = button.dataset.scene;
+      root.dataset.theme = scene === 'dark' ? 'dark' : 'light';
+      root.classList.toggle('fixed', scene === 'after');
+      document.querySelectorAll('.proto-bar [data-scene]').forEach((b) => b.classList.toggle('on', b === button));
+    });
+  });
+</script>
+</body>
+</html>
