@@ -34,6 +34,7 @@
 - Node.js 20+
 - Rust stable
 - Xcode Command Line Tools
+- sccache（`brew install sccache`，项目 `.cargo/config.toml` 用它缓存 Rust 编译）
 
 ## 安装
 

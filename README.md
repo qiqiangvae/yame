@@ -33,6 +33,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - Node.js 20+
 - Rust stable
 - Xcode Command Line Tools
+- sccache (`brew install sccache`; `.cargo/config.toml` uses it to cache Rust builds)
 
 ## Install
 
