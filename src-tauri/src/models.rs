@@ -113,6 +113,8 @@ pub struct UiConfig {
     pub tree_expanded: HashMap<String, Vec<String>>,
     pub last_collection_id: Option<String>,
     pub hidden_workspace_ids: Vec<String>,
+    /// Folder ids whose request nodes are hidden from the tree, per workspace.
+    pub hidden_case_folder_ids: HashMap<String, Vec<String>>,
 }
 
 impl Default for UiConfig {
@@ -126,6 +128,7 @@ impl Default for UiConfig {
             tree_expanded: HashMap::new(),
             last_collection_id: None,
             hidden_workspace_ids: Vec::new(),
+            hidden_case_folder_ids: HashMap::new(),
         }
     }
 }

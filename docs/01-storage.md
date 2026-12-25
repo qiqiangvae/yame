@@ -54,6 +54,8 @@ ui:
   split: 0.46
   tabs: {}
   lastCollectionId: null
+  treeExpanded: {}
+  hiddenCaseFolderIds: {}   # workspaceId -> folder ids whose requests are hidden (local view state)
 ```
 
 读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。

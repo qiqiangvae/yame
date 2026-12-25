@@ -15,6 +15,8 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   FilePlus2,
   Folder,
   FolderInput,
@@ -29,7 +31,14 @@ import {
   Workflow,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { findNode, findParentId, isContainer, isDescendant } from '../../lib/tree';
+import {
+  findNode,
+  findParentId,
+  isContainer,
+  isDescendant,
+  resolveHiddenCases,
+  type HiddenCaseState,
+} from '../../lib/tree';
 import type { CollectionNode, FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
@@ -271,6 +280,7 @@ function InlineNameInput({
 interface TreeCallbacks {
   openRequest: (id: string) => void;
   toggleNode: (id: string, open: boolean) => void;
+  showHiddenCases: (folderId: string) => void;
   startRename: (node: TreeNode) => void;
   commitRename: (id: string, name: string) => void;
   cancelRename: () => void;
@@ -304,6 +314,7 @@ interface TreeContextValue {
   dropTarget: DropTarget | null;
   expanded: Set<string>;
   counts: Map<string, number>;
+  hidden: HiddenCaseState;
 }
 
 function MoreButton({
@@ -348,6 +359,15 @@ const ContainerRow = memo(function ContainerRow({
   const isEditing = ctx.editing?.id === node.id;
   const drop =
     ctx.dropTarget?.id === node.id ? ctx.dropTarget.position : null;
+  const hiddenCount = ctx.hidden.hiddenCounts.get(node.id) ?? 0;
+  const hideRequests =
+    node.type === 'folder' && ctx.hidden.effectiveFolders.has(node.id);
+  const hiddenDirect = hideRequests
+    ? node.children.filter((child) => child.type === 'request').length
+    : 0;
+  const visibleChildren = hideRequests
+    ? node.children.filter((child) => child.type !== 'request')
+    : node.children;
   return (
     <Fragment>
       <div
@@ -399,13 +419,25 @@ const ContainerRow = memo(function ContainerRow({
             {node.name}
           </span>
         )}
-        <span className="tree-meta">{ctx.counts.get(node.id) ?? 0}</span>
+        {hideRequests ? null : (
+          <span className="tree-meta">{ctx.counts.get(node.id) ?? 0}</span>
+        )}
+        {hiddenCount > 0 ? (
+          <span
+            className="tree-hidden-badge"
+            role="img"
+            title={t('tree.hiddenCasesCount', { count: hiddenCount })}
+            aria-label={t('tree.hiddenCasesCount', { count: hiddenCount })}
+          >
+            <EyeOff size={11} aria-hidden="true" />
+          </span>
+        ) : null}
         <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
       </div>
       {open ? (
-        node.children.length ? (
+        visibleChildren.length || hiddenDirect > 0 ? (
           <div className="tree-children" role="group">
-            {node.children.map((child) =>
+            {visibleChildren.map((child) =>
               child.type === 'request' ? (
                 <RequestRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
               ) : child.type === 'flow' ? (
@@ -420,6 +452,25 @@ const ContainerRow = memo(function ContainerRow({
                 />
               ),
             )}
+            {hiddenDirect > 0 ? (
+              <div
+                className="tree-hidden-hint"
+                style={{ '--depth': depth + 1 } as CSSProperties}
+              >
+                <EyeOff size={11} aria-hidden="true" />
+                <span>{t('tree.hiddenCasesHint', { count: hiddenDirect })}</span>
+                <button
+                  type="button"
+                  className="tree-hidden-show"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    ctx.callbacks.showHiddenCases(node.id);
+                  }}
+                >
+                  {t('tree.showHiddenCases')}
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : (
           <div
@@ -625,6 +676,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   const setDragNode = useApp((state) => state.setDragNode);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const treeExpanded = useApp((state) => state.config.ui.treeExpanded);
+  const hiddenCaseFolderIds = useApp((state) => state.config.ui.hiddenCaseFolderIds);
   const patchConfig = useApp((state) => state.patchConfig);
 
   const hasTree = Boolean(tree);
@@ -681,6 +733,41 @@ export function Tree({ active = true }: { active?: boolean }) {
     if (!unchanged) countsRef.current = next;
     return countsRef.current;
   }, [tree]);
+
+  const hiddenFlaggedIds = hiddenCaseFolderIds?.[workspaceId] ?? EMPTY_IDS;
+  const hidden = useMemo(
+    () => resolveHiddenCases(tree ?? [], new Set(hiddenFlaggedIds)),
+    [tree, hiddenFlaggedIds],
+  );
+
+  const setFolderHidden = useCallback(
+    (folderId: string, hide: boolean) => {
+      if (!workspaceId) return;
+      const current = useApp.getState();
+      const flagged =
+        current.config.ui.hiddenCaseFolderIds?.[workspaceId] ?? EMPTY_IDS;
+      const path = new Set([
+        ...(findAncestorIds(current.data?.tree ?? [], folderId) ?? []),
+        folderId,
+      ]);
+      let next: string[];
+      if (hide) {
+        if (flagged.includes(folderId)) return;
+        next = [...flagged, folderId];
+      } else {
+        // Showing a nested folder also clears any hidden ancestor hiding it.
+        next = flagged.filter((id) => !path.has(id));
+        if (next.length === flagged.length) return;
+      }
+      patchConfig({ ui: { hiddenCaseFolderIds: { [workspaceId]: next } } });
+    },
+    [workspaceId, patchConfig],
+  );
+
+  const showHiddenCases = useCallback(
+    (folderId: string) => setFolderHidden(folderId, false),
+    [setFolderHidden],
+  );
 
   const setNodeOpen = useCallback(
     (id: string, open: boolean) => {
@@ -784,10 +871,14 @@ const startMove = useCallback((node: TreeNode) => {
     async (parentId: string | null, type: 'collection' | 'folder' | 'request' | 'flow') => {
       const node = await createNode(parentId, type);
       if (!node) return;
-      if (parentId) setNodeOpen(parentId, true);
+      if (parentId) {
+        setNodeOpen(parentId, true);
+        // A new request must not disappear into a hidden folder.
+        if (type === 'request') setFolderHidden(parentId, false);
+      }
       setEditing({ id: node.id, draft: node.name });
     },
-    [createNode, setNodeOpen],
+    [createNode, setNodeOpen, setFolderHidden],
   );
 
   const removeNode = useCallback(
@@ -882,6 +973,9 @@ const startMove = useCallback((node: TreeNode) => {
           },
         ];
       }
+      const isFolder = node.type === 'folder';
+      const folderHidden =
+        isFolder && hidden.effectiveFolders.has(node.id);
       return [
         {
           id: 'new-request',
@@ -901,15 +995,26 @@ const startMove = useCallback((node: TreeNode) => {
           icon: <Workflow size={14} />,
           onSelect: () => void beginCreate(node.id, 'flow'),
         },
+        ...(isFolder
+          ? [
+              {
+                id: 'toggle-hidden',
+                label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
+                icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
+                separator: true,
+                onSelect: () => setFolderHidden(node.id, !folderHidden),
+              },
+            ]
+          : []),
         {
           id: 'rename',
           label: t('tree.rename'),
           icon: <Pencil size={14} />,
           hint: 'F2',
-          separator: true,
+          separator: !isFolder,
           onSelect: () => startRename(node),
         },
-        ...(node.type === 'folder'
+        ...(isFolder
           ? [
               {
                 id: 'move',
@@ -928,7 +1033,17 @@ const startMove = useCallback((node: TreeNode) => {
         },
       ];
     },
-    [beginCreate, duplicateNode, openVersionPanel, removeNode, startMove, startRename, t],
+    [
+      beginCreate,
+      duplicateNode,
+      hidden.effectiveFolders,
+      openVersionPanel,
+      removeNode,
+      setFolderHidden,
+      startMove,
+      startRename,
+      t,
+    ],
   );
 
   const openRowMenu = useCallback(
@@ -1122,6 +1237,7 @@ const startMove = useCallback((node: TreeNode) => {
     () => ({
       openRequest,
       toggleNode: setNodeOpen,
+      showHiddenCases,
       startRename,
       commitRename,
       cancelRename,
@@ -1149,6 +1265,7 @@ const startMove = useCallback((node: TreeNode) => {
       openRowMenu,
       rowKeyDown,
       setNodeOpen,
+      showHiddenCases,
       startRename,
     ],
   );
@@ -1162,8 +1279,9 @@ const startMove = useCallback((node: TreeNode) => {
       dropTarget,
       expanded,
       counts,
+      hidden,
     }),
-    [activeTabId, callbacks, counts, dragNodeId, dropTarget, editing, expanded],
+    [activeTabId, callbacks, counts, dragNodeId, dropTarget, editing, expanded, hidden],
   );
 
   // The sidebar `+` sits next to the tabs; it asks the tree to open the

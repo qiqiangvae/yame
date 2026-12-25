@@ -1,0 +1,918 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 目录右键隐藏接口用例原型</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #7b7b88; }
+  .head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 60px 280px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --glass-bg-strong: rgba(26, 26, 46, .82);
+    --glass-highlight: rgba(255, 255, 255, .12);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --success: #7ee7a8;
+    --danger: #ff8fa3;
+    --method-get: #7fe6ff; --method-get-bg: rgba(56, 217, 255, .11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80, 230, 150, .12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255, 200, 80, .12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255, 105, 125, .12);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --line-faint: rgba(20, 18, 40, .055);
+    --glass-bg-strong: rgba(255, 255, 255, .9);
+    --glass-highlight: #fff;
+    --method-get: #067b9c; --method-get-bg: rgba(6, 140, 180, .1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12, 150, 90, .11);
+    --method-put: #9a6300; --method-put-bg: rgba(200, 140, 0, .12);
+    --method-delete: #b02238; --method-delete-bg: rgba(200, 40, 60, .1);
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding-top: 62px; min-height: 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .13);
+  }
+  .window[data-theme="light"] .rail,
+  .window[data-theme="light"] .sidebar {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .28));
+    border-right-color: rgba(20, 18, 40, .08);
+  }
+  .ava { position: relative; width: 30px; height: 30px; flex: none; border-radius: 9px;
+    display: grid; place-items: center; font-size: 12px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff); }
+  .bar { position: absolute; left: -15px; top: 50%; transform: translateY(-50%); width: 3px; height: 17px;
+    border-radius: 3px; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .addsq { width: 30px; height: 30px; border-radius: 9px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .6); }
+  .window[data-theme="light"] .addsq { border-color: rgba(20, 18, 40, .2); color: rgba(20, 18, 40, .5); }
+
+  .sidebar { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .34), rgba(43, 35, 96, .18));
+    border-right: 1px solid rgba(255, 255, 255, .1); }
+  .ws { display: flex; align-items: center; gap: 9px; padding: 18px 14px 12px; }
+  .ws-ava { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #1c1740;
+    background: linear-gradient(145deg, #cdc2ff, #8f7bff); }
+  .ws-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ws-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .search { margin: 2px 12px 10px; height: 27px; display: flex; align-items: center; gap: 7px;
+    padding: 0 9px; border-radius: 8px; color: var(--text-3); font-size: 11px;
+    background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+  .window[data-theme="light"] .search { background: rgba(255, 255, 255, .55); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .06); }
+  .group { padding: 8px 18px 5px; font-size: 9.5px; font-weight: 650; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--text-4); }
+  .tree { padding-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 7px; height: 30px; margin: 0 8px; padding: 0 8px;
+    border-radius: 7px; color: var(--text-2); font-size: 12px; cursor: default; user-select: none; }
+  .row:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+  .row.on { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .window[data-theme="light"] .row:hover,
+  .window[data-theme="light"] .row.on { background: rgba(20, 20, 50, .06); }
+  .row .ico { width: 13px; height: 13px; color: var(--text-3); }
+  .row[data-depth="1"] { padding-left: 15px; }
+  .row[data-depth="2"] { padding-left: 30px; }
+  .row[data-depth="3"] { padding-left: 45px; }
+  .chev { width: 11px; height: 11px; color: var(--text-3); flex: none; }
+  .chev-spacer { width: 11px; flex: none; }
+  .layers { color: #a99cff; }
+  .folder-ico { color: var(--text-3); }
+  .flow-ico { color: #9fe8ff; }
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 30px; padding: 1px 2px; border-radius: 4px; font-family: var(--font-mono);
+    font-size: 7.5px; font-weight: 700; letter-spacing: .03em; line-height: 1.35; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .method-badge.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+  .row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); flex: none; }
+  .hide-badge { display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 19px; height: 19px; border-radius: 999px;
+    color: #c7beff; background: rgba(139, 123, 255, .16);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .34); }
+  .window[data-theme="light"] .hide-badge {
+    color: #4d3fc4; background: rgba(109, 88, 245, .1);
+    box-shadow: inset 0 0 0 1px rgba(109, 88, 245, .26); }
+  .hide-badge .ico { width: 11px; height: 11px; }
+  .row-more { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center;
+    color: var(--text-3); opacity: 0; flex: none; }
+  .row:hover .row-more, .row.on .row-more { opacity: 1; }
+  .row-more:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+  .window[data-theme="light"] .row-more:hover { background: rgba(20, 20, 50, .08); }
+  .row-more .ico { width: 12px; height: 12px; }
+  /* The folder whose context menu is open keeps the hover treatment. */
+  .row.menu-open { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .row.menu-open .row-more { opacity: 1; }
+  .window[data-theme="light"] .row.menu-open { background: rgba(20, 20, 50, .065); }
+
+  .hidden-hint { display: flex; align-items: center; gap: 6px; height: 27px; margin: 0 8px;
+    padding: 0 8px; border-radius: 7px; color: var(--text-4); font-size: 10.5px; }
+  .hidden-hint .ico { width: 11px; height: 11px; }
+  .hidden-hint-btn { margin-left: auto; font-size: 10.5px; font-weight: 550; color: var(--accent-2);
+    padding: 2px 5px; border-radius: 5px; }
+  .hidden-hint-btn:hover { background: rgba(95, 216, 255, .12); }
+
+  .main { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column; }
+  .tabbar { position: relative; height: 52px; flex: none; display: flex; align-items: center; gap: 6px; padding-right: 12px; }
+  .tabs { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 12px 0 12px 12px; overflow: hidden; }
+  .tab { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; max-width: 220px;
+    padding: 0 11px; border-radius: 11px; border: 1px solid transparent; color: var(--text-3); font-size: 12.5px; }
+  .tab.active { color: var(--text);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .105), rgba(255, 255, 255, .042));
+    border-color: rgba(255, 255, 255, .1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 8px 22px rgba(0, 0, 0, .22); }
+  .window[data-theme="light"] .tab.active {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .6));
+    border-color: rgba(255, 255, 255, .95); box-shadow: 0 8px 22px rgba(40, 40, 90, .1), inset 0 1px 0 #fff; }
+  .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .flow-ico { width: 13px; height: 13px; }
+
+  .flow-panel { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  .flow-head { display: flex; align-items: center; gap: 10px; height: 40px; flex: none; }
+  .flow-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .flow-title .flow-ico { width: 15px; height: 15px; }
+  .flow-sub { font-size: 11px; color: var(--text-3); }
+  .flow-run { margin-left: auto; height: 30px; padding: 0 16px; border-radius: 8px; font-size: 11px; font-weight: 600;
+    color: #2a2150; background: linear-gradient(180deg, #9ff0ff, #5fd8ff); }
+  .flow-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+  .flow-card { border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07);
+    background: rgba(255, 255, 255, .025); padding: 10px; overflow: hidden; }
+  .window[data-theme="light"] .flow-card { border-color: rgba(20, 18, 40, .07); background: rgba(255, 255, 255, .45); }
+  .card-label { font-size: 9.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--text-4); margin: 2px 4px 8px; }
+  .step { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 7px; border-radius: 8px;
+    color: var(--text-2); font-size: 11.5px; }
+  .step.on { background: rgba(255, 255, 255, .075); color: var(--text); }
+  .window[data-theme="light"] .step.on { background: rgba(20, 18, 40, .06); }
+  .step-idx { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); width: 10px; }
+  .step-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--success); opacity: .85; flex: none; }
+  .resp-row { display: flex; align-items: center; gap: 8px; margin: 2px 4px 10px; font-size: 11px; color: var(--text-3); }
+  .resp-status { font-family: var(--font-mono); font-size: 10px; color: var(--success); }
+  .pane-line { height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .055); margin: 0 4px 8px; }
+  .window[data-theme="light"] .pane-line { background: rgba(20, 20, 50, .05); }
+  .pane-line.w70 { width: 68%; } .pane-line.w55 { width: 53%; } .pane-line.w40 { width: 38%; }
+
+  .req-panel { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  .url-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px; flex: none; }
+  .url-method { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
+  .url-method.get { color: var(--method-get); background: var(--method-get-bg); }
+  .url-method.post { color: var(--method-post); background: var(--method-post-bg); }
+  .url-method.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+  .url-field { flex: 1; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 11px;
+    border-radius: 9px; color: var(--text-2); font-size: 11.5px;
+    background: rgba(3, 3, 10, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .window[data-theme="light"] .url-field { background: rgba(255, 255, 255, .62); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .url-send { height: 30px; padding: 0 16px; border-radius: 8px; font-size: 11px; font-weight: 600;
+    color: #2a2150; background: linear-gradient(180deg, #9ff0ff, #5fd8ff); }
+  .panes { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; padding: 4px 0 0; }
+  .pane { border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07);
+    background: rgba(255, 255, 255, .025); padding: 12px 14px; color: var(--text-3); font-size: 11px; }
+  .window[data-theme="light"] .pane { border-color: rgba(20, 18, 40, .07); background: rgba(255, 255, 255, .4); }
+  .pane-label { font-size: 9.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--text-4); margin-bottom: 10px; }
+
+  .ctx {
+    position: absolute; z-index: 60; min-width: 196px; padding: 5px; border-radius: 11px;
+    background: var(--glass-bg-strong); border: 1px solid var(--line-strong);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .4), inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(31px) saturate(1.44);
+    backdrop-filter: blur(31px) saturate(1.44);
+    animation: menu-in .15s cubic-bezier(.2, .9, .25, 1.1);
+    color: var(--text); outline: none;
+  }
+  .window[data-theme="light"] .ctx { box-shadow: 0 22px 55px rgba(30, 30, 80, .16), inset 0 1px 0 #fff; }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
+  .ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px;
+    padding: 0 8px; border-radius: 7px; font-size: 11.5px; color: var(--text-2);
+    text-align: left; white-space: nowrap; }
+  .ctx-item:hover, .ctx-item:focus-visible { color: var(--text); background: rgba(255, 255, 255, .06); outline: none; }
+  .window[data-theme="light"] .ctx-item:hover,
+  .window[data-theme="light"] .ctx-item:focus-visible { background: rgba(20, 20, 50, .055); }
+  .ctx-item.highlight { color: var(--text); background: rgba(139, 123, 255, .16); }
+  .ctx-icon { width: 15px; display: inline-flex; justify-content: center; color: var(--text-3); flex: none; }
+  .ctx-icon .ico { width: 13px; height: 13px; }
+  .ctx-item.highlight .ctx-icon { color: var(--accent-2); }
+  .ctx-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .ctx-note { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); }
+  .ctx-sep { height: 1px; margin: 4px 5px; background: var(--line-faint); }
+
+  .toast {
+    position: absolute; right: 18px; bottom: 18px; z-index: 70;
+    display: flex; align-items: center; gap: 8px; max-width: 340px;
+    padding: 9px 12px; border-radius: 10px; font-size: 11.5px; color: var(--text);
+    background: var(--glass-bg-strong); border: 1px solid var(--line-strong);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .32), inset 1px 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+    animation: toast-in .18s ease-out;
+  }
+  .toast[hidden] { display: none; }
+  .toast .ico { width: 13px; height: 13px; color: var(--success); }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .foot { max-width: 1020px; margin: 12px auto 0; font-size: 11px; line-height: 1.65; color: #7f7f8a; }
+  .foot b { color: #55555e; font-weight: 600; }
+  .foot code { font-family: var(--font-mono); font-size: 10px; background: rgba(20, 20, 50, .06); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Yame — 目录右键隐藏接口用例</h1>
+      <p>右键文件夹可隐藏目录内的请求（接口用例），只保留流程与子目录；再次右键或点击提示行可恢复。顶部按钮切换场景。</p>
+    </div>
+    <div class="head-right">
+      <div class="seg" id="scenario">
+        <button type="button" data-scenario="before" class="on">① 隐藏前菜单</button>
+        <button type="button" data-scenario="after">② 隐藏后</button>
+        <button type="button" data-scenario="collapsed">③ 折叠锚点</button>
+        <button type="button" data-scenario="only">④ 仅有用例的目录</button>
+      </div>
+      <div class="seg" id="theme">
+        <button type="button" data-theme-btn="dark" class="on">深色</button>
+        <button type="button" data-theme-btn="light">浅色</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="window" data-theme="dark" id="window">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail">
+      <div class="ava">Y<span class="bar"></span></div>
+      <div class="ava">A</div>
+      <div class="addsq">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws">
+        <div class="ws-ava">Y</div>
+        <div>
+          <div class="ws-name">Shop API</div>
+          <div class="ws-sub">本地 · main</div>
+        </div>
+      </div>
+      <div class="search">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        搜索请求
+      </div>
+      <div class="group">集合</div>
+      <div class="tree" id="tree"></div>
+    </aside>
+
+    <main class="main">
+      <div class="tabbar">
+        <div class="tabs" id="tabs"></div>
+      </div>
+      <div id="content"></div>
+    </main>
+
+    <div class="ctx" id="ctx" role="menu" hidden></div>
+    <div class="toast" id="toast" role="status" hidden>
+      <svg class="ico" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+      <span id="toast-text"></span>
+    </div>
+  </div>
+
+  <p class="foot">
+    <b>存储：</b>隐藏状态是个人视图偏好，存入本地 <code>config.yaml</code> 的 <code>ui.hiddenCaseFolderIds[workspaceId]</code>，不写入 <code>folder.yaml</code>、不进入工作区 Git，也不产生版本差异或随快照回滚。<br />
+    <b>视觉锚点：</b>只要目录（含上级集合/目录）下方存在被隐藏的接口用例，行上就常驻显示一个强调色眼睛关闭图标（悬停显示已隐藏数量，不额外占文字）；目录折叠时图标仍然可见，展开后底部提示“已隐藏 N 个接口用例 · 显示”。<br />
+    <b>行为：</b>隐藏递归作用于该文件夹及子目录内的请求节点；流程与子目录保留。搜索与命令面板仍可找到并打开隐藏用例；已打开标签不受影响；在隐藏目录中新建请求时自动恢复显示该目录用例。<br />
+    <b>样式：</b>复用现有文件夹右键菜单与图标体系，“隐藏/显示接口用例”位于新建操作与重命名之间，隐藏后的文件夹行使用柔和的眼睛关闭徽标，不改变行高与缩进。
+  </p>
+
+<script>
+  const initialTree = [
+    {
+      type: 'collection', id: 'col-shop', name: 'Shop API', expanded: true,
+      children: [
+        {
+          type: 'folder', id: 'folder-checkout', name: '结算流程', expanded: true,
+          children: [
+            { type: 'request', id: 'req-create-order', method: 'POST', name: '创建订单', url: 'https://api.shop.dev/orders' },
+            { type: 'flow', id: 'flow-checkout', name: '下单主流程' },
+            { type: 'request', id: 'req-pay-order', method: 'POST', name: '支付订单', url: 'https://api.shop.dev/payments' },
+            {
+              type: 'folder', id: 'folder-refund', name: '退款', expanded: true,
+              children: [
+                { type: 'request', id: 'req-refund', method: 'POST', name: '申请退款', url: 'https://api.shop.dev/refunds' },
+                { type: 'flow', id: 'flow-refund', name: '退款流程' },
+                { type: 'request', id: 'req-refund-query', method: 'GET', name: '退款查询', url: 'https://api.shop.dev/refunds/1' },
+              ],
+            },
+            { type: 'flow', id: 'flow-reconcile', name: '对账流程' },
+            { type: 'request', id: 'req-order-detail', method: 'GET', name: '订单详情', url: 'https://api.shop.dev/orders/1' },
+          ],
+        },
+        {
+          type: 'folder', id: 'folder-users', name: '用户', expanded: true,
+          children: [
+            { type: 'request', id: 'req-login', method: 'POST', name: '登录', url: 'https://api.shop.dev/auth/login' },
+            { type: 'flow', id: 'flow-signup', name: '注册流程' },
+          ],
+        },
+        {
+          type: 'folder', id: 'folder-cases', name: '接口用例', expanded: true,
+          children: [
+            { type: 'request', id: 'req-list', method: 'GET', name: '列出订单', url: 'https://api.shop.dev/orders' },
+            { type: 'request', id: 'req-cancel', method: 'POST', name: '取消订单', url: 'https://api.shop.dev/orders/cancel' },
+            { type: 'request', id: 'req-delete', method: 'DELETE', name: '删除订单', url: 'https://api.shop.dev/orders/1' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const flowSteps = {
+    'flow-checkout': [
+      { method: 'POST', name: '登录' },
+      { method: 'POST', name: '创建订单' },
+      { method: 'POST', name: '支付订单' },
+    ],
+    'flow-refund': [
+      { method: 'POST', name: '登录' },
+      { method: 'POST', name: '申请退款' },
+      { method: 'GET', name: '退款查询' },
+    ],
+    'flow-reconcile': [
+      { method: 'GET', name: '列出订单' },
+      { method: 'GET', name: '订单详情' },
+    ],
+    'flow-signup': [
+      { method: 'POST', name: '注册账号' },
+      { method: 'POST', name: '登录' },
+    ],
+  };
+
+  let tree = structuredClone(initialTree);
+  let hiddenFolders = new Set();
+  let activeId = 'flow-checkout';
+  let menuFolderId = null;
+  let toastTimer = null;
+
+  const treeEl = document.getElementById('tree');
+  const tabsEl = document.getElementById('tabs');
+  const contentEl = document.getElementById('content');
+  const ctx = document.getElementById('ctx');
+  const toast = document.getElementById('toast');
+  const win = document.getElementById('window');
+
+  const icons = {
+    chevronDown: '<svg class="ico chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    chevronRight: '<svg class="ico chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+    layers: '<svg class="ico layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>',
+    folder: '<svg class="ico folder-ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>',
+    flow: '<svg class="ico flow-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>',
+    eyeOff: '<svg class="ico" viewBox="0 0 24 24"><path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c5 0 8.5 4.4 9.5 7a11 11 0 0 1-2.4 3.7M6.6 6.6C4.3 8 2.9 10.2 2.5 12c1 2.6 4.5 7 9.5 7 1.6 0 3.1-.4 4.4-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m3 3 18 18"/></svg>',
+    eye: '<svg class="ico" viewBox="0 0 24 24"><path d="M2.5 12C3.5 9.4 7 5 12 5s8.5 4.4 9.5 7c-1 2.6-4.5 7-9.5 7s-8.5-4.4-9.5-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+    more: '<svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
+    filePlus: '<svg class="ico" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6"/></svg>',
+    folderPlus: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4zM12 11v6M9 14h6"/></svg>',
+    rename: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+    move: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7h5l2 2h11v10H3zM12 13v5m0 0-2-2m2 2 2-2"/></svg>',
+    trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg>',
+  };
+
+  function walk(nodes, visit, ancestors = []) {
+    for (const node of nodes) {
+      visit(node, ancestors);
+      if (node.children) walk(node.children, visit, [...ancestors, node]);
+    }
+  }
+
+  function findNode(id) {
+    let found = null;
+    walk(tree, (node) => { if (node.id === id) found = node; });
+    return found;
+  }
+
+  function ancestorIds(id) {
+    let path = [];
+    const visit = (nodes, trail) => {
+      for (const node of nodes) {
+        if (node.id === id) { path = trail; return true; }
+        if (node.children && visit(node.children, [...trail, node.id])) return true;
+      }
+      return false;
+    };
+    visit(tree, []);
+    return path;
+  }
+
+  function isEffectivelyHidden(folderId) {
+    if (hiddenFolders.has(folderId)) return true;
+    return ancestorIds(folderId).some((id) => hiddenFolders.has(id));
+  }
+
+  function requestCount(node) {
+    let count = 0;
+    walk(node.children || [], (child) => { if (child.type === 'request') count += 1; });
+    return count;
+  }
+
+  /** Hidden request count under a container, accounting for inherited hidden state. */
+  function hiddenRequestTotal(node) {
+    let count = 0;
+    const visit = (nodes, inheritedHidden) => {
+      for (const child of nodes || []) {
+        if (child.type === 'request') {
+          if (inheritedHidden) count += 1;
+        } else if (child.type === 'folder') {
+          const hidden = inheritedHidden || hiddenFolders.has(child.id);
+          if (hidden) {
+            count += requestCount(child);
+          } else {
+            visit(child.children, false);
+          }
+        } else if (child.type === 'collection') {
+          visit(child.children, inheritedHidden);
+        }
+      }
+    };
+    const inheritedHidden = node.type === 'folder' ? isEffectivelyHidden(node.id) : false;
+    visit(node.children, inheritedHidden);
+    return count;
+  }
+
+  function hideBadge(count) {
+    return `<span class="hide-badge" title="已隐藏 ${count} 个接口用例" aria-label="已隐藏 ${count} 个接口用例">${icons.eyeOff}</span>`;
+  }
+
+  function directHiddenRequestCount(folder) {
+    return (folder.children || []).filter((child) => child.type === 'request').length;
+  }
+
+  function sourceHiddenFolder(id) {
+    return ancestorIds(id).find((ancestorId) => hiddenFolders.has(ancestorId)) || (hiddenFolders.has(id) ? id : null);
+  }
+
+  function renderTree() {
+    const html = [];
+    const renderNodes = (nodes, depth) => {
+      for (const node of nodes) {
+        if (node.type === 'collection') {
+          const hiddenCount = hiddenRequestTotal(node);
+          html.push(`
+            <div class="row collection ${hiddenCount > 0 ? 'has-hidden-anchor' : ''}" data-depth="${depth}" data-node="${node.id}">
+              ${node.expanded ? icons.chevronDown : icons.chevronRight}
+              ${icons.layers}
+              <span class="row-name">${node.name}</span>
+              <span class="row-meta">${requestCount(node)}</span>
+              ${hiddenCount > 0 ? hideBadge(hiddenCount) : ''}
+              <span class="row-more">${icons.more}</span>
+            </div>`);
+          if (node.expanded) renderNodes(node.children, depth + 1);
+          continue;
+        }
+
+        if (node.type === 'folder') {
+          const hidden = isEffectivelyHidden(node.id);
+          const hiddenCount = hiddenRequestTotal(node);
+          const menuOpen = menuFolderId === node.id;
+          const meta = hidden ? '' : `<span class="row-meta">${requestCount(node)}</span>`;
+          const badge = hiddenCount > 0 ? hideBadge(hiddenCount) : '';
+          html.push(`
+            <div class="row folder ${menuOpen ? 'menu-open' : ''} ${hiddenCount > 0 ? 'has-hidden-anchor' : ''}" data-depth="${depth}" data-node="${node.id}" data-folder="${node.id}">
+              ${node.expanded ? icons.chevronDown : icons.chevronRight}
+              ${icons.folder}
+              <span class="row-name">${node.name}</span>
+              ${meta}
+              ${badge}
+              <span class="row-more">${icons.more}</span>
+            </div>`);
+          if (node.expanded) {
+            const visible = (node.children || []).filter((child) => !(child.type === 'request' && hidden));
+            renderNodes(visible, depth + 1);
+            const hiddenDirect = hidden ? directHiddenRequestCount(node) : 0;
+            if (hiddenDirect > 0) {
+              html.push(`
+                <div class="hidden-hint" data-depth="${depth + 1}" style="padding-left:${8 + (depth + 1) * 15}px">
+                  ${icons.eyeOff}
+                  <span>已隐藏 ${hiddenDirect} 个接口用例</span>
+                  <button type="button" class="hidden-hint-btn" data-reveal="${node.id}">显示</button>
+                </div>`);
+            } else if (visible.length === 0) {
+              html.push(`<div class="hidden-hint" style="padding-left:${8 + (depth + 1) * 15}px">暂无请求</div>`);
+            }
+          }
+          continue;
+        }
+
+        if (node.type === 'flow') {
+          html.push(`
+            <div class="row ${node.id === activeId ? 'on' : ''}" data-depth="${depth}" data-node="${node.id}">
+              <span class="chev-spacer"></span>
+              ${icons.flow}
+              <span class="row-name">${node.name}</span>
+              <span class="row-more">${icons.more}</span>
+            </div>`);
+          continue;
+        }
+
+        html.push(`
+          <div class="row ${node.id === activeId ? 'on' : ''}" data-depth="${depth}" data-node="${node.id}">
+            <span class="method-badge ${node.method.toLowerCase()}">${node.method}</span>
+            <span class="row-name">${node.name}</span>
+            <span class="row-more">${icons.more}</span>
+          </div>`);
+      }
+    };
+    renderNodes(tree, 0);
+    treeEl.innerHTML = html.join('');
+
+    for (const row of treeEl.querySelectorAll('.row')) {
+      const id = row.dataset.node;
+      const folderId = row.dataset.folder;
+      row.addEventListener('click', (event) => {
+        if (event.target.closest('[data-reveal]')) return;
+        const node = findNode(id);
+        if (!node) return;
+        if (node.type === 'collection') {
+          node.expanded = !node.expanded;
+          closeMenu();
+          renderAll();
+        } else if (node.type === 'folder') {
+          node.expanded = !node.expanded;
+          closeMenu();
+          renderAll();
+        } else {
+          activeId = id;
+          closeMenu();
+          renderAll();
+        }
+      });
+      if (folderId) {
+        row.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          openFolderMenu(folderId, event.clientX, event.clientY);
+        });
+        const more = row.querySelector('.row-more');
+        if (more) {
+          more.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const rect = more.getBoundingClientRect();
+            openFolderMenu(folderId, rect.right - 4, rect.bottom + 4);
+          });
+        }
+      } else {
+        row.addEventListener('contextmenu', (event) => event.preventDefault());
+      }
+    }
+    for (const button of treeEl.querySelectorAll('[data-reveal]')) {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        revealFolder(button.dataset.reveal);
+      });
+    }
+  }
+
+  function renderTabs() {
+    const opened = ['flow-checkout'];
+    if (activeId !== 'flow-checkout') opened.push(activeId);
+    tabsEl.innerHTML = opened.map((id) => {
+      const node = findNode(id);
+      if (!node) return '';
+      const icon = node.type === 'flow' ? icons.flow : `<span class="method-badge ${node.method.toLowerCase()}">${node.method}</span>`;
+      return `<div class="tab ${node.id === activeId ? 'active' : ''}">
+        ${icon}
+        <span class="tab-name">${node.name}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function renderContent() {
+    const node = findNode(activeId) || findNode('flow-checkout');
+    if (!node) return;
+    if (node.type === 'flow') {
+      const steps = flowSteps[node.id] || [];
+      contentEl.innerHTML = `
+        <div class="flow-panel">
+          <div class="flow-head">
+            <div class="flow-title">${icons.flow}${node.name}</div>
+            <div class="flow-sub">${steps.length} 步 · 端到端流程</div>
+            <button type="button" class="flow-run">运行</button>
+          </div>
+          <div class="flow-body">
+            <div class="flow-card">
+              <div class="card-label">步骤</div>
+              ${steps.map((step, index) => `
+                <div class="step ${index === steps.length - 1 ? 'on' : ''}">
+                  <span class="step-idx">${index + 1}</span>
+                  <span class="method-badge ${step.method.toLowerCase()}">${step.method}</span>
+                  <span class="step-name">${step.name}</span>
+                  <span class="step-ok"></span>
+                </div>`).join('')}
+            </div>
+            <div class="flow-card">
+              <div class="card-label">步骤响应</div>
+              <div class="resp-row">
+                <span class="method-badge ${steps[steps.length - 1]?.method.toLowerCase() || 'get'}">${steps[steps.length - 1]?.method || 'GET'}</span>
+                <span class="resp-status">200 OK</span>
+                <span>128 ms</span>
+              </div>
+              <div class="pane-line w70"></div>
+              <div class="pane-line w55"></div>
+              <div class="pane-line w40"></div>
+              <div class="pane-line w70"></div>
+            </div>
+          </div>
+        </div>`;
+    } else {
+      contentEl.innerHTML = `
+        <div class="req-panel">
+          <div class="url-row">
+            <div class="url-method ${node.method.toLowerCase()}">${node.method}</div>
+            <div class="url-field">${node.url || ''}</div>
+            <button type="button" class="url-send">发送</button>
+          </div>
+          <div class="panes">
+            <div class="pane">
+              <div class="pane-label">请求</div>
+              <div class="pane-line w70"></div>
+              <div class="pane-line w55"></div>
+              <div class="pane-line w40"></div>
+            </div>
+            <div class="pane">
+              <div class="pane-label">响应 · 200 OK</div>
+              <div class="pane-line w55"></div>
+              <div class="pane-line w70"></div>
+              <div class="pane-line w40"></div>
+            </div>
+          </div>
+        </div>`;
+    }
+  }
+
+  function renderAll() {
+    renderTree();
+    renderTabs();
+    renderContent();
+  }
+
+  function openFolderMenu(folderId, clientX, clientY) {
+    const folder = findNode(folderId);
+    if (!folder) return;
+    menuFolderId = folderId;
+    const hidden = isEffectivelyHidden(folderId);
+    const ownHidden = hiddenFolders.has(folderId);
+    let hideItem;
+    if (ownHidden) {
+      hideItem = { id: 'toggle-hide', label: '显示接口用例', icon: icons.eye, highlight: true };
+    } else if (hidden) {
+      hideItem = { id: 'toggle-hide', label: '显示接口用例', icon: icons.eye, highlight: true, note: '上级已隐藏' };
+    } else {
+      hideItem = { id: 'toggle-hide', label: '隐藏接口用例', icon: icons.eyeOff, highlight: true };
+    }
+    const items = [
+      { id: 'new-request', label: '新建请求', icon: icons.filePlus },
+      { id: 'new-folder', label: '新建文件夹', icon: icons.folderPlus },
+      { id: 'new-flow', label: '新建流程', icon: icons.flow },
+      { sep: true },
+      hideItem,
+      { sep: true },
+      { id: 'rename', label: '重命名', icon: icons.rename, note: 'F2' },
+      { id: 'move', label: '移动到', icon: icons.move },
+      { sep: true },
+      { id: 'delete', label: '删除', icon: icons.trash, danger: true },
+    ];
+    ctx.innerHTML = items.map((item) => {
+      if (item.sep) return '<div class="ctx-sep" role="separator"></div>';
+      return `
+        <button type="button" class="ctx-item ${item.highlight ? 'highlight' : ''}" role="menuitem" data-action="${item.id}">
+          <span class="ctx-icon">${item.icon}</span>
+          <span class="ctx-label"${item.danger ? ' style="color:var(--danger)"' : ''}>${item.label}</span>
+          ${item.note ? `<span class="ctx-note">${item.note}</span>` : ''}
+        </button>`;
+    }).join('');
+    for (const button of ctx.querySelectorAll('[data-action]')) {
+      button.addEventListener('click', () => {
+        const action = button.dataset.action;
+        if (action === 'toggle-hide') {
+          toggleHide(folderId);
+        } else if (action === 'delete') {
+          closeMenu();
+          showToast('原型仅演示隐藏接口用例');
+        } else {
+          closeMenu();
+          renderAll();
+        }
+      });
+    }
+    ctx.hidden = false;
+    ctx.style.left = '0px';
+    ctx.style.top = '0px';
+    const winRect = win.getBoundingClientRect();
+    const menuRect = ctx.getBoundingClientRect();
+    const pad = 8;
+    let left = clientX - winRect.left;
+    let top = clientY - winRect.top;
+    if (left + menuRect.width > winRect.width - pad) left = winRect.width - menuRect.width - pad;
+    if (top + menuRect.height > winRect.height - pad) top = winRect.height - menuRect.height - pad;
+    ctx.style.left = Math.max(pad, left) + 'px';
+    ctx.style.top = Math.max(pad, top) + 'px';
+    renderTree();
+    ctx.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+  }
+
+  function closeMenu() {
+    menuFolderId = null;
+    ctx.hidden = true;
+    ctx.innerHTML = '';
+  }
+
+  function toggleHide(folderId) {
+    const folder = findNode(folderId);
+    if (!folder) return;
+    const hidden = isEffectivelyHidden(folderId);
+    if (hidden) {
+      // Reveal clears the hidden source (own flag or nearest hidden ancestor).
+      if (hiddenFolders.has(folderId)) {
+        hiddenFolders.delete(folderId);
+      } else {
+        const source = sourceHiddenFolder(folderId);
+        if (source) hiddenFolders.delete(source);
+      }
+    } else {
+      hiddenFolders.add(folderId);
+    }
+    closeMenu();
+    renderAll();
+    showToast(hidden ? `已显示「${folder.name}」的接口用例` : `已隐藏「${folder.name}」的接口用例`);
+  }
+
+  function revealFolder(folderId) {
+    const folder = findNode(folderId);
+    const source = sourceHiddenFolder(folderId);
+    if (!source) return;
+    hiddenFolders.delete(source);
+    closeMenu();
+    renderAll();
+    showToast(`已显示「${findNode(source)?.name || folder?.name || ''}」的接口用例`);
+  }
+
+  function showToast(message) {
+    document.getElementById('toast-text').textContent = message;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 2400);
+  }
+
+  function setScenarioButton(name) {
+    for (const button of document.querySelectorAll('#scenario button')) {
+      button.classList.toggle('on', button.dataset.scenario === name);
+    }
+  }
+
+  function applyScenario(name) {
+    closeMenu();
+    toast.hidden = true;
+    tree = structuredClone(initialTree);
+    menuFolderId = null;
+    activeId = 'flow-checkout';
+    hiddenFolders = new Set();
+    setScenarioButton(name);
+    renderAll();
+
+    if (name === 'before') {
+      window.requestAnimationFrame(() => {
+        const row = treeEl.querySelector('[data-folder="folder-checkout"]');
+        if (!row) return;
+        const rect = row.getBoundingClientRect();
+        ctx.hidden = true;
+        openFolderMenu('folder-checkout', rect.left + 160, rect.bottom + 4);
+        highlightMenuItem('toggle-hide');
+      });
+    } else if (name === 'after') {
+      hiddenFolders.add('folder-checkout');
+      renderAll();
+      window.requestAnimationFrame(() => {
+        const row = treeEl.querySelector('[data-folder="folder-checkout"]');
+        if (!row) return;
+        const rect = row.getBoundingClientRect();
+        ctx.hidden = true;
+        openFolderMenu('folder-checkout', rect.left + 160, rect.bottom + 4);
+        highlightMenuItem('toggle-hide');
+      });
+    } else if (name === 'collapsed') {
+      hiddenFolders.add('folder-checkout');
+      const checkout = findNode('folder-checkout');
+      if (checkout) checkout.expanded = false;
+      renderAll();
+      window.requestAnimationFrame(() => {
+        const row = treeEl.querySelector('[data-folder="folder-checkout"]');
+        if (!row) return;
+        const rect = row.getBoundingClientRect();
+        ctx.hidden = true;
+        openFolderMenu('folder-checkout', rect.left + 160, rect.bottom + 4);
+        highlightMenuItem('toggle-hide');
+      });
+    } else if (name === 'only') {
+      hiddenFolders.add('folder-cases');
+      renderAll();
+      window.requestAnimationFrame(() => {
+        const row = treeEl.querySelector('[data-folder="folder-cases"]');
+        if (!row) return;
+        row.scrollIntoView({ block: 'nearest' });
+        const rect = row.getBoundingClientRect();
+        ctx.hidden = true;
+        openFolderMenu('folder-cases', rect.left + 160, rect.bottom + 4);
+        highlightMenuItem('toggle-hide');
+      });
+    }
+  }
+
+  function highlightMenuItem(action) {
+    // Visual focus for the decisive menu action without removing hover affordance.
+    const item = ctx.querySelector(`[data-action="${action}"]`);
+    item?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!ctx.hidden && !ctx.contains(event.target)) {
+      closeMenu();
+      renderTree();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !ctx.hidden) {
+      closeMenu();
+      renderTree();
+    }
+  });
+
+  for (const button of document.querySelectorAll('#scenario button')) {
+    button.addEventListener('click', () => applyScenario(button.dataset.scenario));
+  }
+  for (const button of document.querySelectorAll('#theme button')) {
+    button.addEventListener('click', () => {
+      win.dataset.theme = button.dataset.themeBtn;
+      for (const other of document.querySelectorAll('#theme button')) {
+        other.classList.toggle('on', other === button);
+      }
+    });
+  }
+
+  applyScenario('before');
+</script>
+</body>
+</html>

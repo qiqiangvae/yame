@@ -3674,6 +3674,34 @@ mod tests {
         assert_eq!(saved["futureFeature"]["enabled"], json!(true));
         assert_eq!(saved["theme"]["mode"], json!("light"));
 
+        // Per-workspace hidden folder ids are local UI state and patch cleanly.
+        let hidden = patch_config(
+            &state,
+            json!({ "ui": { "hiddenCaseFolderIds": { "ws_demo": ["dir_a", "dir_b"] } } }),
+        )
+        .unwrap();
+        assert_eq!(
+            hidden
+                .ui
+                .hidden_case_folder_ids
+                .get("ws_demo")
+                .map(Vec::as_slice),
+            Some(["dir_a".to_string(), "dir_b".to_string()].as_slice())
+        );
+        let cleared = patch_config(
+            &state,
+            json!({ "ui": { "hiddenCaseFolderIds": { "ws_demo": ["dir_b"] } } }),
+        )
+        .unwrap();
+        assert_eq!(
+            cleared
+                .ui
+                .hidden_case_folder_ids
+                .get("ws_demo")
+                .map(Vec::as_slice),
+            Some(["dir_b".to_string()].as_slice())
+        );
+
         fs::remove_dir_all(&state.root).unwrap();
     }
 

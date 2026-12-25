@@ -78,6 +78,43 @@ export function firstRequest(tree: TreeNode[]): RequestNode | null {
   return walkRequests(tree)[0]?.request ?? null;
 }
 
+export interface HiddenCaseState {
+  /** Folders whose requests are hidden, including folders under a hidden ancestor. */
+  effectiveFolders: Set<string>;
+  /** Hidden request count under each collection or folder, including descendants. */
+  hiddenCounts: Map<string, number>;
+}
+
+/** Resolve recursive request hiding for a tree given the flagged folder ids. */
+export function resolveHiddenCases(
+  tree: TreeNode[],
+  flaggedIds: Set<string>,
+): HiddenCaseState {
+  const effectiveFolders = new Set<string>();
+  const hiddenCounts = new Map<string, number>();
+
+  const visit = (nodes: TreeNode[], inheritedHidden: boolean): number => {
+    let hidden = 0;
+    for (const node of nodes) {
+      if (node.type === 'request') {
+        if (inheritedHidden) hidden += 1;
+        continue;
+      }
+      if (node.type === 'flow') continue;
+      const folderHidden =
+        node.type === 'folder' && (inheritedHidden || flaggedIds.has(node.id));
+      if (folderHidden) effectiveFolders.add(node.id);
+      const childHidden = visit(node.children, folderHidden);
+      hiddenCounts.set(node.id, childHidden);
+      hidden += childHidden;
+    }
+    return hidden;
+  };
+
+  visit(tree, false);
+  return { effectiveFolders, hiddenCounts };
+}
+
 export function nodePathNames(tree: TreeNode[], id: string, trail: string[] = []): string[] {
   for (const node of tree) {
     if (node.id === id) return trail;

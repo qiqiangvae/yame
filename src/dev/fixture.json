@@ -37,7 +37,8 @@
           "active": "req_create_customer"
         }
       },
-      "lastCollectionId": "col_acme"
+      "lastCollectionId": "col_acme",
+      "hiddenCaseFolderIds": {}
     }
   },
   "workspaces": [

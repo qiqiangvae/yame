@@ -50,7 +50,8 @@
   - 可放置目标：collection / folder 行（移入末尾）、同级行之间（排序，v1 简化为移到末尾）。
   - 视觉：拖拽行 40% 透明；目标行 accent 内描边；禁止拖入 request。
   - 放下后调用 store.moveNode；失败 toast 并刷新树。
-- 右键菜单：New request / New folder（collection/folder）、Rename、Move to、Duplicate（仅请求）、View version history（仅请求）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
+- 右键菜单：New request / New folder / New flow（collection/folder）、Hide requests / Show requests（仅 folder，隐藏该目录及子目录中的请求节点，只保留流程与子目录）、Rename、Move to、Duplicate（仅请求）、View version history（仅请求）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
+- 隐藏接口用例：隐藏状态是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.hiddenCaseFolderIds`，不写入 `folder.yaml`、不进入 Git。存在隐藏请求的容器行（含上级集合/目录）常驻显示眼睛关闭图标锚点，折叠时仍可见；展开后底部显示“已隐藏 N 个接口用例 · 显示”。搜索/命令面板和已打开标签不受影响；在隐藏目录中新建请求会自动恢复显示。
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。
 

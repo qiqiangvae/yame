@@ -99,6 +99,7 @@ const defaultConfig: AppConfig = {
     treeExpanded: {},
     lastCollectionId: null,
     hiddenWorkspaceIds: [],
+    hiddenCaseFolderIds: {},
   },
 };
 
