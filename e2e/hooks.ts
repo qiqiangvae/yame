@@ -623,6 +623,13 @@ async function main(): Promise<void> {
       '"etag_1"',
     );
     assert.equal(sent[1].headers.find(([key]) => key.toLowerCase() === 'x-token')?.[1], 'tok_123');
+    assert.equal(
+      result.steps[1].sentRequest?.headers.find(
+        (header) => header.key.toLowerCase() === 'x-token',
+      )?.value,
+      'tok_123',
+    );
+    assert.ok(result.steps[1].sentRequest?.url.endsWith('/upload'));
     assert.ok(updates.length > 1, 'run reports live updates');
   });
 

@@ -1322,6 +1322,7 @@ export const useApp = create<AppStore>((set, get) => ({
             requestId: step.requestId,
             requestName: findRequest(data.tree, step.requestId)?.name ?? step.requestId,
             status: 'idle',
+            sentRequest: null,
             response: null,
             hooks: [],
             durationMs: 0,

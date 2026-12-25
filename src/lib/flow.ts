@@ -261,6 +261,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     requestName:
       findRequest(data.tree, step.requestId)?.name ?? step.requestId,
     status: 'idle',
+    sentRequest: null,
     response: null,
     hooks: [],
     durationMs: 0,
@@ -310,6 +311,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
       },
     });
     step.durationMs = Math.max(0, Math.round(performance.now() - started));
+    step.sentRequest = outcome.sentInput ?? null;
     step.response = outcome.response;
     step.hooks = outcome.runs;
 

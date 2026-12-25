@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Flow 步骤查看实际请求原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+    --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-strong: rgba(255,255,255,.14);
+    --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09);
+    --accent-glow: rgba(139,123,255,.35);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11); --success-line: rgba(80,230,150,.2);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.24);
+    --warning: #ffd47e; --warning-bg: rgba(255,200,80,.12);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+    --syn-key: #a8b8ff; --syn-str: #a8f0c8; --syn-num: #ffd28f; --syn-bool: #ffa8d4; --syn-punc: #8686a3;
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --accent-soft: rgba(139,123,255,.14); --accent-faint: rgba(139,123,255,.08);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11); --success-line: rgba(12,150,90,.2);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.22);
+    --warning: #9a6300; --warning-bg: rgba(200,140,0,.12);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  svg { flex: none; }
+
+  /* ---------- prototype chrome ---------- */
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: var(--text-4); padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.6); }
+
+  /* ---------- window / panel ---------- */
+  .win { height: 100%; padding: 62px 18px 18px; display: flex; }
+  .flow-panel {
+    display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+    border-radius: var(--radius-md); background: rgba(18,18,30,.62);
+    box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
+  }
+  [data-theme="light"] .flow-panel { background: rgba(255,255,255,.7); }
+
+  .flow-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+  .flow-head h1 { margin: 0; font-size: 15px; font-weight: 650; }
+  .flow-head .path { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .flow-head .spacer { flex: 1; }
+
+  .flow-toolbar { display: flex; align-items: flex-start; gap: 12px; padding: 0 16px 12px; }
+  .flow-rail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .flow-rail-top { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .flow-rail-top b { font-weight: 600; color: var(--text-2); }
+  .flow-rail-top .bad { color: var(--danger); }
+  .flow-rail-spacer { flex: 1; }
+  .flow-rail-time { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .flow-rail-bar { display: flex; gap: 3px; }
+  .flow-rail-col { flex: 1; min-width: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .flow-rail-seg { height: 8px; border-radius: 3px; background: rgba(255,255,255,.07); }
+  .flow-rail-seg.ok { background: linear-gradient(90deg, rgba(80,230,150,.55), rgba(126,231,168,.9)); }
+  .flow-rail-seg.failed { background: linear-gradient(90deg, rgba(255,105,125,.55), rgba(255,143,163,.9)); }
+  .flow-rail-ms { height: 10px; text-align: center; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-4); }
+  .send-btn { height: 30px; padding: 0 14px 0 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px;
+    font-size: 12px; font-weight: 600; color: #0a0a14; background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px var(--accent-glow); }
+
+  .flow-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(0, 1fr); border-top: 1px solid var(--line-faint); }
+  .flow-steps { min-width: 0; overflow: auto; padding: 12px 10px 14px 12px; border-right: 1px solid var(--line-faint); }
+  .flow-steps-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; font-size: 9px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .flow-steps-head b { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+  .flow-step { display: flex; align-items: center; gap: 8px; padding: 8px; margin-bottom: 4px; border-radius: var(--radius-sm);
+    background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); cursor: pointer; }
+  .flow-step:hover { background: rgba(255,255,255,.04); }
+  .flow-step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.26); }
+  .flow-step.failed { background: rgba(255,105,125,.05); box-shadow: inset 0 0 0 1px rgba(255,105,125,.16); }
+  .flow-step-state { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--success); background: var(--success-bg); }
+  .flow-step-state.failed { color: var(--danger); background: var(--danger-bg); }
+  .flow-step-main { flex: 1; min-width: 0; }
+  .flow-step-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: var(--text-2); }
+  .flow-step-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .flow-step.failed .flow-step-sub { color: var(--danger); }
+  .flow-step-time { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+
+  .flow-detail { min-width: 0; min-height: 0; overflow: hidden; padding: 12px 16px 18px; display: flex; flex-direction: column; }
+  .flow-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 9px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .flow-detail-head b { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 600; color: var(--text); }
+  .flow-detail-index { font-family: var(--font-mono); }
+  .flow-response-line { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line-faint); }
+  .flow-response-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .flow-head-spacer { flex: 1; }
+  .flow-status-pill { flex: none; padding: 3px 8px; border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: 10px; font-weight: 600; }
+  .flow-status-pill.g { color: var(--success); background: var(--success-bg); }
+  .flow-status-pill.r { color: var(--danger); background: var(--danger-bg); }
+  .flow-response-meta { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4); }
+  .flow-error { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; padding: 8px 9px; border-radius: var(--radius-sm);
+    font-size: 10px; line-height: 1.5; color: var(--text-2); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .flow-error svg { margin-top: 1px; color: var(--danger); }
+
+  .flow-detail-panes { flex: 1; min-height: 0; display: grid; grid-template-rows: 0.45fr 7px 0.55fr; margin-top: 8px; }
+  .flow-hook-pane { min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--radius-sm);
+    display: flex; flex-direction: column;
+    background: rgba(255,255,255,.02); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .flow-hooks-toggle { flex: none; width: 100%; height: 28px; display: flex; align-items: center; gap: 6px;
+    padding: 0 9px; text-align: left; font-size: 10px; font-weight: 600; color: var(--text-3); cursor: pointer; }
+  .flow-hooks-toggle:hover { color: var(--text-2); }
+  .flow-hooks-toggle svg { color: var(--text-4); }
+  .flow-hooks-toggle .count { font-family: var(--font-mono); font-size: 9px; font-weight: 500; padding: 1px 4px;
+    border-radius: var(--radius-2xs); color: var(--text-3); background: rgba(255,255,255,.055); }
+  .flow-hooks-toggle .spacer { flex: 1; }
+  .flow-hook-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 10px; }
+  .flow-hook-none { font-size: 10px; color: var(--text-4); padding: 4px 0; }
+  .hook-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; border-radius: var(--radius-sm);
+    background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); font-size: 10.5px; }
+  .hook-row .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  .hook-row .name { font-weight: 550; color: var(--text-2); }
+  .hook-row .msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .hook-row .ms { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .flow-split { display: grid; min-height: 0; }
+  .flow-split-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .flow-split-handle { cursor: col-resize; }
+  .flow-pane-tabs { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; border-bottom: 1px solid var(--line-faint); }
+  .flow-pane-tab { position: relative; height: 28px; padding: 0 9px; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 550; color: var(--text-3); cursor: pointer; }
+  .flow-pane-tab:hover { color: var(--text-2); }
+  .flow-pane-tab.on { color: var(--text); }
+  .flow-pane-tab.on::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px;
+    border-radius: 2px; background: var(--accent-1); }
+  .flow-pane-count { font-family: var(--font-mono); font-size: 9px; line-height: 1.35; padding: 1px 4px; border-radius: var(--radius-2xs);
+    color: var(--text-3); background: rgba(255,255,255,.055); }
+  .flow-pane-tab.on .flow-pane-count { color: #c9c2ff; background: rgba(139,123,255,.14); }
+  .flow-pane-spacer { flex: 1; }
+  .icon-btn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--radius-xs); color: var(--text-3); cursor: pointer; }
+  .icon-btn:hover { background: rgba(255,255,255,.06); color: var(--text); }
+
+  .flow-request-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .flow-request-line { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+  .flow-request-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-2); }
+  .flow-request-scroll { flex: 1; min-height: 0; overflow: auto; padding-right: 2px; }
+  .flow-request-section { margin-bottom: 12px; }
+  .flow-request-section-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 9px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .flow-request-section-head .count { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+  .flow-request-headers { display: flex; flex-direction: column; gap: 2px; }
+  .flow-request-header { width: 100%; display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr); gap: 10px;
+    align-items: baseline; padding: 5px 8px; border-radius: var(--radius-xs); text-align: left;
+    background: rgba(255,255,255,.028); font-family: var(--font-mono); font-size: 9.5px; cursor: pointer; }
+  .flow-request-header:hover { background: rgba(255,255,255,.055); }
+  .flow-request-header .k { color: var(--text-3); word-break: break-all; }
+  .flow-request-header .v { color: var(--text-2); overflow-wrap: anywhere; }
+  .flow-request-code { border-radius: var(--radius-sm); overflow: hidden; background: rgba(0,0,0,.16);
+    padding: 8px 9px; font-family: var(--font-mono); font-size: 9.5px;
+    line-height: 1.55; color: var(--text-3); white-space: pre; overflow: auto; max-height: 170px; }
+  [data-theme="light"] .flow-request-code { background: rgba(240,240,250,.55); }
+  .syn-key { color: var(--syn-key); } .syn-str { color: var(--syn-str); } .syn-num { color: var(--syn-num); } .syn-punc { color: var(--syn-punc); }
+  .flow-request-none { padding: 10px; border-radius: var(--radius-sm); font-size: 10px; color: var(--text-4);
+    box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .flow-split-empty { flex: 1; min-height: 0; display: grid; place-items: center; text-align: center; padding: 16px;
+    border-radius: var(--radius-sm); font-size: 11px; color: var(--text-4); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .flow-split-empty b { display: block; margin-bottom: 4px; color: var(--text-2); font-size: 12px; font-weight: 550; }
+  .flow-split-empty span { display: block; font-size: 10.5px; }
+
+  .flow-sublabel { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 9px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .flow-sublabel span { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--text-4); }
+  .flow-var-grid { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .flow-var { display: grid; grid-template-columns: minmax(80px, 38%) minmax(0, 1fr); gap: 10px; padding: 5px 8px;
+    border-radius: var(--radius-xs); background: rgba(255,255,255,.028); font-family: var(--font-mono); font-size: 10px; }
+  .flow-var .k { color: var(--text-3); } .flow-var .v { color: #9be7c4; overflow-wrap: anywhere; }
+
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 33px; padding: 2px 3px;
+    border-radius: var(--radius-2xs); font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: .03em; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-scene="request" class="on">成功 · 请求</button>
+  <button data-scene="response">成功 · 响应</button>
+  <button data-scene="not-sent">前置失败 · 未发出</button>
+  <button data-scene="failed">响应失败</button>
+  <span class="sep"></span>
+  <button id="hooks-toggle">展开钩子</button>
+  <span class="sep"></span>
+  <button id="theme-toggle">浅色</button>
+</div>
+<div class="proto-note">页面按钮切换场景与主题 · 点击底部“请求 / 响应”标签可切换查看</div>
+
+<div class="win">
+  <section class="flow-panel">
+    <header class="flow-head">
+      <h1>下单主链路</h1>
+      <span class="path">Shop / 流程</span>
+      <span class="spacer"></span>
+      <button class="send-btn">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>
+        <span>运行</span>
+      </button>
+    </header>
+    <div class="flow-toolbar">
+      <div class="flow-rail">
+        <div class="flow-rail-top">
+          <b id="rail-title">通过 3 / 4</b>
+          <span id="rail-state">全部通过</span>
+          <span class="flow-rail-spacer"></span>
+          <span class="flow-rail-time">用时 0.8 s</span>
+        </div>
+        <div class="flow-rail-bar" id="rail-bar"></div>
+      </div>
+    </div>
+    <div class="flow-body">
+      <div class="flow-steps">
+        <div class="flow-steps-head"><span>步骤</span><b>4 步</b></div>
+        <div id="steps"></div>
+      </div>
+      <div class="flow-detail" id="detail"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const STEPS = [
+    { name: 'Login', method: 'POST', ms: 132, url: 'https://api.shop.test/auth/login', status: 'ok' },
+    { name: 'Create order', method: 'POST', ms: 284, url: 'https://api.shop.test/orders', status: 'ok' },
+    { name: 'Pay order', method: 'POST', ms: 196, url: 'https://api.shop.test/orders/ord_9f31c2/pay', status: 'ok' },
+    { name: 'Order detail', method: 'GET', ms: 88, url: 'https://api.shop.test/orders/ord_9f31c2', status: 'ok' }
+  ];
+
+  const SCENES = {
+    request: {
+      selected: 2, tab: 'request', summary: '通过 4 / 4', state: '全部通过',
+      states: ['ok', 'ok', 'ok', 'ok'], sent: true, error: null, statusText: '200 OK'
+    },
+    response: {
+      selected: 2, tab: 'response', summary: '通过 4 / 4', state: '全部通过',
+      states: ['ok', 'ok', 'ok', 'ok'], sent: true, error: null, statusText: '200 OK'
+    },
+    'not-sent': {
+      selected: 2, tab: 'request', summary: '通过 2 / 4', state: '第 3 步失败，流程已停止',
+      states: ['ok', 'ok', 'failed', 'skipped'], sent: false,
+      error: '钩子“Auth header”执行失败：变量 token 未定义', statusText: null
+    },
+    failed: {
+      selected: 3, tab: 'request', summary: '通过 3 / 4', state: '第 4 步失败，流程已停止',
+      states: ['ok', 'ok', 'ok', 'failed'], sent: true,
+      error: '请求失败：HTTP 500 Internal Server Error', statusText: '500 Internal Server Error'
+    }
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const check = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 5 5L20 7"/></svg>';
+  const cross = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  const copyIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const warnIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+
+  let scene = 'request';
+  let tab = 'request';
+  let hooksCollapsed = true;
+
+  function renderSteps() {
+    const s = SCENES[scene];
+    $('#steps').innerHTML = STEPS.map((step, i) => {
+      const state = s.states[i];
+      const selected = i === s.selected;
+      const sub = state === 'failed'
+        ? '失败'
+        : state === 'skipped'
+          ? '未执行'
+          : `${step.status === 'ok' ? '200 OK' : step.status}`;
+      return `<div class="flow-step ${state === 'failed' ? 'failed' : ''} ${selected ? 'sel' : ''}" data-step="${i}">
+        <span class="flow-step-state ${state === 'failed' ? 'failed' : ''}">${state === 'failed' ? cross : check}</span>
+        <span class="flow-step-main">
+          <span class="flow-step-name">${step.name}</span>
+          <span class="flow-step-sub"><span class="method-badge ${step.method.toLowerCase()}">${step.method}</span>${sub}</span>
+        </span>
+        <span class="flow-step-time">${state === 'skipped' ? '' : step.ms + ' ms'}</span>
+      </div>`;
+    }).join('');
+    $('#rail-bar').innerHTML = STEPS.map((step, i) => {
+      const state = s.states[i];
+      return `<span class="flow-rail-col"><span class="flow-rail-seg ${state}"></span><span class="flow-rail-ms">${state === 'skipped' ? '' : step.ms + ' ms'}</span></span>`;
+    }).join('');
+    $('#rail-title').textContent = s.summary;
+    $('#rail-state').textContent = s.state;
+    $('#rail-state').className = scene === 'not-sent' || scene === 'failed' ? 'bad' : '';
+    document.querySelectorAll('[data-step]').forEach((el) => {
+      el.addEventListener('click', () => {
+        SCENES[scene].selected = Number(el.dataset.step);
+        render();
+      });
+    });
+  }
+
+  function requestPane(sent) {
+    if (!sent) {
+      return `<div class="flow-split-empty"><div><b>请求未发出</b><span>前置钩子失败或地址无效，这一步没有发送请求</span></div></div>`;
+    }
+    return `<div class="flow-request-view">
+      <div class="flow-request-line">
+        <span class="method-badge post">POST</span>
+        <span class="flow-request-url" title="https://api.shop.test/orders/ord_9f31c2/pay">https://api.shop.test/orders/ord_9f31c2/pay</span>
+      </div>
+      <div class="flow-request-scroll">
+        <div class="flow-request-section">
+          <div class="flow-request-section-head"><span>请求头</span><span class="count">4</span></div>
+          <div class="flow-request-headers">
+            <button class="flow-request-header"><span class="k">Authorization</span><span class="v">Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…7fA</span></button>
+            <button class="flow-request-header"><span class="k">Content-Type</span><span class="v">application/json</span></button>
+            <button class="flow-request-header"><span class="k">Idempotency-Key</span><span class="v">idem_5b8e</span></button>
+            <button class="flow-request-header"><span class="k">X-Trace-Id</span><span class="v">trace_9f31c2</span></button>
+          </div>
+        </div>
+        <div class="flow-request-section">
+          <div class="flow-request-section-head"><span>请求体</span><span class="count">JSON</span></div>
+          <div class="flow-request-code"><span class="syn-punc">{</span>
+  <span class="syn-key">"orderId"</span><span class="syn-punc">:</span> <span class="syn-str">"ord_9f31c2"</span><span class="syn-punc">,</span>
+  <span class="syn-key">"amount"</span><span class="syn-punc">:</span> <span class="syn-num">12900</span><span class="syn-punc">,</span>
+  <span class="syn-key">"currency"</span><span class="syn-punc">:</span> <span class="syn-str">"CNY"</span><span class="syn-punc">,</span>
+  <span class="syn-key">"notifyUrl"</span><span class="syn-punc">:</span> <span class="syn-str">"https://shop.test/hooks/pay"</span>
+<span class="syn-punc">}</span></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function responsePane() {
+    return `<div class="flow-request-view">
+      <div class="flow-request-section flow-request-headers-block" style="margin-top:8px">
+        <div class="flow-request-section-head"><span>响应头</span><span class="count">3</span></div>
+        <div class="flow-request-headers">
+          <button class="flow-request-header"><span class="k">Content-Type</span><span class="v">application/json; charset=utf-8</span></button>
+          <button class="flow-request-header"><span class="k">X-Request-Id</span><span class="v">req_9f31c2ab</span></button>
+          <button class="flow-request-header"><span class="k">Set-Cookie</span><span class="v">session=eyJhbGciOi…7fA; Path=/; HttpOnly</span></button>
+        </div>
+      </div>
+      <div class="flow-request-section flow-request-body-block">
+        <div class="flow-request-section-head"><span>响应体</span><span class="count">JSON · 412 B</span></div>
+        <div class="flow-request-code" style="max-height:none"><span class="syn-punc">{</span>
+  <span class="syn-key">"status"</span><span class="syn-punc">:</span> <span class="syn-str">"PAID"</span><span class="syn-punc">,</span>
+  <span class="syn-key">"orderId"</span><span class="syn-punc">:</span> <span class="syn-str">"ord_9f31c2"</span><span class="syn-punc">,</span>
+  <span class="syn-key">"paidAt"</span><span class="syn-punc">:</span> <span class="syn-str">"2026-12-25T08:12:44Z"</span>
+<span class="syn-punc">}</span></div>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    const s = SCENES[scene];
+    const step = STEPS[s.selected];
+    tab = s.tab;
+    const showTabs = !s.error || s.sent;
+    const paneTabs = `<div class="flow-pane-tabs" role="tablist">
+      <button class="flow-pane-tab ${tab === 'request' ? 'on' : ''}" data-tab="request">请求${s.sent ? '<span class="flow-pane-count">4</span>' : ''}</button>
+      <button class="flow-pane-tab ${tab === 'response' ? 'on' : ''}" data-tab="response">响应</button>
+      <span class="flow-pane-spacer"></span>
+      ${tab === 'request' && s.sent ? `<button class="icon-btn" title="复制 cURL">${copyIcon}</button>` : ''}
+    </div>`;
+    const responseLine = s.sent
+      ? `<div class="flow-response-line">
+          <span class="method-badge ${step.method.toLowerCase()}">${step.method}</span>
+          <span class="flow-response-url">${step.url}</span>
+          <span class="flow-head-spacer"></span>
+          <span class="flow-status-pill ${s.statusText && s.statusText.startsWith('200') ? 'g' : 'r'}">${s.statusText}</span>
+          <span class="flow-response-meta">${step.ms} ms</span>
+        </div>`
+      : '';
+    const chevron = hooksCollapsed
+      ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg>'
+      : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>';
+    const hookPane = `<div class="flow-hook-pane">
+      <button class="flow-hooks-toggle" id="hook-pane-toggle" aria-expanded="${!hooksCollapsed}">${chevron}<span>钩子</span><span class="count">2</span><span class="spacer"></span></button>
+      ${hooksCollapsed ? '' : `<div class="flow-hook-body">
+        <div class="hook-row"><span class="dot"></span><span class="name">Auth header</span><span class="msg">ym.request.headers.set("Authorization")</span><span class="ms">3 ms</span></div>
+        <div class="hook-row"><span class="dot"></span><span class="name">Save pay key</span><span class="msg">$.data.payKey → payKey</span><span class="ms">1 ms</span></div>
+      </div>`}
+    </div>`;
+    const leftPane = `${paneTabs}${tab === 'request' ? requestPane(s.sent) : responsePane()}`;
+    $('#detail').innerHTML = `
+      <div class="flow-detail-head"><span class="flow-detail-index">第 ${s.selected + 1} 步</span><b>${step.name}</b></div>
+      ${responseLine}
+      ${s.error ? `<div class="flow-error">${warnIcon}<span>${s.error}</span></div>` : ''}
+      <div class="flow-detail-panes" style="grid-template-rows:${hooksCollapsed ? 'auto 1fr' : '0.45fr 7px 0.55fr'}">
+        ${hookPane}
+        ${hooksCollapsed ? '' : '<div></div>'}
+        <div class="flow-split" style="grid-template-columns: 0.62fr 7px 0.38fr${hooksCollapsed ? ';margin-top:8px' : ''}">
+          <div class="flow-split-pane">${leftPane}</div>
+          <div class="flow-split-handle"></div>
+          <div class="flow-split-pane">
+            <div class="flow-sublabel">变量快照<span>本次运行，结束后丢弃</span></div>
+            <div class="flow-var-grid">
+              <div class="flow-var"><span class="k">baseUrl</span><span class="v">https://api.shop.test</span></div>
+              <div class="flow-var"><span class="k">token</span><span class="v">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…7fA</span></div>
+              <div class="flow-var"><span class="k">orderId</span><span class="v">ord_9f31c2</span></div>
+              <div class="flow-var"><span class="k">payKey</span><span class="v">idem_5b8e</span></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    document.querySelectorAll('[data-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        SCENES[scene].tab = el.dataset.tab;
+        render();
+      });
+    });
+    document.querySelectorAll('#hook-pane-toggle').forEach((el) => {
+      el.addEventListener('click', () => {
+        hooksCollapsed = !hooksCollapsed;
+        render();
+      });
+    });
+    $('#hooks-toggle').textContent = hooksCollapsed ? '展开钩子' : '收起钩子';
+    renderSteps();
+  }
+
+  document.querySelectorAll('.proto-bar [data-scene]').forEach((el) => {
+    el.addEventListener('click', () => {
+      scene = el.dataset.scene;
+      document.querySelectorAll('.proto-bar [data-scene]').forEach((b) => b.classList.toggle('on', b === el));
+      render();
+    });
+  });
+  $('#hooks-toggle').addEventListener('click', () => {
+    hooksCollapsed = !hooksCollapsed;
+    render();
+  });
+  $('#theme-toggle').addEventListener('click', (e) => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    e.target.textContent = light ? '深色' : '浅色';
+  });
+  render();
+</script>
+</body>
+</html>

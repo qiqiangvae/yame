@@ -656,6 +656,8 @@ pub struct FlowStepRun {
     pub request_name: String,
     /// `ok`, `failed` or `skipped`.
     pub status: String,
+    /// The request as actually sent: variables resolved and pre-hooks applied.
+    pub sent_request: Option<SendRequestInput>,
     pub response: Option<HttpResponse>,
     pub hooks: Vec<FlowHookRun>,
     pub error: Option<String>,

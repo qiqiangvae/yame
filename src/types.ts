@@ -286,6 +286,8 @@ export interface FlowStepRun {
   requestId: string;
   requestName: string;
   status: FlowStepStatus;
+  /** The request as actually sent: variables resolved and pre-hooks applied. */
+  sentRequest?: SendRequestInput | null;
   response: HttpResponse | null;
   hooks: HookRun[];
   error?: string;

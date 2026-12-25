@@ -4,28 +4,38 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
   FolderPlus,
   MinusCircle,
   Send,
+  Terminal,
   TriangleAlert,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { contentTypeKind } from '../../lib/format';
+import { contentTypeKind, formatBytes } from '../../lib/format';
 import { api } from '../../api';
 import { ResponseBody } from '../response/ResponseBody';
 import {
+  buildCurlCommand,
+  copyToClipboard,
   makeSaveFileName,
   prettyBody,
   saveExtensionFor,
 } from '../response/responseUtils';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { RequestPicker } from '../hooks/RequestPicker';
-import { MethodBadge, Spinner } from '../ui';
+import { CodeArea, IconButton, MethodBadge, Spinner } from '../ui';
 import { useT } from '../../i18n';
-import type { FlowNode, FlowStepRun, HttpResponse } from '../../types';
+import type {
+  FlowNode,
+  FlowStepRun,
+  HttpResponse,
+  SendRequestInput,
+} from '../../types';
 
 function StepStateIcon({ status }: { status: FlowStepRun['status'] }) {
   if (status === 'ok') return <CheckCircle2 size={13} />;
@@ -64,6 +74,11 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const updateFlow = useApp((state) => state.updateFlow);
   const toast = useApp((state) => state.toast);
   const [selected, setSelected] = useState(0);
+  const [paneTab, setPaneTab] = useState<'request' | 'response'>('response');
+  const [hooksCollapsed, setHooksCollapsed] = useState(() => {
+    const raw = window.localStorage.getItem('yame.flow.hooksCollapsed');
+    return raw === null ? true : raw === '1';
+  });
   const [nameDraft, setNameDraft] = useState(flow.name);
   const [now, setNow] = useState(() => Date.now());
   const [split, setSplit] = useStoredRatio('yame.flow.split', 0.62);
@@ -74,6 +89,13 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   useEffect(() => {
     setNameDraft(flow.name);
   }, [flow.id]);
+
+  useEffect(() => {
+    window.localStorage.setItem(
+      'yame.flow.hooksCollapsed',
+      hooksCollapsed ? '1' : '0',
+    );
+  }, [hooksCollapsed]);
 
   useEffect(() => {
     const name = nameDraft.trim();
@@ -180,6 +202,24 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
 
   const runState = run?.steps ?? [];
   const selectedStep: FlowStepRun | undefined = runState[selected];
+  const hookRuns = selectedStep?.hooks ?? [];
+  const hookIssues = hookRuns.filter(
+    (run) => run.status === 'error' || run.status === 'warn',
+  ).length;
+  const sentRequest = selectedStep?.sentRequest ?? null;
+  const requestHeaderCount = sentRequest
+    ? sentRequest.headers.filter((header) => header.enabled && header.key.trim()).length
+    : 0;
+  const curlCommand = sentRequest ? buildCurlCommand(sentRequest) : null;
+  const copyCurl = async () => {
+    if (!curlCommand) return;
+    try {
+      await copyToClipboard(curlCommand);
+      toast('success', t('response.curlCopied'));
+    } catch (error) {
+      toast('error', t('response.copyFailed', { error: String(error) }));
+    }
+  };
   const configuredStep = flow.steps[selected];
   const selectedRequest = configuredStep
     ? findRequest(data?.tree ?? [], configuredStep.requestId)
@@ -476,39 +516,70 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
               )}
 
               {(() => {
-                const showHooks =
+                const showHooks = Boolean(
                   selectedStep &&
-                  selectedStep.status !== 'idle' &&
-                  selectedStep.status !== 'skipped';
+                    selectedStep.status !== 'idle' &&
+                    selectedStep.status !== 'skipped',
+                );
+                const hooksOpen = showHooks && !hooksCollapsed;
                 return (
                   <div
                     className="flow-detail-panes"
                     ref={detailRef}
                     style={{
-                      gridTemplateRows: showHooks
-                        ? `${hookRatio}fr 7px ${1 - hookRatio}fr`
-                        : '1fr',
+                      gridTemplateRows: !showHooks
+                        ? '1fr'
+                        : hooksCollapsed
+                          ? 'auto 1fr'
+                          : `${hookRatio}fr 7px ${1 - hookRatio}fr`,
                     }}
                   >
                     {showHooks ? (
                       <>
-                        <div className="flow-hook-pane">
-                          {selectedStep.hooks.length ? (
-                            <HookRunLog
-                              runs={selectedStep.hooks}
-                              requestTimeMs={selectedStep.response?.timeMs ?? 0}
-                              hooks={allHooks}
-                            />
-                          ) : (
-                            <div className="flow-hook-none">{t('flow.noHooks')}</div>
-                          )}
-                        </div>
                         <div
-                          className="flow-split-handle horizontal"
-                          role="separator"
-                          aria-orientation="horizontal"
-                          onPointerDown={startHookDrag}
-                        />
+                          className={`flow-hook-pane ${hooksCollapsed ? 'collapsed' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="flow-hooks-toggle"
+                            aria-expanded={!hooksCollapsed}
+                            onClick={() => setHooksCollapsed((value) => !value)}
+                          >
+                            {hooksCollapsed ? (
+                              <ChevronRight size={12} />
+                            ) : (
+                              <ChevronDown size={12} />
+                            )}
+                            <span>{t('flow.hooks')}</span>
+                            <span className="flow-pane-count">{hookRuns.length}</span>
+                            <span className="flow-hooks-spacer" />
+                            {hookIssues > 0 ? (
+                              <span className="flow-hooks-issue">
+                                <TriangleAlert size={11} />
+                                {hookIssues}
+                              </span>
+                            ) : null}
+                          </button>
+                          {hooksOpen ? (
+                            hookRuns.length ? (
+                              <HookRunLog
+                                runs={hookRuns}
+                                requestTimeMs={selectedStep?.response?.timeMs ?? 0}
+                                hooks={allHooks}
+                              />
+                            ) : (
+                              <div className="flow-hook-none">{t('flow.noHooks')}</div>
+                            )
+                          ) : null}
+                        </div>
+                        {hooksOpen ? (
+                          <div
+                            className="flow-split-handle horizontal"
+                            role="separator"
+                            aria-orientation="horizontal"
+                            onPointerDown={startHookDrag}
+                          />
+                        ) : null}
                       </>
                     ) : null}
                     <div
@@ -517,11 +588,55 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                       style={{ gridTemplateColumns: `${split}fr 7px ${1 - split}fr` }}
                     >
                       <div className="flow-split-pane">
-                        <div className="flow-sublabel">{t('flow.responseBody')}</div>
-                        {selectedStep?.response ? (
-                          <div className="flow-response-body-wrap">
-                            <FlowResponseBody response={selectedStep.response} toast={toast} />
+                        <div className="flow-pane-tabs">
+                          <div
+                            className="flow-pane-tablist"
+                            role="tablist"
+                            aria-label={t('flow.stepContent')}
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={paneTab === 'request'}
+                              className={`flow-pane-tab ${paneTab === 'request' ? 'on' : ''}`}
+                              onClick={() => setPaneTab('request')}
+                            >
+                              {t('flow.request')}
+                              {sentRequest ? (
+                                <span className="flow-pane-count">{requestHeaderCount}</span>
+                              ) : null}
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={paneTab === 'response'}
+                              className={`flow-pane-tab ${paneTab === 'response' ? 'on' : ''}`}
+                              onClick={() => setPaneTab('response')}
+                            >
+                              {t('flow.response')}
+                            </button>
                           </div>
+                          <span className="flow-pane-spacer" />
+                          {paneTab === 'request' && curlCommand ? (
+                            <IconButton
+                              size="sm"
+                              label={t('response.copyCurl')}
+                              icon={<Terminal size={13} />}
+                              onClick={() => void copyCurl()}
+                            />
+                          ) : null}
+                        </div>
+                        {paneTab === 'request' ? (
+                          <FlowRequestView
+                            request={sentRequest}
+                            status={selectedStep?.status ?? 'idle'}
+                            toast={toast}
+                          />
+                        ) : selectedStep?.response ? (
+                          <FlowResponseView
+                            response={selectedStep.response}
+                            toast={toast}
+                          />
                         ) : (
                           <div className="flow-split-empty">{t('flow.noResponse')}</div>
                         )}
@@ -563,6 +678,254 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   );
 }
 
+
+function FlowRequestView({
+  request,
+  status,
+  toast,
+}: {
+  request: SendRequestInput | null;
+  status: FlowStepRun['status'];
+  toast: ReturnType<typeof useApp.getState>['toast'];
+}) {
+  const t = useT();
+  if (!request) {
+    let title = t('flow.requestNotSent');
+    let hint = t('flow.requestNotSentHint');
+    if (status === 'idle') {
+      title = t('flow.notRun');
+      hint = t('flow.notRunHint');
+    } else if (status === 'running') {
+      title = t('flow.requestPending');
+      hint = t('flow.requestPendingHint');
+    } else if (status === 'skipped') {
+      title = t('flow.skipped');
+      hint = t('flow.skippedHint');
+    }
+    return (
+      <div className="flow-split-empty">
+        <div>
+          <b>{title}</b>
+          <span>{hint}</span>
+        </div>
+      </div>
+    );
+  }
+  return <FlowRequestContent request={request} toast={toast} />;
+}
+
+function FlowRequestContent({
+  request,
+  toast,
+}: {
+  request: SendRequestInput;
+  toast: ReturnType<typeof useApp.getState>['toast'];
+}) {
+  const t = useT();
+  const headers = request.headers.filter(
+    (header) => header.enabled && header.key.trim(),
+  );
+  const bodyKind = (request.body.kind || 'none').trim().toLowerCase();
+  const raw = request.body.raw ?? '';
+  const parsed = useMemo(() => prettyBody(raw), [raw]);
+  const isCode = bodyKind === 'json' || bodyKind === 'text' || bodyKind === 'xml';
+  const jsonEligible = isCode && raw.length > 0 && (bodyKind === 'json' || parsed?.ok === true);
+  const displayText = isCode
+    ? jsonEligible && parsed?.ok
+      ? parsed.text
+      : raw
+    : '';
+  const isForm = bodyKind === 'form-data' || bodyKind === 'x-www-form-urlencoded';
+  const formFields = request.body.form.filter(
+    (field) => field.enabled && field.key.trim(),
+  );
+  const bodyLabel =
+    bodyKind === 'none'
+      ? ''
+      : bodyKind === 'json'
+        ? 'JSON'
+        : bodyKind === 'text'
+          ? 'TEXT'
+          : bodyKind === 'xml'
+            ? 'XML'
+            : bodyKind === 'form-data'
+              ? 'MULTIPART'
+              : bodyKind === 'x-www-form-urlencoded'
+                ? 'FORM'
+                : bodyKind.toUpperCase();
+
+  const copy = async (text: string, message: string) => {
+    try {
+      await copyToClipboard(text);
+      toast('success', message);
+    } catch (error) {
+      toast('error', t('response.copyFailed', { error: String(error) }));
+    }
+  };
+
+  let bodyContent;
+  if (isCode) {
+    bodyContent = displayText.length ? (
+      <div className="flow-request-body-wrap">
+        <CodeArea
+          value={displayText}
+          language={jsonEligible ? 'json' : 'text'}
+          readOnly
+          lineNumbers
+          wrap={false}
+          ariaLabel={t('flow.requestBody')}
+        />
+      </div>
+    ) : (
+      <div className="flow-request-none">{t('flow.noRequestBody')}</div>
+    );
+  } else if (isForm) {
+    bodyContent = formFields.length ? (
+      <div className="flow-request-headers">
+        {formFields.map((field, index) => {
+          const value =
+            field.type === 'file'
+              ? field.fileName || field.filePath || t('request.binaryMissing')
+              : field.value;
+          return (
+            <button
+              key={`${field.key}-${index}`}
+              type="button"
+              className="flow-request-header"
+              title={`${field.key}: ${value}`}
+              onClick={() =>
+                void copy(`${field.key}: ${value}`, t('response.headerCopied'))
+              }
+            >
+              <span className="k">{field.key}</span>
+              <span className="v">{value || '—'}</span>
+            </button>
+          );
+        })}
+      </div>
+    ) : (
+      <div className="flow-request-none">{t('flow.noRequestBody')}</div>
+    );
+  } else if (bodyKind === 'binary') {
+    bodyContent = (
+      <div className="flow-request-none">
+        {request.body.fileName || request.body.filePath || t('request.binaryMissing')}
+      </div>
+    );
+  } else {
+    bodyContent = <div className="flow-request-none">{t('flow.noRequestBody')}</div>;
+  }
+
+  return (
+    <div className="flow-request-view">
+      <div className="flow-request-line">
+        <MethodBadge method={request.method} size="xs" />
+        <span className="flow-request-url" title={request.url}>
+          {request.url}
+        </span>
+      </div>
+      <div className="flow-request-section flow-request-headers-block">
+        <div className="flow-request-section-head">
+          <span>{t('flow.requestHeaders')}</span>
+          <span className="flow-request-count">{headers.length}</span>
+        </div>
+        {headers.length ? (
+          <div className="flow-request-headers">
+            {headers.map((header, index) => (
+              <button
+                key={`${header.key}-${index}`}
+                type="button"
+                className="flow-request-header"
+                title={`${header.key}: ${header.value}`}
+                onClick={() =>
+                  void copy(
+                    `${header.key.trim()}: ${header.value}`,
+                    t('response.headerCopied'),
+                  )
+                }
+              >
+                <span className="k">{header.key.trim()}</span>
+                <span className="v">{header.value || '—'}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flow-request-none">{t('flow.noRequestHeaders')}</div>
+        )}
+      </div>
+      <div className="flow-request-section flow-request-body-block">
+        <div className="flow-request-section-head">
+          <span>{t('flow.requestBody')}</span>
+          {bodyLabel ? <span className="flow-request-count">{bodyLabel}</span> : null}
+        </div>
+        {bodyContent}
+      </div>
+    </div>
+  );
+}
+
+function FlowResponseView({
+  response,
+  toast,
+}: {
+  response: HttpResponse;
+  toast: ReturnType<typeof useApp.getState>['toast'];
+}) {
+  const t = useT();
+  const headers = response.headers;
+  const sizeLabel = response.error ? '' : formatBytes(response.size);
+
+  const copy = async (text: string, message: string) => {
+    try {
+      await copyToClipboard(text);
+      toast('success', message);
+    } catch (error) {
+      toast('error', t('response.copyFailed', { error: String(error) }));
+    }
+  };
+
+  return (
+    <div className="flow-response-view">
+      <div className="flow-request-section flow-request-headers-block">
+        <div className="flow-request-section-head">
+          <span>{t('flow.responseHeaders')}</span>
+          <span className="flow-request-count">{headers.length}</span>
+        </div>
+        {headers.length ? (
+          <div className="flow-request-headers">
+            {headers.map(([key, value], index) => (
+              <button
+                key={`${key}-${index}`}
+                type="button"
+                className="flow-request-header"
+                title={`${key}: ${value}`}
+                onClick={() =>
+                  void copy(`${key}: ${value}`, t('response.headerCopied'))
+                }
+              >
+                <span className="k">{key}</span>
+                <span className="v">{value || '—'}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flow-request-none">{t('flow.noResponseHeaders')}</div>
+        )}
+      </div>
+      <div className="flow-request-section flow-request-body-block">
+        <div className="flow-request-section-head">
+          <span>{t('flow.responseBody')}</span>
+          {sizeLabel ? (
+            <span className="flow-request-count">{sizeLabel}</span>
+          ) : null}
+        </div>
+        <div className="flow-response-body-wrap">
+          <FlowResponseBody response={response} toast={toast} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function FlowResponseBody({
   response,

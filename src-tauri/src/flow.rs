@@ -44,6 +44,7 @@ pub async fn run_flow(
                 request_id: step.request_id.clone(),
                 request_name: request.map(|item| item.name.clone()).unwrap_or_else(|| step.request_id.clone()),
                 status: "skipped".into(),
+                sent_request: None,
                 response: None,
                 hooks: Vec::new(),
                 error: Some(reason.clone()),
@@ -59,6 +60,7 @@ pub async fn run_flow(
                 request_id: step.request_id.clone(),
                 request_name: step.request_id.clone(),
                 status: "failed".into(),
+                sent_request: None,
                 response: None,
                 hooks: Vec::new(),
                 error: Some(reason),
@@ -83,6 +85,7 @@ pub async fn run_flow(
         }
 
         let mut response = None;
+        let mut sent_request = None;
         if failure.is_none() {
             let (input, _missing) = wire::build_send_input_with_variables(
                 request,
@@ -91,6 +94,7 @@ pub async fn run_flow(
                 &request.id,
                 overrides.clone(),
             )?;
+            sent_request = Some(input.clone());
             let received = http::execute(state, input).await;
             if let Some(error) = &received.error {
                 failure = Some(error.message.clone());
@@ -120,6 +124,7 @@ pub async fn run_flow(
             request_id: request.id.clone(),
             request_name: request.name.clone(),
             status: if failure.is_some() { "failed".into() } else { "ok".into() },
+            sent_request,
             response,
             hooks,
             error: failure,
