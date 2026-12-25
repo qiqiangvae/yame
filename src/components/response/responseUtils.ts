@@ -2,18 +2,12 @@ import {
   contentTypeKind,
   formatDuration,
   parseSetCookie,
-  prettyJson,
   type ParsedCookie,
 } from '../../lib/format';
 import type { HookRun, HttpResponse, SendRequestInput } from '../../types';
 import { hookTimingSummary } from '../../lib/hooks';
 import { t } from '../../i18n';
 
-/**
- * Pretty-printing is synchronous (parse + stringify), so keep the cap low
- * enough that it cannot freeze the UI for long.
- */
-export const MAX_PRETTY_CHARS = 1_000_000;
 export const MAX_LINE_NUMBER_LINES = 5000;
 
 export type SaveExtension = 'json' | 'txt' | 'bin';
@@ -76,11 +70,6 @@ export function countLines(text: string, cap = MAX_LINE_NUMBER_LINES + 1): numbe
     if (text.charCodeAt(index) === 10) lines += 1;
   }
   return lines;
-}
-
-export function prettyBody(text: string | null): { ok: boolean; text: string } | null {
-  if (!text || text.length > MAX_PRETTY_CHARS) return null;
-  return prettyJson(text);
 }
 
 export function responseKind(

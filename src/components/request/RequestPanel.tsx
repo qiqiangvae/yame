@@ -7,14 +7,11 @@ import {
   Save,
   Send,
   Trash2,
-  Wand2,
-  WrapText,
 } from 'lucide-react';
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { missingVariables } from '../../lib/wire';
-import { prettyJson } from '../../lib/format';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -69,13 +66,11 @@ export function RequestPanel() {
   const deleteNode = useApp((state) => state.deleteNode);
   const askConfirm = useApp((state) => state.askConfirm);
   const newRequest = useApp((state) => state.newRequest);
-  const toast = useApp((state) => state.toast);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
-  const [wrap, setWrap] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -112,16 +107,6 @@ export function RequestPanel() {
     if (confirmed) await deleteNode(request.id);
   };
 
-  const formatBody = () => {
-    if (!request) return;
-    const result = prettyJson(request.body.raw);
-    if (!result.ok) {
-      toast('error', t('request.formatError'));
-      return;
-    }
-    patch({ body: { ...request.body, raw: result.text } });
-  };
-
   if (historyEntry) {
     return <HistoryRequestPanel entry={historyEntry} request={snapshotRequest} />;
   }
@@ -155,7 +140,6 @@ export function RequestPanel() {
   const path = data ? nodePathNames(data.tree, request.id).join(' / ') : '';
   const paramsCount = countRows(request.params);
   const headersCount = countRows(request.headers);
-  const isCodeBody = request.body.type === 'json' || request.body.type === 'text' || request.body.type === 'xml';
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
   const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
   const saveLabel = saving
@@ -352,32 +336,9 @@ export function RequestPanel() {
                 ariaLabel={t('request.bodyTypeAria')}
                 scroll
               />
-              <div className="body-toolbar-right">
-                {isCodeBody ? (
-                  <IconButton
-                    size="sm"
-                    active={wrap}
-                    label={wrap ? t('request.wrapOn') : t('request.wrapOff')}
-                    icon={<WrapText size={13} />}
-                    onClick={() => setWrap((value) => !value)}
-                  />
-                ) : null}
-                {request.body.type === 'json' ? (
-                  <button
-                    type="button"
-                    className="request-ghost-btn"
-                    onClick={formatBody}
-                    title={t('request.formatTitle')}
-                  >
-                    <Wand2 size={11} />
-                    {t('request.format')}
-                  </button>
-                ) : null}
-              </div>
             </div>
             <BodyEditor
               request={request}
-              wrap={wrap}
               updateBody={(body) => patch({ body })}
             />
           </div>

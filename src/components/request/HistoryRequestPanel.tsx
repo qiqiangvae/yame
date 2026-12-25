@@ -4,7 +4,8 @@ import { useApp } from '../../store';
 import type { HistoryEntry, KeyValue, SendRequestInput } from '../../types';
 import { getMethodClass } from '../../lib/tree';
 import { relativeTime } from '../../lib/format';
-import { CodeArea, EmptyState, Spinner } from '../ui';
+import { bodyLanguage, isFormBodyKind, resolveRequestBodyDisplay } from '../../lib/body';
+import { CodeSurface, EmptyState, Spinner } from '../ui';
 import { KeyValueTable } from './KeyValueTable';
 import { useT } from '../../i18n';
 
@@ -35,6 +36,7 @@ interface Props {
 export function HistoryRequestPanel({ entry, request }: Props) {
   const t = useT();
   const [tab, setTab] = useState<SnapshotTab>('headers');
+  const [pretty, setPretty] = useState(false);
   const sending = useApp((state) => Boolean(state.sending[entry.id]));
   const loading = useApp((state) => state.responses[entry.id]?.status === 'loading');
   const resendHistory = useApp((state) => state.resendHistory);
@@ -44,6 +46,10 @@ export function HistoryRequestPanel({ entry, request }: Props) {
   const headers = request?.headers ?? [];
   const body = request?.body;
   const hasBody = Boolean(body && body.kind !== 'none');
+  const bodyDisplay = useMemo(
+    () => resolveRequestBodyDisplay(body?.kind, body?.raw ?? '', { pretty }),
+    [body?.kind, body?.raw, pretty],
+  );
 
   const bodyRows = useMemo<KeyValue[]>(() => {
     if (!body?.form?.length) return [];
@@ -183,7 +189,7 @@ export function HistoryRequestPanel({ entry, request }: Props) {
               />
             ) : !body || body.kind === 'none' ? (
               <EmptyState compact icon={<Lock size={17} />} title={t('body.noBody.title')} />
-            ) : body.kind === 'form-data' || body.kind === 'x-www-form-urlencoded' ? (
+            ) : isFormBodyKind(body.kind) ? (
               <KeyValueTable<KeyValue>
                 rows={bodyRows}
                 onChange={() => undefined}
@@ -197,18 +203,25 @@ export function HistoryRequestPanel({ entry, request }: Props) {
                 {body.fileName || body.filePath || t('request.binaryMissing')}
               </div>
             ) : (
-              <div className="snapshot-body">
-                <CodeArea
-                  value={body.raw ?? ''}
-                  readOnly
-                  wrap
-                  lineNumbers
-                  language={
-                    body.kind === 'json' ? 'json' : body.kind === 'xml' ? 'xml' : 'text'
-                  }
-                  ariaLabel={t('request.tab.body')}
-                />
-              </div>
+              <CodeSurface
+                className="snapshot-body"
+                value={bodyDisplay.displayText}
+                readOnly
+                defaultWrap
+                lineNumbers
+                language={bodyLanguage(body.kind)}
+                ariaLabel={t('request.tab.body')}
+                format={
+                  bodyDisplay.jsonEligible
+                    ? {
+                        mode: 'toggle',
+                        active: pretty && bodyDisplay.prettyUsable,
+                        onToggle: () => setPretty((value) => !value),
+                        disabled: !bodyDisplay.prettyUsable,
+                      }
+                    : undefined
+                }
+              />
             )}
           </div>
         </>

@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, File, FileCode2, FolderOpen, X } from 'lucide-react';
 import type { FormField, RequestBody, RequestNode } from '../../types';
-import { CodeArea, EmptyState } from '../ui';
+import { CodeSurface, EmptyState } from '../ui';
+import { prettyJson } from '../../lib/format';
+import { bodyLanguage } from '../../lib/body';
 import { useApp } from '../../store';
 import { KeyValueTable } from './KeyValueTable';
 import { FormDataTable } from './FormDataTable';
 import { pickFile } from './filePicker';
 import { useT } from '../../i18n';
-
-const CODE_LANGUAGE: Partial<Record<RequestBody['type'], 'json' | 'text' | 'xml'>> = {
-  json: 'json',
-  text: 'text',
-  xml: 'xml',
-};
 
 const CODE_PLACEHOLDER: Partial<Record<RequestBody['type'], string>> = {
   json: '{ "name": "Ada Lovelace" }',
@@ -22,7 +18,6 @@ const CODE_PLACEHOLDER: Partial<Record<RequestBody['type'], string>> = {
 interface BodyEditorProps {
   request: RequestNode;
   updateBody: (body: RequestBody) => void;
-  wrap: boolean;
 }
 
 /**
@@ -51,12 +46,20 @@ function useJsonError(type: RequestBody['type'], raw: string): string | null {
   return error;
 }
 
-export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
+export function BodyEditor({ request, updateBody }: BodyEditorProps) {
   const t = useT();
   const toast = useApp((state) => state.toast);
   const body = request.body;
-  const language = CODE_LANGUAGE[body.type];
   const jsonError = useJsonError(body.type, body.raw);
+
+  const formatJson = () => {
+    const result = prettyJson(body.raw);
+    if (!result.ok) {
+      toast('error', t('request.formatError'));
+      return;
+    }
+    updateBody({ ...body, raw: result.text });
+  };
 
   if (body.type === 'none') {
     return (
@@ -149,18 +152,21 @@ export function BodyEditor({ request, updateBody, wrap }: BodyEditorProps) {
           <span>{t('body.jsonInvalid')}</span>
         </div>
       ) : null}
-      <div className="body-code">
-        <CodeArea
-          value={body.raw}
-          onChange={(raw) => updateBody({ ...body, raw })}
-          language={language ?? 'text'}
-          wrap={wrap}
-          placeholder={
-            body.type === 'text' ? t('body.placeholder.text') : CODE_PLACEHOLDER[body.type]
-          }
-          ariaLabel={t('body.aria')}
-        />
-      </div>
+      <CodeSurface
+        className="body-code"
+        value={body.raw}
+        onChange={(raw) => updateBody({ ...body, raw })}
+        language={bodyLanguage(body.type)}
+        placeholder={
+          body.type === 'text' ? t('body.placeholder.text') : CODE_PLACEHOLDER[body.type]
+        }
+        ariaLabel={t('body.aria')}
+        format={
+          body.type === 'json'
+            ? { mode: 'action', onFormat: formatJson }
+            : undefined
+        }
+      />
     </div>
   );
 }

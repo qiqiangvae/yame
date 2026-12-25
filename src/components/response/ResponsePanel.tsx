@@ -11,16 +11,12 @@ import {
   Terminal,
   Timer,
   Trash2,
-  WrapText,
   X,
 } from 'lucide-react';
-import { save } from '@tauri-apps/plugin-dialog';
-import { api } from '../../api';
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { HookRunLog } from '../hooks/HookRunLog';
 import {
-  contentTypeKind,
   formatBytes,
   formatDuration,
   statusClass,
@@ -35,12 +31,9 @@ import {
   buildCurlCommand,
   collectResponseCookies,
   copyToClipboard,
-  makeSaveFileName,
-  prettyBody,
-  saveExtensionFor,
   timingSummary,
-  type SaveExtension,
 } from './responseUtils';
+import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useT } from '../../i18n';
 
 type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks';
@@ -84,7 +77,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const [tab, setTab] = useState<ResponseTab>('body');
   const [pretty, setPretty] = useState(true);
-  const [wrap, setWrap] = useState(false);
   const [windowNarrow, setWindowNarrow] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
   );
@@ -121,21 +113,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     [tabId],
   );
 
-  const bodyText = response?.bodyText ?? null;
-  const hasTextBody = bodyText !== null && bodyText.length > 0;
-  const hasBinaryBody = Boolean(response?.bodyBase64);
-  const kind = contentTypeKind(response?.contentType ?? null);
-
-  const parsed = useMemo(() => prettyBody(bodyText), [bodyText]);
-  const jsonEligible =
-    hasTextBody && (kind === 'json' || parsed?.ok === true);
-  const prettyUsable = jsonEligible && parsed?.ok === true;
-  const effectivePretty = pretty && prettyUsable;
-  const displayText = hasTextBody
-    ? effectivePretty && parsed?.ok
-      ? parsed.text
-      : bodyText
-    : null;
+  const { hasBinaryBody, jsonEligible, prettyUsable, effectivePretty, displayText } =
+    useResponseBodyModel(response, pretty);
 
   const cookies = useMemo(() => collectResponseCookies(response), [response]);
   const cookiesRaw = cookies.map((cookie) => cookie.raw).join('\n');
@@ -170,13 +149,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const canSave =
     tab === 'body' && Boolean(response) && (displayText !== null || hasBinaryBody);
-  const saveExtension: SaveExtension = saveExtensionFor(response, jsonEligible);
-  const filterName =
-    saveExtension === 'json'
-      ? t('response.saveFilter.json')
-      : saveExtension === 'txt'
-        ? t('response.saveFilter.text')
-        : t('response.saveFilter.binary');
 
   const copyValue = async (text: string, message: string) => {
     try {
@@ -187,22 +159,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     }
   };
 
-  const handleSave = async () => {
-    if (!response || !canSave) return;
-    const isBase64 = displayText === null && hasBinaryBody;
-    const contents = isBase64 ? (response.bodyBase64 ?? '') : (displayText ?? '');
-    try {
-      const path = await save({
-        defaultPath: makeSaveFileName(response.status, saveExtension),
-        filters: [{ name: filterName, extensions: [saveExtension] }],
-      });
-      if (!path) return;
-      await api.writeExportFile(path, contents, isBase64);
-      toast('success', t('response.saved'));
-    } catch (error) {
-      toast('error', t('response.saveFailed', { error: String(error) }));
-    }
-  };
+  const { handleSave } = useResponseSave(response, displayText, jsonEligible, toast);
 
   const handleRetry = () => {
     if (!tabId) return;
@@ -355,39 +312,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             </button>
           ) : (
             <>
-              {tab === 'body' && jsonEligible ? (
-                <>
-                  <div
-                    className="segmented response-format"
-                    role="group"
-                    aria-label={t('response.formatAria')}
-                  >
-                    <button
-                      type="button"
-                      className={effectivePretty ? 'on' : ''}
-                      aria-pressed={effectivePretty}
-                      disabled={!prettyUsable}
-                      title={
-                        prettyUsable
-                          ? t('response.prettyTitle')
-                          : t('response.prettyUnavailable')
-                      }
-                      onClick={() => setPretty(true)}
-                    >
-                      {t('response.pretty')}
-                    </button>
-                    <button
-                      type="button"
-                      className={!effectivePretty ? 'on' : ''}
-                      aria-pressed={!effectivePretty}
-                      onClick={() => setPretty(false)}
-                    >
-                      {t('response.raw')}
-                    </button>
-                  </div>
-                  <div className="divider-v" aria-hidden="true" />
-                </>
-              ) : null}
               {status === 'success' && response && tab === 'body' && windowNarrow ? (
                 <IconButton
                   label={
@@ -521,18 +445,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 <span className="response-tab-count">{hookRuns.length}</span>
               </button>
             </div>
-            <div className="response-tabs-right">
-              {tab === 'body' && hasTextBody ? (
-                <IconButton
-                  size="sm"
-                  label={wrap ? t('response.wrapOn') : t('response.wrapOff')}
-                  icon={<WrapText size={13} />}
-                  active={wrap}
-                  aria-pressed={wrap}
-                  onClick={() => setWrap((value) => !value)}
-                />
-              ) : null}
-            </div>
           </div>
 
           <div
@@ -547,8 +459,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                   response={response}
                   displayText={displayText}
                   jsonLanguage={jsonEligible}
-                  wrap={wrap}
                   onSave={() => void handleSave()}
+                  format={
+                    jsonEligible
+                      ? {
+                          mode: 'toggle',
+                          active: effectivePretty,
+                          onToggle: () => setPretty((value) => !value),
+                          disabled: !prettyUsable,
+                        }
+                      : undefined
+                  }
                 />
                 {detailsVisible ? (
                   <>

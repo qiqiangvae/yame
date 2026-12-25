@@ -593,6 +593,13 @@ export const zh: Record<MessageKey, string> = {
   'body.jsonInvalid': 'JSON 无效 — 请求仍会按所写内容发送。',
   'body.placeholder.text': '在此输入原始请求正文…',
   'body.aria': '请求正文',
+  'body.format': '格式化',
+  'body.formatTitle': '格式化 JSON',
+  'body.formatPrettyTitle': '格式化显示',
+  'body.formatRawTitle': '切换为原始文本',
+  'body.wrap': '换行',
+  'body.wrapOn': '禁用自动换行',
+  'body.wrapOff': '启用自动换行',
 
   'url.placeholder': 'https://api.example.com/v1/resource',
   'url.aria': '请求 URL',

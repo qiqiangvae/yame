@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { contentTypeKind, formatBytes } from '../../lib/format';
 import type { HttpResponse } from '../../types';
-import { CodeArea, EmptyState } from '../ui';
+import { CodeSurface, EmptyState, type CodeSurfaceFormat } from '../ui';
 import {
   contentTypeLabel,
   countLines,
@@ -21,16 +21,16 @@ interface ResponseBodyProps {
   response: HttpResponse;
   displayText: string | null;
   jsonLanguage: boolean;
-  wrap: boolean;
   onSave: () => void;
+  format?: CodeSurfaceFormat;
 }
 
 export function ResponseBody({
   response,
   displayText,
   jsonLanguage,
-  wrap,
   onSave,
+  format,
 }: ResponseBodyProps) {
   const t = useT();
   const showLineNumbers = useMemo(
@@ -48,17 +48,16 @@ export function ResponseBody({
       ) : null}
 
       {displayText !== null ? (
-        <div className="response-code-wrap">
-          <CodeArea
-            value={displayText}
-            language={jsonLanguage ? 'json' : 'text'}
-            readOnly
-            lineNumbers={showLineNumbers}
-            wrap={wrap}
-            className="response-code"
-            ariaLabel={t('body.aria')}
-          />
-        </div>
+        <CodeSurface
+          className="response-code-wrap"
+          codeClassName="response-code"
+          value={displayText}
+          language={jsonLanguage ? 'json' : 'text'}
+          readOnly
+          lineNumbers={showLineNumbers}
+          ariaLabel={t('body.aria')}
+          format={format}
+        />
       ) : response.bodyBase64 ? (
         <BinaryBody response={response} onSave={onSave} />
       ) : (

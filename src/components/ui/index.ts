@@ -7,6 +7,8 @@ export { NameDialog } from './NameDialog';
 export { Dropdown } from './Dropdown';
 export type { DropdownItem } from './Dropdown';
 export { CodeArea } from './CodeArea';
+export { CodeSurface } from './CodeSurface';
+export type { CodeSurfaceFormat } from './CodeSurface';
 export { MethodBadge } from './MethodBadge';
 export { EmptyState } from './EmptyState';
 export { Spinner } from './Spinner';

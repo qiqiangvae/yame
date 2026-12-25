@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { save } from '@tauri-apps/plugin-dialog';
 import {
   ArrowDown,
   ArrowUp,
@@ -16,19 +15,17 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { contentTypeKind, formatBytes } from '../../lib/format';
-import { api } from '../../api';
+import { formatBytes } from '../../lib/format';
+import { isFormBodyKind, resolveRequestBodyDisplay } from '../../lib/body';
 import { ResponseBody } from '../response/ResponseBody';
 import {
-  buildCurlCommand,
-  copyToClipboard,
-  makeSaveFileName,
-  prettyBody,
-  saveExtensionFor,
-} from '../response/responseUtils';
+  useResponseBodyModel,
+  useResponseSave,
+} from '../response/useResponseBody';
+import { buildCurlCommand, copyToClipboard } from '../response/responseUtils';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { RequestPicker } from '../hooks/RequestPicker';
-import { CodeArea, IconButton, MethodBadge, Spinner } from '../ui';
+import { CodeSurface, IconButton, MethodBadge, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type {
   FlowNode,
@@ -722,20 +719,17 @@ function FlowRequestContent({
   toast: ReturnType<typeof useApp.getState>['toast'];
 }) {
   const t = useT();
+  const [pretty, setPretty] = useState(true);
   const headers = request.headers.filter(
     (header) => header.enabled && header.key.trim(),
   );
   const bodyKind = (request.body.kind || 'none').trim().toLowerCase();
   const raw = request.body.raw ?? '';
-  const parsed = useMemo(() => prettyBody(raw), [raw]);
-  const isCode = bodyKind === 'json' || bodyKind === 'text' || bodyKind === 'xml';
-  const jsonEligible = isCode && raw.length > 0 && (bodyKind === 'json' || parsed?.ok === true);
-  const displayText = isCode
-    ? jsonEligible && parsed?.ok
-      ? parsed.text
-      : raw
-    : '';
-  const isForm = bodyKind === 'form-data' || bodyKind === 'x-www-form-urlencoded';
+  const { isCode, jsonEligible, prettyUsable, displayText } = useMemo(
+    () => resolveRequestBodyDisplay(bodyKind, raw, { pretty }),
+    [bodyKind, raw, pretty],
+  );
+  const isForm = isFormBodyKind(bodyKind);
   const formFields = request.body.form.filter(
     (field) => field.enabled && field.key.trim(),
   );
@@ -766,16 +760,24 @@ function FlowRequestContent({
   let bodyContent;
   if (isCode) {
     bodyContent = displayText.length ? (
-      <div className="flow-request-body-wrap">
-        <CodeArea
-          value={displayText}
-          language={jsonEligible ? 'json' : 'text'}
-          readOnly
-          lineNumbers
-          wrap={false}
-          ariaLabel={t('flow.requestBody')}
-        />
-      </div>
+      <CodeSurface
+        className="flow-request-body-wrap"
+        value={displayText}
+        language={jsonEligible ? 'json' : 'text'}
+        readOnly
+        lineNumbers
+        ariaLabel={t('flow.requestBody')}
+        format={
+          jsonEligible
+            ? {
+                mode: 'toggle',
+                active: pretty && prettyUsable,
+                onToggle: () => setPretty((value) => !value),
+                disabled: !prettyUsable,
+              }
+            : undefined
+        }
+      />
     ) : (
       <div className="flow-request-none">{t('flow.noRequestBody')}</div>
     );
@@ -934,48 +936,27 @@ function FlowResponseBody({
   response: HttpResponse;
   toast: ReturnType<typeof useApp.getState>['toast'];
 }) {
-  const t = useT();
-  const bodyText = response.bodyText ?? null;
-  const hasTextBody = bodyText !== null && bodyText.length > 0;
-  const kind = contentTypeKind(response.contentType ?? null);
-  const parsed = useMemo(() => prettyBody(bodyText), [bodyText]);
-  const jsonEligible = hasTextBody && (kind === 'json' || parsed?.ok === true);
-  const displayText = hasTextBody
-    ? jsonEligible && parsed?.ok
-      ? parsed.text
-      : bodyText
-    : null;
-  const hasBinaryBody = Boolean(response.bodyBase64);
-  const saveExtension = saveExtensionFor(response, jsonEligible);
-
-  const handleSave = async () => {
-    const isBase64 = displayText === null && hasBinaryBody;
-    const contents = isBase64 ? (response.bodyBase64 ?? '') : (displayText ?? '');
-    try {
-      const path = await save({
-        defaultPath: makeSaveFileName(response.status, saveExtension),
-        filters: [
-          {
-            name: t(`response.saveFilter.${saveExtension === 'json' ? 'json' : saveExtension === 'txt' ? 'text' : 'binary'}`),
-            extensions: [saveExtension],
-          },
-        ],
-      });
-      if (!path) return;
-      await api.writeExportFile(path, contents, isBase64);
-      toast('success', t('response.saved'));
-    } catch (error) {
-      toast('error', t('response.saveFailed', { error: String(error) }));
-    }
-  };
+  const [pretty, setPretty] = useState(true);
+  const { jsonEligible, prettyUsable, effectivePretty, displayText } =
+    useResponseBodyModel(response, pretty);
+  const { handleSave } = useResponseSave(response, displayText, jsonEligible, toast);
 
   return (
     <ResponseBody
       response={response}
       displayText={displayText}
       jsonLanguage={jsonEligible}
-      wrap={false}
       onSave={() => void handleSave()}
+      format={
+        jsonEligible
+          ? {
+              mode: 'toggle',
+              active: effectivePretty,
+              onToggle: () => setPretty((value) => !value),
+              disabled: !prettyUsable,
+            }
+          : undefined
+      }
     />
   );
 }

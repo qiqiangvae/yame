@@ -162,23 +162,6 @@
   height: 12px;
 }
 
-.response-format {
-  height: 25px;
-}
-
-.response-format button {
-  padding: 0 8px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.response-format button:disabled {
-  opacity: 0.4;
-  pointer-events: none;
-}
-
 /* ---------------- tabs ---------------- */
 
 .response-tabs {
@@ -252,13 +235,6 @@
 [data-theme='light'] .response-tab.on .response-tab-count {
   color: #5747c9;
   background: rgba(120, 95, 255, 0.12);
-}
-
-.response-tabs-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 3px;
 }
 
 /* ---------------- body shell ---------------- */

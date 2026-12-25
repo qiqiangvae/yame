@@ -588,6 +588,66 @@
 [data-theme='light'] .code-area {
   background: rgba(240, 240, 250, 0.55);
 }
+.code-surface {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: rgba(0, 0, 0, 0.16);
+}
+[data-theme='light'] .code-surface {
+  background: rgba(240, 240, 250, 0.55);
+}
+.code-surface > .code-area,
+[data-theme='light'] .code-surface > .code-area {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  background: transparent;
+}
+.code-surface-actions {
+  flex: none;
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px 8px 0 0;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(18, 18, 30, 0.7);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+[data-theme='light'] .code-surface-actions {
+  background: rgba(255, 255, 255, 0.78);
+}
+.surface-btn {
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.surface-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-2);
+}
+[data-theme='light'] .surface-btn:hover {
+  background: rgba(20, 18, 40, 0.06);
+}
+.surface-btn.on {
+  color: var(--text);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.28);
+}
+.surface-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
 .code-gutter {
   width: 44px;
   flex: none;

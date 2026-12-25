@@ -625,6 +625,13 @@ export const en = {
   'body.jsonInvalid': 'Invalid JSON — the request will still be sent as typed.',
   'body.placeholder.text': 'Type the raw request body here…',
   'body.aria': 'Request body',
+  'body.format': 'Format',
+  'body.formatTitle': 'Format JSON',
+  'body.formatPrettyTitle': 'Pretty-print',
+  'body.formatRawTitle': 'Show raw text',
+  'body.wrap': 'Wrap',
+  'body.wrapOn': 'Disable word wrap',
+  'body.wrapOff': 'Enable word wrap',
 
   'url.placeholder': 'https://api.example.com/v1/resource',
   'url.aria': 'Request URL',
