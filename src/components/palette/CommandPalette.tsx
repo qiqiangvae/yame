@@ -29,8 +29,6 @@ import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
 import { t, useT, type MessageKey } from '../../i18n';
 
-const WORKSPACE_COLORS = ['violet', 'mint', 'amber', 'ocean', 'rose'];
-
 interface PaletteRow {
   key: string;
   label: string;
@@ -38,20 +36,20 @@ interface PaletteRow {
   method?: string;
   icon?: ReactNode;
   keys?: string[];
-  workspaceColor?: string;
-  workspaceInitial?: string;
   activeLabel?: string;
   run: () => void | Promise<void>;
 }
 
-interface IndexedPaletteRow extends PaletteRow {
-  index: number;
-}
+type PaletteCategoryId =
+  | 'requests'
+  | 'flows'
+  | 'actions'
+  | 'environments';
 
-interface PaletteGroup {
-  id: string;
+interface PaletteCategory {
+  id: PaletteCategoryId;
   label: string;
-  rows: IndexedPaletteRow[];
+  rows: PaletteRow[];
 }
 
 interface PaletteAction {
@@ -186,9 +184,9 @@ export function CommandPalette() {
   const t = useT();
   const open = useApp((state) => state.overlays.palette);
   const data = useApp((state) => state.data);
-  const workspaces = useApp((state) => state.workspaces);
 
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<PaletteCategoryId>('requests');
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -202,10 +200,9 @@ export function CommandPalette() {
     () => (open && data ? walkFlows(data.tree) : []),
     [data, open],
   );
-  const activeWorkspaceId = data?.workspace.id ?? null;
   const activeEnvironmentId = data?.workspace.activeEnvironmentId ?? null;
 
-  const groups = useMemo<PaletteGroup[]>(() => {
+  const categories = useMemo<PaletteCategory[]>(() => {
     // The palette stays mounted while closed; skip indexing and fuzzy
     // matching entirely then.
     if (!open) return [];
@@ -249,25 +246,6 @@ export function CommandPalette() {
       run: () => useApp.getState().openRequest(flow.id),
     }));
 
-    const workspaceRows: PaletteRow[] = fuzzyFilter(
-      workspaces,
-      query,
-      (workspace) => workspace.name,
-      workspaces.length || 1,
-    ).map((workspace) => {
-      const colorIndex = workspaces.findIndex((item) => item.id === workspace.id);
-      return {
-        key: `workspace-${workspace.id}`,
-        label: workspace.name,
-        workspaceColor: WORKSPACE_COLORS[(colorIndex < 0 ? 0 : colorIndex) % WORKSPACE_COLORS.length],
-        workspaceInitial: workspace.name.trim().slice(0, 1).toUpperCase() || '?',
-        activeLabel: workspace.id === activeWorkspaceId ? t('palette.current') : undefined,
-        run: () => {
-          void useApp.getState().switchWorkspace(workspace.id);
-        },
-      };
-    });
-
     const environments = data?.environments ?? [];
     const environmentRows: PaletteRow[] = fuzzyFilter(
       environments,
@@ -284,33 +262,32 @@ export function CommandPalette() {
       },
     }));
 
-    let cursor = 0;
-    return [
-      { id: 'actions', label: t('palette.actions'), rows: actionRows },
-      { id: 'requests', label: t('palette.requests'), rows: requestRows },
-      { id: 'flows', label: t('palette.flows'), rows: flowRows },
-      { id: 'workspaces', label: t('palette.workspaces'), rows: workspaceRows },
-      { id: 'environments', label: t('palette.environments'), rows: environmentRows },
-    ]
-      .filter((group) => group.rows.length > 0)
-      .map((group) => ({
-        ...group,
-        rows: group.rows.map((row) => ({ ...row, index: cursor++ })),
-      }));
+    const all: Array<PaletteCategory & { hasData: boolean }> = [
+      { id: 'requests', label: t('palette.requests'), rows: requestRows, hasData: requestEntries.length > 0 },
+      { id: 'flows', label: t('palette.flows'), rows: flowRows, hasData: flowEntries.length > 0 },
+      { id: 'actions', label: t('palette.actions'), rows: actionRows, hasData: ACTIONS.length > 0 },
+      { id: 'environments', label: t('palette.environments'), rows: environmentRows, hasData: environments.length > 0 },
+    ];
+    return all
+      .filter((category) => category.hasData)
+      .map(({ id, label, rows }) => ({ id, label, rows }));
   }, [
     activeEnvironmentId,
-    activeWorkspaceId,
     data,
     flowEntries,
     open,
     query,
     requestEntries,
-    workspaces,
     t,
   ]);
 
-  const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
+  const activeCategory = categories.find((category) => category.id === tab) ?? categories[0];
+  const activeCategoryId = activeCategory?.id;
+  const rows = activeCategory?.rows ?? [];
   const activeIndex = rows.length ? Math.min(selected, rows.length - 1) : -1;
+  const hasOtherMatches = categories.some(
+    (category) => category.id !== activeCategoryId && category.rows.length > 0,
+  );
 
   // Reset search and lock background scrolling when the palette opens.
   useEffect(() => {
@@ -318,6 +295,7 @@ export function CommandPalette() {
     previousFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery('');
+    setTab('requests');
     setSelected(0);
 
     const previousOverflow = document.body.style.overflow;
@@ -349,8 +327,27 @@ export function CommandPalette() {
     void row.run();
   };
 
+  const switchTab = (next: PaletteCategoryId) => {
+    setTab(next);
+    setSelected(0);
+    listRef.current?.scrollTo({ top: 0 });
+  };
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
+
+    if (event.key === 'Tab') {
+      if (!categories.length) return;
+      event.preventDefault();
+      const current = categories.findIndex((category) => category.id === activeCategoryId);
+      const delta = event.shiftKey ? -1 : 1;
+      const nextIndex = current < 0
+        ? (delta > 0 ? 0 : categories.length - 1)
+        : (current + delta + categories.length) % categories.length;
+      const next = categories[nextIndex];
+      if (next && next.id !== activeCategoryId) switchTab(next.id);
+      return;
+    }
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -404,7 +401,7 @@ export function CommandPalette() {
             aria-expanded={true}
             aria-controls="palette-listbox"
             aria-autocomplete="list"
-            aria-activedescendant={activeRow ? rowId(activeRow.index) : undefined}
+            aria-activedescendant={activeRow ? rowId(activeIndex) : undefined}
             aria-label={t('palette.searchAria')}
             placeholder={t('palette.search')}
             value={query}
@@ -418,83 +415,103 @@ export function CommandPalette() {
           <span className="palette-esc" aria-hidden="true">esc</span>
         </div>
 
+        <div
+          className="palette-tabs"
+          role="tablist"
+          aria-label={t('palette.categories')}
+        >
+          {categories.map((category) => {
+            const isActive = category.id === activeCategoryId;
+            return (
+              <button
+                key={category.id}
+                id={`palette-tab-${category.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls="palette-listbox"
+                tabIndex={-1}
+                data-empty={category.rows.length === 0}
+                className="palette-tab"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!isActive) switchTab(category.id);
+                }}
+              >
+                <span>{category.label}</span>
+                <span className="palette-tab-count">{category.rows.length}</span>
+              </button>
+            );
+          })}
+          <span className="palette-tab-hint" aria-hidden="true">
+            <Kbd>⇧</Kbd>
+            <Kbd>Tab</Kbd>
+            {t('palette.switchCategory')}
+          </span>
+        </div>
+
         <div className="palette-body" ref={listRef}>
-          <div id="palette-listbox" role="listbox" aria-label={t('palette.results')}>
+          <div
+            id="palette-listbox"
+            role="listbox"
+            aria-label={activeCategory?.label ?? t('palette.results')}
+          >
             {rows.length === 0 ? (
               <div className="palette-empty" role="status">
                 <span className="palette-empty-icon" aria-hidden="true">
                   <Search size={20} />
                 </span>
                 <p>{t('palette.empty', { query })}</p>
-                <span>{t('palette.emptyHint')}</span>
+                <span>
+                  {hasOtherMatches ? t('palette.emptyTabHint') : t('palette.emptyHint')}
+                </span>
               </div>
             ) : (
-              groups.map((group) => (
-                <div
-                  className="palette-group"
-                  role="group"
-                  aria-labelledby={`palette-group-${group.id}`}
-                  key={group.id}
-                >
-                  <div className="palette-group-label" id={`palette-group-${group.id}`}>
-                    <span>{group.label}</span>
-                    <span className="palette-group-line" aria-hidden="true" />
-                  </div>
-                  {group.rows.map((row) => {
-                    const selected = row.index === activeIndex;
-                    return (
-                      <button
-                        key={row.key}
-                        id={rowId(row.index)}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        tabIndex={-1}
-                        data-index={row.index}
-                        className="palette-row"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onMouseMove={() => {
-                          if (!selected) setSelected(row.index);
-                        }}
-                        onClick={() => execute(row)}
-                      >
-                        {row.method ? (
-                          <MethodBadge method={row.method} size="sm" />
-                        ) : row.workspaceColor ? (
-                          <span
-                            className="palette-ws-mark"
-                            data-color={row.workspaceColor}
-                            aria-hidden="true"
-                          >
-                            {row.workspaceInitial}
-                          </span>
-                        ) : (
-                          <span className="palette-row-icon" aria-hidden="true">
-                            {row.icon}
-                          </span>
-                        )}
-                        <span className="palette-row-label">{row.label}</span>
-                        {row.sub ? <span className="palette-row-sub">{row.sub}</span> : null}
-                        {row.keys ? (
-                          <span className="palette-keys" aria-hidden="true">
-                            {row.keys.map((key, keyIndex) => (
-                              <Kbd key={`${key}-${keyIndex}`}>{key}</Kbd>
-                            ))}
-                          </span>
-                        ) : row.activeLabel ? (
-                          <span className="palette-row-trail">
-                            <span className="palette-tail">{row.activeLabel}</span>
-                          </span>
-                        ) : selected ? (
-                          <span className="palette-row-trail">
-                            <span className="palette-tail" aria-hidden="true">↵</span>
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))
+              rows.map((row, index) => {
+                const selected = index === activeIndex;
+                return (
+                  <button
+                    key={row.key}
+                    id={rowId(index)}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    tabIndex={-1}
+                    data-index={index}
+                    className="palette-row"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseMove={() => {
+                      if (!selected) setSelected(index);
+                    }}
+                    onClick={() => execute(row)}
+                  >
+                    {row.method ? (
+                      <MethodBadge method={row.method} size="sm" />
+                    ) : (
+                      <span className="palette-row-icon" aria-hidden="true">
+                        {row.icon}
+                      </span>
+                    )}
+                    <span className="palette-row-label">{row.label}</span>
+                    {row.sub ? <span className="palette-row-sub">{row.sub}</span> : null}
+                    {row.keys ? (
+                      <span className="palette-keys" aria-hidden="true">
+                        {row.keys.map((key, keyIndex) => (
+                          <Kbd key={`${key}-${keyIndex}`}>{key}</Kbd>
+                        ))}
+                      </span>
+                    ) : row.activeLabel ? (
+                      <span className="palette-row-trail">
+                        <span className="palette-tail">{row.activeLabel}</span>
+                      </span>
+                    ) : selected ? (
+                      <span className="palette-row-trail">
+                        <span className="palette-tail" aria-hidden="true">↵</span>
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })
             )}
           </div>
         </div>
@@ -508,6 +525,11 @@ export function CommandPalette() {
           <span className="palette-hint">
             <Kbd>↵</Kbd>
             {t('palette.open')}
+          </span>
+          <span className="palette-hint">
+            <Kbd>⇧</Kbd>
+            <Kbd>Tab</Kbd>
+            {t('palette.switchCategory')}
           </span>
           <span className="palette-hint">
             <Kbd>esc</Kbd>

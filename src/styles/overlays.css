@@ -88,6 +88,81 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
+/* category tabs */
+
+.palette-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  flex: none;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.palette-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  outline: none;
+}
+
+.palette-tab:hover {
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.palette-tab[aria-selected='true'] {
+  color: var(--text);
+  background: linear-gradient(90deg, rgba(139, 123, 255, 0.26), rgba(95, 216, 255, 0.1));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.palette-tab-count {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  opacity: 0.85;
+}
+
+.palette-tab[aria-selected='true'] .palette-tab-count {
+  color: #c8c0ff;
+  opacity: 1;
+}
+
+.palette-tab[data-empty='true'] {
+  opacity: 0.42;
+}
+
+.palette-tab-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.palette-tab-hint .kbd {
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
 /* results */
 
 .palette-body {
@@ -95,35 +170,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px 8px 8px;
-}
-
-.palette-group {
-  padding-top: 4px;
-}
-
-.palette-group:first-child {
-  padding-top: 2px;
-}
-
-.palette-group-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 9px;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.palette-group-line {
-  flex: 1;
-  height: 1px;
-  background: var(--line-faint);
 }
 
 .palette-row {
@@ -233,44 +279,6 @@
   color: #d8d2ff;
   background: rgba(139, 123, 255, 0.18);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-
-/* workspace marks */
-
-.palette-ws-mark {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-xs);
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1;
-  color: #211a44;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 2px 6px rgba(0, 0, 0, 0.16);
-}
-
-.palette-ws-mark[data-color='violet'] {
-  background: linear-gradient(145deg, #c3b8ff, #8e7bff);
-}
-.palette-ws-mark[data-color='mint'] {
-  background: linear-gradient(145deg, #9df2cf, #3fcda6);
-  color: #0c3b2e;
-}
-.palette-ws-mark[data-color='amber'] {
-  background: linear-gradient(145deg, #ffd79a, #f0a75a);
-  color: #4a2b08;
-}
-.palette-ws-mark[data-color='ocean'] {
-  background: linear-gradient(145deg, #a7e8ff, #4facfe);
-  color: #102f4a;
-}
-.palette-ws-mark[data-color='rose'] {
-  background: linear-gradient(145deg, #ffd0da, #ff8fa3);
-  color: #4a1622;
 }
 
 /* empty state */
@@ -383,6 +391,25 @@
 [data-theme='light'] .palette-esc {
   background: rgba(20, 20, 50, 0.05);
   box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.05);
+}
+
+[data-theme='light'] .palette-tabs {
+  border-bottom-color: rgba(20, 18, 40, 0.06);
+}
+
+[data-theme='light'] .palette-tab:hover {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+[data-theme='light'] .palette-tab[aria-selected='true'] {
+  background: linear-gradient(90deg, rgba(139, 123, 255, 0.2), rgba(95, 216, 255, 0.08));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 #fff;
+}
+
+[data-theme='light'] .palette-tab[aria-selected='true'] .palette-tab-count {
+  color: #5a45c9;
 }
 
 [data-theme='light'] .palette-row[aria-selected='true'] {
