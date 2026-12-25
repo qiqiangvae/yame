@@ -48,7 +48,7 @@ import { useT } from '../../i18n';
 type ContainerNode = CollectionNode | FolderNode;
 
 interface SearchHit {
-  request: RequestNode;
+  node: RequestNode | FlowNode;
   path: string[];
 }
 
@@ -88,16 +88,16 @@ function findAncestorIds(
   return null;
 }
 
-/** Flat search results, including a path breadcrumb for each match. */
+/** Flat search results for requests and flows, with a path breadcrumb. */
 function collectSearchHits(tree: TreeNode[], needle: string): SearchHit[] {
   const hits: SearchHit[] = [];
   const visit = (nodes: TreeNode[], trail: string[], ancestorMatched: boolean) => {
     for (const node of nodes) {
-      if (node.type === 'request') {
+      if (node.type === 'request' || node.type === 'flow') {
         const selfMatched =
           node.name.toLowerCase().includes(needle) ||
-          node.url.toLowerCase().includes(needle);
-        if (selfMatched || ancestorMatched) hits.push({ request: node, path: trail });
+          (node.type === 'request' && node.url.toLowerCase().includes(needle));
+        if (selfMatched || ancestorMatched) hits.push({ node, path: trail });
       } else if (isContainer(node)) {
         visit(
           node.children,
@@ -611,32 +611,39 @@ interface SearchRowProps {
 }
 
 const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
-  const { request, path } = hit;
-  const active = request.id === ctx.activeTabId;
-  const isEditing = ctx.editing?.id === request.id;
+  const { node, path } = hit;
+  const active = node.id === ctx.activeTabId;
+  const isEditing = ctx.editing?.id === node.id;
+  const isFlow = node.type === 'flow';
   return (
     <div
-      className={`tree-row request search-row ${active ? 'is-active' : ''}`}
+      className={`tree-row ${node.type} search-row ${active ? 'is-active' : ''}`}
       style={{ '--depth': 0 } as CSSProperties}
       role="treeitem"
       aria-level={1}
       aria-selected={active}
       tabIndex={0}
       data-tree-row
-      data-node-id={request.id}
-      title={path.length ? `${request.name} — ${path.join(' / ')}` : request.name}
+      data-node-id={node.id}
+      title={path.length ? `${node.name} — ${path.join(' / ')}` : node.name}
       onClick={() => {
-        if (!isEditing) ctx.callbacks.openRequest(request.id);
+        if (!isEditing) ctx.callbacks.openRequest(node.id);
       }}
-      onContextMenu={(event) => ctx.callbacks.openRowMenu(event, request)}
-      onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, request)}
+      onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
+      onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
     >
-      <MethodBadge method={request.method} size="xs" className="tree-method" />
+      {isFlow ? (
+        <span className="tree-search-flow" aria-hidden="true">
+          <Workflow size={13} className="tree-node-icon tree-flow-icon" />
+        </span>
+      ) : (
+        <MethodBadge method={node.method} size="xs" className="tree-method" />
+      )}
       <span className="tree-search-main">
         {isEditing ? (
           <InlineNameInput
-            initial={ctx.editing?.draft ?? request.name}
-            onCommit={(name) => ctx.callbacks.commitRename(request.id, name)}
+            initial={ctx.editing?.draft ?? node.name}
+            onCommit={(name) => ctx.callbacks.commitRename(node.id, name)}
             onCancel={ctx.callbacks.cancelRename}
           />
         ) : (
@@ -644,15 +651,15 @@ const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
             className="tree-name"
             onDoubleClick={(event) => {
               event.stopPropagation();
-              ctx.callbacks.startRename(request);
+              ctx.callbacks.startRename(node);
             }}
           >
-            {request.name}
+            {node.name}
           </span>
         )}
         {path.length ? <span className="tree-path">{path.join(' / ')}</span> : null}
       </span>
-      <MoreButton node={request} onMore={ctx.callbacks.openMoreMenu} />
+      <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
     </div>
   );
 });
@@ -1380,7 +1387,7 @@ const startMove = useCallback((node: TreeNode) => {
               <span className="tree-count">{searchHits.length}</span>
             </div>
             {searchHits.map((hit) => (
-              <SearchRow key={hit.request.id} hit={hit} ctx={ctx} />
+              <SearchRow key={hit.node.id} hit={hit} ctx={ctx} />
             ))}
           </div>
         ) : (

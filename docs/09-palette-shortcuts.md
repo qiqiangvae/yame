@@ -8,13 +8,14 @@
 
 - 入口：⌘K、TabBar 右上 Quick open chip、无标签空状态按钮。
 - 外观：居中 624px 玻璃面板，距顶 102px；遮罩 blur 10px + dim；spring 进入（reduce motion 关闭）。
-- 搜索：输入即时过滤；placeholder `Search requests, commands, workspaces…`；Esc 关闭；点击遮罩关闭。
+- 搜索：输入即时过滤；placeholder `Search requests, flows, commands, workspaces…`；Esc 关闭；点击遮罩关闭。
 - 分组：
   - **Actions**：New request ⌘T、New workspace ⇧⌘N、Send request ⌘↵、Save request ⌘S、Toggle appearance ⇧⌘L、Open settings ⌘,、Reveal data folder。
   - **Requests**：当前工作空间请求（method 徽标 + 名称 + 路径）；模糊匹配后最多展示 50 条，选中打开标签。
+  - **Flows**：当前工作空间流程（流程图标 + 名称 + 路径）；模糊匹配流程名称与父目录路径，最多展示 50 条，选中打开流程标签。隐藏目录中的请求和流程同样可被搜索到。
   - **Workspaces**：全部工作空间；选中切换。
   - **Environments**：当前工作空间环境；选中切换 active。
-- 模糊匹配名称 / URL / 路径；无结果显示空状态。
+- 模糊匹配名称 / URL / 路径 / 流程名；无结果显示空状态。
 - 键盘：↑↓ 移动，↵ 执行，Esc 关闭，⌘K 再按关闭；选中项滚动可见。
 - 执行后关闭面板；需要 toast 的动作给出反馈。
 - 面板打开时禁用背景滚动；焦点进入 input；关闭后恢复到之前的元素。

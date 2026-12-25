@@ -64,6 +64,21 @@ export function walkRequests(
   return out;
 }
 
+export function walkFlows(
+  tree: TreeNode[],
+  path: string[] = [],
+): { flow: FlowNode; path: string[] }[] {
+  const out: { flow: FlowNode; path: string[] }[] = [];
+  for (const node of tree) {
+    if (node.type === 'flow') {
+      out.push({ flow: node, path });
+    } else if (isContainer(node)) {
+      out.push(...walkFlows(node.children, [...path, node.name]));
+    }
+  }
+  return out;
+}
+
 export function collectRequestIds(node: TreeNode): string[] {
   if (node.type === 'request') return [node.id];
   if (node.type === 'flow') return [];

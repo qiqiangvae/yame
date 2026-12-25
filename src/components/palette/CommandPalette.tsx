@@ -20,10 +20,11 @@ import {
   SlidersHorizontal,
   Sparkles,
   SunMoon,
+  Workflow,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { fuzzyFilter } from '../../lib/fuzzy';
-import { walkRequests } from '../../lib/tree';
+import { walkFlows, walkRequests } from '../../lib/tree';
 import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
 import { t, useT, type MessageKey } from '../../i18n';
@@ -197,6 +198,10 @@ export function CommandPalette() {
     () => (open && data ? walkRequests(data.tree) : []),
     [data, open],
   );
+  const flowEntries = useMemo(
+    () => (open && data ? walkFlows(data.tree) : []),
+    [data, open],
+  );
   const activeWorkspaceId = data?.workspace.id ?? null;
   const activeEnvironmentId = data?.workspace.activeEnvironmentId ?? null;
 
@@ -229,6 +234,19 @@ export function CommandPalette() {
       sub: path.length ? path.join(' / ') : undefined,
       method: request.method,
       run: () => useApp.getState().openRequest(request.id),
+    }));
+
+    const flowRows: PaletteRow[] = fuzzyFilter(
+      flowEntries,
+      query,
+      ({ flow, path }) => `${flow.name} ${path.join(' ')}`,
+      50,
+    ).map(({ flow, path }) => ({
+      key: `flow-${flow.id}`,
+      label: flow.name,
+      sub: path.length ? path.join(' / ') : undefined,
+      icon: <Workflow size={15} />,
+      run: () => useApp.getState().openRequest(flow.id),
     }));
 
     const workspaceRows: PaletteRow[] = fuzzyFilter(
@@ -270,6 +288,7 @@ export function CommandPalette() {
     return [
       { id: 'actions', label: t('palette.actions'), rows: actionRows },
       { id: 'requests', label: t('palette.requests'), rows: requestRows },
+      { id: 'flows', label: t('palette.flows'), rows: flowRows },
       { id: 'workspaces', label: t('palette.workspaces'), rows: workspaceRows },
       { id: 'environments', label: t('palette.environments'), rows: environmentRows },
     ]
@@ -282,6 +301,7 @@ export function CommandPalette() {
     activeEnvironmentId,
     activeWorkspaceId,
     data,
+    flowEntries,
     open,
     query,
     requestEntries,

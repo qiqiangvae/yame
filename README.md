@@ -19,7 +19,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Responses** — pretty/raw JSON, response and request headers, cookies, timing, binary previews, copy as cURL, save, and a drag-resizable details sidebar.
 - **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request, and extract JSON Path or response header values into the active environment.
-- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs.
+- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. Flows are searchable from the sidebar and command palette.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, workspaces, environments and actions.

@@ -888,6 +888,15 @@
   white-space: nowrap;
 }
 
+.tree-search-flow {
+  flex: none;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+  color: var(--accent-2);
+}
+
 .tree-search-main {
   display: flex;
   flex-direction: column;
