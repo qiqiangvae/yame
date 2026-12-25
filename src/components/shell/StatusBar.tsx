@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { History } from 'lucide-react';
 import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
 import { statusClass } from '../../lib/format';
@@ -25,9 +24,6 @@ function responseLabelOf(response: HttpResponse | undefined): string | null {
 export function StatusBar() {
   const t = useT();
   const root = useApp((state) => state.root);
-  const versionChanges = useApp((state) => state.versionChanges);
-  const versionRemote = useApp((state) => state.versionRemote);
-  const openVersionPanel = useApp((state) => state.openVersionPanel);
   const cursor = useApp((state) => state.cursor);
   const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
@@ -58,10 +54,6 @@ export function StatusBar() {
     undefined;
   const method = request?.method ?? historyEntry?.method ?? null;
   const showStatusInfo = Boolean(request || historyEntry || cursor);
-  const changeCount = versionChanges.reduce(
-    (total, entity) => total + 1 + entity.cascade.length,
-    0,
-  );
 
   return (
     <footer className="statusbar" aria-label={t('status.aria')}>
@@ -73,30 +65,6 @@ export function StatusBar() {
         <span className="status-item status-path" title={root || '~/.yame'}>
           {compactRoot(root)}
         </span>
-        {data ? (
-          <>
-            <span className="status-sep" aria-hidden="true" />
-            <button
-              type="button"
-              className="status-git"
-              onClick={() => openVersionPanel('changes')}
-              title={t('version.title')}
-              aria-label={t('version.title')}
-            >
-              <History size={11} aria-hidden="true" />
-              <span className="status-branch">{t('version.title')}</span>
-              <span className="status-muted">
-                ·{' '}
-                {changeCount
-                  ? t('version.statusChanges', { count: changeCount })
-                  : t('version.statusClean')}
-              </span>
-              {versionRemote?.behind ? (
-                <span className="status-ahead">↓{versionRemote.behind}</span>
-              ) : null}
-            </button>
-          </>
-        ) : null}
       </div>
 
       <div className="statusbar-right">
