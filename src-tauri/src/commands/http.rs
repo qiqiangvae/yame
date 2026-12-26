@@ -12,7 +12,16 @@ pub async fn send_request(
     input: SendRequestInput,
 ) -> Result<SendResult, String> {
     let snapshot_input = input.clone();
-    let response = http::execute(&state, input).await;
+    // Hook sub-requests omit the workspace: fall back to the active workspace
+    // so "pre hook logs in, main request carries the session" works.
+    let scope = match workspace_id
+        .clone()
+        .or_else(|| state.config().active_workspace_id.clone())
+    {
+        Some(id) => crate::cookies::CookieScope::Workspace(id),
+        None => crate::cookies::CookieScope::Off,
+    };
+    let response = http::execute(&state, scope, input).await;
     let cancelled = response
         .error
         .as_ref()

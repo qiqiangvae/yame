@@ -177,6 +177,8 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
         (config, records)
     };
 
+    crate::cookies::apply_session_policy(state);
+
     let active_workspace = match config.active_workspace_id.as_deref() {
         Some(id) => Some(load_workspace(state, id)?),
         None => None,
@@ -383,6 +385,7 @@ pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), Stri
         }
         fs::remove_dir_all(&record.dir)
             .map_err(|e| format!("Failed to delete workspace: {e}"))?;
+        crate::cookies::forget_workspace(state, workspace_id);
 
         let mut config = state.config();
         let mut changed = config.ui.active_environment_ids.remove(workspace_id).is_some();
@@ -568,6 +571,15 @@ fn find_workspace(state: &AppState, id: &str) -> Result<Option<WorkspaceRecord>,
     Ok(list_workspaces(&state.root)?
         .into_iter()
         .find(|record| record.file.id == id))
+}
+
+/// `(workspace_id, directory)` for every workspace, used by startup tasks such
+/// as the cookie session policy.
+pub(crate) fn list_workspace_dirs(state: &AppState) -> Result<Vec<(String, PathBuf)>, String> {
+    Ok(list_workspaces(&state.root)?
+        .into_iter()
+        .map(|record| (record.file.id.clone(), record.dir.clone()))
+        .collect())
 }
 
 pub(crate) fn workspace_dir(state: &AppState, id: &str) -> Result<PathBuf, String> {
@@ -790,6 +802,7 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         hooks: file.hooks,
         assertions: file.assertions,
         disabled_global_hook_ids: file.disabled_global_hook_ids,
+        use_cookie_jar: file.use_cookie_jar,
         order: file.order,
         created_at: file.created_at,
         rel_path,
@@ -1007,6 +1020,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     hooks: Vec::new(),
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
                     order: parent_order + 1,
                     created_at: now.clone(),
                 };
@@ -1161,6 +1175,7 @@ fn write_import_nodes(
                     hooks: Vec::new(),
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
                     order,
                     created_at: now.to_string(),
                 });
@@ -1313,6 +1328,9 @@ fn update_request_inner(
     }
     if let Some(ids) = patch.disabled_global_hook_ids {
         file.disabled_global_hook_ids = ids;
+    }
+    if let Some(use_cookie_jar) = patch.use_cookie_jar {
+        file.use_cookie_jar = use_cookie_jar;
     }
 
     file = normalize_request(file);
@@ -2218,6 +2236,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         hooks: Vec::new(),
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
+        use_cookie_jar: true,
         order: 1,
         created_at: now.clone(),
     };
@@ -2254,6 +2273,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         hooks: Vec::new(),
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
+        use_cookie_jar: true,
         order: 2,
         created_at: now.clone(),
     };
@@ -2535,8 +2555,18 @@ struct RequestFile {
     hooks: Vec<Hook>,
     assertions: Vec<Assertion>,
     disabled_global_hook_ids: Vec<String>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    use_cookie_jar: bool,
     order: i64,
     created_at: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -2964,6 +2994,7 @@ Yame keeps all of its data locally as YAML.
   - `collections/` — collections, folders and requests.
   - `environments/` — environment variables.
   - `.secrets.yaml` — secret variable values (ignored by Git).
+  - `.cookies.yaml` — saved cookies for this workspace (ignored by Git).
   - `history.yaml` — the most recent request history.
 
 You can initialize this directory as a Git repository to version your
@@ -3135,6 +3166,7 @@ mod tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -4032,6 +4064,7 @@ mod tests {
             follow_redirects: true,
             max_redirects: 10,
             verify_tls: true,
+            use_cookie_jar: true,
         };
         let response = HttpResponse {
             request_id: "req_1".into(),
@@ -4049,6 +4082,7 @@ mod tests {
             final_url: "https://example.com/posts".into(),
             truncated: false,
             cookies: Vec::new(),
+            cookie_jar: None,
             error: None,
         };
 

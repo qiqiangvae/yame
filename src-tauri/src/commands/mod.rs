@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod background;
+pub mod cookies;
 pub mod http;
 pub mod storage;
 pub mod update;

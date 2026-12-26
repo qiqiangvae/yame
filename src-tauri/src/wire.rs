@@ -15,6 +15,7 @@ use std::collections::HashMap;
 pub struct WireOverrides {
     pub timeout_ms: Option<u64>,
     pub follow_redirects: Option<bool>,
+    pub use_cookie_jar: Option<bool>,
 }
 
 pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
@@ -241,6 +242,7 @@ pub fn build_send_input_with_variables(
             .unwrap_or(config.request.follow_redirects),
         max_redirects: config.request.max_redirects,
         verify_tls: config.request.verify_tls,
+        use_cookie_jar: overrides.use_cookie_jar.unwrap_or(request.use_cookie_jar),
     };
     Ok((input, missing))
 }

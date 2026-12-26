@@ -3117,6 +3117,7 @@ mod tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -3624,6 +3625,7 @@ mod remote_tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
