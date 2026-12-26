@@ -166,6 +166,167 @@
   color: var(--accent-2);
 }
 
+.flow-run-split {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 38px;
+}
+
+.flow-run-split .flow-run-main {
+  padding: 0 14px 0 16px;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.flow-run-split .flow-run-caret {
+  width: 30px;
+  padding: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  position: relative;
+}
+
+.flow-run-split .flow-run-caret::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: rgba(10, 10, 20, 0.18);
+}
+
+.flow-run-split .flow-run-caret.open {
+  filter: brightness(0.94);
+}
+
+.flow-run-menu {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  z-index: 20;
+  width: 252px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--glass-bg-strong);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52), inset 0 0 0 1px var(--line-strong);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+}
+
+[data-theme='light'] .flow-run-menu {
+  box-shadow: 0 18px 46px rgba(20, 20, 50, 0.18), inset 0 0 0 1px var(--line-strong);
+}
+
+.flow-run-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.flow-run-option:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='light'] .flow-run-option:hover {
+  background: rgba(20, 18, 40, 0.05);
+}
+
+.flow-run-option-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.flow-run-option:hover .flow-run-option-icon {
+  color: var(--accent-1);
+}
+
+.flow-run-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flow-run-option-main b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.flow-run-option-main em {
+  font-style: normal;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.flow-steps-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 2px;
+}
+
+.flow-assert-filter-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.14);
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+[data-theme='light'] .flow-assert-filter-btn {
+  box-shadow: inset 0 1px 0 rgba(20, 20, 50, 0.03);
+}
+
+.flow-assert-filter-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='light'] .flow-assert-filter-btn:hover {
+  background: rgba(20, 18, 40, 0.05);
+}
+
+.flow-assert-filter-btn.on {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  box-shadow: none;
+}
+
+.flow-assert-filter-btn.on:hover {
+  color: var(--danger);
+  background: rgba(255, 105, 125, 0.18);
+}
+
+[data-theme='light'] .flow-assert-filter-btn.on:hover {
+  background: rgba(200, 40, 60, 0.16);
+}
+
+.flow-steps-filter-row .flow-steps-filter {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
 .flow-steps-filter {
   display: flex;
   align-items: center;

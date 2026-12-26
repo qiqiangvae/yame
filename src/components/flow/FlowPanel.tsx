@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Circle,
   FolderPlus,
+  ListFilter,
   MinusCircle,
   Search,
   Send,
@@ -33,6 +35,7 @@ import { CodeSurface, IconButton, MethodBadge, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type {
   FlowNode,
+  FlowRunMode,
   FlowStepRun,
   HttpResponse,
   SendRequestInput,
@@ -87,17 +90,38 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const [hookRatio, setHookRatio] = useStoredRatio('yame.flow.hookRatio', 0.45);
   const detailRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState('');
+  const [assertOnly, setAssertOnly] = useState(false);
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
+  const runSplitRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setNameDraft(flow.name);
     setFilter('');
+    setAssertOnly(false);
+    setRunMenuOpen(false);
   }, [flow.id]);
 
   useEffect(() => {
     stepsRef.current?.scrollTo({ top: 0 });
-  }, [filter]);
+  }, [filter, assertOnly]);
+
+  useEffect(() => {
+    if (!runMenuOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (!runSplitRef.current?.contains(event.target as Node)) setRunMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRunMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [runMenuOpen]);
 
   useEffect(() => {
     window.localStorage.setItem(
@@ -137,16 +161,23 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   );
 
   const visibleRows = useMemo(() => {
-    if (!filterTokens.length) return stepRows;
-    return stepRows.filter(({ step, request }) => {
+    return stepRows.filter(({ step, request, index }) => {
+      if (assertOnly) {
+        const assertions = run?.steps[index]?.assertions ?? [];
+        if (!assertions.some((item) => item.status === 'failed')) return false;
+      }
+      if (!filterTokens.length) return true;
       const haystack = `${request?.name ?? step.requestId} ${request?.method ?? ''} ${
         request?.url ?? ''
       }`.toLowerCase();
       return filterTokens.every((token) => haystack.includes(token));
     });
-  }, [stepRows, filterTokens]);
+  }, [stepRows, filterTokens, assertOnly, run]);
 
-  const filterActive = filterTokens.length > 0;
+  const filterActive = filterTokens.length > 0 || assertOnly;
+  const anyAssertionFailure = (run?.steps ?? []).some((step) =>
+    step.assertions.some((item) => item.status === 'failed'),
+  );
 
   const running = run?.status === 'running';
   const path = data ? nodePathNames(data.tree, flow.id).join(' / ') : '';
@@ -237,6 +268,11 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     setSelected(target);
   };
 
+  const startRun = (mode: FlowRunMode) => {
+    setRunMenuOpen(false);
+    void runFlow(flow.id, mode);
+  };
+
   const runState = run?.steps ?? [];
   const selectedStep: FlowStepRun | undefined = runState[selected];
   const hookRuns = selectedStep?.hooks ?? [];
@@ -291,10 +327,13 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     railTime = seconds ? t('flow.railElapsedTotal', { seconds }) : '';
   } else if (run?.status === 'failed') {
     railTitle = t('flow.railPassed', { count: okCount, total });
+    const failedCount = stepStates.filter((status) => status === 'failed').length;
     railState =
-      failedIndex >= 0
-        ? t('flow.railFailedStep', { index: failedIndex + 1 })
-        : t('flow.railFailed');
+      run.runMode === 'continue'
+        ? t('flow.railFailedContinue', { count: failedCount })
+        : failedIndex >= 0
+          ? t('flow.railFailedStep', { index: failedIndex + 1 })
+          : t('flow.railFailed');
     railBad = true;
     railTime = seconds ? t('flow.railElapsedTotal', { seconds }) : '';
   }
@@ -356,29 +395,78 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             })}
           </div>
         </div>
-        <button
-          type="button"
-          className={`send-btn ${running ? 'cancel' : ''}`}
-          disabled={!running && !flow.steps.length}
-          title={running ? t('flow.stopTitle') : t('flow.runTitle')}
-          aria-label={running ? t('flow.stop') : t('flow.run')}
-          onClick={() => {
-            if (running) stopFlow(flow.id);
-            else void runFlow(flow.id);
-          }}
-        >
+        <div className="flow-run-split" ref={runSplitRef}>
           {running ? (
-            <>
+            <button
+              type="button"
+              className="send-btn cancel"
+              title={t('flow.stopTitle')}
+              aria-label={t('flow.stop')}
+              onClick={() => stopFlow(flow.id)}
+            >
               <Spinner size={13} />
               <span>{t('flow.stop')}</span>
-            </>
+            </button>
           ) : (
             <>
-              <Send size={14} />
-              <span>{t('flow.run')}</span>
+              <button
+                type="button"
+                className="send-btn flow-run-main"
+                disabled={!flow.steps.length}
+                title={t('flow.runTitle')}
+                aria-label={t('flow.run')}
+                onClick={() => startRun('stop')}
+              >
+                <Send size={14} />
+                <span>{t('flow.run')}</span>
+              </button>
+              <button
+                type="button"
+                className={`send-btn flow-run-caret ${runMenuOpen ? 'open' : ''}`}
+                disabled={!flow.steps.length}
+                title={t('flow.runModeMenu')}
+                aria-label={t('flow.runModeMenu')}
+                aria-haspopup="menu"
+                aria-expanded={runMenuOpen}
+                onClick={() => setRunMenuOpen((open) => !open)}
+              >
+                <ChevronDown size={13} />
+              </button>
+              {runMenuOpen ? (
+                <div className="flow-run-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flow-run-option"
+                    onClick={() => startRun('stop')}
+                  >
+                    <span className="flow-run-option-icon">
+                      <Send size={13} />
+                    </span>
+                    <span className="flow-run-option-main">
+                      <b>{t('flow.runStopMode')}</b>
+                      <em>{t('flow.runStopModeHint')}</em>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flow-run-option"
+                    onClick={() => startRun('continue')}
+                  >
+                    <span className="flow-run-option-icon">
+                      <ArrowRight size={13} />
+                    </span>
+                    <span className="flow-run-option-main">
+                      <b>{t('flow.runContinueMode')}</b>
+                      <em>{t('flow.runContinueModeHint')}</em>
+                    </span>
+                  </button>
+                </div>
+              ) : null}
             </>
           )}
-        </button>
+        </div>
       </div>
 
       <div className="flow-body">
@@ -396,49 +484,61 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
               </b>
             </div>
             {flow.steps.length ? (
-              <div className="flow-steps-filter">
-                <Search size={12} aria-hidden="true" />
-                <input
-                  ref={filterRef}
-                  type="text"
-                  value={filter}
-                  placeholder={t('flow.filterPlaceholder')}
-                  aria-label={t('flow.filterAria')}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => setFilter(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (filter) setFilter('');
-                      else event.currentTarget.blur();
-                      return;
-                    }
-                    if (
-                      event.key === 'Enter' &&
-                      filterTokens.length &&
-                      visibleRows.length
-                    ) {
-                      event.preventDefault();
-                      setSelected(visibleRows[0].index);
-                    }
-                  }}
-                />
-                {filter ? (
-                  <IconButton
-                    size="sm"
-                    className="flow-steps-filter-clear"
-                    label={t('flow.clearFilter')}
-                    icon={<X size={12} />}
-                    onClick={() => {
-                      setFilter('');
-                      filterRef.current?.focus();
+              <div className="flow-steps-filter-row">
+                <div className="flow-steps-filter">
+                  <Search size={12} aria-hidden="true" />
+                  <input
+                    ref={filterRef}
+                    type="text"
+                    value={filter}
+                    placeholder={t('flow.filterPlaceholder')}
+                    aria-label={t('flow.filterAria')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setFilter(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (filter) setFilter('');
+                        else event.currentTarget.blur();
+                        return;
+                      }
+                      if (
+                        event.key === 'Enter' &&
+                        filterTokens.length &&
+                        visibleRows.length
+                      ) {
+                        event.preventDefault();
+                        setSelected(visibleRows[0].index);
+                      }
                     }}
                   />
-                ) : (
-                  <span className="flow-steps-filter-esc">esc</span>
-                )}
+                  {filter ? (
+                    <IconButton
+                      size="sm"
+                      className="flow-steps-filter-clear"
+                      label={t('flow.clearFilter')}
+                      icon={<X size={12} />}
+                      onClick={() => {
+                        setFilter('');
+                        filterRef.current?.focus();
+                      }}
+                    />
+                  ) : (
+                    <span className="flow-steps-filter-esc">esc</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={`flow-assert-filter-btn ${assertOnly ? 'on' : ''}`}
+                  title={t('flow.assertOnlyFilter')}
+                  aria-label={t('flow.assertOnlyFilter')}
+                  aria-pressed={assertOnly}
+                  onClick={() => setAssertOnly((only) => !only)}
+                >
+                  <ListFilter size={14} />
+                </button>
               </div>
             ) : null}
           </div>
@@ -540,6 +640,22 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                 </div>
               );
             })
+          ) : assertOnly && !anyAssertionFailure ? (
+            <div className="flow-empty">
+              <b>{t('flow.noAssertionFailure')}</b>
+              <span>{t('flow.noAssertionFailureHint')}</span>
+              <button
+                type="button"
+                className="flow-empty-action"
+                onClick={() => {
+                  setAssertOnly(false);
+                  setFilter('');
+                  filterRef.current?.focus();
+                }}
+              >
+                {t('flow.showAllSteps')}
+              </button>
+            </div>
           ) : (
             <div className="flow-empty">
               <b>{t('flow.noFilterMatch')}</b>

@@ -751,6 +751,61 @@ async function main(): Promise<void> {
     assert.match(result.steps[0].error ?? '', /status is PAID/);
   });
 
+  await scenario('flow · continue mode keeps running after an assertion failure', async () => {
+    const first = makeRequest({
+      id: 'flow_assert_continue',
+      url: `${base}/token`,
+      assertions: [
+        {
+          id: 'ast_fail',
+          name: 'status is PAID',
+          enabled: true,
+          expression: 'json("$.status")',
+          operator: 'equals',
+          expected: 'PAID',
+        },
+      ],
+    });
+    const second = makeRequest({ id: 'flow_after_continue', url: `${base}/echo` });
+    const environment = makeEnvironment([
+      { key: 'baseUrl', value: base, enabled: true, secret: false },
+    ]);
+    const data = {
+      workspace: { id: 'ws_flow' },
+      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      environments: [environment],
+      history: [],
+      hooks: [],
+      dataDir: '',
+    } as unknown as WorkspaceData;
+    const result = await runFlow({
+      flow: {
+        type: 'flow',
+        id: 'flow_assert_continue_run',
+        name: 'Assertions continue',
+        steps: [{ requestId: 'flow_assert_continue' }, { requestId: 'flow_after_continue' }],
+        order: 1,
+        createdAt: '',
+        relPath: '',
+      },
+      data,
+      environment,
+      defaults: harness().runtime.defaults,
+      workspaceId: 'ws_flow',
+      runMode: 'continue',
+      onUpdate: () => {},
+    });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.runMode, 'continue');
+    assert.deepEqual(result.steps.map((step) => step.status), ['failed', 'ok']);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(
+      result.steps[0].assertions.map((run) => run.status),
+      ['failed'],
+    );
+    assert.match(result.steps[0].error ?? '', /status is PAID/);
+  });
+
   await scenario('flow · a missing extraction fails its step and skips the rest', async () => {
     const first = makeRequest({
       id: 'flow_fail',

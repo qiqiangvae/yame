@@ -4,6 +4,7 @@ import type {
   AssertionRun,
   Environment,
   FlowNode,
+  FlowRunMode,
   FlowRunState,
   FlowStepRun,
   Hook,
@@ -246,6 +247,7 @@ export interface RunFlowOptions {
   environment: Environment | null;
   defaults: RequestDefaults;
   workspaceId: string;
+  runMode?: FlowRunMode;
   onUpdate: (state: FlowRunState) => void;
   isCancelled?: () => boolean;
 }
@@ -258,6 +260,7 @@ export interface RunFlowOptions {
 export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
   const { flow, data, environment, defaults, workspaceId, onUpdate } = options;
   const isCancelled = options.isCancelled ?? (() => false);
+  const continueOnAssertionFailure = options.runMode === 'continue';
   const runtime: HookRuntime = {
     workspaceId,
     environment,
@@ -282,16 +285,18 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
 
   const snapshot = (status: FlowRunState['status']): FlowRunState => ({
     status,
+    runMode: options.runMode ?? 'stop',
     steps: steps.map((step) => ({ ...step })),
     variables: Object.fromEntries(runtime.variables),
   });
 
   onUpdate(snapshot('running'));
   let failed = false;
+  let halted = false;
 
   for (let index = 0; index < flow.steps.length; index += 1) {
     const step = steps[index];
-    if (failed || isCancelled()) {
+    if (halted || isCancelled()) {
       step.status = 'skipped';
       onUpdate(snapshot('running'));
       continue;
@@ -301,6 +306,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
       step.status = 'failed';
       step.error = t('flow.requestMissing', { id: step.requestId });
       failed = true;
+      halted = true;
       onUpdate(snapshot('running'));
       continue;
     }
@@ -333,6 +339,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
       step.status = 'skipped';
       step.error = t('flow.cancelled');
       failed = true;
+      halted = true;
     } else if (outcome.aborted) {
       step.status = 'failed';
       step.error = outcome.aborted.hook
@@ -342,6 +349,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
           })
         : outcome.aborted.message;
       failed = true;
+      halted = true;
     } else if (outcome.postError) {
       step.status = 'failed';
       step.error = t('flow.hookFailed', {
@@ -349,10 +357,12 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
         error: outcome.postError.message,
       });
       failed = true;
+      halted = true;
     } else if (outcome.response?.error) {
       step.status = 'failed';
       step.error = outcome.response.error.message;
       failed = true;
+      halted = true;
     } else {
       const failedAssertion = step.assertions.find((run) => run.status === 'failed');
       if (failedAssertion) {
@@ -362,6 +372,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
           error: failedAssertion.message ?? failedAssertion.expression,
         });
         failed = true;
+        if (!continueOnAssertionFailure) halted = true;
       } else {
         step.status = 'ok';
       }

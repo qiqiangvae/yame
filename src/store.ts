@@ -37,6 +37,7 @@ import type {
   EnvironmentInput,
   EnvironmentVariableUpdate,
   FlowPatch,
+  FlowRunMode,
   FlowRunState,
   HistoryEntry,
   Hook,
@@ -242,7 +243,7 @@ export interface AppStoreActions {
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
-  runFlow: (id: string) => Promise<void>;
+  runFlow: (id: string, mode?: FlowRunMode) => Promise<void>;
   stopFlow: (id: string) => void;
   clearResponse: (id: string) => void;
 
@@ -1320,7 +1321,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async runFlow(id) {
+  async runFlow(id, mode = 'stop') {
     const state = get();
     const data = state.data;
     if (!data) return;
@@ -1334,6 +1335,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...current.flowRuns,
         [id]: {
           status: 'running',
+          runMode: mode,
           steps: flow.steps.map((step) => ({
             requestId: step.requestId,
             requestName: findRequest(data.tree, step.requestId)?.name ?? step.requestId,
@@ -1356,6 +1358,7 @@ export const useApp = create<AppStore>((set, get) => ({
         environment,
         defaults: state.config.request,
         workspaceId: data.workspace.id,
+        runMode: mode,
         onUpdate: (run) =>
           set((current) => ({
             flowRuns: { ...current.flowRuns, [id]: { ...run, startedAt } },

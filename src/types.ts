@@ -321,6 +321,9 @@ export type TreeNode = CollectionNode | FolderNode | RequestNode | FlowNode;
 
 export type FlowStepStatus = 'idle' | 'running' | 'ok' | 'failed' | 'skipped';
 
+/** `stop` halts on the first failed step; `continue` keeps going after assertion failures. */
+export type FlowRunMode = 'stop' | 'continue';
+
 export interface FlowStepRun {
   requestId: string;
   requestName: string;
@@ -336,6 +339,7 @@ export interface FlowStepRun {
 
 export interface FlowRunState {
   status: 'idle' | 'running' | 'ok' | 'failed';
+  runMode?: FlowRunMode;
   steps: FlowStepRun[];
   /** Variables as they stood at the end of the run; never persisted. */
   variables: Record<string, string>;
