@@ -308,6 +308,8 @@ export const en = {
   'sidebar.noEnvironmentAvailable': 'No environment available',
   'sidebar.switchEnvironment': 'Switch environment',
   'sidebar.switchEnvironmentActive': 'Switch environment. Active: {name}',
+  'sidebar.envSearch': 'Search environments…',
+  'sidebar.envNoMatch': 'No environment matches “{query}”',
   'sidebar.noEnvironments': 'No environments yet',
   'sidebar.manageEnvironments': 'Manage environments',
   'sidebar.vcsUnavailable': 'Version control unavailable',

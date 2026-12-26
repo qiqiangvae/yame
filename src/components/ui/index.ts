@@ -6,7 +6,7 @@ export { Switch } from './Switch';
 export { Modal } from './Modal';
 export { NameDialog } from './NameDialog';
 export { Dropdown } from './Dropdown';
-export type { DropdownItem } from './Dropdown';
+export type { DropdownItem, DropdownSection } from './Dropdown';
 export { CodeArea } from './CodeArea';
 export { CodeSurface } from './CodeSurface';
 export type { CodeSurfaceFormat } from './CodeSurface';
