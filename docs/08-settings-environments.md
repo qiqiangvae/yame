@@ -79,7 +79,8 @@
   - 名称 input（失焦保存）
   - Active pill + 文件路径
   - 变量表：Variable / Value / Secret / On；行内编辑；secret 行 value 掩码，眼睛按钮切换显示；secret 开关切换后把值移入/移出 `.secrets.yaml`（后端处理）。
-  - secret 标记按 key 跨环境生效：切换任一环境中的开关，其余含同名 key 的环境同步切换；在已有环境中新增 key 时，若该 key 在别处已标记 secret 则自动继承。secret 标记发生变化（含新建环境）时保存后重新加载整份工作区数据，其他环境立即反映；仅改值时只本地更新当前环境。
+  - secret 标记按 key 跨环境生效，不随环境本地变化：标记存在变量 key 上，所以切换任一环境中的开关，其余含同名 key 的环境同步切换；在已有环境中新增 key 时，若该 key 在别处已标记 secret 则自动继承（存储层的归一化规则见 [模块 01 · 存储](01-storage.md)）。正因为一处改动会影响其他环境，**secret 标记发生变化（含新建环境）时保存后重新加载整份工作区数据**，让其他环境立即反映；仅改值时只本地更新当前环境，不触发全量 reload。
+  - secret 的掩码规则与 CLI 侧 `env set` 的 flag 语义见 `skills/yame-cli/references/environments.md`；secret 值写入 `.secrets.yaml`、环境 YAML 只留空值这条落盘规则见 [模块 01 · 存储](01-storage.md)。
   - Add variable；行删除按钮（hover）。
   - 所有修改防抖 600ms 调用 `saveEnvironment`；新环境首次创建后替换临时 id。
   - 删除环境按钮（确认，若为 active 提示将切换）。
