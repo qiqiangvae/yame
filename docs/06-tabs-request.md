@@ -54,7 +54,8 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
   - Params / Headers：底部 `+ Add` 按钮（见 3.4）。
   - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）。
   - Auth：类型 Segmented（内容区首行）。
-- 内容区高度自适应；请求面板整体高度由主控 split 控制（最小 260px）。
+- 内容区高度自适应；请求面板整体高度由主控 split 控制（`base.css` 最小 230px）。
+- 响应区折叠成 41px 细条时（无响应、或用户手动折叠），请求面板占满剩余高度，正文区不再被空态挤占；Hooks / Assertions 子标签的「加高」规则（`max(--split, .58)`）只在响应区展开时生效。
 
 ### 3.3.1 历史快照面板
 
