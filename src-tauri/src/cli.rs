@@ -240,6 +240,7 @@ async fn run() -> CliResult<()> {
         "req" => request_command(&globals, &mut args),
         "mv" => move_node(&globals, &mut args),
         "rm" => remove_node(&globals, &mut args),
+        "rename" => rename_command(&globals, &mut args),
         "run" => run_request(&globals, &mut args).await,
         "flow" => flow_command(&globals, &mut args).await,
         "assert" => assert_command(&globals, &mut args).await,
@@ -850,12 +851,13 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli req create|update <path>".into());
+        return Err("Usage: yame-cli req create|update|duplicate <path>".into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "create" => req_create(globals, args),
         "update" => req_update(globals, args),
+        "duplicate" => req_duplicate(globals, args),
         other => Err(CliError::usage(format!("Unknown req action: {other}"))),
     }
 }
@@ -914,6 +916,27 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         patch,
     )?;
     print_node(globals, &updated)
+}
+
+/// Copy a request next to the original. `--name` is what the copy is called;
+/// without it storage's own default applies (`{name} copy`). A name clash only
+/// renames the file on disk, so two copies can share a display name.
+fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli req duplicate <path> [--name NEW]")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let copy = storage::duplicate_request(
+        &state,
+        &data.workspace.id,
+        node_id(node),
+        name.as_deref().unwrap_or_default(),
+    )?;
+    print_node(globals, &copy)
 }
 
 fn read_patch(source: &str) -> Result<String, String> {
@@ -996,6 +1019,35 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         });
     }
     println!("Deleted {path}");
+    Ok(())
+}
+
+/// Rename any node: collections, folders, requests and flows all go through
+/// `storage::rename_node`, which also renames the file or directory behind it.
+/// Whatever storage refuses (an empty name, a sibling clash) is passed through
+/// unchanged rather than re-worded here.
+fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, name] = rest.as_slice() else {
+        return Err("Usage: yame-cli rename <path> <new-name>".into());
+    };
+    if name.trim().is_empty() {
+        return Err(CliError::usage("The new name cannot be empty"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let old_name = node_name(node).to_string();
+    let kind = node_kind(node);
+    let renamed = storage::rename_node(&state, &data.workspace.id, node_id(node), name)?;
+    if globals.json {
+        return print_json(&renamed);
+    }
+    println!(
+        "Renamed {kind} {old_name} to {} ({})",
+        node_name(&renamed),
+        node_id(&renamed)
+    );
     Ok(())
 }
 
