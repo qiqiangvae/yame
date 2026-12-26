@@ -7,6 +7,7 @@
 //!
 //! `script` hooks are a browser Worker feature and are rejected here.
 
+use crate::assertions;
 use crate::http;
 use crate::jsonpath;
 use crate::models::*;
@@ -47,6 +48,7 @@ pub async fn run_flow(
                 sent_request: None,
                 response: None,
                 hooks: Vec::new(),
+                assertions: Vec::new(),
                 error: Some(reason.clone()),
                 duration_ms: 0,
             });
@@ -63,6 +65,7 @@ pub async fn run_flow(
                 sent_request: None,
                 response: None,
                 hooks: Vec::new(),
+                assertions: Vec::new(),
                 error: Some(reason),
                 duration_ms: 0,
             });
@@ -116,6 +119,18 @@ pub async fn run_flow(
             }
         }
 
+        let mut assertion_runs = Vec::new();
+        if let Some(received) = response.as_ref() {
+            if received.error.is_none() {
+                assertion_runs = assertions::evaluate_all(&request.assertions, received, &variables);
+                if failure.is_none() {
+                    if let Some(failed) = assertion_runs.iter().find(|run| run.status == "failed") {
+                        failure = Some(assertions::failure_summary(failed));
+                    }
+                }
+            }
+        }
+
         if let Some(reason) = &failure {
             status = "failed";
             stopped = Some(reason.clone());
@@ -127,6 +142,7 @@ pub async fn run_flow(
             sent_request,
             response,
             hooks,
+            assertions: assertion_runs,
             error: failure,
             duration_ms: started.elapsed().as_millis() as u64,
         });

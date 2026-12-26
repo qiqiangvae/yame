@@ -20,5 +20,12 @@ auth:
   value: ''
   addTo: header
 docs: Set Settings → Requests → Timeout to 1s to exercise the timeout state.
+assertions:
+- id: ast_demo_41
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
 order: 10
 createdAt: '2026-12-18T21:26:28Z'

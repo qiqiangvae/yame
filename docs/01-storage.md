@@ -95,6 +95,10 @@ createdAt: 2026-12-19T00:00:00Z
 并通过 `disabledGlobalHookIds:` 关闭指定的全局钩子。字段与执行语义见
 [模块 12 · 钩子](12-hooks.md)。
 
+### 断言
+
+响应断言保存在请求文件的 `assertions:`（`id`、`name`、`enabled`、`expression`、`operator`、`expected`），缺失时按空数组读取；归一化补齐 id、名称与默认操作符。字段、内置表达式与执行语义见 [模块 17 · 断言](17-assertions.md)。
+
 ### 环境文件与 secrets
 
 ```yaml

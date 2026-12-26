@@ -36,5 +36,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 3 · lists comments for flowPostId and extracts the first comment email.
+assertions:
+- id: ast_demo_72
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_73
+  name: 返回非空评论列表
+  enabled: true
+  expression: length(json("$"))
+  operator: gt
+  expected: '0'
 order: 19
 createdAt: '2026-12-25T12:00:00Z'

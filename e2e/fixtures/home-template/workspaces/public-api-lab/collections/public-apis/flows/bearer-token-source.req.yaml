@@ -33,5 +33,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 1 · authenticates with Bearer and extracts the echoed token into bearerToken.
+assertions:
+- id: ast_demo_58
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_59
+  name: Bearer 认证通过
+  enabled: true
+  expression: json("$.authenticated")
+  operator: equals
+  expected: 'true'
 order: 13
 createdAt: '2026-12-25T12:00:00Z'

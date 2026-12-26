@@ -1,4 +1,5 @@
 mod agent;
+mod assertions;
 pub mod cli;
 mod commands;
 #[cfg(test)]

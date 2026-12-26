@@ -16,6 +16,8 @@ import {
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { HookRunLog } from '../hooks/HookRunLog';
+import { AssertionRunList } from '../assertions/AssertionRunList';
+import { assertionStats } from '../../lib/assertions';
 import {
   formatBytes,
   formatDuration,
@@ -36,7 +38,7 @@ import {
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useT } from '../../i18n';
 
-type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks';
+type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
@@ -62,6 +64,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const cancelRequest = useApp((state) => state.cancelRequest);
   const clearResponse = useApp((state) => state.clearResponse);
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
+  const assertionRuns =
+    useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
+  const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
 
   const request = data ? findRequest(data.tree, tabId) : null;
@@ -141,6 +146,19 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             (run) =>
               `${run.timing} · ${run.name} · ${run.status} · ${Math.round(run.durationMs)} ms${
                 run.error ? ` · ${run.error}` : run.message ? ` · ${run.message}` : ''
+              }`,
+          )
+          .join('\n')
+      : null;
+  } else if (tab === 'assertions') {
+    copyLabel = t('response.tabs.assertions');
+    copyMessage = t('response.assertionsCopied');
+    copyPayload = assertionRuns.length
+      ? assertionRuns
+          .map(
+            (run) =>
+              `${run.status} · ${run.name} · ${run.expression}${
+                run.message ? ` · ${run.message}` : ''
               }`,
           )
           .join('\n')
@@ -267,6 +285,29 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           )}
           <span className="response-status-label">{label}</span>
         </span>
+
+        {!loading && assertionSummary.enabled > 0 ? (
+          <span
+            className={`response-assertion-pill ${
+              assertionSummary.failed ? 'bad' : 'ok'
+            }`}
+            title={t('response.assertionsSummary', {
+              enabled: assertionSummary.enabled,
+              passed: assertionSummary.passed,
+              failed: assertionSummary.failed,
+            })}
+          >
+            {assertionSummary.failed ? (
+              <AlertTriangle size={11} aria-hidden="true" />
+            ) : null}
+            {assertionSummary.failed
+              ? t('response.assertionsFailed', { count: assertionSummary.failed })
+              : t('response.assertionsPassed', {
+                  passed: assertionSummary.passed,
+                  total: assertionSummary.enabled,
+                })}
+          </span>
+        ) : null}
 
         {loading ? (
           <span className="response-meta" title={t('response.elapsed')}>
@@ -444,6 +485,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 {t('response.tabs.hooks')}
                 <span className="response-tab-count">{hookRuns.length}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-assertions"
+                aria-selected={tab === 'assertions'}
+                aria-controls="response-panel-assertions"
+                className={`response-tab ${tab === 'assertions' ? 'on' : ''}`}
+                onClick={() => setTab('assertions')}
+              >
+                {t('response.tabs.assertions')}
+                <span className="response-tab-count">{assertionRuns.length}</span>
+              </button>
             </div>
           </div>
 
@@ -523,6 +576,42 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 requestTimeMs={response.timeMs}
                 hooks={allHooks}
               />
+            ) : null}
+
+            {tab === 'assertions' ? (
+              assertionRuns.length ? (
+                <div className="response-assertions-pane">
+                  <div className="assertion-summary-row">
+                    <b>{t('response.assertionsTitle')}</b>
+                    <span>
+                      {t('response.assertionsSummary', {
+                        enabled: assertionSummary.enabled,
+                        passed: assertionSummary.passed,
+                        failed: assertionSummary.failed,
+                      })}
+                    </span>
+                    {assertionSummary.skipped > 0 ? (
+                      <span className="assertion-skip-chip">
+                        {t('response.assertionsSkipped', {
+                          count: assertionSummary.skipped,
+                        })}
+                      </span>
+                    ) : null}
+                    <span className="assertion-summary-spacer" />
+                    <span className="assertion-summary-note">
+                      {t('response.assertionsNote')}
+                    </span>
+                  </div>
+                  <AssertionRunList runs={assertionRuns} />
+                </div>
+              ) : (
+                <EmptyState
+                  compact
+                  icon={<AlertTriangle size={20} />}
+                  title={t('response.assertionsEmpty')}
+                  description={t('response.assertionsEmptyDesc')}
+                />
+              )
             ) : null}
           </div>
         </>

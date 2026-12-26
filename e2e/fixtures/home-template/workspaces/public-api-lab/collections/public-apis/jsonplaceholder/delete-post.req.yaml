@@ -20,5 +20,12 @@ auth:
   value: ''
   addTo: header
 docs: Expected 200 with an empty body.
+assertions:
+- id: ast_demo_13
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
 order: 6
 createdAt: '2026-12-18T21:26:28Z'

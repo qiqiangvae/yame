@@ -20,10 +20,11 @@ import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
 import { REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
+import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
 import { useT, type MessageKey } from '../../i18n';
 
-type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks';
+type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks' | 'assertions';
 
 const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
   { id: 'none', labelKey: 'request.bodyTypes.none' },
@@ -154,6 +155,7 @@ export function RequestPanel() {
   const disabledGlobalHooks = new Set(request.disabledGlobalHookIds ?? []);
   const inheritedCount = globalHooks.filter((hook) => !disabledGlobalHooks.has(hook.id)).length;
   const hooksCount = (request.hooks ?? []).length + inheritedCount;
+  const assertionsCount = (request.assertions ?? []).length;
 
   const tabs: { id: EditorTab; label: string; count?: number; dot?: boolean }[] = [
     { id: 'params', label: t('request.tab.params'), count: paramsCount },
@@ -162,6 +164,7 @@ export function RequestPanel() {
     { id: 'auth', label: t('request.tab.auth'), dot: request.auth.type !== 'none' },
     { id: 'docs', label: t('request.tab.docs') },
     { id: 'hooks', label: t('request.tab.hooks'), count: hooksCount },
+    { id: 'assertions', label: t('request.tab.assertions'), count: assertionsCount },
   ];
 
   return (
@@ -371,6 +374,10 @@ export function RequestPanel() {
             onPatch={patch}
             onOpenWorkspaceHooks={() => openWorkspaceSettings('hooks')}
           />
+        ) : null}
+
+        {editorTab === 'assertions' ? (
+          <AssertionsPanel request={request} onPatch={patch} />
         ) : null}
       </div>
     </section>

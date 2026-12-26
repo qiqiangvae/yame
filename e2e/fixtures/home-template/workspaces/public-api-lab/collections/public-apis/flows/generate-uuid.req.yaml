@@ -33,5 +33,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 1 · extracts the generated UUID into flowUuid.
+assertions:
+- id: ast_demo_51
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_52
+  name: 返回 uuid
+  enabled: true
+  expression: json("$.uuid")
+  operator: exists
+  expected: ''
 order: 10
 createdAt: '2026-12-25T12:00:00Z'

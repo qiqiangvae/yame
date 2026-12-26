@@ -680,6 +680,7 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         auth: file.auth,
         docs: file.docs,
         hooks: file.hooks,
+        assertions: file.assertions,
         disabled_global_hook_ids: file.disabled_global_hook_ids,
         order: file.order,
         created_at: file.created_at,
@@ -906,6 +907,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     auth: default_auth(),
                     docs: String::new(),
                     hooks: Vec::new(),
+                    assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     order: parent_order + 1,
                     created_at: now.clone(),
@@ -1061,6 +1063,7 @@ fn write_import_nodes(
                     auth: request.auth.clone(),
                     docs: request.docs.clone(),
                     hooks: Vec::new(),
+                    assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     order,
                     created_at: now.to_string(),
@@ -1209,6 +1212,9 @@ fn update_request_inner(
     }
     if let Some(hooks) = patch.hooks {
         file.hooks = normalize_hooks(hooks);
+    }
+    if let Some(assertions) = patch.assertions {
+        file.assertions = normalize_assertions(assertions);
     }
     if let Some(ids) = patch.disabled_global_hook_ids {
         file.disabled_global_hook_ids = ids;
@@ -2117,6 +2123,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         auth: default_auth(),
         docs: "Fetches the first eight posts from JSONPlaceholder.".into(),
         hooks: Vec::new(),
+        assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         order: 1,
         created_at: now.clone(),
@@ -2152,6 +2159,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         auth: default_auth(),
         docs: "Creates a post on JSONPlaceholder.".into(),
         hooks: Vec::new(),
+        assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         order: 2,
         created_at: now.clone(),
@@ -2433,6 +2441,7 @@ struct RequestFile {
     auth: AuthConfig,
     docs: String,
     hooks: Vec<Hook>,
+    assertions: Vec<Assertion>,
     disabled_global_hook_ids: Vec<String>,
     order: i64,
     created_at: String,
@@ -2548,8 +2557,30 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
         "header".into()
     };
     file.hooks = normalize_hooks(file.hooks);
+    file.assertions = normalize_assertions(file.assertions);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
     file
+}
+
+fn normalize_assertions(assertions: Vec<Assertion>) -> Vec<Assertion> {
+    assertions
+        .into_iter()
+        .map(|mut assertion| {
+            if assertion.id.trim().is_empty() {
+                assertion.id = new_id("ast_");
+            }
+            assertion.name = assertion.name.trim().to_string();
+            if assertion.name.is_empty() {
+                assertion.name = "Untitled assertion".into();
+            }
+            assertion.expression = assertion.expression.trim().to_string();
+            assertion.operator = assertion.operator.trim().to_lowercase();
+            if assertion.operator.is_empty() {
+                assertion.operator = "equals".into();
+            }
+            assertion
+        })
+        .collect()
 }
 
 fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {

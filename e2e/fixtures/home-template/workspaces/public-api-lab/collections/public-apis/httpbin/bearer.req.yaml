@@ -20,5 +20,18 @@ auth:
   value: ''
   addTo: header
 docs: 'Auth tab injects Authorization: Bearer ….'
+assertions:
+- id: ast_demo_29
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_30
+  name: Bearer 认证通过
+  enabled: true
+  expression: json("$.authenticated")
+  operator: equals
+  expected: 'true'
 order: 4
 createdAt: '2026-12-18T21:26:28Z'

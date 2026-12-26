@@ -36,5 +36,24 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 2 · sends bearerToken in X-Flow-Token and extracts the echoed header.
+assertions:
+- id: ast_demo_60
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_61
+  name: 返回 args
+  enabled: true
+  expression: json("$.args")
+  operator: exists
+  expected: ''
+- id: ast_demo_62
+  name: 响应为 JSON
+  enabled: true
+  expression: contentType
+  operator: contains
+  expected: json
 order: 14
 createdAt: '2026-12-25T12:00:00Z'

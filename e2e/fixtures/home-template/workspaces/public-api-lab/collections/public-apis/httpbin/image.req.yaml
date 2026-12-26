@@ -20,5 +20,18 @@ auth:
   value: ''
   addTo: header
 docs: Rendered as an image preview from the base64 response.
+assertions:
+- id: ast_demo_38
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_39
+  name: 响应类型是 PNG
+  enabled: true
+  expression: contentType
+  operator: contains
+  expected: image/png
 order: 8
 createdAt: '2026-12-18T21:26:28Z'
