@@ -16,10 +16,22 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { Dropdown, IconButton, SearchField, type DropdownItem } from '../ui';
+import type { Environment } from '../../types';
+import {
+  Dropdown,
+  IconButton,
+  SearchField,
+  type DropdownItem,
+  type DropdownSection,
+} from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
+import {
+  ENV_GROUP_ALL,
+  groupEnvironments,
+  matchEnvironment,
+} from '../../lib/environmentGroups';
 import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT } from '../../i18n';
 
@@ -56,6 +68,7 @@ function SidebarFooter() {
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const versionChanges = useApp((state) => state.versionChanges);
+  const [envQuery, setEnvQuery] = useState('');
 
   const activeEnvironment =
     environments.find((env) => env.id === activeEnvironmentId) ?? null;
@@ -96,39 +109,52 @@ function SidebarFooter() {
     );
   }
 
-  const environmentItems: DropdownItem[] = [];
-  if (environments.length) {
-    for (const [index, environment] of environments.entries()) {
-      environmentItems.push({
-        id: environment.id,
-        label: environment.name,
-        hint: t('common.vars', { count: environment.variables.length }),
-        selected: environment.id === activeEnvironment?.id,
-        icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
-        onSelect: () => void setActiveEnvironment(environment.id),
-      });
-    }
-    environmentItems.push({
+  const envItem = (environment: Environment, index: number): DropdownItem => ({
+    id: environment.id,
+    label: environment.name,
+    hint: t('common.vars', { count: environment.variables.length }),
+    selected: environment.id === activeEnvironment?.id,
+    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    onSelect: () => void setActiveEnvironment(environment.id),
+  });
+
+  const query = envQuery.trim().toLowerCase();
+  const envSections: DropdownSection[] = query
+    ? [
+        {
+          key: '__results',
+          label: '',
+          items: environments
+            .filter((environment) => matchEnvironment(environment, query).hit)
+            .map((environment) => envItem(environment, environments.indexOf(environment))),
+        },
+      ]
+    : groupEnvironments(environments, {
+        all: '',
+        other: t('wsettings.env.groupOther'),
+      })
+        .filter((group) => group.key !== ENV_GROUP_ALL)
+        .map((group) => ({
+          key: group.key || '__other',
+          label: group.label,
+          items: group.items.map((environment) => envItem(environment, environments.indexOf(environment))),
+        }));
+
+  const envFooter: DropdownItem[] = [
+    {
       id: '__none',
       label: t('sidebar.noEnvironment'),
       selected: !activeEnvironment,
       icon: <CircleOff size={13} />,
       onSelect: () => void setActiveEnvironment(null),
-    });
-  } else {
-    environmentItems.push({
-      id: '__empty',
-      label: t('sidebar.noEnvironments'),
-      disabled: true,
-      onSelect: () => undefined,
-    });
-  }
-  environmentItems.push({
-    id: '__manage',
-    label: t('sidebar.manageEnvironments'),
-    icon: <SlidersHorizontal size={13} />,
-    onSelect: () => openWorkspaceSettings('environments'),
-  });
+    },
+    {
+      id: '__manage',
+      label: t('sidebar.manageEnvironments'),
+      icon: <SlidersHorizontal size={13} />,
+      onSelect: () => openWorkspaceSettings('environments'),
+    },
+  ];
 
   const envLabel = activeEnvironment?.name ?? t('sidebar.noEnvironment');
   const envVariableCount = activeEnvironment?.variables.length ?? 0;
@@ -142,9 +168,23 @@ function SidebarFooter() {
     <footer className="sidebar-foot">
       <Dropdown
         className="env-chip-anchor"
-        width={232}
+        width="trigger"
         align="left"
-        items={environmentItems}
+        items={[]}
+        sections={envSections}
+        footerItems={envFooter}
+        groupNav={!query && envSections.length > 1}
+        search={{
+          value: envQuery,
+          onChange: setEnvQuery,
+          placeholder: t('sidebar.envSearch'),
+          label: t('sidebar.envSearch'),
+        }}
+        emptyState={
+          query
+            ? t('sidebar.envNoMatch', { query: envQuery.trim() })
+            : t('sidebar.noEnvironments')
+        }
         trigger={({ open, toggle }) => (
           <button
             type="button"

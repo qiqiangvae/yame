@@ -294,6 +294,8 @@ export const zh: Record<MessageKey, string> = {
   'sidebar.noEnvironmentAvailable': '没有可用环境',
   'sidebar.switchEnvironment': '切换环境',
   'sidebar.switchEnvironmentActive': '切换环境。当前：{name}',
+  'sidebar.envSearch': '搜索环境…',
+  'sidebar.envNoMatch': '没有匹配「{query}」的环境',
   'sidebar.noEnvironments': '还没有环境',
   'sidebar.manageEnvironments': '管理环境',
   'sidebar.vcsUnavailable': '版本控制不可用',

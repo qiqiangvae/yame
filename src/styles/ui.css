@@ -251,7 +251,10 @@
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   max-height: 340px;
-  overflow: auto;
+  /* Fixed chrome (jump row, search, footer) around a scrolling row area. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   /* Grows out of the anchor: Dropdown sets data-placement, ContextMenu sets
      transform-origin inline at the pointer. */
   transform-origin: top center;
@@ -323,6 +326,253 @@
     transform: scale(var(--enter-scale-sm));
   }
 }
+.dd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.dd-scroll::-webkit-scrollbar {
+  width: 9px;
+}
+
+.dd-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+.dd-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-bottom: 4px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  color: var(--text-3);
+}
+
+.dd-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.dd-search input::placeholder {
+  color: var(--text-3);
+}
+
+.dd-group + .dd-group {
+  margin-top: 4px;
+}
+
+.dd-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  width: 100%;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 7px;
+  border-radius: var(--radius-xs);
+  background: var(--glass-bg-strong);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+[data-theme='light'] .dd-group-head {
+  background: rgba(252, 252, 255, 0.94);
+}
+
+.dd-group-head:hover {
+  color: var(--text-2);
+}
+
+.dd-group-caret {
+  flex: none;
+  opacity: 0.65;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.dd-group.closed .dd-group-caret {
+  transform: rotate(-90deg);
+}
+
+.dd-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dd-group-head .count-quiet {
+  margin-left: auto;
+  font-size: 9.5px;
+  color: var(--text-4);
+}
+
+.dd-group.closed .dd-group-body {
+  display: none;
+}
+
+.dd-nav {
+  position: relative;
+  flex: none;
+  margin-bottom: 4px;
+}
+
+.dd-nav-cur {
+  width: 100%;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 7px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--text-2);
+  background: var(--chip-bg-strong, rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.dd-nav-cur:hover {
+  color: var(--text);
+}
+
+.dd-nav-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.dd-nav-pos {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-3);
+}
+
+.dd-nav-total {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-4);
+}
+
+.dd-nav-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26px;
+  z-index: 5;
+  max-height: 174px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+
+.dd-nav-row {
+  width: 100%;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-2xs);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.dd-nav-row:hover,
+.dd-nav-row:focus-visible {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+}
+
+[data-theme='light'] .dd-nav-row:hover,
+[data-theme='light'] .dd-nav-row:focus-visible {
+  background: rgba(20, 20, 50, 0.055);
+}
+
+.dd-nav-row.on {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.dd-nav-top {
+  flex: none;
+  font-size: 8.5px;
+  color: var(--text-4);
+}
+
+.dd-nav-n {
+  margin-left: auto;
+  flex: none;
+  font-size: 9px;
+  color: var(--text-4);
+}
+
+.dd-sep {
+  flex: none;
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--line);
+}
+
+.dd-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.dd-footer .dropdown-item {
+  color: var(--text-3);
+}
+
+.dd-empty {
+  padding: 18px 12px 16px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
 .dropdown-item {
   display: flex;
   align-items: center;

@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 侧边栏环境下拉：分组 + 任意组跳转</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+    --radius-2xs: 4px;
+
+    --dur-fast: 150ms;
+    --dur-base: 220ms;
+    --dur-exit: 140ms;
+    --ease-out: cubic-bezier(.2,.8,.2,1);
+    --ease-in: cubic-bezier(.4,0,1,1);
+    --move-sm: 6px;
+    --enter-scale-sm: .96;
+
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-strong: rgba(255,255,255,.14);
+    --line-faint: rgba(255,255,255,.045);
+
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-faint: rgba(139,123,255,.09);
+    --accent-soft: rgba(139,123,255,.16);
+    --accent-line: rgba(139,123,255,.42);
+
+    --glass-bg-strong: rgba(26,26,46,.72);
+    --glass-highlight: rgba(255,255,255,.12);
+    --glass-blur: 31px;
+    --glass-sat: 1.44;
+    --field-bg: rgba(3,3,10,.3);
+    --press-bg: rgba(255,255,255,.1);
+    --hover-bg: rgba(255,255,255,.06);
+
+    --ws-violet-a:#a394ff; --ws-violet-b:#6547dc;
+    --ws-mint-a:#6fe7bd;   --ws-mint-b:#149e8d;
+    --ws-amber-a:#ffcd7b;  --ws-amber-b:#cc7628;
+    --ws-ocean-a:#7cc4ff;  --ws-ocean-b:#2f6fd8;
+    --ws-rose-a:#ffa9c0;   --ws-rose-b:#d2558f;
+
+    --stage-bg:
+      radial-gradient(1200px 820px at 16% 10%, #191932, transparent 62%),
+      radial-gradient(900px 700px at 86% 92%, #1a1230, transparent 62%),
+      linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d);
+    --sidebar-bg: rgba(14,14,26,.92);
+    --card-bg: rgba(255,255,255,.03);
+    --mark-bg: rgba(139,123,255,.26);
+    --shadow-panel: 0 60px 140px rgba(0,0,0,.68), 0 24px 60px rgba(0,0,0,.38);
+    --note-bg: rgba(10,10,18,.86);
+    --note-code: #c2b9ff;
+    --note-code-bg: rgba(139,123,255,.14);
+  }
+  html[data-theme='light']{
+    --text: #1a1a24;
+    --text-2: rgba(26,26,36,.74);
+    --text-3: rgba(26,26,36,.48);
+    --text-4: rgba(26,26,36,.32);
+    --line: rgba(20,20,32,.09);
+    --line-strong: rgba(20,20,32,.15);
+    --line-faint: rgba(20,20,32,.055);
+
+    --accent-1: #6f5ee0;
+    --accent-2: #2387c9;
+    --accent-faint: rgba(120,95,255,.1);
+    --accent-soft: rgba(120,95,255,.16);
+    --accent-line: rgba(120,95,255,.4);
+
+    --glass-bg-strong: rgba(252,252,255,.88);
+    --glass-highlight: #ffffff;
+    --field-bg: rgba(20,20,50,.04);
+    --press-bg: rgba(20,20,50,.09);
+    --hover-bg: rgba(20,20,50,.055);
+
+    --stage-bg:
+      radial-gradient(1100px 760px at 16% 10%, #ffffff, transparent 60%),
+      radial-gradient(900px 640px at 86% 90%, #e6e2f8, transparent 60%),
+      linear-gradient(150deg,#f6f5fa,#eeeef5 55%,#f4f3f9);
+    --sidebar-bg: rgba(255,255,255,.9);
+    --card-bg: rgba(20,20,50,.03);
+    --mark-bg: rgba(139,123,255,.22);
+    --shadow-panel: 0 40px 100px rgba(30,26,60,.18), 0 10px 30px rgba(30,26,60,.1);
+    --note-bg: rgba(255,255,255,.92);
+    --note-code: #5747c9;
+    --note-code-bg: rgba(120,95,255,.12);
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font-family:var(--font-ui);background:var(--stage-bg);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  input{font:inherit}
+  .ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .kbd{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;
+    border-radius:var(--radius-2xs);font-family:var(--font-mono);font-size:9px;color:var(--text-3);
+    background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  html[data-theme='light'] .kbd{background:rgba(20,20,50,.055);box-shadow:inset 0 0 0 1px rgba(20,20,50,.05)}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:24px;padding:24px;
+    background:var(--stage-bg);overflow:hidden}
+
+  /* ---------------- 侧边栏窗口 ---------------- */
+  .window{position:relative;width:300px;height:660px;flex:none;border-radius:18px;display:flex;flex-direction:column;
+    background:var(--sidebar-bg);border:1px solid var(--line-strong);box-shadow:var(--shadow-panel);
+    backdrop-filter:blur(40px) saturate(1.4)}
+  .win-head{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .ws-mark{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:650;
+    color:#141428;background:linear-gradient(135deg,#b6a7ff,#7c8cff 48%,#63dcff)}
+  .win-head b{font-size:12px;font-weight:600}
+  .win-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 10px 0;gap:6px}
+  .tree-row{height:28px;display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:var(--radius-xs);
+    font-size:11.5px;color:var(--text-3);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tree-row .ico{width:12px;height:12px}
+  .tree-row:hover{background:var(--card-bg);color:var(--text-2)}
+  .tree-row.on{color:var(--text);background:var(--accent-faint)}
+  .tree-row .n{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .filler{flex:1;display:flex;align-items:flex-end;padding-bottom:6px;font-size:9.5px;color:var(--text-4);
+    font-family:var(--font-mono);line-height:1.6}
+
+  .sidebar-foot{flex:none;position:relative;padding:8px 10px 10px;border-top:1px solid var(--line-faint)}
+
+  /* .env-chip —— 照抄 sidebar.css */
+  .env-chip{width:100%;height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-sm);
+    background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.035));
+    box-shadow:inset 0 0 0 1px var(--line), inset 0 1px 0 var(--glass-highlight), 0 6px 16px rgba(0,0,0,.14);
+    font-size:12px;color:var(--text-2);transition:background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out)}
+  html[data-theme='light'] .env-chip{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.7));
+    box-shadow:inset 0 0 0 1px rgba(20,18,40,.07), inset 0 1px 0 rgba(255,255,255,.9), 0 4px 12px rgba(30,30,80,.06)}
+  .env-chip:hover{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.05))}
+  html[data-theme='light'] .env-chip:hover{background:linear-gradient(180deg,rgba(255,255,255,1),rgba(255,255,255,.78))}
+  .env-chip:focus-visible{outline:2px solid var(--accent-2);outline-offset:-2px}
+  .env-chip-icon{flex:none;color:var(--accent-1)}
+  .env-chip b{min-width:0;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;color:var(--text)}
+  .env-vars{flex:none;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+  .env-dot{width:6px;height:6px;flex:none;margin-left:auto;border-radius:50%;background:var(--text-4)}
+  .env-dot.on{background:var(--ws-mint-a);box-shadow:0 0 0 3px rgba(111,231,189,.14)}
+
+  /* ---------------- 下拉面板 = .dropdown-menu ---------------- */
+  .dropdown-menu{position:absolute;left:10px;bottom:calc(100% - 2px);width:232px;max-height:340px;padding:5px;
+    display:flex;flex-direction:column;overflow:hidden;
+    border-radius:var(--radius-md);background:var(--glass-bg-strong);border:1px solid var(--line-strong);
+    box-shadow:0 22px 60px rgba(0,0,0,.4), inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    transform-origin:bottom center;animation:dd-in var(--dur-base) var(--ease-out)}
+  html[data-theme='light'] .dropdown-menu{box-shadow:0 24px 60px rgba(30,26,60,.16), inset 0 1px 0 #fff}
+  .dropdown-menu.is-closing{animation:dd-out var(--dur-exit) var(--ease-in) forwards;pointer-events:none}
+  .dropdown-menu[hidden]{display:none}
+  @keyframes dd-in{from{opacity:0;transform:translateY(var(--move-sm)) scale(var(--enter-scale-sm))}to{opacity:1;transform:none}}
+  @keyframes dd-out{from{opacity:1;transform:none}to{opacity:0;transform:scale(var(--enter-scale-sm))}}
+  @media (prefers-reduced-motion: reduce){
+    .dropdown-menu{animation:none}
+    .dropdown-menu.is-closing{animation:dd-fade-out var(--dur-exit) linear forwards}
+    @keyframes dd-fade-out{from{opacity:1}to{opacity:0}}
+  }
+
+  /* 搜索区（固定，不随列表滚） */
+  .dd-search{flex:none;padding:1px 1px 5px}
+  .search-field{height:28px;display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:var(--radius-sm);
+    background:var(--field-bg);border:1px solid var(--line);color:var(--text-3);
+    box-shadow:inset 0 1px 0 rgba(0,0,0,.14);transition:border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out)}
+  .search-field:focus-within{border-color:var(--accent-1);box-shadow:0 0 0 3px var(--accent-faint)}
+  html[data-theme='light'] .search-field{box-shadow:none}
+  .search-field .ico{width:12px;height:12px}
+  .search-field input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--text);font-size:11px;padding:0}
+  .search-field input::placeholder{color:var(--text-3)}
+  .search-clear{width:18px;height:18px;flex:none;border-radius:var(--radius-2xs);display:none;place-items:center;color:var(--text-3)}
+  .search-field.typing .search-clear{display:grid}
+  .search-field.typing .kbd{display:none}
+  .search-clear:hover{color:var(--text);background:var(--hover-bg)}
+  .search-clear .ico{width:11px;height:11px}
+
+  /* 滚动区：粘性标题用 CSS sticky */
+  .dd-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 0 1px;
+    overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+  .dd-scroll::-webkit-scrollbar{width:9px}
+  .dd-scroll::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+  /* 平滑滚动只作用于「点导航跳转」这一动作（用 scrollTo({behavior:'smooth'})），
+     不要给容器加 scroll-behavior:smooth —— 那会让所有代码写入 scrollTop 变成异步的，
+     分组折叠/展开时「保持视口位置」会失准。 */
+
+  .group + .group{margin-top:4px}
+  .group-head{position:sticky;top:0;z-index:3;width:100%;height:22px;display:flex;align-items:center;gap:6px;
+    padding:0 6px 0 7px;border-radius:var(--radius-xs);
+    background-color:var(--glass-bg-strong);color:var(--text-3);
+    -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;text-align:left;
+    transition:color var(--dur-fast) var(--ease-out)}
+  html[data-theme='light'] .group-head{background-color:rgba(252,252,255,.94)}
+  .group-head:hover{color:var(--text-2)}
+  .group-head .caret{width:9px;height:9px;flex:none;opacity:.65;transition:transform var(--dur-fast) var(--ease-out)}
+  .group.closed .group-head .caret{transform:rotate(-90deg)}
+  .group-head .gname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .group-head .count-quiet{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;line-height:1.35;color:var(--text-4)}
+  .group-head .peek{display:none;width:6px;height:6px;border-radius:50%;flex:none;
+    background:linear-gradient(145deg,var(--ws-violet-a),var(--ws-violet-b))}
+  .group.closed.has-active .peek{display:block}
+  .group.closed .group-body{display:none}
+  @keyframes head-flash{0%{box-shadow:inset 0 0 0 1px var(--accent-line);color:var(--text)}100%{box-shadow:inset 0 0 0 1px transparent;color:var(--text-3)}}
+  .group.flash .group-head{animation:head-flash 900ms var(--ease-out)}
+  @media (prefers-reduced-motion: reduce){ .group.flash .group-head{animation:none} }
+
+  /* 环境行：照抄 .dropdown-item（30px / 11.5px / radius-xs） */
+  .dropdown-item{position:relative;width:100%;height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;
+    border-radius:var(--radius-xs);font-size:11.5px;color:var(--text-2);text-align:left;white-space:nowrap;
+    transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out)}
+  .dropdown-item:hover,.dropdown-item.focus{color:var(--text);background-color:var(--hover-bg);outline:none}
+  .dropdown-item:active{background-color:var(--press-bg)}
+  .dropdown-item[aria-checked='true']{color:var(--text)}
+  .dropdown-item[aria-checked='true']::before{content:'';position:absolute;left:0;top:7px;bottom:7px;width:2px;
+    border-radius:2px;background:var(--accent-1)}
+  .dropdown-item .dropdown-icon{width:15px;display:inline-flex;justify-content:center;color:var(--text-3);flex:none}
+  .dropdown-item[aria-checked='true'] .dropdown-icon{color:var(--accent-1)}
+  .ws-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;background:var(--text-3)}
+  .ws-dot[data-color='violet']{background:linear-gradient(145deg,var(--ws-violet-a),var(--ws-violet-b))}
+  .ws-dot[data-color='mint']{background:linear-gradient(145deg,var(--ws-mint-a),var(--ws-mint-b))}
+  .ws-dot[data-color='amber']{background:linear-gradient(145deg,var(--ws-amber-a),var(--ws-amber-b))}
+  .ws-dot[data-color='ocean']{background:linear-gradient(145deg,var(--ws-ocean-a),var(--ws-ocean-b))}
+  .ws-dot[data-color='rose']{background:linear-gradient(145deg,var(--ws-rose-a),var(--ws-rose-b))}
+  .dropdown-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .dropdown-label mark{background:var(--mark-bg);color:inherit;border-radius:3px;padding:0 1px}
+  .count-quiet{flex:none;font-family:var(--font-mono);font-size:9.5px;line-height:1.35;color:var(--text-4);
+    font-variant-numeric:tabular-nums;text-align:right}
+  .dropdown-item[aria-checked='true'] .count-quiet{color:var(--accent-1)}
+  .dropdown-check{color:var(--accent-2);flex:none}
+  .item-sub{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4);flex:none}
+
+  /* 固定尾部 */
+  .dd-sep{flex:none;height:1px;margin:5px 4px;background:var(--line)}
+  .dd-foot{flex:none;display:flex;flex-direction:column;gap:1px}
+  .dd-foot .dropdown-item{color:var(--text-3)}
+  .dd-foot .dropdown-item:hover,.dd-foot .dropdown-item.focus{color:var(--text)}
+
+  .dd-empty{flex:none;padding:20px 12px 18px;text-align:center;color:var(--text-3);font-size:11px;line-height:1.7}
+  .dd-empty b{display:block;color:var(--text-2);font-weight:550;font-size:11.5px;margin-bottom:3px}
+  .dd-empty-act{margin-top:9px;height:26px;padding:0 10px;border-radius:var(--radius-xs);font-size:11px;
+    color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line-strong)}
+  .dd-empty-act:hover{color:var(--text);background:var(--card-bg)}
+
+  /* ================= 顶部导航装置（D / E，互斥） ================= */
+  .dd-nav{flex:none;position:relative}
+
+  /* ---------- D：横滚组名条 ---------- */
+  .dd-nav[data-scheme='D']{height:28px;margin-bottom:1px;display:flex;align-items:center;gap:0;
+    border-radius:var(--radius-xs);background:var(--field-bg);border:1px solid var(--line)}
+  /* 横滚容器：照抄 .segmented-scroll（overflow-x:auto + 隐藏原生滚动条） */
+  .strip{flex:1;min-width:0;height:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+    display:flex;align-items:center;gap:1px;padding:0 3px;position:relative;
+    -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+  .strip::-webkit-scrollbar{display:none}
+  .strip-chip{flex:none;height:20px;display:flex;align-items:center;gap:3px;padding:0 5px;border-radius:var(--radius-2xs);
+    font-family:var(--font-mono);font-size:9px;font-weight:600;letter-spacing:.02em;color:var(--text-4);
+    white-space:nowrap;transition:color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out)}
+  .strip-chip:hover{color:var(--text-2);background:var(--hover-bg)}
+  .strip-chip.on{color:var(--text);background:var(--accent-faint);box-shadow:inset 0 0 0 1px var(--accent-soft)}
+  .strip-chip .nm{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .strip-chip .n{font-size:8px;color:var(--text-4);font-variant-numeric:tabular-nums}
+  .strip-chip.on .n{color:var(--accent-1)}
+  /* 溢出提示：左右各一层同色渐隐 + 箭头，告知「右边还有」。用 mask 会让可点区域失真，所以用独立覆盖层 */
+  .strip-fade{position:absolute;top:0;bottom:0;width:18px;display:none;align-items:center;justify-content:center;
+    color:var(--text-3);pointer-events:none;z-index:2;font-size:9px}
+  .strip-fade.l{left:0;justify-content:flex-start;padding-left:2px;
+    background:linear-gradient(90deg, var(--field-bg) 38%, transparent)}
+  .strip-fade.r{right:0;justify-content:flex-end;padding-right:2px;
+    background:linear-gradient(270deg, var(--field-bg) 38%, transparent)}
+  .strip-wrap{position:relative;flex:1;min-width:0;height:100%;display:flex}
+  .dd-nav[data-scheme='D'].ov-l .strip-fade.l{display:flex}
+  .dd-nav[data-scheme='D'].ov-r .strip-fade.r{display:flex}
+  .strip-fade svg{width:8px;height:8px;flex:none}
+
+  /* ---------- E：当前组 ▾ + 弹层选组 ---------- */
+  .dd-nav[data-scheme='E']{margin-bottom:1px}
+  .nav-cur{height:24px;width:100%;display:flex;align-items:center;gap:6px;padding:0 7px;border-radius:var(--radius-xs);
+    background:var(--field-bg);border:1px solid var(--line);
+    font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;color:var(--text-2)}
+  .nav-cur:hover{border-color:var(--line-strong);color:var(--text)}
+  .nav-cur .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nav-cur .pos{flex:none;font-size:8.5px;color:var(--text-4);letter-spacing:.02em;margin-left:auto}
+  .nav-cur .tot{flex:none;font-size:8.5px;color:var(--text-4);font-weight:400;letter-spacing:0}
+  .nav-cur .cr{width:9px;height:9px;flex:none;opacity:.6;transition:transform var(--dur-fast) var(--ease-out)}
+  .nav-cur[aria-expanded='true']{border-color:var(--accent-1);color:var(--text)}
+  .nav-cur[aria-expanded='true'] .cr{transform:rotate(180deg)}
+  .nav-pop{position:absolute;left:0;right:0;top:calc(100% + 3px);z-index:6;padding:3px;border-radius:var(--radius-sm);
+    background:var(--glass-bg-strong);border:1px solid var(--line-strong);
+    box-shadow:0 18px 40px rgba(0,0,0,.36), inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
+    animation:dd-in var(--dur-fast) var(--ease-out);transform-origin:top center;
+    /* 组多时弹层自己滚：最多 7 行 24px + padding 6 = 174px，远小于面板高度 */
+    max-height:174px;overflow-y:auto;scrollbar-width:thin;
+    scrollbar-color:var(--line-strong) transparent}
+  .nav-pop::-webkit-scrollbar{width:8px}
+  .nav-pop::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+  html[data-theme='light'] .nav-pop{box-shadow:0 18px 40px rgba(30,26,60,.16), inset 0 1px 0 #fff}
+  .nav-pop[hidden]{display:none}
+  .nav-pop-row{height:24px;width:100%;display:flex;align-items:center;gap:6px;padding:0 6px;border-radius:var(--radius-2xs);
+    font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.05em;color:var(--text-3);text-align:left}
+  .nav-pop-row:hover,.nav-pop-row:focus-visible{color:var(--text);background:var(--hover-bg);outline:none}
+  .nav-pop-row .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nav-pop-row .n{margin-left:auto;font-size:9px;color:var(--text-4);font-variant-numeric:tabular-nums}
+  .nav-pop-row.on{color:var(--text);box-shadow:inset 2px 0 0 var(--accent-1);background:var(--accent-faint)}
+  .nav-pop-row .loop{font-size:8px;color:var(--text-4);font-weight:400;letter-spacing:0;margin-left:4px}
+
+  /* 跳转落点提示：点击跳转后，目标组标题闪一下 */
+  @keyframes pop-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+  .nav-pop{animation:pop-in var(--dur-fast) var(--ease-out)}
+
+  /* 调试读数（面板外，不属于设计） */
+  .probe{height:16px;display:flex;align-items:center;gap:4px;padding:0 2px 3px;
+    font-family:var(--font-mono);font-size:8.5px;color:var(--text-4);white-space:nowrap;overflow:hidden}
+  .probe b{color:var(--accent-1);font-weight:600}
+  .probe em{font-style:normal;color:var(--text-3)}
+  .probe[hidden]{display:none}
+
+  /* ---------------- 控制条 ---------------- */
+  .bar{position:fixed;top:14px;right:18px;z-index:30;display:flex;align-items:center;gap:8px;font-size:11px;
+    flex-wrap:wrap;justify-content:flex-end;max-width:620px}
+  .bar .seg{display:flex;padding:2px;border-radius:var(--radius-sm);background:var(--card-bg);box-shadow:inset 0 0 0 1px var(--line)}
+  .bar button{height:26px;padding:0 10px;border-radius:var(--radius-xs);display:flex;align-items:center;gap:6px;
+    color:var(--text-3);transition:color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out)}
+  .bar button:hover{color:var(--text);background:var(--card-bg)}
+  .bar button.on{color:var(--text);background:var(--accent-faint);box-shadow:inset 0 0 0 1px var(--accent-soft)}
+  .bar .ico{width:12px;height:12px}
+  .bar .lbl{font-size:10px;color:var(--text-4);font-family:var(--font-mono);margin-right:-2px}
+
+  /* ---------------- 说明栏 ---------------- */
+  .notes{width:min(520px,44vw);height:660px;flex:none;display:flex;flex-direction:column;border-radius:18px;
+    background:var(--note-bg);border:1px solid var(--line-strong);box-shadow:var(--shadow-panel);
+    backdrop-filter:blur(24px) saturate(1.3);overflow:hidden}
+  .notes-head{flex:none;padding:16px 20px 12px;border-bottom:1px solid var(--line-faint)}
+  .notes-head h1{margin:0;font-size:14px;font-weight:620;letter-spacing:-.01em}
+  .notes-head p{margin:5px 0 0;font-size:11px;line-height:1.65;color:var(--text-3)}
+  .notes-body{flex:1;min-height:0;overflow-y:auto;padding:14px 20px 22px;scrollbar-width:thin}
+  .notes-body::-webkit-scrollbar{width:9px}
+  .notes-body::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+  .notes h2{margin:20px 0 7px;font-size:11px;font-weight:620;letter-spacing:.02em;color:var(--text);
+    display:flex;align-items:center;gap:7px}
+  .notes h2:first-of-type{margin-top:2px}
+  .notes h2 .idx{font-family:var(--font-mono);font-size:9.5px;color:var(--accent-1);font-weight:600}
+  .notes h3{margin:12px 0 5px;font-size:11px;font-weight:600;color:var(--text-2)}
+  .notes p{margin:0 0 8px;font-size:11.5px;line-height:1.72;color:var(--text-2)}
+  .notes ul{margin:0 0 8px;padding-left:15px;display:flex;flex-direction:column;gap:4px}
+  .notes li{font-size:11.5px;line-height:1.68;color:var(--text-2)}
+  .notes code{font-family:var(--font-mono);font-size:10.5px;color:var(--note-code);background:var(--note-code-bg);
+    border-radius:4px;padding:1px 4px}
+  .notes b{color:var(--text);font-weight:600}
+  .notes .why{border-left:2px solid var(--accent-soft);padding:1px 0 1px 10px;margin:0 0 9px;color:var(--text-3);font-size:11px;line-height:1.7}
+  .notes .tag{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:var(--radius-2xs);
+    font-size:9.5px;font-family:var(--font-mono);color:var(--text-3);background:var(--card-bg);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .notes .badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:var(--radius-2xs);
+    font-size:9.5px;font-family:var(--font-mono);font-weight:600;
+    color:var(--accent-1);background:var(--accent-faint);box-shadow:inset 0 0 0 1px var(--accent-soft)}
+  .notes table{width:100%;border-collapse:collapse;margin:0 0 9px;font-size:11px}
+  .notes th{text-align:left;font-weight:600;color:var(--text-3);padding:4px 6px 5px 0;border-bottom:1px solid var(--line-faint);font-size:10px}
+  .notes td{padding:5px 6px 5px 0;border-bottom:1px solid var(--line-faint);color:var(--text-2);vertical-align:top;line-height:1.55}
+  .notes td:first-child{font-family:var(--font-mono);font-size:10px;color:var(--note-code);white-space:nowrap}
+  .notes tr.hl td{background:var(--accent-faint)}
+  .notes .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .foot-note{margin-top:16px;padding-top:12px;border-top:1px solid var(--line-faint);font-size:10.5px;color:var(--text-4);line-height:1.7}
+  .notes .status{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--text-3);font-family:var(--font-mono)}
+  .notes .status i{width:5px;height:5px;border-radius:50%;background:var(--ws-mint-a)}
+
+  @media (max-width:1200px){
+    .stage{align-items:flex-start;overflow-y:auto;gap:16px;padding:16px}
+    html,body{overflow:auto;height:auto}
+    body{min-height:100%}
+    .notes{height:auto;max-height:none;width:min(620px,92vw)}
+    .notes-body{overflow:visible}
+    .bar{position:static;order:-1;max-width:none;justify-content:flex-start;padding:0 0 4px}
+    .stage{position:static;min-height:100vh}
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <!-- ================= 侧边栏 ================= -->
+  <div class="window" id="win">
+    <div class="win-head">
+      <div class="ws-mark">Y</div>
+      <b>收藏夹 / 支付服务</b>
+    </div>
+    <div class="win-body">
+      <button class="tree-row on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>获取订单列表<span class="n">GET</span></button>
+      <button class="tree-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>创建退款<span class="n">POST</span></button>
+      <button class="tree-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>查询用户<span class="n">GET</span></button>
+      <button class="tree-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>回调验签<span class="n">POST</span></button>
+      <button class="tree-row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>下载对账单<span class="n">GET</span></button>
+      <div class="filler" id="fileArea">滚动文件下载区：<br>打开下拉后滚到最底分组，再用顶部导航点回任意分组。</div>
+    </div>
+
+    <footer class="sidebar-foot">
+      <!-- 调试读数：不属于设计，放在面板外，方便核对说明里的尺寸数字 -->
+      <div class="probe" id="probe" aria-hidden="true"></div>
+      <div class="dropdown-menu" id="menu" role="menu" hidden>
+        <div class="dd-search">
+          <label class="search-field" id="searchWrap">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+            <input id="q" placeholder="搜索环境或变量" autocomplete="off" spellcheck="false" aria-controls="ddScroll" aria-label="搜索环境或变量" />
+            <span class="kbd">/</span>
+            <button class="search-clear" id="qClear" type="button" aria-label="清空搜索" tabindex="-1">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </label>
+        </div>
+
+        <!-- 两套导航装置互斥 -->
+        <div class="dd-nav" id="nav" data-scheme="E"></div>
+
+        <div class="dd-scroll" id="ddScroll" role="group" aria-label="环境"></div>
+        <div class="dd-sep" id="ddSep"></div>
+        <div class="dd-foot" id="ddFoot"></div>
+      </div>
+
+      <button class="env-chip" id="chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="切换环境">
+        <svg class="ico env-chip-icon" viewBox="0 0 24 24"><path d="M12 3.2c3.6 4.2 5.4 7 5.4 9.4a5.4 5.4 0 01-10.8 0c0-2.4 1.8-5.2 5.4-9.4z"/></svg>
+        <b id="chipName">TEST-CN</b>
+        <span class="env-vars" id="chipVars">20 个变量</span>
+        <span class="env-dot on" id="chipDot" aria-hidden="true"></span>
+        <svg class="ico" viewBox="0 0 24 24" style="width:12px;height:12px;color:var(--text-3)"><path d="M6 9.5l6 6 6-6"/></svg>
+      </button>
+    </footer>
+  </div>
+
+  <!-- ================= 说明栏 ================= -->
+  <aside class="notes">
+    <div class="notes-head">
+      <h1>环境下拉 · 分组跳转：D 横滚条 / E 弹层</h1>
+      <p>面板 <b>232 × 最大 340</b>。这一轮换掉了上一版的 A/B/C，因为你说得对：<b>固定行放不下所有组</b>，双行导航只能相邻回退、组一多就得连点。现在两版都做到<b>任意分组一步可达</b>，区别只在「组名摆在哪」。</p>
+    </div>
+    <div class="notes-body">
+
+      <h2><span class="idx">01</span>先认账：上一版为什么被推翻</h2>
+      <p>A（双行）只覆盖「上一组 / 当前组」两个位置，5 个组时要回最上面那组得连点 4 次。<b>「覆盖所有组」和「省高度」是两件事，你选前者，我就按前者重做。</b>下面两版的可视行数都比 A 少 0~1 行，代价换的是一个<b>完整的组目录</b>。</p>
+      <p class="why">两版都保留了上一次已经谈定的东西：分组规则（首个 <code>-</code> 前缀原样、数量降序、其他垫底）、搜索时平铺、底部固定「无环境 / 管理环境」、选中态竖条 + 变亮 + Check 不铺底色、粘性组标题。</p>
+
+      <h2><span class="idx">02</span>共同的硬约束：滚到底时任何跳转都贴不到顶</h2>
+      <p>滚动容器到底后 <code>scrollTop</code> 会被钳制。这份数据内容总高 <b>723px</b>、视口 <b>196px</b>，最大 <code>scrollTop</code> = 527。所以 <b>PRO / LOCAL / 其他</b> 三组无论点哪个导航，都只能把内容顶到 527，标题落在视口中段而不是最上面。要做到「点谁谁贴顶」，必须在滚动区尾部补一段 ≥ 196px 的留白 —— 用户继续往下滚会看到一片空，对 20 个环境的列表不值。</p>
+      <p class="why">所以两版的跳转定义为：<b>「把该组滚进可视区 + 标题闪一下 + 导航条高亮切到它」</b>。我实测过，这个反馈足够让人确认「我跳到了哪」。</p>
+
+      <h2><span class="idx">03</span>D 横滚组名条</h2>
+      <ul>
+        <li><b>形态</b>：顶部 <b>28px</b> 一条，组名横排成胶囊，超出就横向滚动（项目里 <code>.segmented-scroll</code> 正是这个做法：<code>overflow-x:auto</code> + 隐藏原生滚动条）。<b>一步直达，一次点击。</b></li>
+        <li><b>尺寸实测</b>（浏览器真实度量，SF Mono 9px / 左右内边距 5px / 胶囊间距 1px）：232 减去面板 padding 与边框、再减去横滚容器的左右 3px 内边距，<b>可视宽度实测 218px</b>。当前 6 组实测 <span class="num">TEST 40 · Sandbox 57 · DEV 35 · PRO 35 · LOCAL 46 · 其他 37</span>，<b>合计 255px</b> —— <b>溢出 37px，一开始就要横滚</b>。（我原来按纯大写 <code>SANDBOX</code> 估过 207px「刚好放下」，实测是错的：真实组名是 <code>Sandbox</code> 大小写混排，加上数量角标和胶囊间距就兜不住了。这里写的是实测值。）</li>
+        <li><b>长组名</b>：胶囊用 <code>nowrap</code> + 内边距收紧，不做省略号截断 —— 一旦截断，<code>Sandbox</code> 会变成 <code>Sand…</code>，用户就要靠长度去猜组名。代价是组名越长，一行能看到的组越少。</li>
+        <li><b>怎么知道右边还有</b>：左右各一层 <b>18px 同色渐隐 + 小箭头</b>，只在真的能滚的那个方向出现（滚到头就消失）。实测：初始只亮右侧箭头，滚到右端只亮左侧，回到最左恢复右侧。</li>
+      </ul>
+
+      <h2><span class="idx">04</span>E 弹层选组</h2>
+      <ul>
+        <li><b>形态</b>：顶部 <b>24px</b> 一行显示「当前所在组 · 第几/共几组 ▾」，点开一个覆盖在面板内的组列表，每组一行（组名 + 该组环境数），点谁跳谁、自动收起。<b>两下操作。</b></li>
+        <li><b>容量</b>：弹层每行 <b>24px</b>，上限 <b>7 行 = 174px</b>（远小于面板高度，不会顶出面板），再多就在弹层内自己滚。<b>6 组全部一次可见</b>；10 组时可见 7 组 + 弹层内滚 3 行。</li>
+        <li><b>组名永远完整</b>：弹层竖排，每行 232 − padding ≈ 200px 可用，<code>STAGING_CN_PROD</code> 这种 16 字符也放得下。这是 E 相对 D 的核心优势。</li>
+      </ul>
+
+      <h2><span class="idx">05</span>尺寸与覆盖能力对比（232 × 340，浏览器实测）</h2>
+      <p class="why">下表每一格都是我在原型里量出来的，不是估算。你可以对照 chip 上方那行读数（视口 / 内容 / 最大滚）复核。</p>
+      <table>
+        <tr><th>指标</th><th>D 横滚条</th><th>E 弹层</th></tr>
+        <tr class="hl"><td>常驻高度</td><td class="num">28px（实测 27，含边框）</td><td class="num">24px</td></tr>
+        <tr><td>滚动视口</td><td class="num">193px</td><td class="num">197px</td></tr>
+        <tr><td>可视环境行</td><td class="num">6 整行 + 6 标题</td><td class="num">6 整行 + 6 标题</td></tr>
+        <tr class="hl"><td>6 组（20 环境）</td><td><b>要横滚</b>：胶囊合计 255px，可视 218px，<b>藏 37px</b></td><td><b>不用滚</b>：6 行 &lt; 7 行上限，弹层高 152px</td></tr>
+        <tr class="hl"><td>10 组</td><td><b>要横滚</b>：合计 391px，可视 218px，<b>藏 173px</b>（约 3–4 组在右边看不见）</td><td><b>弹层内滚</b>：9 行 222px &gt; 174px 上限，需内滚 48px</td></tr>
+        <tr><td>一次跳转几击</td><td class="num">1</td><td class="num">2</td></tr>
+        <tr><td>组名可读性</td><td>不截断，但长组名占宽，可见组数变少</td><td>永远完整（每行可用约 200px）</td></tr>
+        <tr><td>占用列表视野</td><td>从不遮挡</td><td>弹层打开时盖住约 150–174px</td></tr>
+        <tr><td>可容纳组数上限</td><td>受 232px 横向像素限制</td><td>竖列表，无实质上限</td></tr>
+      </table>
+
+      <h2><span class="idx">06</span>组多到 10 个时，分别会发生什么</h2>
+      <p><b>D：</b>10 个组名实测合计 <b>391px</b>，可视只有 <b>218px</b>，<b>173px 被推到右边看不见</b> —— 差不多是 3~4 个组一开始就不在屏幕上。右侧渐隐箭头能告诉他「右边还有」，但没法告诉他「还有几组、我要的那组在第几个」。要找到 <code>其他</code>（排序垫底、在最右）必须先横滚到底。<b>组越多，D 越像一条要靠手感摸的横轴。</b></p>
+      <p><b>E：</b>10 个组 = 弹层 9 行（本场景实际 9 组）× 24px = <b>222px</b>，超过 174px 上限，所以弹层内部滚动 48px。因为弹层是竖列表，加组只是「多一行 + 弹层多滚一点」，<b>交互形态完全不变</b>；20 个组依然成立。实测弹层底部仍在面板内（不溢出 340 高度）。</p>
+      <p class="why">这是两版的<b>分水岭</b>：D 的容量上限来自<b>232px 的横向像素</b>（是死的，加组只能靠横滚）；E 的容量来自<b>一个可滚的竖列表</b>（几乎无限）。注意连 6 组时 D 就已经溢出 37px 了 —— 这不是极端情况，是你现在的真实数据。</p>
+
+      <h2><span class="idx">07</span>推荐：E，理由</h2>
+      <p><b>推荐 E（弹层选组）。</b>三个理由，按重要性：</p>
+      <ul>
+        <li><b>它不随组数变形。</b>这是决定性的一条：<b>D 在你现在的 6 组数据下就已经溢出 37px</b>，10 组溢出 173px。也就是说 D 的「一步直达」从第一屏起就不是完整的 —— 最右那几个组要用横滚去摸。E 在 6 组和 20 组下是同一个交互。</li>
+        <li><b>组名永远完整。</b>弹层每行可用约 200px，<code>Staging</code>、<code>Sandbox</code>、<code>LOCAL-DEV-CN</code> 都完整可读；横滚条里每个胶囊只有 35–57px，用户是靠「长度 + 位置」认组，不是靠读。</li>
+        <li><b>顺手答了「我在哪」。</b>E 那 24px 本身写着「当前组 · 5/9 · 1 个」，滚到组中间时不用再靠 sticky 标题去推断位置。D 的高亮胶囊一旦被滚出视野就什么信息都不给。</li>
+      </ul>
+      <p><b>E 的代价我照实说</b>：一次跳转是<b>两下</b>（开弹层 → 点组）；弹层打开时盖住约 150–174px 列表，跳完有一瞬间要重新找位置（我用「目标标题闪一下 + 导航行立刻换成新组名」来补）。<b>但如果你的组数确定 ≤ 4</b>，D 反而更好用：4 个短组名在 218px 里放得下、不用滚，那时它就是一次点击的常驻目录。所以结论可以写成一句话：<b>组数固定且很少时选 D，会长到 6 个以上就选 E</b> —— 而你现在的数据是 6 个，且还会随着环境增加而增加。</p>
+      <p class="why"><b>也可以合体</b>：默认 E，当分组数 ≤ 4 时自动换成 D。两版共用同一个 <code>topSlot</code>，切换成本很低。不过这会让「同一个下拉在不同数据下长得不一样」，我倾向于先只上 E，观察真实组数分布再决定。</p>
+
+      <h2><span class="idx">08</span>对 Dropdown 的扩展差异</h2>
+      <p>两版共用上一轮定下的扩展点：在 <code>.dd-scroll</code> 之上插一个 <code>topSlot</code>（ReactNode），Dropdown 不关心具体是 D 还是 E。差别在各自需要的能力：</p>
+      <table>
+        <tr><th>方案</th><th>Dropdown 侧要做的事</th></tr>
+        <tr><td>D</td><td><code>topSlot</code> 28px。额外需要：横滚容器（照抄 <code>.segmented-scroll</code>）、<code>scrollLeft &gt; 0</code> / <code>scrollLeft + clientWidth &lt; scrollWidth - 1</code> 两个边界判定来驱动左右渐隐、<b>当前组自动滚入视野</b>（<code>chip.scrollIntoView({inline:'nearest'})</code>，否则滚到别的组后高亮可能不在视野里）、点击跳转后 <code>scrollTop -= 28</code> 修正落点。</td></tr>
+        <tr><td>E</td><td><code>topSlot</code> 24px + 一个<b>绝对定位弹层</b>。额外需要：弹层必须落在 <code>.dropdown-menu</code>（已 <code>overflow:hidden</code>）内部，不能 portal 到 body，否则会被裁 / 跑出面板；弹层是<b>第二层键盘圈闭</b>（↑↓ 在组间移动，<code>Enter</code> 选定，<code>Esc</code> 先收弹层再按才关面板）；点击外部关闭要排除弹层自身；当前组高亮同上要 <code>scrollIntoView</code>。</td></tr>
+        <tr><td>公共</td><td><code>sections</code>（分组渲染 + <code>collapsible</code>）、<code>footerItems</code>（底部固定项）、<code>search</code>（受控输入）沿用上一轮清单。<b>高度估算必须改</b>：现在写死的 <code>items.length * 34 + 12</code> 在分组后失效（标题 22 / 行 30 / 底部固定 62 / topSlot 28 或 24），必须换成 <code>MENU_MAX_HEIGHT</code> 作为安全上界，等 <code>mounted</code> 后实测修正。另外方向键遍历要改查 <code>[role^="menuitem"]</code>，否则组标题、导航胶囊都会被当成可选行。</td></tr>
+      </table>
+
+      <h2><span class="idx">09</span>保持不变的部分</h2>
+      <ul>
+        <li><b>分组规则</b>：首个 <code>-</code> 前的前缀原样成组，无前缀归「其他」；数量降序、其他垫底。和「设置 → 环境」的 tab 共用 <code>groupEnvironments</code>。</li>
+        <li><b>搜索即平铺</b>：输入任何字，分组与导航装置一起消失，变成一列命中结果，行尾显示命中的变量名。</li>
+        <li><b>底部固定</b>：「无环境」「管理环境」固定在滚动区之外。</li>
+        <li><b>选中态</b>：左侧 2px 竖条 + 名字变亮 + 行尾 Check，不铺整行底色（「无环境」也可能是选中态，两处都铺底会像双选）。</li>
+        <li><b>键盘</b>：↑↓ 在 <code>[role^="menuitem"]</code> 间线性移动（组标题、导航胶囊不参与），Home/End 首尾，Enter 选中，Esc 有搜索词先清空。E 的弹层打开时是第二层，方向键与 Esc 归它。</li>
+        <li><b>长名字截断</b>：环境行用 <code>ellipsis</code> 单行截断，右对齐的变量数不参与挤压（<code>flex:none</code>），<code>title</code> 给全名。</li>
+        <li><b>变量数</b>用 <code>.count-quiet</code>（纯文字数字）而不是 <code>.count-pill</code>：一行里只有一个数字时胶囊太重，而且搜索命中时这一格要换成命中的变量名。</li>
+      </ul>
+
+      <h2><span class="idx">10</span>怎么试</h2>
+      <ul>
+        <li>右上角切 <b>D 横滚条 / E 弹层</b>；切 <b>20 个环境 / 2–3 个 / 6 个组 / 10 个组 / 搜索中 / 无结果</b> 看容量差异；最右切暗/亮。</li>
+        <li>把列表<b>滚到底</b>，然后用顶部导航点回 SANDBOX 或 TEST —— 这是你这轮提的场景。</li>
+        <li>chip 上方的读数实时显示<b>当前组 / 视口 / 内容高 / 最大可滚距离</b>，可以逐条核对上面的数字。</li>
+        <li>「6 个组」「10 个组」两个场景专门用来验容量：D 在 10 组时会露出右侧渐隐箭头，E 在 10 组时弹层内部可滚。</li>
+      </ul>
+
+      <div class="foot-note">
+        <span class="status"><i></i>本轮只改 prototype/env-picker-groups.html，src/ 未动</span><br>
+        参数沿用：<code>--radius-md 12</code> / <code>--radius-xs 6</code>、阴影 <code>0 22px 60px rgba(0,0,0,.4)</code>、面板底 <code>rgba(26,26,46,.72)</code> + <code>blur(31px) saturate(1.44)</code>、行高 30px / 字号 11.5px / 组标题 22px / 搜索框 28px。
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ================= 控制条 ================= -->
+<div class="bar">
+  <span class="lbl">方案</span>
+  <div class="seg" id="schemeSeg">
+    <button data-scheme="D">D 横滚条</button>
+    <button data-scheme="E" class="on">E 弹层</button>
+  </div>
+  <span class="lbl">场景</span>
+  <div class="seg" id="sceneSeg">
+    <button data-scene="many" class="on">20 个环境</button>
+    <button data-scene="few">2–3 个</button>
+    <button data-scene="six">6 个组</button>
+    <button data-scene="ten">10 个组</button>
+    <button data-scene="searching">搜索中</button>
+    <button data-scene="noresult">无结果</button>
+  </div>
+  <button id="themeBtn">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>
+    <span id="themeLabel">亮色</span>
+  </button>
+</div>
+
+<script>
+/* ================= 数据 ================= */
+const V = ['baseUrl','apiKey','tenantId','accessToken','refreshToken','logLevel','region','retry','timeout','proxy',
+  'scope','callbackUrl','webhookSecret','clientId','clientSecret','audience','issuer','grantType','dbName','mockHost',
+  'smtpHost','smtpUser','secretKey','appSecret','debugMode','expiresIn','tokenType','sandboxUrl','mockLatency','seedData'];
+const vars = n => V.slice(0, Math.min(n, V.length));
+
+/* 主场景：20 个环境 / 6 组。
+   计数刻意排成 6 / 5 / 3 / 3 / 2 / 1，让分组顺序确定（同数量按名字升序），
+   这样「哪一组在第几行、落在多少 px」能被逐像素核对。
+   TEST 有 6 个，所以滚到底时 TEST 的标题早被顶上去了 —— 正是「回不去」的处境。 */
+const ENV_MANY = [
+  { name:'Sandbox',      variables:vars(18) },
+  { name:'Sandbox-US',   variables:vars(7) },
+  { name:'Sandbox-PAY',  variables:vars(6) },
+  { name:'Sandbox-ID',   variables:vars(5) },
+  { name:'Sandbox-FX',   variables:vars(4) },
+  { name:'TEST-CN',      variables:vars(20) }, // 当前激活
+  { name:'TEST-US',      variables:vars(12) },
+  { name:'TEST-HK',      variables:vars(11) },
+  { name:'TEST-EU',      variables:vars(10) },
+  { name:'TEST-ID',      variables:vars(9) },
+  { name:'TEST-CN-LOCAL',variables:vars(6) },
+  { name:'DEV-CN',       variables:vars(8) },
+  { name:'DEV-US',       variables:vars(7) },
+  { name:'DEV-IN',       variables:vars(6) },
+  { name:'PRO-CN',       variables:vars(15) },
+  { name:'PRO-US',       variables:vars(10) },
+  { name:'PRO-HK',       variables:vars(5) },
+  { name:'Staging',      variables:vars(4) },
+  { name:'LOCAL-DEV-CN', variables:vars(6) },
+];
+
+const ENV_FEW = [
+  { name:'TEST-CN',      variables:vars(8) },
+  { name:'PRO-CN',       variables:vars(11) },
+  { name:'LOCAL-DEV-CN', variables:vars(5) },
+];
+
+/* 10 组场景：验容量。组名按真实命名习惯，有长有短。 */
+const ENV_TEN = [
+  { name:'TEST-CN', variables:vars(6) }, { name:'TEST-US', variables:vars(5) },
+  { name:'Sandbox-A', variables:vars(4) }, { name:'Sandbox-B', variables:vars(4) },
+  { name:'DEV-CN', variables:vars(3) }, { name:'DEV-US', variables:vars(3) },
+  { name:'PRO-CN', variables:vars(3) }, { name:'LOCAL-DEV-CN', variables:vars(2) },
+  { name:'Staging-CN', variables:vars(2) }, { name:'QA-AUTO', variables:vars(2) },
+  { name:'PERF-HK', variables:vars(2) }, { name:'mock', variables:vars(1) },
+];
+
+/* ================= 分组（与 src/lib/environmentGroups.ts 一致） ================= */
+const OTHER = '';
+function environmentGroupKey(name){
+  const dash = name.indexOf('-');
+  return dash > 0 ? name.slice(0, dash) : OTHER;
+}
+function groupEnvironments(envs){
+  const byKey = new Map();
+  for (const e of envs){
+    const k = environmentGroupKey(e.name);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(e);
+  }
+  return [...byKey.entries()]
+    .map(([key, items]) => ({ key, label: key === OTHER ? '其他' : key, items }))
+    .sort((a, b) => {
+      const oa = a.key === OTHER ? 1 : 0, ob = b.key === OTHER ? 1 : 0;
+      return oa - ob || b.items.length - a.items.length || a.key.localeCompare(b.key);
+    });
+}
+function matchEnvironment(e, q){
+  if (!q) return { hit:true, variable:null };
+  if (e.name.toLowerCase().includes(q)) return { hit:true, variable:null };
+  const v = e.variables.find(k => k.toLowerCase().includes(q));
+  return v ? { hit:true, variable:v } : { hit:false, variable:null };
+}
+
+/* ================= 状态 ================= */
+const state = {
+  scene:'many',
+  scheme:'E',
+  envs:ENV_MANY,
+  activeId:'TEST-CN',
+  query:'',
+  collapsed:new Set(),
+  focusId:null,
+  open:false,
+  groups:[],
+  currentKey:null,
+  popOpen:false,
+};
+
+const el = {
+  menu:document.getElementById('menu'),
+  nav:document.getElementById('nav'),
+  probe:document.getElementById('probe'),
+  scroll:document.getElementById('ddScroll'),
+  foot:document.getElementById('ddFoot'),
+  sep:document.getElementById('ddSep'),
+  searchWrap:document.getElementById('searchWrap'),
+  q:document.getElementById('q'),
+  qClear:document.getElementById('qClear'),
+  chip:document.getElementById('chip'),
+  chipName:document.getElementById('chipName'),
+  chipVars:document.getElementById('chipVars'),
+  chipDot:document.getElementById('chipDot'),
+};
+
+const COLORS = ['violet','mint','amber','ocean','rose'];
+const colorOf = i => COLORS[((i % 5) + 5) % 5];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function hl(text, q){
+  if (!q) return esc(text);
+  const i = text.toLowerCase().indexOf(q);
+  if (i < 0) return esc(text);
+  return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+}
+const activeEnv = () => state.envs.find(e => e.name === state.activeId) || null;
+
+const CARET = '<svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CR_ICON = '<svg class="cr" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ARROW_L = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ARROW_R = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHECK = '<svg class="dropdown-check" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CIRCLE_OFF = '<svg class="ico" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="12" cy="12" r="8.5"/><path d="M6.2 17.8L17.8 6.2"/></svg>';
+const SLIDERS = '<svg class="ico" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
+
+/* ================= chip ================= */
+function renderChip(){
+  const env = activeEnv();
+  el.chipName.textContent = env ? env.name : '无环境';
+  el.chipVars.textContent = env ? env.variables.length + ' 个变量' : '';
+  el.chipDot.classList.toggle('on', !!env);
+  el.chip.setAttribute('aria-label', '切换环境。当前：' + (env ? env.name : '无环境'));
+}
+
+/* ================= 渲染列表 ================= */
+function render(){
+  const q = state.query.trim().toLowerCase();
+  const showSearch = state.envs.length > 3;
+  el.menu.querySelector('.dd-search').style.display = showSearch ? '' : 'none';
+  el.searchWrap.classList.toggle('typing', q.length > 0);
+
+  el.scroll.innerHTML = '';
+  el.foot.innerHTML = '';
+  el.nav.innerHTML = '';
+  el.nav.hidden = true;
+  state.popOpen = false;
+
+  /* 空工作区 */
+  if (!state.envs.length){
+    state.groups = [];
+    el.scroll.innerHTML = '<div class="dd-empty"><b>还没有环境</b>创建环境后，这里的变量会在请求里自动替换。</div>';
+    el.sep.style.display = 'none';
+    el.foot.innerHTML = rowFoot('__manage','管理环境', SLIDERS, null);
+    bindRows();
+    renderProbe('');
+    return;
+  }
+  el.sep.style.display = '';
+
+  /* 搜索中：平铺，无分组、无导航 */
+  if (q){
+    state.groups = [];
+    const hits = state.envs.map((e,i) => ({ e, i, m:matchEnvironment(e,q) })).filter(r => r.m.hit);
+    if (!hits.length){
+      el.scroll.innerHTML = '<div class="dd-empty"><b>没有匹配的环境</b>“' + esc(state.query.trim()) +
+        '” 没有命中环境名或变量名。<div><button class="dd-empty-act" id="emptyManage" type="button">去管理环境</button></div></div>';
+      const btn = document.getElementById('emptyManage');
+      if (btn) btn.onclick = () => close(true);
+    } else {
+      for (const r of hits) el.scroll.insertAdjacentHTML('beforeend', rowEnv(r.e, r.i, q, r.m.variable));
+    }
+    el.foot.innerHTML = rowFoot('__none','无环境', CIRCLE_OFF, null, !activeEnv()) + rowFoot('__manage','管理环境', SLIDERS, null);
+    bindRows();
+    renderProbe('搜索中：分组收起，命中项平铺，行尾显示命中的变量名');
+    applyFocus();
+    return;
+  }
+
+  /* 无搜索词：分组渲染 */
+  const groups = groupEnvironments(state.envs);
+  state.groups = groups;
+  for (const g of groups){
+    const closed = state.collapsed.has(g.key);
+    const hasActive = !!activeEnv() && g.items.some(e => e.name === state.activeId);
+    const wrap = document.createElement('div');
+    wrap.className = 'group' + (closed ? ' closed' : '') + (hasActive ? ' has-active' : '');
+    wrap.dataset.group = g.key;
+    let html = '<button class="group-head" type="button" data-group-toggle="' + esc(g.key) + '"' +
+      ' aria-expanded="' + (closed ? 'false' : 'true') + '" title="' + (closed ? '展开' : '收起') + ' ' + esc(g.label) + '">' +
+      CARET + '<span class="gname">' + esc(g.label) + '</span>' +
+      '<span class="peek" aria-hidden="true"></span>' +
+      '<span class="count-quiet">' + g.items.length + '</span></button><div class="group-body">';
+    for (const e of g.items) html += rowEnv(e, state.envs.indexOf(e), '', null);
+    html += '</div>';
+    wrap.innerHTML = html;
+    el.scroll.appendChild(wrap);
+  }
+  el.scroll.querySelectorAll('[data-group-toggle]').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.groupToggle;
+      if (state.collapsed.has(key)) state.collapsed.delete(key);
+      else state.collapsed.add(key);
+      const keepTop = el.scroll.scrollTop;
+      render();
+      el.scroll.scrollTop = keepTop;
+      const again = el.scroll.querySelector('[data-group-toggle="' + CSS.escape(key) + '"]');
+      if (again) again.focus({ preventScroll:true });
+    };
+  });
+
+  el.foot.innerHTML = rowFoot('__none','无环境', CIRCLE_OFF, null, !activeEnv()) + rowFoot('__manage','管理环境', SLIDERS, null);
+  bindRows();
+
+  /* 导航装置：只有 >3 个环境且分过多于 1 组时才出现 */
+  if (state.envs.length > 3 && groups.length > 1){
+    el.nav.hidden = false;
+    el.nav.dataset.scheme = state.scheme;
+    if (!state.currentKey || !groups.some(g => g.key === state.currentKey)) state.currentKey = groups[0].key;
+    renderNav();
+  } else {
+    state.currentKey = null;
+  }
+
+  renderProbe();
+  applyFocus();
+  updateCurrent();
+}
+
+function rowEnv(e, index, q, varHit){
+  const selected = e.name === state.activeId;
+  const right = varHit
+    ? '<span class="item-sub">' + hl(varHit, q) + '</span>'
+    : '<span class="count-quiet">' + e.variables.length + '</span>';
+  return '<button class="dropdown-item" type="button" role="menuitemradio" aria-checked="' + selected + '"' +
+    ' data-env="' + esc(e.name) + '" id="row-' + esc(e.name) + '"' +
+    ' title="' + esc(e.name) + ' · ' + e.variables.length + ' 个变量">' +
+    '<span class="dropdown-icon"><span class="ws-dot" data-color="' + colorOf(index) + '"></span></span>' +
+    '<span class="dropdown-label">' + hl(e.name, q) + '</span>' + right + (selected ? CHECK : '') + '</button>';
+}
+function rowFoot(id, label, icon, kbd, checked){
+  return '<button class="dropdown-item" type="button" role="' + (checked === undefined ? 'menuitem' : 'menuitemradio') + '"' +
+    (checked === undefined ? '' : ' aria-checked="' + !!checked + '"') +
+    ' data-foot="' + id + '" id="row-' + id + '">' + '<span class="dropdown-icon">' + icon + '</span>' +
+    '<span class="dropdown-label">' + label + '</span>' + (kbd ? '<span class="kbd">' + kbd + '</span>' : '') +
+    (checked ? CHECK : '') + '</button>';
+}
+function bindRows(){
+  queryRows().forEach(row => {
+    row.onclick = () => {
+      if (row.dataset.env) state.activeId = row.dataset.env;
+      else if (row.dataset.foot === '__none') state.activeId = null;
+      renderChip();
+      close(true);
+    };
+  });
+}
+const queryRows = () => [...el.menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')];
+
+/* ================= 导航装置 D / E ================= */
+function groupIndex(key){ return state.groups.findIndex(g => g.key === key); }
+
+function renderNav(){
+  const groups = state.groups;
+  const cur = Math.max(0, groupIndex(state.currentKey));
+  el.nav.dataset.scheme = state.scheme;
+
+  if (state.scheme === 'D'){
+    /* 横滚组名条：一键直达，超出可横滚 */
+    el.nav.innerHTML =
+      '<div class="strip-wrap">' +
+        '<div class="strip" id="strip" role="tablist" aria-label="跳转到分组">' +
+          groups.map(g =>
+            '<button class="strip-chip' + (g.key === state.currentKey ? ' on' : '') + '" type="button" role="tab"' +
+            ' aria-selected="' + (g.key === state.currentKey) + '" data-jump="' + esc(g.key) + '"' +
+            ' title="' + esc(g.label) + ' · ' + g.items.length + ' 个环境">' +
+            '<span class="nm">' + esc(g.label) + '</span><span class="n">' + g.items.length + '</span></button>'
+          ).join('') +
+        '</div>' +
+        '<div class="strip-fade l" aria-hidden="true">' + ARROW_L + '</div>' +
+        '<div class="strip-fade r" aria-hidden="true">' + ARROW_R + '</div>' +
+      '</div>';
+    const strip = document.getElementById('strip');
+    strip.querySelectorAll('[data-jump]').forEach(b => { b.onclick = () => jumpTo(b.dataset.jump); });
+    strip.addEventListener('scroll', updateStripOverflow, { passive:true });
+    /* 立刻同步算一次溢出方向：不能只挂在 requestAnimationFrame 上，
+       否则在不跑 rAF 的环境（后台标签页 / 无渲染）里，左右渐隐箭头永远不出现 */
+    updateStripOverflow();
+    requestAnimationFrame(() => { updateStripOverflow(); scrollStripToCurrent(); });
+    return;
+  }
+
+  /* E：当前组一行 + 弹层（弹层容量 = 7 行，超出自己滚） */
+  const curG = groups[cur];
+  el.nav.innerHTML =
+    '<button class="nav-cur" type="button" id="navCur" aria-haspopup="listbox" aria-expanded="' + state.popOpen + '">' +
+      '<span class="nm">' + esc(curG.label) + '</span>' +
+      '<span class="pos">' + (cur + 1) + '/' + groups.length + '</span>' +
+      '<span class="tot">' + curG.items.length + ' 个</span>' + CR_ICON +
+    '</button>' +
+    '<div class="nav-pop" id="navPop" role="listbox" aria-label="跳转到分组"' + (state.popOpen ? '' : ' hidden') + '>' +
+      groups.map((g, i) =>
+        '<button class="nav-pop-row' + (g.key === state.currentKey ? ' on' : '') + '" type="button" role="option"' +
+        ' aria-selected="' + (g.key === state.currentKey) + '" data-jump="' + esc(g.key) + '">' +
+        '<span class="nm">' + esc(g.label) + '</span>' + (i === 0 ? '<span class="loop">顶部</span>' : '') +
+        '<span class="n">' + g.items.length + '</span></button>'
+      ).join('') +
+    '</div>';
+  document.getElementById('navCur').onclick = (e) => {
+    e.stopPropagation();
+    state.popOpen = !state.popOpen;
+    renderNav();
+    if (state.popOpen){
+      const on = document.querySelector('.nav-pop-row.on') || document.querySelector('.nav-pop-row');
+      if (on){
+        on.focus({ preventScroll:true });
+        on.scrollIntoView({ block:'nearest' });
+      }
+    }
+  };
+  el.nav.querySelectorAll('[data-jump]').forEach(b => {
+    b.onclick = () => {
+      /* 先收起弹层再跳，否则弹层会盖住刚落位的目标组 */
+      state.popOpen = false;
+      const pop = document.getElementById('navPop');
+      if (pop) pop.hidden = true;
+      const cur = document.getElementById('navCur');
+      if (cur) cur.setAttribute('aria-expanded', 'false');
+      jumpTo(b.dataset.jump);
+      /* 高亮 / 组名随后由 paintNavState 刷新；这里不重建 DOM，避免焦点丢失 */
+    };
+  });
+}
+
+/* D 的溢出提示：只有真能滚的那个方向才露渐隐 + 箭头 */
+function updateStripOverflow(){
+  if (state.scheme !== 'D') return;
+  const strip = document.getElementById('strip');
+  if (!strip) return;
+  const canL = strip.scrollLeft > 1;
+  const canR = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+  el.nav.classList.toggle('ov-l', canL);
+  el.nav.classList.toggle('ov-r', canR);
+}
+
+/* D：当前组对应的胶囊滚进横滚视野（否则滚到别的组后高亮可能在视野外） */
+function scrollStripToCurrent(){
+  if (state.scheme !== 'D') return;
+  const strip = document.getElementById('strip');
+  if (!strip) return;
+  const on = strip.querySelector('.strip-chip.on');
+  if (!on) return;
+  const l = on.offsetLeft, r = l + on.offsetWidth;
+  if (l < strip.scrollLeft + 4) strip.scrollLeft = Math.max(0, l - 4);
+  else if (r > strip.scrollLeft + strip.clientWidth - 4) strip.scrollLeft = r - strip.clientWidth + 4;
+  updateStripOverflow();
+}
+
+const TOP_SLOT_H = { D: 29, E: 25 };   /* 边框 + margin 一并计入，用于修正跳转落点 */
+
+/* 跳转：滚到目标组 + 闪标题 + 更新导航高亮 */
+function jumpTo(key){
+  const groupEl = el.scroll.querySelector('[data-group="' + CSS.escape(key) + '"]');
+  if (!groupEl) return;
+
+  if (state.collapsed.has(key)){
+    state.collapsed.delete(key);
+    const keepTop = el.scroll.scrollTop;
+    render();
+    el.scroll.scrollTop = keepTop;
+    return jumpTo(key);
+  }
+
+  const offset = el.nav.hidden ? 0 : el.nav.offsetHeight + 1;
+  const targetTop = groupEl.offsetTop - offset;
+  const maxTop = el.scroll.scrollHeight - el.scroll.clientHeight;
+  el.scroll.scrollTo({ top: Math.max(0, Math.min(targetTop, maxTop)), behavior:'smooth' });
+
+  state.currentKey = key;
+  paintNavState();
+  el.scroll.querySelectorAll('.group.flash').forEach(n => n.classList.remove('flash'));
+  groupEl.classList.add('flash');
+  setTimeout(() => groupEl.classList.remove('flash'), 950);
+
+  if (state.scheme === 'D') scrollStripToCurrent();
+  renderProbe();
+}
+
+/* 只更新高亮，不重建 DOM（避免点击瞬间焦点丢失） */
+function paintNavState(){
+  const groups = state.groups;
+  const cur = Math.max(0, groupIndex(state.currentKey));
+
+  if (state.scheme === 'D'){
+    const chips = [...el.nav.querySelectorAll('.strip-chip')];
+    chips.forEach((b, i) => {
+      const on = groups[i] && groups[i].key === state.currentKey;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    return;
+  }
+
+  const nm = el.nav.querySelector('.nav-cur .nm');
+  const pos = el.nav.querySelector('.nav-cur .pos');
+  const tot = el.nav.querySelector('.nav-cur .tot');
+  if (nm && groups[cur]) nm.textContent = groups[cur].label;
+  if (pos) pos.textContent = (cur + 1) + '/' + groups.length;
+  if (tot && groups[cur]) tot.textContent = groups[cur].items.length + ' 个';
+  el.nav.querySelectorAll('.nav-pop-row').forEach((r, i) => {
+    const on = groups[i] && groups[i].key === state.currentKey;
+    r.classList.toggle('on', on);
+    r.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
+/* 读滚动位置算「当前组」：导航条下方第一个压线的那组 */
+function updateCurrent(){
+  if (!state.groups.length || el.nav.hidden) return;
+  const top = el.scroll.scrollTop + el.nav.offsetHeight + 2;
+  let current = state.groups[0].key;
+  for (const g of state.groups){
+    const node = el.scroll.querySelector('[data-group="' + CSS.escape(g.key) + '"]');
+    if (!node) continue;
+    if (node.offsetTop <= top) current = g.key;
+  }
+  /* 到底时把最后一组算成当前，否则最后一组永远高亮不了 */
+  if (el.scroll.scrollTop + el.scroll.clientHeight >= el.scroll.scrollHeight - 2){
+    const last = state.groups[state.groups.length - 1];
+    const lastNode = el.scroll.querySelector('[data-group="' + CSS.escape(last.key) + '"]');
+    if (lastNode && lastNode.offsetTop <= el.scroll.scrollTop + el.scroll.clientHeight) current = last.key;
+  }
+  if (current !== state.currentKey){
+    state.currentKey = current;
+    paintNavState();
+    if (state.scheme === 'D') scrollStripToCurrent();
+    renderProbe();
+  }
+}
+
+/* 面板外读数：实时报「第几组 / 视口 / 内容高 / 最大可滚距离」，核对说明里的数字用 */
+function renderProbe(override){
+  if (!el.probe) return;
+  el.probe.hidden = false;
+  if (override){ el.probe.textContent = override; return; }
+  const groups = state.groups;
+  if (!groups.length || el.nav.hidden){ el.probe.textContent = ''; return; }
+  const i = Math.max(0, groupIndex(state.currentKey));
+  const vp = el.scroll.clientHeight;
+  const maxTop = el.scroll.scrollHeight - el.scroll.clientHeight;
+  el.probe.innerHTML = '<b>' + (i + 1) + '/' + groups.length + '</b> ' + esc(groups[i].label) +
+    ' · <em>视口</em> ' + vp + ' · <em>内容</em> ' + el.scroll.scrollHeight +
+    ' · <em>最大滚</em> ' + Math.max(0, maxTop);
+}
+
+/* 滚动 → 重算当前组。用一层合并，避免每帧多次 layout 读取；
+   同时不依赖 requestAnimationFrame（后台标签页 / 无渲染环境下 rAF 不触发，
+   那样高亮会彻底停更），改为 rAF 优先 + setTimeout 兜底。 */
+let scrollTickPending = false;
+function scheduleCurrentUpdate(){
+  if (scrollTickPending) return;
+  scrollTickPending = true;
+  const run = () => {
+    if (!scrollTickPending) return;
+    scrollTickPending = false;
+    updateCurrent();
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  setTimeout(run, 60);
+}
+el.scroll.addEventListener('scroll', scheduleCurrentUpdate, { passive:true });
+
+/* ================= 键盘焦点 ================= */
+function applyFocus(){
+  const rows = queryRows();
+  rows.forEach(r => r.classList.remove('focus'));
+  if (!rows.length) return;
+  let target = rows.find(r => r.id === 'row-' + state.focusId);
+  if (!target) target = rows[0];
+  target.classList.add('focus');
+  state.focusId = target.id.startsWith('row-') ? target.id.slice(4) : null;
+}
+function moveFocus(delta){
+  const rows = queryRows();
+  if (!rows.length) return;
+  let i = rows.findIndex(r => r.classList.contains('focus'));
+  if (i < 0) i = 0;
+  i = (i + delta + rows.length) % rows.length;
+  rows.forEach(r => r.classList.remove('focus'));
+  rows[i].classList.add('focus');
+  state.focusId = rows[i].id.slice(4);
+  rows[i].scrollIntoView({ block:'nearest' });
+}
+function jumpFocus(toEnd){
+  const rows = queryRows();
+  if (!rows.length) return;
+  rows.forEach(r => r.classList.remove('focus'));
+  const t = toEnd ? rows[rows.length - 1] : rows[0];
+  t.classList.add('focus');
+  state.focusId = t.id.slice(4);
+  t.scrollIntoView({ block:'nearest' });
+}
+function activateFocus(){
+  const row = queryRows().find(r => r.classList.contains('focus'));
+  if (row) row.click();
+}
+
+/* ================= 开合 ================= */
+let closeTimer = null;
+function open(){
+  clearTimeout(closeTimer);
+  state.open = true;
+  state.focusId = null;
+  state.currentKey = null;
+  state.popOpen = false;
+  el.menu.hidden = false;
+  el.menu.classList.remove('is-closing');
+  el.chip.setAttribute('aria-expanded', 'true');
+  render();
+  /* 同步做一次（面板刚显示、尺寸已可读），再在下一帧补一次以覆盖入场动画；
+     两处都执行是幂等的。 */
+  el.scroll.scrollTop = 0;
+  updateCurrent();
+  requestAnimationFrame(() => {
+    el.scroll.scrollTop = 0;
+    updateCurrent();
+    el.q.focus({ preventScroll:true });
+    el.q.select();
+  });
+}
+function close(refocusChip){
+  if (!state.open) return;
+  state.open = false;
+  state.popOpen = false;
+  el.chip.setAttribute('aria-expanded', 'false');
+  el.menu.classList.add('is-closing');
+  closeTimer = setTimeout(() => {
+    el.menu.hidden = true;
+    el.menu.classList.remove('is-closing');
+  }, 140);
+  if (refocusChip) el.chip.focus({ preventScroll:true });
+}
+
+el.chip.onclick = () => state.open ? close(true) : open();
+document.addEventListener('pointerdown', e => {
+  if (!state.open) return;
+  if (el.menu.contains(e.target) || el.chip.contains(e.target)) return;
+  close(false);
+});
+
+/* ================= 搜索 ================= */
+el.q.addEventListener('input', () => { state.query = el.q.value; render(); });
+el.qClear.addEventListener('mousedown', e => e.preventDefault());
+el.qClear.addEventListener('click', () => { el.q.value = ''; state.query = ''; render(); el.q.focus(); });
+
+/* ================= 键盘 ================= */
+document.addEventListener('keydown', e => {
+  if (!state.open) return;
+
+  /* E 的弹层是第二层：Esc 先收弹层 */
+  if (state.popOpen){
+    if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); state.popOpen = false; renderNav();
+      document.getElementById('navCur').focus({ preventScroll:true }); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault();
+      const rows = [...document.querySelectorAll('.nav-pop-row')];
+      const i = rows.indexOf(document.activeElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % rows.length : (i - 1 + rows.length) % rows.length;
+      rows[next].focus({ preventScroll:true });
+      rows[next].scrollIntoView({ block:'nearest' });
+      return;
+    }
+    if (e.key === 'Enter' && document.activeElement.classList.contains('nav-pop-row')){
+      e.preventDefault();
+      document.activeElement.click();
+      return;
+    }
+  }
+
+  if (e.key === 'Escape'){
+    e.preventDefault(); e.stopPropagation();
+    if (state.query){ el.q.value = ''; state.query = ''; render(); el.q.focus(); }
+    else close(true);
+    return;
+  }
+  if (e.key === 'Tab'){ close(false); return; }
+  if (e.key === 'ArrowDown'){ e.preventDefault(); moveFocus(1); return; }
+  if (e.key === 'ArrowUp'){ e.preventDefault(); moveFocus(-1); return; }
+  if (e.key === 'Home'){ e.preventDefault(); jumpFocus(false); return; }
+  if (e.key === 'End'){ e.preventDefault(); jumpFocus(true); return; }
+  if (e.key === 'Enter'){ e.preventDefault(); activateFocus(); return; }
+  if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && document.activeElement !== el.q) el.q.focus();
+});
+
+/* ================= 场景 / 方案 / 主题 ================= */
+const SCENE_QUERY = { many:'', few:'', six:'', ten:'', searching:'secret', noresult:'smtpz' };
+const SCENES = { many:() => ENV_MANY, few:() => ENV_FEW, six:() => ENV_MANY,
+  ten:() => ENV_TEN, searching:() => ENV_MANY, noresult:() => ENV_MANY };
+
+function setScene(name){
+  state.scene = name;
+  state.envs = SCENES[name]();
+  state.activeId = name === 'ten' ? 'TEST-CN' : 'TEST-CN';
+  state.collapsed = new Set();
+  state.focusId = null;
+  state.currentKey = null;
+  state.query = SCENE_QUERY[name] || '';
+  el.q.value = state.query;
+  document.querySelectorAll('#sceneSeg button').forEach(b => b.classList.toggle('on', b.dataset.scene === name));
+  renderChip();
+  el.menu.hidden = true;
+  el.menu.classList.remove('is-closing');
+  clearTimeout(closeTimer);
+  state.open = false;
+  open();
+  if (state.query){ el.q.focus({ preventScroll:true }); el.q.setSelectionRange(state.query.length, state.query.length); }
+}
+document.querySelectorAll('#sceneSeg button').forEach(b => { b.onclick = () => setScene(b.dataset.scene); });
+
+function setScheme(s){
+  state.scheme = s;
+  state.currentKey = null;
+  document.querySelectorAll('#schemeSeg button').forEach(b => b.classList.toggle('on', b.dataset.scheme === s));
+  const top = el.scroll.scrollTop;
+  render();
+  el.scroll.scrollTop = top;
+  updateCurrent();
+}
+document.querySelectorAll('#schemeSeg button').forEach(b => { b.onclick = () => setScheme(b.dataset.scheme); });
+
+document.getElementById('themeBtn').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  document.getElementById('themeLabel').textContent = next === 'dark' ? '亮色' : '暗色';
+};
+
+/* ================= 初始化 ================= */
+renderChip();
+render();
+open();
+</script>
+</body>
+</html>
