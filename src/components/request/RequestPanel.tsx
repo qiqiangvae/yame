@@ -22,6 +22,7 @@ import { REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
 import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
+import { CookieJarBar } from './CookieJarBar';
 import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT, type MessageKey } from '../../i18n';
 
@@ -339,13 +340,19 @@ export function RequestPanel() {
         ) : null}
 
         {editorTab === 'headers' ? (
-          <KeyValueTable<KeyValue>
-            rows={request.headers}
-            onChange={(headers) => patch({ headers })}
-            makeRow={() => ({ key: '', value: '', enabled: true })}
-            noun={t('kv.noun.header')}
-            emptyLabel={t('request.headersEmpty')}
-          />
+          <>
+            <CookieJarBar
+              request={request}
+              onManage={() => openWorkspaceSettings('cookies')}
+            />
+            <KeyValueTable<KeyValue>
+              rows={request.headers}
+              onChange={(headers) => patch({ headers })}
+              makeRow={() => ({ key: '', value: '', enabled: true })}
+              noun={t('kv.noun.header')}
+              emptyLabel={t('request.headersEmpty')}
+            />
+          </>
         ) : null}
 
         {editorTab === 'body' ? (

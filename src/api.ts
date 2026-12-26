@@ -12,6 +12,10 @@ import type {
   BranchSwitchOutcome,
   ChangeEntity,
   CommitOutcome,
+  CookieInput,
+  CookieKey,
+  CookiePreview,
+  CookieRecord,
   EntityDiff,
   PushOutcome,
   RemoteStatus,
@@ -98,6 +102,21 @@ export const api = {
   clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
   importProject: (workspaceId: string, path: string) =>
     invoke<ImportSummary>('import_project', { workspaceId, path }),
+
+  listCookies: (workspaceId: string) =>
+    invoke<CookieRecord[]>('list_cookies', { workspaceId }),
+  saveCookie: (workspaceId: string, input: CookieInput) =>
+    invoke<CookieRecord>('save_cookie', { workspaceId, input }),
+  deleteCookies: (workspaceId: string, keys: CookieKey[]) =>
+    invoke<void>('delete_cookies', { workspaceId, keys }),
+  clearCookies: (workspaceId: string, domain: string | null = null) =>
+    invoke<number>('clear_cookies', { workspaceId, domain }),
+  previewCookieHeader: (workspaceId: string, url: string, manualCookieHeader: boolean) =>
+    invoke<CookiePreview>('preview_cookie_header', {
+      workspaceId,
+      url,
+      manualCookieHeader,
+    }),
 
   sendRequest: (
     workspaceId: string | null,

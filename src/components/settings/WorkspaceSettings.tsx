@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
+  Cookie,
   Copy,
   Download,
   Droplet,
@@ -44,6 +45,7 @@ import {
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
 import { ImportSection } from './ImportSection';
+import { CookieJarSection } from './CookieJarSection';
 import { useExitPresence } from '../../hooks/useExitPresence';
 
 const NAV_ITEMS: {
@@ -53,6 +55,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'general', labelKey: 'wsettings.nav.general', icon: SlidersHorizontal },
   { id: 'environments', labelKey: 'wsettings.nav.environments', icon: Droplet },
+  { id: 'cookies', labelKey: 'wsettings.nav.cookies', icon: Cookie },
   { id: 'import', labelKey: 'wsettings.nav.import', icon: Download },
   { id: 'hooks', labelKey: 'wsettings.nav.hooks', icon: Zap },
   { id: 'git', labelKey: 'wsettings.nav.git', icon: GitBranch },
@@ -164,6 +167,7 @@ export function WorkspaceSettings() {
               {section === 'environments' ? (
                 <EnvironmentsSection data={data} reportSave={reportSave} />
               ) : null}
+              {section === 'cookies' ? <CookieJarSection data={data} /> : null}
               {section === 'import' ? <ImportSection /> : null}
               {section === 'hooks' ? (
                 <WorkspaceHooksSection data={data} reportSave={reportSave} />

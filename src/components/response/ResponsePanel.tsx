@@ -83,12 +83,26 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
   const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
+  const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const allHooks = [...target.workspaceHooks, ...target.hooks];
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const sentRequest = responseState?.sentRequest;
-  const curlCommand = sentRequest ? buildCurlCommand(sentRequest) : null;
+  const jar = response?.cookieJar ?? null;
+  // cURL reflects what actually went out: the jar's first-hop header, unless a
+  // manual Cookie header made the jar step aside.
+  const curlCommand = sentRequest
+    ? buildCurlCommand(sentRequest, jar && jar.scope !== 'off' ? jar.sent : null)
+    : null;
+  const jarRequest = sentRequest
+    ? {
+        useCookieJar: sentRequest.useCookieJar !== false,
+        manualCookie: sentRequest.headers.some(
+          (header) => header.enabled && header.key.trim().toLowerCase() === 'cookie',
+        ),
+      }
+    : null;
   const loading = status === 'loading';
   const startedAtFromState = responseState?.startedAt;
   const startedAt =
@@ -591,6 +605,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               <ResponseCookies
                 cookies={cookies}
                 onCopy={(cookie) => void copyValue(cookie.raw, t('response.cookieCopied'))}
+                jar={jar}
+                request={jarRequest}
+                onOpenJar={() => openWorkspaceSettings('cookies')}
               />
             ) : null}
 
