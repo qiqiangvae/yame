@@ -10,6 +10,9 @@ import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 import { useExitPresence } from '../../hooks/useExitPresence';
 
+/** Mirrors `.dropdown-menu { max-height: 340px }` in ui.css. */
+const MENU_MAX_HEIGHT = 340;
+
 export interface DropdownItem {
   id: string;
   label: string;
@@ -52,7 +55,11 @@ export function Dropdown({
     if (!open || !anchorRef.current) return;
     const update = () => {
       const rect = anchorRef.current!.getBoundingClientRect();
-      const menuHeight = menuRef.current?.offsetHeight ?? items.length * 34 + 12;
+      // While the portal has not mounted yet the real height is unknown; cap the
+      // estimate at the menu's max-height so a long list (many environments)
+      // cannot push the flip above the anchor and clamp it to the window top.
+      const menuHeight =
+        menuRef.current?.offsetHeight ?? Math.min(items.length * 34 + 12, MENU_MAX_HEIGHT);
       let top = rect.bottom + 6;
       let flipped = false;
       if (top + menuHeight > window.innerHeight - 10) {
@@ -71,7 +78,9 @@ export function Dropdown({
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [open, align, width, items.length]);
+    // `mounted` flips one commit after `open`: re-measure then, otherwise the
+    // menu keeps the estimate-based position until the next scroll or resize.
+  }, [open, mounted, align, width, items.length]);
 
   useEffect(() => {
     if (!open) return;
