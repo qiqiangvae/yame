@@ -46,6 +46,7 @@ async function json(args) {
 
 async function main() {
   let server;
+  let tokenRequests = 0;
   try {
     const built = spawnSync(
       'cargo',
@@ -70,7 +71,7 @@ async function main() {
       if (req.url === '/login') {
         res.writeHead(302, {
           location: '/session',
-          'set-cookie': 'sid=abc123; Path=/; HttpOnly',
+          'set-cookie': 'sid=e2e-cookie-value; Path=/; HttpOnly',
         });
         res.end();
         return;
@@ -78,6 +79,30 @@ async function main() {
       if (req.url === '/session') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ cookie: req.headers.cookie ?? null }));
+        return;
+      }
+      if (req.url === '/short') {
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'set-cookie': 'tiny=ab; Path=/; HttpOnly',
+        });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.url === '/oauth/token' && req.method === 'POST') {
+        tokenRequests += 1;
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              access_token: 'e2e-access-token',
+              token_type: 'Bearer',
+              expires_in: 3600,
+              scope: 'read',
+            }),
+          );
+        });
         return;
       }
       res.writeHead(404);
@@ -254,8 +279,8 @@ async function main() {
     assert.match(fs.readFileSync(jarFile, 'utf8'), /sid/);
 
     const sessionRun = await json([...workspace, 'run', 'Demo/Session']);
-    assert.equal(sessionRun.cookieJar.sent, 'sid=abc123');
-    assert.match(sessionRun.bodyText, /sid=abc123/);
+    assert.equal(sessionRun.cookieJar.sent, 'sid=e2e-cookie-value');
+    assert.match(sessionRun.bodyText, /sid=e2e-cookie-value/);
 
     const anonymousRun = await json([
       ...workspace,
@@ -266,8 +291,175 @@ async function main() {
     assert.equal(anonymousRun.cookieJar.sent, null);
     assert.match(anonymousRun.bodyText, /"cookie":null/);
 
+    // Cookie CLI: masked list by default, short values stay visible,
+    // --show-secrets reveals, rm/clear persist to .cookies.yaml.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Short',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/short`,
+    ]);
+    await json([...workspace, 'run', 'Demo/Short']);
+
+    const cookieList = await json([...workspace, 'cookies', 'ls']);
+    const sidRow = cookieList.find((row) => row.name === 'sid');
+    const tinyRow = cookieList.find((row) => row.name === 'tiny');
+    assert.ok(sidRow, 'sid cookie missing from cookies ls');
+    assert.equal(sidRow.value, '••••••');
+    assert.equal(sidRow.httpOnly, true);
+    assert.equal(sidRow.source, 'response');
+    assert.equal(typeof sidRow.domain, 'string');
+    assert.equal(typeof sidRow.path, 'string');
+    assert.ok('sameSite' in sidRow && 'expiresAt' in sidRow && 'secure' in sidRow);
+    assert.ok(tinyRow, 'tiny cookie missing from cookies ls');
+    assert.equal(tinyRow.value, 'ab', 'short cookie values stay visible');
+    const maskedText = (await run([...workspace, 'cookies', 'ls'])).stdout;
+    assert.ok(!maskedText.includes('sid=e2e-cookie-value'), 'secret cookie leaked');
+
+    const revealedCookies = await json([
+      ...workspace,
+      'cookies',
+      'ls',
+      '--show-secrets',
+    ]);
+    assert.equal(
+      revealedCookies.find((row) => row.name === 'sid').value,
+      'e2e-cookie-value',
+    );
+
+    const removedOne = await json([...workspace, 'cookies', 'rm', 'sid']);
+    assert.equal(removedOne.removed, 1);
+    const afterRemove = await json([...workspace, 'cookies', 'ls']);
+    assert.ok(!afterRemove.some((row) => row.name === 'sid'));
+    assert.ok(!fs.readFileSync(jarFile, 'utf8').includes('sid'));
+    const missingRemove = await run([...workspace, 'cookies', 'rm', 'sid'], {
+      expectFailure: true,
+    });
+    assert.match(missingRemove.stderr, /No cookie named sid/);
+
+    const cleared = await json([...workspace, 'cookies', 'clear']);
+    assert.ok(cleared.cleared >= 1);
+    assert.deepEqual(await json([...workspace, 'cookies', 'ls']), []);
+
     await run([...workspace, 'rm', 'Demo/Login'], { json: false });
     await run([...workspace, 'rm', 'Demo/Session'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Short'], { json: false });
+
+    // OAuth CLI: client_credentials fetches once and is then served from cache;
+    // auth status never touches the network.
+    const oauthConfig = (grantType) => ({
+      type: 'oauth2',
+      token: '',
+      username: '',
+      password: '',
+      key: '',
+      value: '',
+      addTo: 'header',
+      oauth2: {
+        grantType,
+        tokenUrl: `http://127.0.0.1:${port}/oauth/token`,
+        authorizationUrl: '',
+        clientId: 'cli-client',
+        clientSecret: 'cli-client-secret',
+        scope: 'read',
+        redirectUri: 'http://127.0.0.1:0/callback',
+        redirectPort: 53682,
+        clientAuth: 'client_secret_post',
+      },
+    });
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Token',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Token',
+      '--patch',
+      JSON.stringify({ auth: oauthConfig('client_credentials') }),
+    ]);
+    const statusBefore = await json([...workspace, 'auth', 'status', 'Demo/Token']);
+    assert.equal(statusBefore.hasToken, false);
+    assert.equal(statusBefore.expired, false);
+    assert.equal(statusBefore.refreshable, true);
+    assert.equal(statusBefore.grantType, 'client_credentials');
+    assert.equal(statusBefore.expiresAt, null);
+    assert.equal(tokenRequests, 0, 'auth status must not hit the network');
+
+    const tokenOnce = await json([...workspace, 'auth', 'token', 'Demo/Token']);
+    assert.equal(tokenOnce.accessToken, 'e2e-access-token');
+    assert.equal(tokenOnce.cached, false);
+    assert.equal(tokenOnce.grantType, 'client_credentials');
+    assert.ok(tokenOnce.expiresAt > Date.now());
+    assert.equal(tokenRequests, 1);
+    assert.ok(!JSON.stringify(tokenOnce).includes('cli-client-secret'));
+
+    const tokenPlain = await run([...workspace, 'auth', 'token', 'Demo/Token'], {
+      json: false,
+    });
+    assert.equal(tokenPlain.stdout.trim(), 'e2e-access-token');
+    assert.equal(tokenRequests, 1, 'fresh cached token is reused');
+
+    const tokenAgain = await json([...workspace, 'auth', 'token', 'Demo/Token']);
+    assert.equal(tokenAgain.cached, true);
+    assert.equal(tokenRequests, 1);
+
+    const statusAfter = await json([...workspace, 'auth', 'status', 'Demo/Token']);
+    assert.equal(statusAfter.hasToken, true);
+    assert.equal(statusAfter.expired, false);
+    assert.equal(statusAfter.refreshable, true);
+
+    const runWithToken = await json([...workspace, 'run', 'Demo/Token']);
+    assert.equal(runWithToken.status, 200);
+    assert.equal(tokenRequests, 1, 'run reuses the cached token');
+
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/AuthCode',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/AuthCode',
+      '--patch',
+      JSON.stringify({ auth: oauthConfig('authorization_code') }),
+    ]);
+    const statusAuthCode = await json([...workspace, 'auth', 'status', 'Demo/AuthCode']);
+    assert.equal(statusAuthCode.hasToken, false);
+    assert.equal(statusAuthCode.refreshable, false);
+    const authCodeFailure = await run(
+      [...workspace, 'auth', 'token', 'Demo/AuthCode'],
+      { expectFailure: true },
+    );
+    assert.match(authCodeFailure.stderr, /authorization_code/);
+    assert.match(authCodeFailure.stderr, /Yame app/);
+    assert.equal(tokenRequests, 1, 'authorization_code does not hit the token URL');
+
+    const notOAuth = await run([...workspace, 'auth', 'status', 'Demo/Inner/Ping'], {
+      expectFailure: true,
+    });
+    assert.match(notOAuth.stderr, /does not use OAuth 2.0/);
+
+    await run([...workspace, 'rm', 'Demo/Token'], { json: false });
+    await run([...workspace, 'rm', 'Demo/AuthCode'], { json: false });
 
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
@@ -282,7 +474,7 @@ async function main() {
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
 
-    console.log('\nCLI e2e passed: workspace, tree, request, env, run, history, move, remove.');
+    console.log('\nCLI e2e passed: workspace, tree, request, env, auth, cookies, run, history, move, remove.');
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
