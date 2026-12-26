@@ -14,10 +14,11 @@ import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
-import { responseViewModeOf, useApp } from './store';
+import { useApp } from './store';
 import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { findFlow, walkRequests } from './lib/tree';
+import { responseViewModeOf } from './lib/responseViewMode';
 import { useT } from './i18n';
 
 /**
@@ -129,6 +130,9 @@ export default function App() {
   );
   const responseFolded = useApp((state) =>
     Boolean(state.activeTabId && state.responseCollapsed[state.activeTabId]),
+  );
+  const responseGranted = useApp((state) =>
+    Boolean(state.activeTabId && state.responseGranted[state.activeTabId]),
   );
   const booted = useRef(false);
 
@@ -405,7 +409,13 @@ export default function App() {
 
   const gridStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
   const panesStyle = { '--split': split } as CSSProperties;
-  const responseFolding = responseViewModeOf(responseStatus, activeTabId) === 'bar';
+  const responseFolding =
+    responseViewModeOf({
+      tabId: activeTabId,
+      status: responseStatus,
+      collapsed: responseFolded,
+      granted: responseGranted,
+    }) === 'bar';
 
   return (
     <div className="app">

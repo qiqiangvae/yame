@@ -18,12 +18,11 @@ import {
 } from 'lucide-react';
 import {
   activeEnvironmentOf,
-  isResponseGranted,
   isResponseStaleIn,
-  responseViewModeOf,
   useApp,
 } from '../../store';
 import { findRequest } from '../../lib/tree';
+import { responseViewModeOf } from '../../lib/responseViewMode';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
 import { useVariableContext, type VariableRenderContext } from '../request/VarRender';
@@ -91,9 +90,13 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const clearResponse = useApp((state) => state.clearResponse);
   const setResponseCollapsed = useApp((state) => state.setResponseCollapsed);
   const resendHistory = useApp((state) => state.resendHistory);
-  // Subscribed so the grant flips the panel out of the bar in the same commit
-  // the response lands; `isResponseGranted` itself reads the memory set.
-  const responseCollapsedMap = useApp((state) => state.responseCollapsed);
+  // Both fold intent and the grant are read straight out of the store records
+  // they are written to, so there is one copy of each and the panel behaves
+  // the same in the bar and in the full view.
+  const collapsed = useApp((state) =>
+    Boolean(tabId && state.responseCollapsed[tabId]),
+  );
+  const granted = useApp((state) => Boolean(tabId && state.responseGranted[tabId]));
   // Recomputed from the tree on every edit; the selector returns a boolean so
   // typing in the request pane re-renders this view only when the answer flips.
   const stale = useApp((state) => isResponseStaleIn(state, tabId));
@@ -245,8 +248,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const { handleSave } = useResponseSave(response, displayText, jsonEligible, toast);
 
   // ---- bar / empty view state -------------------------------------------------
-  const view = responseViewModeOf(status, tabId);
-  const granted = Boolean(tabId && isResponseGranted(tabId));
+  const view = responseViewModeOf({ tabId, status, collapsed, granted });
   // Collapsed bars answer exactly one question — "what came back?" — so the
   // summary only appears when something did. A folded panel after Clear has
   // nothing to summarise and falls back to the neutral prompt.

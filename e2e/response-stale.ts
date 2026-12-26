@@ -5,6 +5,7 @@ import {
   signatureOfWireInput,
   type SentRequestSignature,
 } from '../src/lib/responseStaleness';
+import { responseViewModeOf } from '../src/lib/responseViewMode';
 import type { RequestNode, SendRequestInput } from '../src/types';
 
 const BASE_AUTH = {
@@ -231,4 +232,44 @@ function serialize(value: SentRequestSignature): string {
   return JSON.stringify(value);
 }
 
-console.log('response staleness ok');
+// ---- view mode: status vs fold intent vs the grant --------------------------
+
+{
+  const mode = (
+    status: 'idle' | 'loading' | 'success' | 'error' | 'cancelled' | undefined,
+    collapsed: boolean,
+    granted: boolean,
+    tabId: string | null = 'req_1',
+  ) => responseViewModeOf({ tabId, status, collapsed, granted });
+
+  assert.equal(mode(undefined, false, false), 'bar', 'idle before a grant is the bar');
+  assert.equal(mode(undefined, false, true), 'empty', 'idle after a grant is the empty state');
+  assert.equal(mode(undefined, true, true), 'bar', 'a folded idle tab is the bar');
+  assert.equal(mode('success', false, true), 'response', 'a live response is full height');
+  assert.equal(
+    mode('success', true, true),
+    'bar',
+    'folding outranks a response: the chevron has to work on a success tab',
+  );
+  assert.equal(mode('error', true, true), 'bar', 'a folded error is the bar');
+  assert.equal(mode('cancelled', true, true), 'bar', 'a folded cancel is the bar');
+  assert.equal(mode('error', false, true), 'response', 'an unfolded error is full height');
+
+  // Loading is the one state nothing folds: the send path unfolds the tab and
+  // a skeleton behind a strip would read as a request that went nowhere.
+  assert.equal(mode('loading', false, false), 'response', 'loading never folds');
+  assert.equal(mode('loading', true, true), 'response', 'loading ignores a fold intent');
+  assert.equal(mode('loading', true, false), 'response', 'loading ignores an absent grant');
+
+  // Clear drops the response but keeps the grant, so the tab folds to the bar
+  // and unfolding it later lands on the granted empty state.
+  assert.equal(mode(undefined, true, true), 'bar', 'clearing a response leaves the bar');
+  assert.equal(mode(undefined, false, true), 'empty', 'unfolding after a clear is the empty state');
+
+  // The next send unfolds and shows the skeleton.
+  assert.equal(mode('loading', false, true), 'response', 'sending again is full height');
+
+  assert.equal(mode(undefined, false, true, null), 'bar', 'no tab open is the bar');
+}
+
+console.log('response staleness and view mode ok');

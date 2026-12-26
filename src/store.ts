@@ -57,7 +57,6 @@ import type {
   RequestNode,
   RequestPatch,
   ResponseState,
-  ResponseStatus,
   RemoteStatus,
   SendRequestInput,
   SensitiveFinding,
@@ -156,18 +155,6 @@ let batchRunToken = 0;
 let batchStoppedFlowId: string | null = null;
 const editVersions = new Map<string, number>();
 const bodySizes = new Map<string, number>();
-/**
- * Tabs whose response panel the user pressed back into the 41px bar. A view
- * preference, so it lives in memory only: persisting it would make every new
- * window open on a collapsed panel the user never collapsed.
- */
-const collapsedTabs = new Set<string>();
-/**
- * Tabs that have received at least one response ("granted"). Before the grant
- * the panel is a 41px bar by construction, so there is nothing to remember;
- * afterwards the tab keeps its own collapsed/expanded intent.
- */
-const grantedTabs = new Set<string>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
 let gitTimer: ReturnType<typeof setTimeout> | null = null;
 let gitRefresh: Promise<void> | null = null;
@@ -216,12 +203,20 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   /**
-   * Per-tab response-panel fold intent. Mirrors the overlay that drives
-   * `--split` hand-holding (see `design/request-response-empty-state.md`) and
-   * is deliberately *not* part of `config`: it never touches `ui.split` and
-   * never reaches disk.
+   * Per-tab response-panel fold intent: the tab was pressed back into the
+   * 41px bar. The single source of truth for folding (see
+   * `design/request-response-empty-state.md`) and deliberately *not* part of
+   * `config`: it never touches `ui.split` and never reaches disk.
    */
   responseCollapsed: Record<string, boolean>;
+  /**
+   * Tabs that have received at least one response ("granted"). Before the
+   * grant the panel is a bar by construction, so there is nothing to remember;
+   * afterwards the tab keeps its own fold intent. Memory only, like
+   * `responseCollapsed`, and read through the same state record so nothing can
+   * read a stale copy.
+   */
+  responseGranted: Record<string, boolean>;
   hookRuns: Record<string, HookRun[]>;
   assertionRuns: Record<string, AssertionRun[]>;
   flowRuns: Record<string, FlowRunState>;
@@ -503,32 +498,12 @@ function collapseMap(
   return { ...current, [id]: collapsed };
 }
 
-/**
- * What the response panel should look like for one tab, folding the store's
- * response status together with the tab's grant/fold intent.
- *
- * - `bar`: 41px strip. Shown before any response has arrived, and whenever the
- *   user folded a tab that already has (or had) one.
- * - `empty`: granted, unfolded, no live response — the one state that is
- *   allowed to show history and variable hints.
- * - `response`: loading / success / error / cancelled, full height.
- */
-export type ResponseViewMode = 'bar' | 'empty' | 'response';
-
-export function responseViewModeOf(
-  status: ResponseStatus | undefined,
-  tabId: string | null,
-): ResponseViewMode {
-  if (!tabId) return 'bar';
-  if (status === 'loading' || status === 'success' || status === 'error' || status === 'cancelled') {
-    return 'response';
-  }
-  return collapsedTabs.has(tabId) ? 'bar' : 'empty';
-}
-
-/** True once a tab has received a response, which is what unlocks `empty`. */
-export function isResponseGranted(tabId: string): boolean {
-  return grantedTabs.has(tabId);
+/** Copy-on-write delete for a per-tab map, returning the input when absent. */
+function withoutKey<T>(current: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in current)) return current;
+  const next = { ...current };
+  delete next[id];
+  return next;
 }
 
 /**
@@ -627,6 +602,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sending: {},
   responses: {},
   responseCollapsed: {},
+  responseGranted: {},
   hookRuns: {},
   assertionRuns: {},
   flowRuns: {},
@@ -691,6 +667,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         responseCollapsed: {},
+        responseGranted: {},
         hookRuns: {},
         assertionRuns: {},
         flowRuns: {},
@@ -779,6 +756,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         responseCollapsed: {},
+        responseGranted: {},
         hookRuns: {},
         assertionRuns: {},
         flowRuns: {},
@@ -875,6 +853,7 @@ export const useApp = create<AppStore>((set, get) => ({
             snapshotRequests: {},
             responses: {},
             responseCollapsed: {},
+            responseGranted: {},
             hookRuns: {},
             assertionRuns: {},
             flowRuns: {},
@@ -1229,8 +1208,6 @@ export const useApp = create<AppStore>((set, get) => ({
       delete historyTabs[id];
       delete snapshotRequests[id];
       delete flowRuns[id];
-      collapsedTabs.delete(id);
-      grantedTabs.delete(id);
       return {
         tabs: next,
         activeTabId: active,
@@ -1242,7 +1219,8 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs,
         snapshotRequests,
         flowRuns,
-        responseCollapsed: { ...current.responseCollapsed, [id]: false },
+        responseCollapsed: withoutKey(current.responseCollapsed, id),
+        responseGranted: withoutKey(current.responseGranted, id),
       };
     });
     get().persistTabs();
@@ -1256,9 +1234,6 @@ export const useApp = create<AppStore>((set, get) => ({
       const keep = new Set([id]);
       const drop = <T,>(record: Record<string, T>) =>
         Object.fromEntries(Object.entries(record).filter(([key]) => keep.has(key)));
-      // The memory-only tab sets have to follow the tabs they describe.
-      for (const tabId of [...collapsedTabs]) if (!keep.has(tabId)) collapsedTabs.delete(tabId);
-      for (const tabId of [...grantedTabs]) if (!keep.has(tabId)) grantedTabs.delete(tabId);
       return {
         tabs: [id],
         activeTabId: id,
@@ -1271,6 +1246,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: drop(current.snapshotRequests),
         flowRuns: drop(current.flowRuns),
         responseCollapsed: drop(current.responseCollapsed),
+        responseGranted: drop(current.responseGranted),
       };
     });
     get().persistTabs();
@@ -1278,14 +1254,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
   closeAllTabs() {
     if (!get().tabs.length) return;
-    collapsedTabs.clear();
-    grantedTabs.clear();
     set({
       tabs: [],
       activeTabId: null,
       previewTabId: null,
       responses: {},
       responseCollapsed: {},
+      responseGranted: {},
       hookRuns: {},
       assertionRuns: {},
       sending: {},
@@ -1338,11 +1313,6 @@ export const useApp = create<AppStore>((set, get) => ({
     const lifecycleStart = performance.now();
     cancelledSends.delete(id);
 
-    // Sending always unfolds: the skeleton is the thing the user is waiting
-    // for. This is the single height change of the whole send → response
-    // cycle, and it lands on the same frame the loading state appears.
-    collapsedTabs.delete(id);
-
     // Captured before the hooks run: this is the request exactly as the user
     // left it, which is what the staleness marker measures against (F6).
     const sentSignature = requestSignatureOf(request);
@@ -1353,7 +1323,10 @@ export const useApp = create<AppStore>((set, get) => ({
         ...current.responses,
         [id]: { status: 'loading', startedAt: Date.now(), sentSignature },
       },
-      responseCollapsed: { ...collapseMap(current.responseCollapsed, id, false) },
+      // Sending unfolds: the skeleton is the thing the user is waiting for.
+      // This is the single height change of the whole send → response cycle,
+      // and it lands on the same frame the loading state appears.
+      responseCollapsed: collapseMap(current.responseCollapsed, id, false),
       hookRuns: { ...current.hookRuns, [id]: [] },
       assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
@@ -1375,15 +1348,16 @@ export const useApp = create<AppStore>((set, get) => ({
     ) => {
       // The grant: a tab that has answered once keeps a full panel until the
       // user folds it. Folding is never automatic, so reading a body is safe.
-      if (status === 'success' || status === 'error' || status === 'cancelled') {
-        grantedTabs.add(id);
-      }
+      const granted = status === 'success' || status === 'error' || status === 'cancelled';
       set((current) => ({
         sending: { ...current.sending, [id]: false },
         responses: {
           ...current.responses,
           [id]: { status, response, sentRequest: sentInput, sentSignature },
         },
+        // Written in the same commit as the response, so the panel leaves the
+        // bar on the very frame the body lands.
+        responseGranted: granted ? { ...current.responseGranted, [id]: true } : current.responseGranted,
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
         assertionRuns: { ...current.assertionRuns, [id]: [...assertionRuns] },
       }));
@@ -1844,7 +1818,6 @@ export const useApp = create<AppStore>((set, get) => ({
       // Clearing is the user asking for their request space back, so the tab
       // folds down to the bar and stays granted: unfolding it later shows the
       // granted empty state, not a first-run panel.
-      collapsedTabs.add(id);
       return {
         responses,
         hookRuns,
@@ -1856,7 +1829,7 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setResponseCollapsed(id, collapsed) {
     set((current) => ({
-      responseCollapsed: { ...collapseMap(current.responseCollapsed, id, collapsed) },
+      responseCollapsed: collapseMap(current.responseCollapsed, id, collapsed),
     }));
   },
 
