@@ -5,10 +5,12 @@
 //! are display-name paths such as `Collection/Folder/Request`; a bare name is
 //! accepted when it is unique in the workspace.
 
+use crate::flow::FlowRunMode;
 use crate::models::*;
 use crate::state::AppState;
+use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
-use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update};
+use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update, version};
 use serde::Serialize;
 use std::io::Read;
 use std::path::Path;
@@ -18,17 +20,28 @@ const HELP: &str = "\
 yame-cli — operate a Yame data directory
 
 Usage: yame-cli [--home DIR] [--workspace NAME] [--json] <command> [args]
+Global options may appear before or after the command.
 
 Global options:
   --home DIR          data root (default $YAME_HOME or ~/.yame)
   --workspace NAME    workspace name, slug or id (default: active)
   --json              machine-readable output
 
+Exit codes:
+  0  success
+  1  assertion failed
+  2  transport failed (connection, DNS, timeout, TLS)
+  3  usage error (unknown command or option, missing or invalid argument)
+  4  data error (invalid patch JSON, unknown patch field, bad assertion)
+
 Workspaces:
   ws list
   ws current
   ws create <name>
   ws use <name|id>
+  ws rename <old> <new>
+  ws rm <name> --yes              deletes the workspace directory; refuses without --yes
+  ws mv <name> <index>            0-based position in `ws list` order (0 = first)
 
 Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
@@ -37,19 +50,31 @@ Tree:
   folder create <path>
   req create <path> [--method M] [--url U]
   req update <path> --patch <json|@file|->
+  req duplicate <path> [--name NEW]
+                                  copy a request next to the original; without --name the copy
+                                  is called \"{name} copy\"
   mv <path> <parent-path>
   rm <path>
+  rename <path> <new-name>        rename a collection, folder, request or flow
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
-  history [--limit N]
+  history [--limit N]             recent sends, newest first
+  history show <id>               the request that was actually sent plus its response
+  history clear --yes             drop every history entry and response snapshot
 
 Environments:
-  env list
+  env list [--show-secrets]
   env show <name> [--show-secrets]
-  env set <name> KEY=VALUE... [--secret] [--disabled]
+  env set <name> KEY=VALUE... [--secret|--no-secret] [--disabled|--enabled]
+                                  flags only move the keys you name: without them an existing
+                                  variable keeps its secret and enabled state
+  env unset <name> KEY...         remove variables by key
+  env create <name> [--use]       create an empty environment; --use makes it active
+  env rm <name> --yes             delete an environment; prints what becomes active
+  env use <name|id|null>          set the active environment; null clears it
 
 Auth (OAuth 2.0):
   auth status <path> [--env NAME]             cached token state; never touches the network
@@ -64,11 +89,39 @@ Cookie Jar:
   cookies rm <name> [--domain D] [--path P]   remove matching cookies
   cookies clear [--domain D]                  remove all cookies (or one domain)
 
+Assertions:
+  assert list <path>                          list a request's assertions (numbered)
+  assert add <path> --expr E --op OP [--expected V] [--name N]
+                                              append one assertion; validates the expression,
+                                              the operator and --expected before writing
+  assert rm <path> <selector>                 remove by id, exact name or 1-based index
+  assert toggle <path> <selector> [--enable|--disable]
+                                              flip, or force, the enabled flag
+  assert suggest <path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+                                              send once (no history entry) and print candidate
+                                              assertions; it never writes anything
+
+Hooks:
+  hook ls [<request-path>] [--scope workspace]
+                                  request hooks, or the workspace-wide ones with --scope
+  hook add [<request-path>] --scope workspace --json <hook|@file|-> | --file <path|->
+                                  append one hook; only name and type are required
+  hook rm <selector> [<request-path>] [--scope workspace]
+  hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]
+                                  <selector> is the hook id, its exact name or a 1-based index
+                                  a <request-path> means request scope; without one, --scope
+                                  workspace is required
+
 Flows:
   flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar]
-                                              run steps in order; stops at the first failure
+  flow step add <flow-path> <request> [--index N]
+  flow step rm <flow-path> <index>
+  flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+                                              run steps in order; stops at the first failure unless
+                                              --continue-on-error, which keeps going after a failed
+                                              assertion (exit code is still 1)
                                               oauth / extract / request hooks run here; script hooks
                                               need the app
 
@@ -77,11 +130,67 @@ Import and Git:
   git status
   git commit [-m message]
 
+Version centre:
+  version changes                 uncommitted changes plus the sensitive-value scan
+  version snapshots [--limit N] [--path REL]
+                                  snapshots, newest first (default 30); --path is a
+                                  workspace-relative file such as requests/req_1.req.yaml
+  version show <hash>             entities the snapshot changed against its parent
+  version diff [<hash>] [--entity ID]
+                                  field-level diff of the uncommitted changes, or of one
+                                  snapshot against its parent; without --entity every
+                                  changed entity is diffed
+  version restore <hash> [--force]
+                                  restore the workspace to that snapshot; refuses with exit 4
+                                  while the pre-restore auto-save would commit sensitive
+                                  values — --force is the same override the app's dialog has
+
 Updates:
   update check
   update download [version asset-name asset-url]
   update install <dmg>
 ";
+
+/// A CLI failure plus the exit code it maps to. Every command still returns
+/// `Result<(), String>` internally; `error.into()` defaults to `Usage`, which
+/// is what an unclassified message (a missing path, an unknown name) is.
+#[derive(Debug)]
+struct CliError {
+    message: String,
+    code: i32,
+}
+
+impl CliError {
+    fn usage(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 3 }
+    }
+
+    fn assertion(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 1 }
+    }
+
+    fn transport(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 2 }
+    }
+
+    fn data(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 4 }
+    }
+}
+
+impl From<String> for CliError {
+    fn from(message: String) -> Self {
+        Self::usage(message)
+    }
+}
+
+impl From<&str> for CliError {
+    fn from(message: &str) -> Self {
+        Self::usage(message)
+    }
+}
+
+type CliResult<T> = Result<T, CliError>;
 
 struct Globals {
     home: Option<String>,
@@ -111,8 +220,8 @@ pub fn is_cli_invocation() -> bool {
 
 pub fn run_cli() {
     if let Err(error) = run() {
-        eprintln!("error: {error}");
-        std::process::exit(1);
+        eprintln!("error: {}", error.message);
+        std::process::exit(error.code);
     }
 }
 
@@ -125,7 +234,7 @@ fn cli_args() -> Vec<String> {
 }
 
 #[tokio::main]
-async fn run() -> Result<(), String> {
+async fn run() -> CliResult<()> {
     let parsed = parse(cli_args())?;
     let (globals, command, mut args) = match parsed {
         Parsed::Help => {
@@ -148,16 +257,20 @@ async fn run() -> Result<(), String> {
         "req" => request_command(&globals, &mut args),
         "mv" => move_node(&globals, &mut args),
         "rm" => remove_node(&globals, &mut args),
+        "rename" => rename_command(&globals, &mut args),
         "run" => run_request(&globals, &mut args).await,
         "flow" => flow_command(&globals, &mut args).await,
+        "assert" => assert_command(&globals, &mut args).await,
+        "hook" => hook_command(&globals, &mut args),
         "history" => history(&globals, &mut args),
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
         "cookies" => cookies_command(&globals, &mut args),
         "import" => import_project(&globals, &mut args),
         "git" => git_command(&globals, &mut args).await,
+        "version" => version_command(&globals, &mut args),
         "update" => update_command(&globals, &mut args).await,
-        other => Err(format!("Unknown command: {other}\n\n{HELP}")),
+        other => Err(CliError::usage(format!("Unknown command: {other}\n\n{HELP}"))),
     }
 }
 
@@ -165,20 +278,60 @@ async fn run() -> Result<(), String> {
 /* arguments                                                           */
 /* ------------------------------------------------------------------ */
 
-fn parse(args: Vec<String>) -> Result<Parsed, String> {
+/// Global options may appear anywhere: `yame-cli ls --json` is as valid as
+/// `yame-cli --json ls`. They are lifted out of argv up front by exact token
+/// match, so a subcommand flag of the same name could never be shadowed — none
+/// exists today (`--env --timeout --patch --steps --method --url --limit
+/// --show-secrets --secret --disabled --domain --path --port --role --scope
+/// --file --enable --yes --use --force`).
+///
+/// `hook add --json '{...}'` is the documented way to pass a hook. A bare
+/// `--json` stays the global output switch — a CLI that refuses
+/// `yame-cli ls --json` is worse than one that needs `--'` for an object
+/// starting with a dash — so the hook form is recognised by the value that
+/// follows: a JSON object or array, which no other command takes positionally.
+fn split_globals(args: Vec<String>) -> Result<(Globals, Vec<String>), String> {
     let mut globals = Globals {
         home: None,
         workspace: None,
         json: false,
     };
-    let mut iter = args.into_iter();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut iter = args.into_iter().peekable();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--home" => globals.home = Some(next_value(&mut iter, "--home")?),
-            "--workspace" => {
-                globals.workspace = Some(next_value(&mut iter, "--workspace")?)
+            "--workspace" => globals.workspace = Some(next_value(&mut iter, "--workspace")?),
+            // A `hook` command word only counts before this flag; anything else
+            // means the group was already named (`yame-cli --json hook ls`), in
+            // which case this is the output switch as usual.
+            "--json" => {
+                let in_hook_group = rest.iter().any(|item| item == "hook");
+                let payload = iter.peek().is_some_and(|value| is_json_payload(value));
+                if in_hook_group && payload {
+                    rest.push(arg);
+                } else {
+                    globals.json = true;
+                }
             }
-            "--json" => globals.json = true,
+            _ => rest.push(arg),
+        }
+    }
+    Ok((globals, rest))
+}
+
+/// A token that can only be a JSON value: it opens an object or array and is
+/// not a flag. `-` (stdin) stays with the flag that asked for it.
+fn is_json_payload(arg: &str) -> bool {
+    let head = arg.trim_start();
+    (head.starts_with('{') || head.starts_with('[')) && !arg.starts_with('-')
+}
+
+fn parse(args: Vec<String>) -> Result<Parsed, String> {
+    let (globals, args) = split_globals(args)?;
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "-V" | "--version" => return Ok(Parsed::Version),
             other if other.starts_with('-') => {
@@ -203,7 +356,7 @@ fn next_value(
 fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
     if let Some(index) = args.iter().position(|arg| arg == flag) {
         if index + 1 >= args.len() {
-            return Err(format!("{flag} needs a value"));
+            return Err(format!("Option {flag} needs a value"));
         }
         args.remove(index);
         return Ok(Some(args.remove(index)));
@@ -276,12 +429,30 @@ fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a Workspa
 /* workspace + tree                                                    */
 /* ------------------------------------------------------------------ */
 
-fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(
+            "Usage: yame-cli ws list|current|create <name>|use <name|id>|rename <old> <new>|rm <name> --yes|mv <name> <index>"
+                .into(),
+        );
+    }
+    // The action is read before `positionals` so subcommands can own flags of
+    // their own (`ws rm --yes`).
+    let action = args.remove(0);
+    match action.as_str() {
+        "rename" => ws_rename(globals, args),
+        "rm" => ws_rm(globals, args),
+        "mv" => ws_mv(globals, args),
+        other => ws_simple(globals, other, args),
+    }
+}
+
+fn ws_simple(globals: &Globals, action: &str, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
-    let (action, name) = match rest.as_slice() {
-        [action] => (action.as_str(), None),
-        [action, name] => (action.as_str(), Some(name.as_str())),
-        _ => return Err("Usage: yame-cli ws list|current|create <name>|use <name>".into()),
+    let name = match rest.as_slice() {
+        [] => None,
+        [name] => Some(name.as_str()),
+        _ => return Err(CliError::usage(format!("Usage: yame-cli ws {action} <name>"))),
     };
     let (state, boot) = open(globals)?;
     match action {
@@ -289,19 +460,7 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
             if globals.json {
                 return print_json(&boot.workspaces);
             }
-            for item in &boot.workspaces {
-                let active = boot
-                    .config
-                    .active_workspace_id
-                    .as_deref()
-                    .is_some_and(|id| id == item.id);
-                println!(
-                    "{} {:<24} {}",
-                    if active { "*" } else { " " },
-                    item.name,
-                    item.id
-                );
-            }
+            print_workspace_list(&boot);
             Ok(())
         }
         "current" => {
@@ -341,8 +500,141 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
                 Ok(())
             }
         }
-        other => Err(format!("Unknown ws action: {other}")),
+        other => Err(CliError::usage(format!("Unknown ws action: {other}"))),
     }
+}
+
+fn print_workspace_list(boot: &Bootstrap) {
+    for item in &boot.workspaces {
+        let active = boot
+            .config
+            .active_workspace_id
+            .as_deref()
+            .is_some_and(|id| id == item.id);
+        println!(
+            "{} {:<24} {}",
+            if active { "*" } else { " " },
+            item.name,
+            item.id
+        );
+    }
+}
+
+fn ws_rename(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [old, new] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws rename <old> <new>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, old)?;
+    let renamed = storage::rename_workspace(&state, &meta.id, new)?;
+    if globals.json {
+        return print_json(&renamed);
+    }
+    println!(
+        "Renamed workspace {} to {} ({})",
+        meta.name, renamed.name, renamed.id
+    );
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceDeletedOutput {
+    deleted: bool,
+    name: String,
+    id: String,
+    /// Workspace that became active because the deleted one was active.
+    active_workspace_id: Option<String>,
+}
+
+fn ws_rm_refusal(name: &str, slug: &str, root: &Path) -> String {
+    format!(
+        "Refusing to delete workspace \"{name}\": this removes {} and every collection, \
+         environment and history file inside it; re-run with --yes to confirm",
+        root.join("workspaces").join(slug).display()
+    )
+}
+
+fn ws_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws rm <name> --yes".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, name)?;
+    confirm_destructive(yes, || ws_rm_refusal(&meta.name, &meta.slug, &state.root))?;
+    let was_active = boot.config.active_workspace_id.as_deref() == Some(meta.id.as_str());
+    // The "last workspace" rule belongs to storage; do not re-implement it here.
+    storage::delete_workspace(&state, &meta.id)?;
+    let after = storage::bootstrap(&state)?;
+    let active = if was_active {
+        after.config.active_workspace_id.clone()
+    } else {
+        None
+    };
+    if globals.json {
+        return print_json(&WorkspaceDeletedOutput {
+            deleted: true,
+            name: meta.name.clone(),
+            id: meta.id.clone(),
+            active_workspace_id: active,
+        });
+    }
+    println!("Deleted workspace {} ({})", meta.name, meta.id);
+    if let Some(active) = &active {
+        let switched = after
+            .workspaces
+            .iter()
+            .find(|item| &item.id == active)
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| active.clone());
+        println!("Active workspace is now {switched}");
+    }
+    Ok(())
+}
+
+/// `move_workspace` counts from 0 in `ws list` order and clamps anything past
+/// the end to the last slot. Negative positions are rejected here: `ws mv X -1`
+/// reading as "first" would be a surprise, and `positionals` would reject the
+/// leading dash anyway.
+fn ws_index(raw: &str, count: usize) -> CliResult<usize> {
+    let index: i64 = raw.parse().map_err(|_| {
+        CliError::usage(format!(
+            "Invalid index: {raw}. Positions are 0-based numbers in `ws list` order \
+             (0 = first of {count} workspace(s))"
+        ))
+    })?;
+    if index < 0 {
+        return Err(CliError::usage(format!(
+            "Invalid index: {raw}. Positions start at 0; there are {count} workspace(s)"
+        )));
+    }
+    Ok(index as usize)
+}
+
+fn ws_mv(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [name, index] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws mv <name> <index>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, name)?;
+    let target = ws_index(index, boot.workspaces.len())?;
+    storage::move_workspace(&state, &meta.id, target as i64)?;
+    let after = storage::bootstrap(&state)?;
+    if globals.json {
+        return print_json(&after.workspaces);
+    }
+    let landed = after
+        .workspaces
+        .iter()
+        .position(|item| item.id == meta.id)
+        .unwrap_or(target);
+    println!("Moved workspace {} to position {landed}", meta.name);
+    print_workspace_list(&after);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -489,7 +781,7 @@ fn split_parent(path: &str) -> Result<(&str, &str), String> {
 /* commands                                                            */
 /* ------------------------------------------------------------------ */
 
-fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn ls(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let mut recursive = take_switch(args, "--recursive");
     recursive |= take_switch(args, "-r");
     let rest = positionals(std::mem::take(args))?;
@@ -506,7 +798,7 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
         Some(path) => {
             let (resolved, node) = resolve(&data, path)?;
             let Some(children) = children(node) else {
-                return Err(format!("{resolved} is a request, not a container"));
+                return Err(CliError::usage(format!("{resolved} is a request, not a container")));
             };
             if recursive {
                 let mut out = Vec::new();
@@ -539,7 +831,7 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli show <path>")?;
     let (state, boot) = open(globals)?;
@@ -552,13 +844,13 @@ fn show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn create_collection(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn create_collection(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [action, name] = rest.as_slice() else {
         return Err("Usage: yame-cli col create <name>".into());
     };
     if action.as_str() != "create" {
-        return Err(format!("Unknown col action: {action}"));
+        return Err(CliError::usage(format!("Unknown col action: {action}")));
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -574,13 +866,13 @@ fn create_collection(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     print_node(globals, &node)
 }
 
-fn create_folder(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [action, path] = rest.as_slice() else {
         return Err("Usage: yame-cli folder create <path>".into());
     };
     if action.as_str() != "create" {
-        return Err(format!("Unknown folder action: {action}"));
+        return Err(CliError::usage(format!("Unknown folder action: {action}")));
     }
     let (parent, name) = split_parent(path)?;
     let (state, boot) = open(globals)?;
@@ -598,19 +890,20 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> Result<(), String
     print_node(globals, &node)
 }
 
-fn request_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli req create|update <path>".into());
+        return Err("Usage: yame-cli req create|update|duplicate <path>".into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "create" => req_create(globals, args),
         "update" => req_update(globals, args),
-        other => Err(format!("Unknown req action: {other}")),
+        "duplicate" => req_duplicate(globals, args),
+        other => Err(CliError::usage(format!("Unknown req action: {other}"))),
     }
 }
 
-fn req_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let rest = positionals(std::mem::take(args))?;
@@ -642,19 +935,19 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     print_node(globals, &node)
 }
 
-fn req_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let patch_source = take_value(args, "--patch")?
         .ok_or("Usage: yame-cli req update <path> --patch <json|@file|->")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli req update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
     let patch: RequestPatch =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request"));
+        return Err(CliError::usage(format!("{path} is not a request")));
     };
     let updated = storage::update_request_with_hint(
         &state,
@@ -664,6 +957,27 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
         patch,
     )?;
     print_node(globals, &updated)
+}
+
+/// Copy a request next to the original. `--name` is what the copy is called;
+/// without it storage's own default applies (`{name} copy`). A name clash only
+/// renames the file on disk, so two copies can share a display name.
+fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli req duplicate <path> [--name NEW]")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let copy = storage::duplicate_request(
+        &state,
+        &data.workspace.id,
+        node_id(node),
+        name.as_deref().unwrap_or_default(),
+    )?;
+    print_node(globals, &copy)
 }
 
 fn read_patch(source: &str) -> Result<String, String> {
@@ -681,7 +995,7 @@ fn read_patch(source: &str) -> Result<String, String> {
     }
 }
 
-fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [path, parent] = rest.as_slice() else {
         return Err("Usage: yame-cli mv <path> <parent-path>".into());
@@ -692,7 +1006,7 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     if matches!(node, TreeNode::Collection(_)) {
         return Err("Collections stay at the workspace root".into());
     }
-    let (_, parent_node) = resolve(&data, parent)?;
+    let (resolved_parent, parent_node) = resolve(&data, parent)?;
     storage::move_node(
         &state,
         MoveNodeInput {
@@ -702,18 +1016,79 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
             index: None,
         },
     )?;
+    if globals.json {
+        return print_json(&MoveNodeOutput {
+            moved: true,
+            path: path.to_string(),
+            parent: resolved_parent,
+        });
+    }
     println!("Moved {path} into {parent}");
     Ok(())
 }
 
-fn remove_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveNodeOutput {
+    moved: bool,
+    path: String,
+    parent: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteNodeOutput {
+    deleted: bool,
+    path: String,
+    #[serde(rename = "type")]
+    node_type: String,
+}
+
+fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli rm <path>")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
+    let node_type = node_kind(node).to_string();
     storage::delete_node(&state, &data.workspace.id, node_id(node))?;
+    if globals.json {
+        return print_json(&DeleteNodeOutput {
+            deleted: true,
+            path: path.to_string(),
+            node_type,
+        });
+    }
     println!("Deleted {path}");
+    Ok(())
+}
+
+/// Rename any node: collections, folders, requests and flows all go through
+/// `storage::rename_node`, which also renames the file or directory behind it.
+/// Whatever storage refuses (an empty name, a sibling clash) is passed through
+/// unchanged rather than re-worded here.
+fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, name] = rest.as_slice() else {
+        return Err("Usage: yame-cli rename <path> <new-name>".into());
+    };
+    if name.trim().is_empty() {
+        return Err(CliError::usage("The new name cannot be empty"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let old_name = node_name(node).to_string();
+    let kind = node_kind(node);
+    let renamed = storage::rename_node(&state, &data.workspace.id, node_id(node), name)?;
+    if globals.json {
+        return print_json(&renamed);
+    }
+    println!(
+        "Renamed {kind} {old_name} to {} ({})",
+        node_name(&renamed),
+        node_id(&renamed)
+    );
     Ok(())
 }
 
@@ -774,57 +1149,57 @@ async fn apply_oauth_hooks(
     Ok(())
 }
 
-async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
-    let env_name = take_value(args, "--env")?;
-    let timeout = take_value(args, "--timeout")?
-        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
-        .transpose()?;
-    let no_redirects = take_switch(args, "--no-follow-redirects");
-    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
-    let rest = positionals(std::mem::take(args))?;
-    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
-    let (state, boot) = open(globals)?;
-    let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
-    if let TreeNode::Flow(flow) = node {
-        return print_flow_run(
-            globals,
-            &state,
-            &data,
-            flow,
-            env_name.as_deref(),
-            WireOverrides {
+/// Options every sending command shares: `run`, `flow run` and `assert suggest`.
+struct SendOptions {
+    env_name: Option<String>,
+    overrides: WireOverrides,
+}
+
+impl SendOptions {
+    /// Lifts `--env`, `--timeout`, `--no-follow-redirects` and `--no-cookie-jar`
+    /// out of `args`.
+    fn take(args: &mut Vec<String>) -> CliResult<Self> {
+        let env_name = take_value(args, "--env")?;
+        let timeout = take_value(args, "--timeout")?
+            .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
+            .transpose()?;
+        let no_redirects = take_switch(args, "--no-follow-redirects");
+        let no_cookie_jar = take_switch(args, "--no-cookie-jar");
+        Ok(Self {
+            env_name,
+            overrides: WireOverrides {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
                 use_cookie_jar: no_cookie_jar.then_some(false),
                 ..Default::default()
             },
-        )
-        .await;
+        })
     }
-    let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request or flow"));
-    };
-    let env = match env_name {
-        Some(name) => Some(
-            data.environments
-                .iter()
-                .find(|item| item.name == name || item.id == name)
-                .ok_or_else(|| format!("Environment not found: {name}"))?,
-        ),
-        None => wire::active_environment(&data),
-    };
-    let mut overrides = WireOverrides {
-        timeout_ms: timeout,
-        follow_redirects: no_redirects.then_some(false),
-        use_cookie_jar: no_cookie_jar.then_some(false),
-        ..Default::default()
-    };
+}
+
+/// What a single send produced. `snapshot` is the request as it actually went
+/// out (variables resolved, oauth token applied) and is only kept for history.
+struct SentResponse {
+    response: HttpResponse,
+    snapshot: SendRequestInput,
+}
+
+/// Sends one request the way `run` does — the active or `--env` environment,
+/// oauth pre-hooks, then `Request`, including its `disabledGlobalHookIds`.
+/// History is the caller's business: `assert suggest` must not append one.
+async fn send_request(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    options: SendOptions,
+) -> CliResult<SentResponse> {
+    let env = environment_for(data, options.env_name.as_deref())?;
+    let mut overrides = options.overrides;
     let mut variables = wire::env_variables(env);
-    apply_oauth_hooks(&state, &data, request, &mut variables).await?;
+    apply_oauth_hooks(state, data, request, &mut variables).await?;
     if request.auth.auth_type == "oauth2" {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
-            &state,
+            state,
             &data.workspace.id,
             &request.auth,
             &variables,
@@ -841,13 +1216,40 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     if !missing.is_empty() {
         eprintln!("unresolved variables: {}", missing.join(", "));
     }
-    let snapshot_input = input.clone();
+    let snapshot = input.clone();
     let response = http::execute(
-        &state,
+        state,
         crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
         input,
     )
     .await;
+    Ok(SentResponse { response, snapshot })
+}
+
+async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let options = SendOptions::take(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    if let TreeNode::Flow(flow) = node {
+        return print_flow_run(
+            globals,
+            &state,
+            &data,
+            flow,
+            options.env_name.as_deref(),
+            options.overrides,
+            FlowRunMode::Stop,
+        )
+        .await;
+    }
+    let TreeNode::Request(request) = node else {
+        return Err(CliError::usage(format!("{path} is not a request or flow")));
+    };
+    let env = environment_for(&data, options.env_name.as_deref())?;
+    let SentResponse { response, snapshot } = send_request(&state, &data, request, options).await?;
     let assertion_runs = if response.error.is_none() {
         assertions::evaluate_all(
             &request.assertions,
@@ -860,7 +1262,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     storage::record_send(
         &state,
         &data.workspace.id,
-        &snapshot_input,
+        &snapshot,
         &response,
         Some(request.name.clone()),
     )?;
@@ -869,51 +1271,57 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         print_json(&RequestRunOutput {
             response: &response,
             assertions: &assertion_runs,
-        })?;
-        if let Some(failed) = failed_assertion {
-            return Err(assertions::failure_summary(failed));
+        })
+        .map_err(CliError::from)?;
+    } else {
+        match &response.error {
+            Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
+            None => println!(
+                "{} {}  {}ms  {}",
+                response.status,
+                response.status_text,
+                response.time_ms,
+                response.size
+            ),
         }
-        return Ok(());
-    }
-    match &response.error {
-        Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
-        None => println!(
-            "{} {}  {}ms  {}",
-            response.status,
-            response.status_text,
-            response.time_ms,
-            response.size
-        ),
-    }
-    if let Some(body) = &response.body_text {
-        println!("{body}");
-    } else if response.body_base64.is_some() {
-        println!(
-            "[binary {} bytes: {}]",
-            response.size,
-            response.content_type.as_deref().unwrap_or("unknown")
-        );
-    }
-    if !assertion_runs.is_empty() {
-        let enabled = assertion_runs
-            .iter()
-            .filter(|run| run.status != "skipped")
-            .count();
-        let passed = assertion_runs
-            .iter()
-            .filter(|run| run.status == "ok")
-            .count();
-        println!("Assertions: {passed}/{enabled} passed");
-        for run in &assertion_runs {
-            let detail = run
-                .message
-                .clone()
-                .unwrap_or_else(|| run.expression.clone());
-            println!("  {:<7} {} · {}", run.status, run.name, detail);
+        if let Some(body) = &response.body_text {
+            println!("{body}");
+        } else if response.body_base64.is_some() {
+            println!(
+                "[binary {} bytes: {}]",
+                response.size,
+                response.content_type.as_deref().unwrap_or("unknown")
+            );
         }
+        if !assertion_runs.is_empty() {
+            let enabled = assertion_runs
+                .iter()
+                .filter(|run| run.status != "skipped")
+                .count();
+            let passed = assertion_runs
+                .iter()
+                .filter(|run| run.status == "ok")
+                .count();
+            println!("Assertions: {passed}/{enabled} passed");
+            for run in &assertion_runs {
+                let detail = run
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| run.expression.clone());
+                println!("  {:<7} {} · {}", run.status, run.name, detail);
+            }
+        }
+    }
+    // A transport error means assertions were never evaluated; report it as
+    // such instead of pretending the request succeeded against a dead host.
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
     }
     if let Some(failed) = failed_assertion {
-        return Err(assertions::failure_summary(failed));
+        return Err(CliError::assertion(assertions::failure_summary(failed)));
     }
     Ok(())
 }
@@ -926,18 +1334,31 @@ struct RequestRunOutput<'a> {
     assertions: &'a [AssertionRun],
 }
 
-async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli flow create|update|run <path>".into());
+        return Err(F_HELP.into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "create" => flow_create(globals, args),
         "update" => flow_update(globals, args),
+        "step" => flow_step_command(globals, args),
         "run" => flow_run(globals, args).await,
-        other => Err(format!("Unknown flow action: {other}")),
+        other => Err(CliError::usage(format!(
+            "Unknown flow action: {other}\n\n{F_HELP}"
+        ))),
     }
 }
+
+const F_HELP: &str = "\
+Usage: yame-cli flow <action>
+  flow create <parent>/<name> [--steps id,id]
+  flow update <path> --patch <json|@file|->
+  flow step add <flow-path> <request-path-or-id> [--index N]
+  flow step rm  <flow-path> <index>
+  flow step mv  <flow-path> <from-index> <to-index>
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+  (flow steps are numbered from 1; --json prints the updated flow node)";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
     let nodes = all_nodes(data);
@@ -963,7 +1384,7 @@ fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String>
     Ok(steps)
 }
 
-fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let steps_raw = take_value(args, "--steps")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest
@@ -973,6 +1394,13 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, parent_node) = resolve(&data, parent)?;
+    // Parse the steps before touching the tree: an unknown request used to
+    // leave an empty flow node behind, so a retry then failed with
+    // "Ambiguous name" instead of the real error.
+    let steps = match &steps_raw {
+        Some(raw) => Some(parse_steps(&data, raw)?),
+        None => None,
+    };
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -982,23 +1410,22 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
             name: name.to_string(),
         },
     )?;
-    if let Some(raw) = steps_raw {
-        let steps = parse_steps(&data, &raw)?;
-        let updated = storage::update_flow(
-            &state,
-            &data.workspace.id,
-            node_id(&node),
-            FlowPatch {
-                steps: Some(steps),
-                ..Default::default()
-            },
-        )?;
-        return print_node(globals, &updated);
-    }
-    print_node(globals, &node)
+    let Some(steps) = steps else {
+        return print_node(globals, &node);
+    };
+    let updated = storage::update_flow(
+        &state,
+        &data.workspace.id,
+        node_id(&node),
+        FlowPatch {
+            steps: Some(steps),
+            ..Default::default()
+        },
+    )?;
+    print_node(globals, &updated)
 }
 
-fn flow_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let patch_source = take_value(args, "--patch")?
         .ok_or("Usage: yame-cli flow update <path> --patch <json|@file|->")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1007,44 +1434,152 @@ fn flow_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
         .ok_or("Usage: yame-cli flow update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
     let patch: FlowPatch =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Flow(flow) = node else {
-        return Err(format!("{path} is not a flow"));
+        return Err(CliError::usage(format!("{path} is not a flow")));
     };
     let updated = storage::update_flow(&state, &data.workspace.id, &flow.id, patch)?;
     print_node(globals, &updated)
 }
 
-async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
-    let env_name = take_value(args, "--env")?;
-    let timeout = take_value(args, "--timeout")?
-        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
-        .transpose()?;
-    let no_redirects = take_switch(args, "--no-follow-redirects");
-    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
+fn flow_step_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(F_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "add" => flow_step_add(globals, args),
+        "rm" => flow_step_rm(globals, args),
+        "mv" => flow_step_mv(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown flow step action: {other}\n\n{F_HELP}"
+        ))),
+    }
+}
+
+/// Reads the flow plus a mutable copy of its steps, so `flow step` can reject
+/// a bad index *before* anything is written and only then write the whole list
+/// back through `update_flow` (which keeps the file's own normalization).
+fn flow_steps(
+    globals: &Globals,
+    path: &str,
+) -> CliResult<(AppState, WorkspaceData, FlowNode, Vec<FlowStep>)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Flow(flow) = node else {
+        return Err(CliError::usage(format!("{path} is not a flow")));
+    };
+    let (flow, steps) = (flow.clone(), flow.steps.clone());
+    Ok((state, data, flow, steps))
+}
+
+fn write_steps(
+    state: &AppState,
+    data: &WorkspaceData,
+    flow: &FlowNode,
+    steps: Vec<FlowStep>,
+) -> CliResult<TreeNode> {
+    let patch = FlowPatch {
+        steps: Some(steps),
+        ..Default::default()
+    };
+    Ok(storage::update_flow(state, &data.workspace.id, &flow.id, patch)?)
+}
+
+/// 1-based step index. Out of range is a usage error that names the count, so
+/// the caller can retry with a number that exists.
+fn step_index(raw: &str, label: &str, len: usize) -> CliResult<usize> {
+    let parsed: usize = raw
+        .parse()
+        .map_err(|_| CliError::usage(format!("{label} must be a number, got {raw}")))?;
+    if parsed == 0 || parsed > len {
+        return Err(CliError::usage(format!(
+            "{label} {parsed} is out of range: the flow has {len} step(s) (1-based)"
+        )));
+    }
+    Ok(parsed - 1)
+}
+
+fn flow_step_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let index = take_value(args, "--index")?;
+    let rest = positionals(std::mem::take(args))?;
+    let [path, target] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step add <flow-path> <request-path-or-id> [--index N]"
+            .into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let request_id = parse_steps(&data, target)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| CliError::usage(format!("Not a request: {target}")))?;
+    let position = match &index {
+        Some(raw) => step_index(raw, "step", steps.len() + 1)?,
+        None => steps.len(),
+    };
+    steps.insert(position, request_id);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_step_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, raw] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step rm <flow-path> <index>".into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let position = step_index(raw, "step", steps.len())?;
+    steps.remove(position);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_step_mv(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, from, to] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step mv <flow-path> <from-index> <to-index>".into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let from = step_index(from, "from-index", steps.len())?;
+    let to = step_index(to, "to-index", steps.len())?;
+    let step = steps.remove(from);
+    steps.insert(to, step);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
+    let continue_on_error = take_switch(args, "--continue-on-error")
+        | take_switch(args, "--continue");
+    Ok(if continue_on_error {
+        FlowRunMode::Continue
+    } else {
+        FlowRunMode::Stop
+    })
+}
+
+async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let options = SendOptions::take(args)?;
+    let mode = flow_run_mode(args)?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Flow(flow) = node else {
-        return Err(format!("{path} is not a flow"));
+        return Err(CliError::usage(format!("{path} is not a flow")));
     };
     print_flow_run(
         globals,
         &state,
         &data,
         flow,
-        env_name.as_deref(),
-        WireOverrides {
-            timeout_ms: timeout,
-            follow_redirects: no_redirects.then_some(false),
-            use_cookie_jar: no_cookie_jar.then_some(false),
-            ..Default::default()
-        },
+        options.env_name.as_deref(),
+        options.overrides,
+        mode,
     )
     .await
 }
@@ -1056,11 +1591,19 @@ async fn print_flow_run(
     flow: &FlowNode,
     env_name: Option<&str>,
     overrides: WireOverrides,
-) -> Result<(), String> {
-    let result = flow::run_flow(state, data, flow, env_name, overrides).await?;
+    mode: FlowRunMode,
+) -> CliResult<()> {
+    let result = flow::run_flow(state, data, flow, env_name, overrides, mode)
+        .await
+        .map_err(CliError::from)?;
     if globals.json {
         print_json(&result)?;
     } else {
+        // A flow with no steps used to print nothing at all, which is
+        // indistinguishable from a command that never ran.
+        if result.steps.is_empty() {
+            println!("Flow {} has 0 steps", result.flow_name);
+        }
         for step in &result.steps {
             let status = match step.status.as_str() {
                 "ok" => "ok    ",
@@ -1103,12 +1646,462 @@ async fn print_flow_run(
         }
     }
     if result.status != "ok" {
-        return Err(format!("Flow failed: {}", result.flow_name));
+        return Err(CliError {
+            message: flow_failure_summary(&result),
+            code: flow_failure_code(&result),
+        });
     }
     Ok(())
 }
 
-fn history(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/// `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: ...`
+fn flow_failure_summary(result: &FlowRunResult) -> String {
+    let index = result.steps.iter().position(|step| step.status == "failed");
+    let Some(index) = index else {
+        return format!("Flow failed: {}", result.flow_name);
+    };
+    let step = &result.steps[index];
+    let reason = step.error.clone().unwrap_or_else(|| "step failed".into());
+    format!(
+        "Flow failed: {} · step {} \"{}\" · {}",
+        result.flow_name,
+        index + 1,
+        step.request_name,
+        reason
+    )
+}
+
+/// A transport failure outranks a failed assertion: it means the assertion was
+/// never given a response to judge.
+fn flow_failure_code(result: &FlowRunResult) -> i32 {
+    let transport = result.steps.iter().any(|step| {
+        step.status == "failed" && step.response.as_ref().is_some_and(|r| r.error.is_some())
+    });
+    if transport { 2 } else { 1 }
+}
+
+/* ------------------------------------------------------------------ */
+/* assertions                                                          */
+/* ------------------------------------------------------------------ */
+
+const A_HELP: &str = "\
+Usage: yame-cli assert <action>
+  assert list   <request-path>
+  assert add    <request-path> --expr <expression> --op <operator> [--expected VALUE] [--name NAME]
+  assert rm     <request-path> <selector>
+  assert toggle <request-path> <selector> [--enable|--disable]
+  assert suggest <request-path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+
+  <selector> matches, in order: the assertion id, its exact name, or a 1-based
+  index into the list. An unmatched selector prints the list to pick from.
+  `add` appends; it never replaces the existing assertions. Expression syntax
+  and the legal operators are in the skill's references/assertions.md.
+  `suggest` sends one request (no history entry) and only prints candidates.";
+
+async fn assert_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(A_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "list" => assert_list(globals, args),
+        "add" => assert_add(globals, args),
+        "rm" => assert_rm(globals, args),
+        "toggle" => assert_toggle(globals, args),
+        "suggest" => assert_suggest(globals, args).await,
+        other => Err(CliError::usage(format!(
+            "Unknown assert action: {other}\n\n{A_HELP}"
+        ))),
+    }
+}
+
+/// One request, resolved by display path, from its own fresh workspace read.
+fn request_for(
+    globals: &Globals,
+    path: &str,
+    usage: &str,
+) -> CliResult<(AppState, WorkspaceData, RequestNode)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Request(request) = node else {
+        return Err(CliError::usage(format!(
+            "{path} is not a request (usage: {usage})"
+        )));
+    };
+    let request = request.clone();
+    Ok((state, data, request))
+}
+
+/// `id` > exact `name` > 1-based index, in that order.
+fn select_assertion<'a>(assertions: &'a [Assertion], selector: &str) -> CliResult<usize> {
+    if let Some(index) = assertions.iter().position(|item| item.id == selector) {
+        return Ok(index);
+    }
+    if let Some(index) = assertions.iter().position(|item| item.name == selector) {
+        return Ok(index);
+    }
+    if let Ok(number) = selector.parse::<usize>() {
+        if number >= 1 && number <= assertions.len() {
+            return Ok(number - 1);
+        }
+        if assertions.is_empty() {
+            return Err(CliError::usage(format!(
+                "No assertions on this request, so index {number} cannot match"
+            )));
+        }
+        return Err(CliError::usage(format!(
+            "Assertion index {number} is out of range: the request has {} assertion(s) (1-based)\n{}",
+            assertions.len(),
+            assertion_listing(assertions)
+        )));
+    }
+    Err(CliError::usage(format!(
+        "No assertion matches \"{selector}\" by id, name or index\n{}",
+        assertion_listing(assertions)
+    )))
+}
+
+/// The list an agent needs to pick a working selector from.
+fn assertion_listing(assertions: &[Assertion]) -> String {
+    if assertions.is_empty() {
+        return "  (the request has no assertions yet; start with `assert suggest`)".into();
+    }
+    let mut out = String::from("Pick one:");
+    for (index, assertion) in assertions.iter().enumerate() {
+        out.push_str(&format!(
+            "\n  {}  {:<20} {}{}",
+            index + 1,
+            assertion.name,
+            assertion.expression,
+            if assertion.enabled { "" } else { " (disabled)" }
+        ));
+    }
+    out
+}
+
+/// Writes back only `assertions`; every other field of the request is left to
+/// the storage layer's existing content.
+fn write_assertions(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    assertions: Vec<Assertion>,
+) -> CliResult<TreeNode> {
+    let patch = RequestPatch {
+        assertions: Some(assertions),
+        ..Default::default()
+    };
+    Ok(storage::update_request_with_hint(
+        state,
+        &data.workspace.id,
+        &request.id,
+        Some(&request.rel_path),
+        patch,
+    )?)
+}
+
+fn assertions_of(node: &TreeNode) -> Vec<Assertion> {
+    match node {
+        TreeNode::Request(request) => request.assertions.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn assert_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli assert list <request-path>")?;
+    let (_, _, request) = request_for(globals, path, "assert list <request-path>")?;
+    if globals.json {
+        return print_json(&request.assertions);
+    }
+    if request.assertions.is_empty() {
+        println!("No assertions on {path}");
+        return Ok(());
+    }
+    for (index, assertion) in request.assertions.iter().enumerate() {
+        println!(
+            "{}. [{}] {} · {} {}",
+            index + 1,
+            if assertion.enabled { "on" } else { "off" },
+            assertion.name,
+            assertion.expression,
+            assertion_condition(assertion),
+        );
+    }
+    Ok(())
+}
+
+/// The right-hand side of an assertion, the same shape `run` reports.
+fn assertion_condition(assertion: &Assertion) -> String {
+    if suggestions::requires_expected(&assertion.operator) {
+        format!("{} {:?}", assertion.operator, assertion.expected)
+    } else {
+        assertion.operator.clone()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertionRemoved {
+    removed: bool,
+    name: String,
+    selector: String,
+    remaining: usize,
+}
+
+fn assert_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli assert rm <request-path> <selector>".into());
+    };
+    let (state, data, request) = request_for(globals, path, "assert rm <request-path> <selector>")?;
+    let mut assertions = request.assertions.clone();
+    let index = select_assertion(&assertions, selector)?;
+    let removed = assertions.remove(index);
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let remaining = assertions_of(&node).len();
+    if globals.json {
+        return print_json(&AssertionRemoved {
+            removed: true,
+            name: removed.name,
+            selector: selector.clone(),
+            remaining,
+        });
+    }
+    println!("Removed assertion \"{}\" ({remaining} left)", removed.name);
+    Ok(())
+}
+
+fn assert_toggle(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let enable = take_switch(args, "--enable");
+    let disable = take_switch(args, "--disable");
+    if enable && disable {
+        return Err("--enable and --disable contradict each other".into());
+    }
+    let rest = positionals(std::mem::take(args))?;
+    let [path, selector] = rest.as_slice() else {
+        return Err(
+            "Usage: yame-cli assert toggle <request-path> <selector> [--enable|--disable]".into(),
+        );
+    };
+    let (state, data, request) =
+        request_for(globals, path, "assert toggle <request-path> <selector> [--enable|--disable]")?;
+    let mut assertions = request.assertions.clone();
+    let index = select_assertion(&assertions, selector)?;
+    let before = assertions[index].enabled;
+    // No flag flips; the flags set an absolute state so a script can be
+    // idempotent instead of guessing the current value.
+    let after = match (enable, disable) {
+        (true, _) => true,
+        (_, true) => false,
+        _ => !before,
+    };
+    assertions[index].enabled = after;
+    let name = assertions[index].name.clone();
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let updated = assertions_of(&node);
+    let updated = updated.get(index).cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&updated);
+    }
+    println!(
+        "Assertion \"{name}\" {}",
+        if after { "enabled" } else { "disabled" }
+    );
+    Ok(())
+}
+
+fn assert_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let expression = take_value(args, "--expr")?;
+    let operator = take_value(args, "--op")?;
+    let expected = take_value(args, "--expected")?;
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or(A_HELP)?;
+    let (expression, operator) = match (expression, operator) {
+        (Some(expression), Some(operator)) => (expression, operator),
+        _ => {
+            return Err(CliError::usage(
+                "Usage: yame-cli assert add <request-path> --expr <expression> --op <operator> [--expected VALUE] [--name NAME]",
+            ))
+        }
+    };
+    let (assertion_expression, assertion_operator, assertion_expected) =
+        build_assertion(&expression, &operator, expected.as_deref(), name.as_deref())?;
+    let (state, data, request) =
+        request_for(globals, path, "assert add <request-path> --expr ... --op ...")?;
+    let mut assertions = request.assertions.clone();
+    assertions.push(Assertion {
+        id: String::new(),
+        name: assertion_expression.0,
+        enabled: true,
+        expression: assertion_expression.1,
+        operator: assertion_operator,
+        expected: assertion_expected,
+    });
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let written = assertions_of(&node);
+    let added = written.last().cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&written);
+    }
+    println!(
+        "Added assertion \"{}\" to {path} ({} total)",
+        added.name,
+        written.len()
+    );
+    Ok(())
+}
+
+/// Validates one assertion's three inputs without touching storage. Returns
+/// `(name, expression)`, the operator and its expected value.
+fn build_assertion(
+    expression: &str,
+    operator: &str,
+    expected: Option<&str>,
+    name: Option<&str>,
+) -> CliResult<((String, String), String, String)> {
+    if let Err(error) = suggestions::validate_operator(operator) {
+        return Err(CliError::data(error));
+    }
+    if let Err(error) = assertions::check_expression(expression) {
+        return Err(CliError::data(format!(
+            "Invalid expression \"{expression}\": {error}\n\
+             Use status, duration, size, contentType, text, header(\"Name\"), json(\"$.path\") \
+             or length(...) around one of them"
+        )));
+    }
+    let expected = match (suggestions::requires_expected(operator), expected) {
+        // `exists` and `notExists` read nothing on the right-hand side, so an
+        // `--expected` handed to them is dropped instead of stored unread.
+        (false, _) => String::new(),
+        (true, None) => {
+            return Err(CliError::data(format!(
+                "--expected is required for operator {operator} (only exists and notExists ignore it)"
+            )))
+        }
+        (true, Some(value)) => value.to_string(),
+    };
+    let name = name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        // `normalize_assertions` would fall back to "Untitled assertion"; give
+        // the agent something it can then select by name.
+        .unwrap_or_else(|| format!("{expression} {operator} {expected}").trim().to_string());
+    Ok((
+        (name, expression.trim().to_string()),
+        operator.trim().to_string(),
+        expected,
+    ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertSuggestOutput {
+    request_path: String,
+    status: u16,
+    #[serde(flatten)]
+    suggestion: SuggestionSet,
+}
+
+async fn assert_suggest(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let options = SendOptions::take(args)?;
+    let depth = take_value(args, "--depth")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --depth"))
+        .transpose()?
+        .unwrap_or(6);
+    let limit = take_value(args, "--limit")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
+        .transpose()?
+        .unwrap_or(200);
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or(A_HELP)?;
+    let (state, data, request) =
+        request_for(globals, path, "assert suggest <request-path> [--env NAME]")?;
+    let SentResponse { response, .. } = send_request(&state, &data, &request, options).await?;
+    // Sending is the point of the command, but a dead host is not: exit 2 with
+    // no candidates rather than an empty list that looks like a parse failure.
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
+    }
+    let Some(body) = response.body_text.as_deref() else {
+        return Err(CliError::data(
+            "Response has no text body; only JSON responses can be suggested from",
+        ));
+    };
+    let suggestion = suggestions::suggest(body, WalkLimit { nodes: limit, depth })
+        .map_err(|error| CliError::data(format!("Response body is not valid JSON: {error}")))?;
+    if globals.json {
+        return print_json(&AssertSuggestOutput {
+            request_path: path.clone(),
+            status: response.status,
+            suggestion,
+        });
+    }
+    println!(
+        "{} {} · {} candidate(s){}",
+        response.status,
+        path,
+        suggestion.candidates.len(),
+        if suggestion.truncated {
+            format!(" (truncated at {limit} nodes / {depth} deep; raise --limit or --depth)")
+        } else {
+            String::new()
+        }
+    );
+    for candidate in &suggestion.candidates {
+        let mut facts = vec![candidate.node_type.clone()];
+        if let Some(length) = candidate.length {
+            facts.push(format!("len {length}"));
+        }
+        if candidate.sampled.is_some() {
+            facts.push("sample".into());
+        }
+        println!("{}  {}", candidate.path, facts.join(" · "));
+        for item in &candidate.suggest {
+            let expected = item
+                .expected
+                .as_deref()
+                .map(|value| format!(" --expected {value:?}"))
+                .unwrap_or_default();
+            println!(
+                "    yame-cli assert add {path} --expr {} --op {}{expected}",
+                shell_quote(&item.expression),
+                item.op
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Single-quotes a shell argument so a copy-pasted command keeps its JSON path.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r#"'\''"#))
+}
+
+fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    // `history [--limit N]` keeps the list shape it has always had; `show` and
+    // `clear` are peers of the list, not flags on it.
+    if let Some(action) = args.first().filter(|arg| !arg.starts_with('-')).cloned() {
+        match action.as_str() {
+            "show" => {
+                args.remove(0);
+                return history_show(globals, args);
+            }
+            "clear" => {
+                args.remove(0);
+                return history_clear(globals, args);
+            }
+            other => return Err(CliError::usage(format!("Unknown history action: {other}"))),
+        }
+    }
     let limit = take_value(args, "--limit")?
         .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
         .transpose()?
@@ -1133,27 +2126,139 @@ fn history(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/// The wire request that was actually sent plus the response it got — the
+/// history list only keeps the summary, the body lives in the snapshot file.
+fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [id] = rest.as_slice() else {
+        return Err("Usage: yame-cli history show <id>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let snapshot = storage::read_history_snapshot(&state, &data.workspace.id, id)?.ok_or_else(
+        || {
+            CliError::usage(format!(
+                "No history snapshot for {id}; `yame-cli --json history` lists ids and hasSnapshot"
+            ))
+        },
+    )?;
+    if globals.json {
+        return print_json(&snapshot);
+    }
+    print!("{}", serde_yaml::to_string(&snapshot).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryClearedOutput {
+    cleared: usize,
+}
+
+/// Destructive commands never prompt — a CLI has no one to ask — and never run
+/// without `--yes`. The refusal says what would be lost, so one more call with
+/// the flag is enough to proceed.
+fn confirm_destructive(yes: bool, refusal: impl FnOnce() -> String) -> CliResult<()> {
+    if yes {
+        Ok(())
+    } else {
+        Err(CliError::usage(refusal()))
+    }
+}
+
+fn history_clear_refusal(count: usize, workspace: &str) -> String {
+    let entries = if count == 1 {
+        format!("{count} history entry")
+    } else {
+        format!("{count} history entries")
+    };
+    format!(
+        "Refusing to clear history in workspace \"{workspace}\": this deletes {entries} and every \
+         response snapshot; re-run with --yes to confirm"
+    )
+}
+
+fn history_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let count = data.history.len();
+    confirm_destructive(yes, || {
+        history_clear_refusal(count, &data.workspace.name)
+    })?;
+    storage::clear_history(&state, &data.workspace.id)?;
+    if globals.json {
+        return print_json(&HistoryClearedOutput { cleared: count });
+    }
+    println!(
+        "Cleared {count} history {}",
+        if count == 1 { "entry" } else { "entries" }
+    );
+    Ok(())
+}
+
+const E_HELP: &str = "\
+Usage: yame-cli env <action>
+  env list [--show-secrets]
+  env show   <name> [--show-secrets]
+  env set    <name> KEY=VALUE... [--secret|--no-secret] [--disabled|--enabled]
+  env unset  <name> KEY...
+  env create <name> [--use]
+  env rm     <name> --yes
+  env use    <name|id|null>
+
+--secret and --disabled set an absolute state for the keys in this call; leave
+them out and an existing key keeps the secret/enabled state it already had.
+`env use null` clears the active environment (run then falls back to the first).";
+
+fn env_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli env list|show <name>|set <name> KEY=VALUE...".into());
+        return Err(E_HELP.into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "list" => env_list(globals, args),
         "show" => env_show(globals, args),
         "set" => env_set(globals, args),
-        other => Err(format!("Unknown env action: {other}")),
+        "unset" => env_unset(globals, args),
+        "create" => env_create(globals, args),
+        "rm" => env_rm(globals, args),
+        "use" => env_use(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown env action: {other}\n\n{E_HELP}"
+        ))),
     }
 }
 
-fn env_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/// Secret values never leave the CLI unless the caller asked for them, in any
+/// command and in either output mode.
+const MASKED_SECRET: &str = "********";
+
+fn mask_secrets(env: &Environment) -> Environment {
+    let mut masked = env.clone();
+    for variable in &mut masked.variables {
+        if variable.secret {
+            variable.value = MASKED_SECRET.into();
+        }
+    }
+    masked
+}
+
+fn env_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let show_secrets = take_switch(args, "--show-secrets");
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
+    let environments: Vec<Environment> = data
+        .environments
+        .iter()
+        .map(|env| if show_secrets { env.clone() } else { mask_secrets(env) })
+        .collect();
     if globals.json {
-        return print_json(&data.environments);
+        return print_json(&environments);
     }
-    for env in &data.environments {
+    for env in &environments {
         let active = data.workspace.active_environment_id.as_deref() == Some(&env.id);
         println!(
             "{} {:<20} {:>2} vars  {}",
@@ -1166,7 +2271,7 @@ fn env_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn env_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let show_secrets = take_switch(args, "--show-secrets");
     let rest = positionals(std::mem::take(args))?;
     let name = rest.first().ok_or("Usage: yame-cli env show <name>")?;
@@ -1177,14 +2282,7 @@ fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
         .iter()
         .find(|item| item.name == *name || item.id == *name)
         .ok_or_else(|| format!("Environment not found: {name}"))?;
-    let mut env = env.clone();
-    if !show_secrets {
-        for variable in &mut env.variables {
-            if variable.secret {
-                variable.value = "********".into();
-            }
-        }
-    }
+    let env = if show_secrets { env.clone() } else { mask_secrets(env) };
     if globals.json {
         return print_json(&env);
     }
@@ -1192,14 +2290,62 @@ fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
-    let secret = take_switch(args, "--secret");
-    let disabled = take_switch(args, "--disabled");
+/// One environment by name or id, from its own fresh workspace read.
+fn environment_in(
+    data: &WorkspaceData,
+    selector: &str,
+) -> CliResult<Environment> {
+    data.environments
+        .iter()
+        .find(|item| item.name == selector || item.id == selector)
+        .cloned()
+        .ok_or_else(|| CliError::usage(environment_not_found(data, selector)))
+}
+
+/// "Environment not found: X" plus what does exist, so a typo is one retry away.
+fn environment_not_found(data: &WorkspaceData, selector: &str) -> String {
+    if data.environments.is_empty() {
+        return format!(
+            "Environment not found: {selector}. This workspace has no environments; \
+             create one with `yame-cli env create <name>`"
+        );
+    }
+    let known: Vec<&str> = data
+        .environments
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect();
+    format!(
+        "Environment not found: {selector}. Available: {}",
+        known.join(", ")
+    )
+}
+
+/// A tri-state flag pair such as `--secret` / `--no-secret`. `None` means the
+/// caller did not say, which for an existing variable means "leave it alone".
+fn take_toggle(args: &mut Vec<String>, on: &str, off: &str) -> CliResult<Option<bool>> {
+    let yes = take_switch(args, on);
+    let no = take_switch(args, off);
+    if yes && no {
+        return Err(CliError::usage(format!(
+            "{on} and {off} contradict each other"
+        )));
+    }
+    Ok(match (yes, no) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    })
+}
+
+fn env_set(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let secret = take_toggle(args, "--secret", "--no-secret")?;
+    let enabled = take_toggle(args, "--enabled", "--disabled")?;
     let rest = positionals(std::mem::take(args))?;
     let mut rest = rest.into_iter();
     let name = rest
         .next()
-        .ok_or("Usage: yame-cli env set <name> KEY=VALUE...")?;
+        .ok_or("Usage: yame-cli env set <name> KEY=VALUE... [--secret|--no-secret]")?;
     let assignments: Vec<(String, String)> = rest
         .map(|pair| {
             pair.split_once('=')
@@ -1212,19 +2358,12 @@ fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let env = data
-        .environments
-        .iter()
-        .find(|item| item.name == name || item.id == name)
-        .ok_or_else(|| format!("Environment not found: {name}"))?;
+    let env = environment_in(&data, &name)?;
     let updates = assignments
         .into_iter()
-        .map(|(key, value)| EnvironmentVariableUpdate {
-            key,
-            value,
-            enabled: !disabled,
-            secret,
-            remove: false,
+        .map(|(key, value)| {
+            let existing = env.variables.iter().find(|item| item.key == key);
+            environment_update(key, value, existing, secret, enabled)
         })
         .collect();
     let env = storage::set_environment_variables(
@@ -1242,7 +2381,751 @@ fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn import_project(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/// One `env set` update. The flags are still batch-wide (one call, one set of
+/// switches), but each key falls back to its own current state when a switch is
+/// left out — rewriting a secret without `--secret` used to un-secret it.
+fn environment_update(
+    key: String,
+    value: String,
+    existing: Option<&EnvironmentVariable>,
+    secret: Option<bool>,
+    enabled: Option<bool>,
+) -> EnvironmentVariableUpdate {
+    EnvironmentVariableUpdate {
+        value,
+        secret: secret.unwrap_or_else(|| existing.is_some_and(|item| item.secret)),
+        enabled: enabled.unwrap_or_else(|| existing.is_none_or(|item| item.enabled)),
+        key,
+        remove: false,
+    }
+}
+
+/// Removing a key that is not there is reported, not fatal: a cleanup script
+/// stays idempotent. It is named in the summary and in `--json`'s `missing`.
+fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let mut rest = rest.into_iter();
+    let name = rest.next().ok_or("Usage: yame-cli env unset <name> KEY...")?;
+    let keys: Vec<String> = rest.map(|key| key.trim().to_string()).collect();
+    if keys.iter().all(String::is_empty) {
+        return Err("Usage: yame-cli env unset <name> KEY... (at least one key)".into());
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, &name)?;
+    let missing: Vec<String> = keys
+        .iter()
+        .filter(|key| !env.variables.iter().any(|item| item.key == **key))
+        .cloned()
+        .collect();
+    let updates = keys
+        .iter()
+        .filter(|key| !key.is_empty())
+        .map(|key| EnvironmentVariableUpdate {
+            key: key.clone(),
+            remove: true,
+            ..Default::default()
+        })
+        .collect();
+    let updated = storage::set_environment_variables(
+        &state,
+        SetEnvironmentVariablesInput {
+            workspace_id: data.workspace.id.clone(),
+            env_id: env.id.clone(),
+            updates,
+        },
+    )?;
+    if globals.json {
+        return print_json(&EnvironmentUnsetOutput {
+            environment: updated,
+            removed: keys
+                .iter()
+                .filter(|key| !missing.contains(key))
+                .cloned()
+                .collect(),
+            missing,
+        });
+    }
+    let removed = keys.len() - missing.len();
+    println!(
+        "Removed {removed} variable(s) from {}; {} left",
+        updated.name,
+        updated.variables.len()
+    );
+    for key in &missing {
+        println!("  {key} was not set; nothing to remove");
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentUnsetOutput {
+    environment: Environment,
+    removed: Vec<String>,
+    missing: Vec<String>,
+}
+
+/// An empty environment, mirroring the app's "new environment" button: no
+/// variables, and `--use` points the workspace at it right away.
+fn env_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let make_active = take_switch(args, "--use");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli env create <name> [--use]".into());
+    };
+    if name.trim().is_empty() {
+        return Err(CliError::usage("The environment name cannot be empty"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    if let Some(existing) = data
+        .environments
+        .iter()
+        .find(|item| item.name.eq_ignore_ascii_case(name))
+    {
+        return Err(CliError::usage(format!(
+            "Environment \"{}\" already exists ({}). Rename or delete it first — \
+             `env set` adds variables to an existing environment",
+            existing.name, existing.id
+        )));
+    }
+    // `save_environment` with an id creates a duplicate, so an empty id is what
+    // asks storage to mint a fresh one.
+    let env = storage::save_environment(
+        &state,
+        SaveEnvironmentInput {
+            workspace_id: data.workspace.id.clone(),
+            env: EnvironmentInput {
+                id: None,
+                name: name.trim().to_string(),
+                variables: Vec::new(),
+                make_active,
+            },
+        },
+    )?;
+    if globals.json {
+        return print_json(&env);
+    }
+    println!(
+        "Created environment {} ({}), {} variables{}",
+        env.name,
+        env.id,
+        env.variables.len(),
+        if make_active { "; it is now active" } else { "" }
+    );
+    Ok(())
+}
+
+/// `delete_environment` already decides which environment becomes active when
+/// the deleted one was; the CLI only reports the answer.
+fn env_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli env rm <name> --yes".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, name)?;
+    let was_active = data.workspace.active_environment_id.as_deref() == Some(env.id.as_str());
+    confirm_destructive(yes, || env_rm_refusal(&env))?;
+    let active_id = storage::delete_environment(&state, &data.workspace.id, &env.id)?;
+    let after = storage::load_workspace(&state, &data.workspace.id)?;
+    let active_name = active_id.as_deref().and_then(|id| {
+        after
+            .environments
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.name.clone())
+    });
+    if globals.json {
+        return print_json(&EnvironmentRemovedOutput {
+            deleted: true,
+            name: env.name,
+            id: env.id,
+            active_environment_id: active_id,
+            active_environment_name: active_name,
+        });
+    }
+    println!(
+        "Deleted environment {} ({})",
+        env.name, env.id
+    );
+    if was_active {
+        match &active_name {
+            Some(active) => println!("Active environment is now {active}"),
+            None => println!("No environment is active any more"),
+        }
+    }
+    Ok(())
+}
+
+fn env_rm_refusal(env: &Environment) -> String {
+    let count = env.variables.len();
+    format!(
+        "Refusing to delete environment \"{}\": this removes its {count} variable(s) together \
+         with every secret value stored for it; re-run with --yes to confirm",
+        env.name
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentRemovedOutput {
+    deleted: bool,
+    name: String,
+    id: String,
+    active_environment_id: Option<String>,
+    active_environment_name: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentUseOutput {
+    active_environment_id: Option<String>,
+    active_environment_name: Option<String>,
+}
+
+fn env_use(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli env use <name|id|null>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    // `null`, `none` and `-` all read as "no environment". `null` is the
+    // documented spelling; the others cost nothing and match YAML habits.
+    let cleared = matches!(selector.as_str(), "null" | "none" | "-");
+    let env = if cleared {
+        None
+    } else {
+        Some(environment_in(&data, selector)?)
+    };
+    let id = env.as_ref().map(|item| item.id.clone());
+    storage::set_active_environment(&state, &data.workspace.id, id.clone())?;
+    let output = EnvironmentUseOutput {
+        active_environment_id: id,
+        active_environment_name: env.as_ref().map(|item| item.name.clone()),
+    };
+    if globals.json {
+        return print_json(&output);
+    }
+    match &output.active_environment_name {
+        Some(name) => println!("Active environment: {name}"),
+        None => println!(
+            "No active environment; run uses the first one ({})",
+            data.environments
+                .first()
+                .map(|item| item.name.as_str())
+                .unwrap_or("none exists")
+        ),
+    }
+    Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/* hooks                                                               */
+/* ------------------------------------------------------------------ */
+
+const H_HELP: &str = "\
+Usage: yame-cli hook <action>
+  hook ls     [<request-path>] [--scope workspace]
+  hook add    [<request-path>] [--scope workspace] --json <hook|@file|-> | --file <path|->
+  hook rm     <selector> [<request-path>] [--scope workspace]
+  hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]
+
+  A <request-path> means the request's own hooks. Without one, --scope workspace
+  is required; giving both, or neither, is a usage error. <selector> matches the
+  hook id, its exact name, or a 1-based index into the list.
+  `add` appends one hook and only needs name and type; everything else takes the
+  default for that type. Invalid type/timing or a missing required field is a
+  data error (exit 4) — nothing is normalised behind your back.";
+
+fn hook_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(H_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "ls" => hook_ls(globals, args),
+        "add" => hook_add(globals, args),
+        "rm" => hook_rm(globals, args),
+        "toggle" => hook_toggle(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown hook action: {other}\n\n{H_HELP}"
+        ))),
+    }
+}
+
+/// Where a hook lives. The two scopes are different files — `hooks:` on the
+/// request node versus `hooks:` on `workspace.yaml` — and the CLI refuses to
+/// guess between them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum HookScope {
+    Request,
+    Workspace,
+}
+
+/// Splits the scope flag from the positionals. `--scope` accepts `workspace` or
+/// `request`; a `<request-path>` on its own already means request scope, so the
+/// `--scope request` spelling only exists to read naturally. Callers decide how
+/// many positionals they own — `hook add`/`ls` take at most a path, while `rm`
+/// and `toggle` take a selector and then a path — so `positionals` is left to
+/// them.
+fn hook_scope_flag(args: &mut Vec<String>) -> CliResult<Option<HookScope>> {
+    match take_value(args, "--scope")?.as_deref() {
+        None => Ok(None),
+        Some("workspace") => Ok(Some(HookScope::Workspace)),
+        Some("request") => Ok(Some(HookScope::Request)),
+        Some(other) => Err(CliError::usage(format!(
+            "Unknown --scope {other}: use `workspace` or `request` (a <request-path> already \
+             means request scope)"
+        ))),
+    }
+}
+
+/// Decides request scope versus workspace scope, and refuses to guess when the
+/// two ways of asking disagree.
+fn hook_scope(
+    flag: Option<HookScope>,
+    path: Option<&str>,
+    usage: &str,
+) -> CliResult<(HookScope, Option<String>)> {
+    match (flag, path) {
+        (Some(HookScope::Workspace), Some(_)) => Err(CliError::usage(format!(
+            "--scope workspace and a <request-path> cannot both be given: a path already means \
+             request scope (usage: {usage})"
+        ))),
+        (Some(HookScope::Workspace), None) => Ok((HookScope::Workspace, None)),
+        (Some(HookScope::Request), None) => Err(CliError::usage(format!(
+            "Scope is request but no <request-path> was given (usage: {usage})"
+        ))),
+        (_, Some(path)) => Ok((HookScope::Request, Some(path.to_string()))),
+        (None, None) => Err(CliError::usage(format!(
+            "{usage}\nNo <request-path> was given, so say where the hooks are: --scope workspace"
+        ))),
+    }
+}
+
+/// The hooks a command is about, plus the request they belong to when the
+/// scope is a request.
+fn hook_target(
+    globals: &Globals,
+    scope: HookScope,
+    path: Option<&str>,
+) -> CliResult<(AppState, WorkspaceData, Option<RequestNode>, Vec<Hook>)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    match scope {
+        HookScope::Workspace => {
+            let hooks = data.hooks.clone();
+            Ok((state, data, None, hooks))
+        }
+        HookScope::Request => {
+            let path = path.ok_or("A request path is required for request scope")?;
+            let (_, node) = resolve(&data, path)?;
+            let TreeNode::Request(request) = node else {
+                return Err(CliError::usage(format!(
+                    "{path} is not a request; only requests carry their own hooks"
+                )));
+            };
+            let (request, hooks) = (request.clone(), request.hooks.clone());
+            Ok((state, data, Some(request), hooks))
+        }
+    }
+}
+
+/// Writes the whole hook list back through the matching storage entry point.
+/// Appending is "read all, push, write all" — an environment that reads hooks
+/// through the app sees no change until the write lands.
+fn write_hooks(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: Option<&RequestNode>,
+    hooks: Vec<Hook>,
+) -> CliResult<Vec<Hook>> {
+    match request {
+        Some(request) => {
+            let patch = RequestPatch {
+                hooks: Some(hooks),
+                ..Default::default()
+            };
+            let node = storage::update_request_with_hint(
+                state,
+                &data.workspace.id,
+                &request.id,
+                Some(&request.rel_path),
+                patch,
+            )?;
+            Ok(match node {
+                TreeNode::Request(updated) => updated.hooks,
+                _ => Vec::new(),
+            })
+        }
+        None => Ok(storage::save_workspace_hooks(
+            state,
+            SaveWorkspaceHooksInput {
+                workspace_id: data.workspace.id.clone(),
+                hooks,
+            },
+        )?),
+    }
+}
+
+/// `id` > exact `name` > 1-based index, the same order `assert` uses.
+fn select_hook(hooks: &[Hook], selector: &str) -> CliResult<usize> {
+    if let Some(index) = hooks.iter().position(|hook| hook.id == selector) {
+        return Ok(index);
+    }
+    if let Some(index) = hooks.iter().position(|hook| hook.name == selector) {
+        return Ok(index);
+    }
+    if let Ok(number) = selector.parse::<usize>() {
+        if number >= 1 && number <= hooks.len() {
+            return Ok(number - 1);
+        }
+        if hooks.is_empty() {
+            return Err(CliError::usage(format!(
+                "No hooks at this scope, so index {number} cannot match"
+            )));
+        }
+        return Err(CliError::usage(format!(
+            "Hook index {number} is out of range: there are {} hook(s) (1-based)\n{}",
+            hooks.len(),
+            hook_listing(hooks)
+        )));
+    }
+    Err(CliError::usage(format!(
+        "No hook matches \"{selector}\" by id, name or index\n{}",
+        hook_listing(hooks)
+    )))
+}
+
+fn hook_listing(hooks: &[Hook]) -> String {
+    if hooks.is_empty() {
+        return "  (there are no hooks at this scope yet)".into();
+    }
+    let mut out = String::from("Pick one:");
+    for (index, hook) in hooks.iter().enumerate() {
+        out.push_str(&format!(
+            "\n  {}  {:<20} {:<8} {}{}",
+            index + 1,
+            hook.name,
+            hook.hook_type,
+            hook.timing,
+            if hook.enabled { "" } else { " (disabled)" }
+        ));
+    }
+    out
+}
+
+const H_LS_USAGE: &str = "Usage: yame-cli hook ls [<request-path>] [--scope workspace]";
+const H_ADD_USAGE: &str =
+    "Usage: yame-cli hook add [<request-path>] [--scope workspace] --json <hook|@file|->";
+const H_RM_USAGE: &str =
+    "Usage: yame-cli hook rm <selector> [<request-path>] [--scope workspace]";
+const H_TOGGLE_USAGE: &str =
+    "Usage: yame-cli hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]";
+
+fn hook_ls(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(H_LS_USAGE));
+    }
+    let (scope, path) = hook_scope(flag, rest.first().map(String::as_str), H_LS_USAGE)?;
+    let (_, _, _, hooks) = hook_target(globals, scope, path.as_deref())?;
+    if globals.json {
+        return print_json(&hooks);
+    }
+    if hooks.is_empty() {
+        println!("No hooks at this scope");
+        return Ok(());
+    }
+    for (index, hook) in hooks.iter().enumerate() {
+        println!("{}", hook_line(index, hook));
+    }
+    Ok(())
+}
+
+/// One row: index, state, name, type|timing, and whatever that type needs.
+fn hook_line(index: usize, hook: &Hook) -> String {
+    let detail = match hook.hook_type.as_str() {
+        "request" => format!("-> {}", hook.request_id.as_deref().unwrap_or("-")),
+        "extract" => {
+            let variables: Vec<&str> = hook
+                .extractions
+                .iter()
+                .map(|extraction| extraction.variable.as_str())
+                .collect();
+            format!("-> {}", variables.join(","))
+        }
+        "oauth" => format!("-> {{{{{}}}}}", hook.variable),
+        _ => String::new(),
+    };
+    format!(
+        "{}. [{}] {:<20} {:<8} {:<4} {}",
+        index + 1,
+        if hook.enabled { "on" } else { "off" },
+        hook.name,
+        hook.hook_type,
+        hook.timing,
+        detail
+    )
+}
+
+/// The four hook types, each with the timing it is allowed to have.
+const HOOK_TYPES: [&str; 4] = ["script", "request", "extract", "oauth"];
+
+/// The timings a hook type may use. `extract` reads the response it just got and
+/// `oauth` mints the token the request that follows needs, so neither has a
+/// choice; `script` and `request` accept both.
+fn allowed_hook_timings(hook_type: &str) -> &'static [&'static str] {
+    match hook_type {
+        "extract" => &["post"],
+        "oauth" => &["pre"],
+        _ => &["pre", "post"],
+    }
+}
+
+/// What `timing` becomes when the hook JSON leaves it out. For a type with only
+/// one legal timing that is the answer by definition.
+fn default_hook_timing(hook_type: &str) -> &'static str {
+    match hook_type {
+        "extract" => "post",
+        _ => "pre",
+    }
+}
+
+fn hook_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    // `--json` is the documented spelling; `--file` is the same source flag
+    // `req update --patch` accepts, for callers that keep hooks on disk.
+    let source = match (take_value(args, "--json")?, take_value(args, "--file")?) {
+        (Some(_), Some(_)) => {
+            return Err(CliError::usage(
+                "Give one source: --json <hook|@file|-> or --file <path|->",
+            ))
+        }
+        (Some(source), None) | (None, Some(source)) => Some(source),
+        (None, None) => None,
+    };
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(H_ADD_USAGE));
+    }
+    let (scope, path) = hook_scope(flag, rest.first().map(String::as_str), H_ADD_USAGE)?;
+    let source = source.ok_or(CliError::usage(H_ADD_USAGE))?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let hook = build_hook(&read_patch(&source)?, &data)?;
+    hooks.push(hook);
+    let written = write_hooks(&state, &data, request.as_ref(), hooks)?;
+    if globals.json {
+        return print_json(&written);
+    }
+    let added = written.last().cloned().unwrap_or_default();
+    println!(
+        "Added hook \"{}\" ({} {}), {} total",
+        added.name,
+        added.hook_type,
+        added.timing,
+        written.len()
+    );
+    Ok(())
+}
+
+/// Validates one hook before anything is written, and returns it with its
+/// defaults filled in. Everything here is exit 4: a wrong `type`, a `request`
+/// hook without a request that exists, an `extract` hook without a variable, or
+/// a `timing` that conflicts with the type.
+///
+/// `normalize_hooks` in storage is deliberately not the gate: it rewrites bad
+/// values into plausible ones (an unknown type becomes `script`), so a typo
+/// would only surface much later, at `flow run` time.
+fn build_hook(raw: &str, data: &WorkspaceData) -> CliResult<Hook> {
+    let raw = raw.trim();
+    let parsed: serde_json::Value = serde_json::from_str(raw).map_err(|error| {
+        CliError::data(format!(
+            "Invalid hook JSON: {error}\n\
+             A hook needs at least {{\"name\":\"...\",\"type\":\"script|request|extract|oauth\"}}"
+        ))
+    })?;
+    let mut hook: Hook = serde_json::from_value(parsed.clone()).map_err(|error| {
+        CliError::data(format!("Invalid hook: {error}"))
+    })?;
+    let hook_type = hook.hook_type.trim().to_lowercase();
+    if !HOOK_TYPES.contains(&hook_type.as_str()) {
+        return Err(CliError::data(format!(
+            "Invalid hook type {:?}: use one of {}",
+            hook.hook_type,
+            HOOK_TYPES.join(", ")
+        )));
+    }
+    hook.hook_type = hook_type.clone();
+    hook.name = hook.name.trim().to_string();
+    if hook.name.is_empty() {
+        return Err(CliError::data("A hook needs a name"));
+    }
+    // Only an explicit `timing` is checked, so leaving it out takes the type's
+    // default instead of tripping over the `Hook` default (`pre`).
+    let allowed = allowed_hook_timings(&hook_type);
+    let explicit_timing = parsed
+        .get("timing")
+        .and_then(serde_json::Value::as_str)
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty());
+    match explicit_timing {
+        Some(timing) if !allowed.contains(&timing.as_str()) => {
+            return Err(CliError::data(format!(
+                "A hook of type {hook_type:?} cannot run at {timing:?}: use {}",
+                allowed
+                    .iter()
+                    .map(|value| format!("{value:?}"))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            )))
+        }
+        Some(timing) => hook.timing = timing,
+        // `extract` and `oauth` only have one legal timing and it becomes their
+        // default; `script` and `request` default to `pre`.
+        None => hook.timing = default_hook_timing(&hook_type).to_string(),
+    }
+    // Empty extraction rows are dropped, exactly as the app does when a row is
+    // added but not filled in — but an extract hook must keep at least one.
+    hook.extractions
+        .retain(|extraction| !extraction.variable.trim().is_empty());
+    match hook_type.as_str() {
+        "request" => {
+            let id = hook
+                .request_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    CliError::data(
+                        "A hook of type \"request\" needs \"requestId\": the id of a request in \
+                         this workspace",
+                    )
+                })?;
+            let known = all_nodes(data)
+                .into_iter()
+                .any(|(_, node)| matches!(node, TreeNode::Request(item) if item.id == id));
+            if !known {
+                return Err(CliError::data(format!(
+                    "requestId {id} is not a request in this workspace; use `yame-cli --json ls -r` \
+                     to find the id or pass a request path and resolve its id"
+                )));
+            }
+            hook.request_id = Some(id.to_string());
+        }
+        "extract" => {
+            if hook.extractions.is_empty() {
+                return Err(CliError::data(
+                    "A hook of type \"extract\" needs at least one extraction with a \"variable\" \
+                     (rows without one are dropped)",
+                ));
+            }
+        }
+        "oauth" => {
+            hook.variable = hook.variable.trim().to_string();
+            if hook.variable.is_empty() {
+                return Err(CliError::data(
+                    "A hook of type \"oauth\" needs \"variable\": the environment variable it \
+                     writes the token to",
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(hook)
+}
+
+fn hook_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let (scope, selector, path) = hook_selector_and_path(flag, rest, H_RM_USAGE)?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let index = select_hook(&hooks, &selector)?;
+    let removed = hooks.remove(index);
+    write_hooks(&state, &data, request.as_ref(), hooks)?;
+    if globals.json {
+        return print_json(&HookRemovedOutput {
+            removed: true,
+            name: removed.name,
+            id: removed.id,
+            selector,
+        });
+    }
+    println!("Removed hook \"{}\"", removed.name);
+    Ok(())
+}
+
+/// `hook rm` and `hook toggle` read `<selector> [<request-path>]`. Two
+/// positionals are selector-then-path; one is a bare selector, which still has
+/// to resolve its scope — through `hook_scope`, so "both, or neither" is
+/// answered in one place.
+fn hook_selector_and_path(
+    flag: Option<HookScope>,
+    rest: Vec<String>,
+    usage: &str,
+) -> CliResult<(HookScope, String, Option<String>)> {
+    match rest.as_slice() {
+        [selector, path] => {
+            let (scope, path) = hook_scope(flag, Some(path.as_str()), usage)?;
+            Ok((scope, selector.clone(), path))
+        }
+        [selector] => {
+            let (scope, path) = hook_scope(flag, None, usage)?;
+            Ok((scope, selector.clone(), path))
+        }
+        _ => Err(CliError::usage(usage)),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HookRemovedOutput {
+    removed: bool,
+    name: String,
+    id: String,
+    selector: String,
+}
+
+fn hook_toggle(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let enable = take_switch(args, "--enable");
+    let disable = take_switch(args, "--disable");
+    if enable && disable {
+        return Err(CliError::usage("--enable and --disable contradict each other"));
+    }
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let (scope, selector, path) = hook_selector_and_path(flag, rest, H_TOGGLE_USAGE)?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let index = select_hook(&hooks, &selector)?;
+    let before = hooks[index].enabled;
+    // Without a flag the state flips; with one it is set outright so a script
+    // can be idempotent.
+    let after = match (enable, disable) {
+        (true, _) => true,
+        (_, true) => false,
+        _ => !before,
+    };
+    hooks[index].enabled = after;
+    let name = hooks[index].name.clone();
+    let written = write_hooks(&state, &data, request.as_ref(), hooks)?;
+    let updated = written.get(index).cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&updated);
+    }
+    println!(
+        "Hook \"{name}\" {}",
+        if after { "enabled" } else { "disabled" }
+    );
+    Ok(())
+}
+
+fn import_project(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli import <file>")?;
     let (state, boot) = open(globals)?;
@@ -1258,7 +3141,7 @@ fn import_project(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
     Ok(())
 }
 
-async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn git_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli git status|commit".into());
     }
@@ -1307,11 +3190,302 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             println!("{}", result.message);
             Ok(())
         }
-        other => Err(format!("Unknown git action: {other}")),
+        other => Err(CliError::usage(format!("Unknown git action: {other}"))),
     }
 }
 
-async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/* ------------------------------------------------------------------ */
+/* version centre                                                      */
+/* ------------------------------------------------------------------ */
+
+fn version_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(
+            "Usage: yame-cli version changes|snapshots|show <hash>|diff [<hash>]|restore <hash>"
+                .into(),
+        );
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "changes" => version_changes(globals, args),
+        "snapshots" => version_snapshots(globals, args),
+        "show" => version_show(globals, args),
+        "diff" => version_diff(globals, args),
+        "restore" => version_restore(globals, args),
+        other => Err(CliError::usage(format!("Unknown version action: {other}"))),
+    }
+}
+
+/// `version changes` carries both halves the app's version panel shows: the
+/// entity list (`versionChanges`) and the sensitive-value scan
+/// (`versionSensitive`), so an agent does not need two round trips.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VersionChangesOutput {
+    changes: Vec<ChangeEntity>,
+    sensitive: Vec<SensitiveFinding>,
+}
+
+/// One entity plus its field-level diff. Both halves are existing model types;
+/// the pair is the only new shape, and `version diff` prints an array of them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EntityDiffEntry {
+    entity: ChangeEntity,
+    diff: EntityDiff,
+}
+
+fn version_changes(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let changes = version::changes(&state, &data.workspace.id)?;
+    let sensitive = version::sensitive_findings(&state, &data.workspace.id)?;
+    if globals.json {
+        return print_json(&VersionChangesOutput { changes, sensitive });
+    }
+    if changes.is_empty() {
+        println!("No uncommitted changes");
+    }
+    for entity in &changes {
+        println!("{}", change_line(entity));
+    }
+    for finding in &sensitive {
+        println!(
+            "sensitive {}  {} · {}  {}",
+            finding.code,
+            finding.name,
+            finding.field,
+            finding.path.clone().unwrap_or_default()
+        );
+    }
+    Ok(())
+}
+
+fn change_line(entity: &ChangeEntity) -> String {
+    let name = match entity.collection.as_deref() {
+        Some(collection) if !collection.is_empty() => format!("{collection}/{name}", name = entity.name),
+        _ => entity.name.clone(),
+    };
+    let detail = entity
+        .detail
+        .as_deref()
+        .map(|detail| format!("  {detail}"))
+        .unwrap_or_default();
+    format!(
+        "{:<3} {:<10} {name}{detail}  {}",
+        entity.kind,
+        entity.level,
+        entity.path.clone().unwrap_or_default()
+    )
+}
+
+fn version_snapshots(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let limit = take_value(args, "--limit")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
+        .transpose()?
+        .unwrap_or(30);
+    let path = take_value(args, "--path")?;
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let snapshots = version::snapshots(&state, &data.workspace.id, limit, path.as_deref())?;
+    if globals.json {
+        return print_json(&snapshots);
+    }
+    if snapshots.is_empty() {
+        println!("No snapshots yet; `yame-cli git commit -m \"...\"` creates the first one");
+        return Ok(());
+    }
+    for snapshot in &snapshots {
+        println!(
+            "{}  {}  {}  {}",
+            snapshot.short_hash, snapshot.date, snapshot.author, snapshot.subject
+        );
+    }
+    Ok(())
+}
+
+fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [hash] = rest.as_slice() else {
+        return Err("Usage: yame-cli version show <hash>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let entities = version::snapshot_detail(&state, &data.workspace.id, hash)?;
+    if globals.json {
+        return print_json(&entities);
+    }
+    if entities.is_empty() {
+        println!("{hash} changed nothing against its parent");
+        return Ok(());
+    }
+    for entity in &entities {
+        println!("{}", change_line(entity));
+    }
+    Ok(())
+}
+
+fn version_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let entity_id = take_value(args, "--entity")?;
+    let rest = positionals(std::mem::take(args))?;
+    let hash = match rest.as_slice() {
+        [] => None,
+        [hash] => Some(hash.as_str()),
+        _ => return Err("Usage: yame-cli version diff [<hash>] [--entity <id>]".into()),
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let workspace_id = data.workspace.id;
+    let entities = match hash {
+        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash)?,
+        None => version::changes(&state, &workspace_id)?,
+    };
+    if entities.is_empty() {
+        if globals.json {
+            return print_json(&Vec::<EntityDiffEntry>::new());
+        }
+        println!("Nothing to diff");
+        return Ok(());
+    }
+    let selected: Vec<&ChangeEntity> = match &entity_id {
+        Some(selector) => {
+            let found: Vec<&ChangeEntity> = entities
+                .iter()
+                .filter(|entity| {
+                    entity.id == *selector || entity.stable_id.as_deref() == Some(selector.as_str())
+                })
+                .collect();
+            if found.is_empty() {
+                let known: Vec<&str> = entities.iter().map(|entity| entity.id.as_str()).collect();
+                return Err(CliError::usage(format!(
+                    "Not a changed entity: {selector}. Changed entities: {}",
+                    known.join(", ")
+                )));
+            }
+            found
+        }
+        None => entities.iter().collect(),
+    };
+    let mut entries = Vec::with_capacity(selected.len());
+    for entity in selected {
+        let diff = version::entity_diff(&state, &workspace_id, &entity.id, hash)?;
+        entries.push(EntityDiffEntry {
+            entity: entity.clone(),
+            diff,
+        });
+    }
+    if globals.json {
+        return print_json(&entries);
+    }
+    for entry in &entries {
+        println!("{}  {}", entry.entity.name, entry.diff.summary);
+        for section in &entry.diff.sections {
+            println!("  {}", section.title);
+            for row in &section.rows {
+                println!("    {}", diff_row_line(row));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn diff_row_line(row: &DiffRow) -> String {
+    let sign = match row.kind.as_str() {
+        "add" => "+",
+        "del" => "-",
+        "chg" => "~",
+        _ => " ",
+    };
+    let with_key = |body: String| match &row.key {
+        Some(key) => format!("{sign} {key}: {body}"),
+        None => format!("{sign} {body}"),
+    };
+    match (&row.old, &row.new, &row.text) {
+        (Some(old), Some(new), _) if old != new && old.is_empty() => with_key(new.clone()),
+        (Some(old), Some(new), _) if old != new && new.is_empty() => with_key(old.clone()),
+        (Some(old), Some(new), _) if old != new => with_key(format!("{old} -> {new}")),
+        (_, _, Some(text)) => format!("{sign} {text}"),
+        _ => match &row.key {
+            Some(key) => format!("{sign} {key}"),
+            None => sign.to_string(),
+        },
+    }
+}
+
+fn version_restore(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let force = take_switch(args, "--force");
+    let rest = positionals(std::mem::take(args))?;
+    let [hash] = rest.as_slice() else {
+        return Err("Usage: yame-cli version restore <hash> [--force]".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let outcome = version::restore(&state, &data.workspace.id, hash, force)?;
+    if outcome.blocked {
+        return Err(CliError::data(sensitive_block_message(
+            "restore",
+            &outcome.findings,
+        )));
+    }
+    if globals.json {
+        return print_json(&outcome);
+    }
+    println!("{}", restore_sentence(hash, &outcome));
+    Ok(())
+}
+
+/// The app asks the user in a dialog before restoring over sensitive values.
+/// The CLI has nobody to ask, so it refuses with exit 4 and names the flag that
+/// means "yes" — the same choice the dialog's second button makes.
+fn sensitive_block_message(action: &str, findings: &[SensitiveFinding]) -> String {
+    let listed: Vec<String> = findings
+        .iter()
+        .take(5)
+        .map(|finding| format!("{} · {} ({})", finding.name, finding.field, finding.code))
+        .collect();
+    let more = if findings.len() > listed.len() {
+        format!(", +{} more", findings.len() - listed.len())
+    } else {
+        String::new()
+    };
+    format!(
+        "Refusing to {action}: {} sensitive value(s) would be committed — {}{more}; \
+         re-run with --force to {action} anyway",
+        findings.len(),
+        listed.join(", ")
+    )
+}
+
+fn restore_sentence(hash: &str, outcome: &RestoreOutcome) -> String {
+    let short: String = hash.chars().take(7).collect();
+    if outcome.restored {
+        format!("Restored the workspace to {short}; the previous state was saved as a snapshot first")
+    } else {
+        format!("The workspace already matches {short}; nothing to restore")
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadOutput {
+    downloaded_path: String,
+}
+
+fn print_downloaded(globals: &Globals, path: String) -> CliResult<()> {
+    if globals.json {
+        return print_json(&DownloadOutput {
+            downloaded_path: std::fs::canonicalize(&path)
+                .map(|absolute| absolute.display().to_string())
+                .unwrap_or(path),
+        });
+    }
+    println!("{path}");
+    Ok(())
+}
+
+async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli update check|download|install".into());
     }
@@ -1342,8 +3516,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(),
                 [] => {
                     let info = update::check(&state.root, env!("CARGO_PKG_VERSION")).await?;
                     if let Some(path) = info.downloaded_path {
-                        println!("{path}");
-                        return Ok(());
+                        return print_downloaded(globals, path);
                     }
                     if !info.available {
                         return Err("No update available".into());
@@ -1365,8 +3538,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(),
                     )
                 }
             };
-            println!("{path}");
-            Ok(())
+            print_downloaded(globals, path)
         }
         "install" => {
             let rest = positionals(std::mem::take(args))?;
@@ -1383,7 +3555,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(),
             }
             Ok(())
         }
-        other => Err(format!("Unknown update action: {other}")),
+        other => Err(CliError::usage(format!("Unknown update action: {other}"))),
     }
 }
 
@@ -1460,7 +3632,7 @@ fn oauth_request(
     Ok((state, input))
 }
 
-async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli auth status|token <path> [--env NAME]".into());
     }
@@ -1468,11 +3640,11 @@ async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), S
     match action.as_str() {
         "status" => auth_status(globals, args),
         "token" => auth_token(globals, args).await,
-        other => Err(format!("Unknown auth action: {other}")),
+        other => Err(CliError::usage(format!("Unknown auth action: {other}"))),
     }
 }
 
-fn auth_status(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn auth_status(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, input) = oauth_request(globals, args)?;
     let grant_type = input.config.grant_type.clone();
     let token = oauth::token_status(&state, input)?;
@@ -1509,7 +3681,7 @@ fn auth_status(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
     Ok(())
 }
 
-async fn auth_token(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn auth_token(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, input) = oauth_request(globals, args)?;
     let grant_type = input.config.grant_type.clone();
     let cached = oauth::token_status(&state, input.clone())?;
@@ -1569,7 +3741,7 @@ fn masked_cookie_value(value: &str, show_secrets: bool) -> String {
     }
 }
 
-fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err(
             "Usage: yame-cli cookies ls|rm|clear [args] (see yame-cli --help)".into(),
@@ -1580,11 +3752,11 @@ fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), Stri
         "ls" => cookies_list(globals, args),
         "rm" => cookies_remove(globals, args),
         "clear" => cookies_clear(globals, args),
-        other => Err(format!("Unknown cookies action: {other}")),
+        other => Err(CliError::usage(format!("Unknown cookies action: {other}"))),
     }
 }
 
-fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let show_secrets = take_switch(args, "--show-secrets");
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
@@ -1638,7 +3810,7 @@ struct CookieCountOutput {
     removed: u32,
 }
 
-fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let domain = take_value(args, "--domain")?;
     let path = take_value(args, "--path")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1655,7 +3827,7 @@ fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
         .map(|record| record.key())
         .collect();
     if keys.is_empty() {
-        return Err(format!("No cookie named {name}"));
+        return Err(CliError::usage(format!("No cookie named {name}")));
     }
     let removed = keys.len() as u32;
     cookies::delete_records(&state, &data.workspace.id, &keys)?;
@@ -1672,7 +3844,7 @@ struct CookieClearOutput {
     cleared: u32,
 }
 
-fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let domain = take_value(args, "--domain")?;
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
@@ -1689,7 +3861,7 @@ fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> Result<(), String
 /* output                                                              */
 /* ------------------------------------------------------------------ */
 
-fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
+fn print_json<T: Serialize>(value: &T) -> CliResult<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(value).map_err(|e| e.to_string())?
@@ -1697,7 +3869,7 @@ fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
     Ok(())
 }
 
-fn print_node(globals: &Globals, node: &TreeNode) -> Result<(), String> {
+fn print_node(globals: &Globals, node: &TreeNode) -> CliResult<()> {
     if globals.json {
         return print_json(node);
     }
@@ -1716,7 +3888,52 @@ fn node_kind(node: &TreeNode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, split_parent, take_switch, take_value, Parsed};
+    use super::{
+        build_assertion, build_hook, change_line, confirm_destructive, default_hook_timing,
+        diff_row_line, environment_update, env_rm_refusal, flow_failure_code, history_clear_refusal,
+        hook_scope, hook_scope_flag, hook_selector_and_path, parse, restore_sentence,
+        select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
+        split_parent, step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal,
+        CliError, HookScope, Parsed,
+    };
+    use crate::models::{
+        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, Hook, OAuth2Config,
+        RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
+    };
+
+    #[test]
+    fn global_options_are_accepted_after_the_command() {
+        let parsed = parse(
+            ["ls", "Demo", "--json", "--home", "/tmp/yame"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        let Parsed::Run(globals, command, args) = parsed else {
+            panic!("expected a command");
+        };
+        assert_eq!(globals.home.as_deref(), Some("/tmp/yame"));
+        assert!(globals.json);
+        assert_eq!(command, "ls");
+        assert_eq!(args, ["Demo"]);
+    }
+
+    #[test]
+    fn a_stdin_patch_dash_is_not_a_global_option() {
+        let parsed = parse(
+            ["req", "update", "Demo/Req", "--patch", "-", "--json"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        let Parsed::Run(globals, _, args) = parsed else {
+            panic!("expected a command");
+        };
+        assert!(globals.json);
+        assert_eq!(args, ["update", "Demo/Req", "--patch", "-"]);
+    }
 
     #[test]
     fn global_options_stop_at_the_command() {
@@ -1748,5 +3965,824 @@ mod tests {
     fn parent_paths_split_on_the_last_slash() {
         assert_eq!(split_parent("Demo/Inner/Req").unwrap(), ("Demo/Inner", "Req"));
         assert!(split_parent("Req").is_err());
+    }
+
+    fn assertions() -> Vec<Assertion> {
+        [
+            ("ast_code", "code is 0"),
+            ("ast_items", "has items"),
+            ("ast_status", "status is PAID"),
+        ]
+        .into_iter()
+        .map(|(id, name)| Assertion {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            expression: r#"json("$.code")"#.into(),
+            operator: "equals".into(),
+            expected: "0".into(),
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_selector_tries_id_then_name_then_index() {
+        let list = assertions();
+        assert_eq!(select_assertion(&list, "ast_items").unwrap(), 1);
+        assert_eq!(select_assertion(&list, "status is PAID").unwrap(), 2);
+        assert_eq!(select_assertion(&list, "1").unwrap(), 0);
+        assert_eq!(select_assertion(&list, "3").unwrap(), 2);
+    }
+
+    #[test]
+    fn an_unknown_selector_lists_what_can_be_picked() {
+        let error = select_assertion(&assertions(), "nope").unwrap_err();
+        assert_eq!(error.code, 3);
+        for name in ["code is 0", "has items", "status is PAID"] {
+            assert!(error.message.contains(name), "{} missing {name}", error.message);
+        }
+        assert!(error.message.contains(r#"json("$.code")"#));
+        assert_eq!(
+            select_assertion(&[], "1").unwrap_err().message,
+            "No assertions on this request, so index 1 cannot match"
+        );
+        let out_of_range = select_assertion(&assertions(), "9").unwrap_err();
+        assert!(out_of_range.message.contains("9 is out of range"), "{}", out_of_range.message);
+        assert!(out_of_range.message.contains("3 assertion(s)"));
+        assert!(out_of_range.message.contains("code is 0"));
+    }
+
+    #[test]
+    fn an_id_wins_over_a_name_that_looks_like_one() {
+        let mut list = assertions();
+        list[0].id = "has items".into();
+        list[1].name = "code is 0".into();
+        assert_eq!(select_assertion(&list, "has items").unwrap(), 0);
+    }
+
+    #[test]
+    fn add_accepts_a_valid_expression_and_operator() {
+        let ((name, expression), operator, expected) =
+            build_assertion(r#"json("$.code")"#, "equals", Some("0"), Some("code is 0")).unwrap();
+        assert_eq!(name, "code is 0");
+        assert_eq!(expression, r#"json("$.code")"#);
+        assert_eq!(operator, "equals");
+        assert_eq!(expected, "0");
+    }
+
+    #[test]
+    fn add_names_an_assertion_so_it_can_be_selected_later() {
+        let ((name, _), _, _) =
+            build_assertion(r#"json("$.data.items")"#, "gt", Some("0"), None).unwrap();
+        assert_eq!(name, r#"json("$.data.items") gt 0"#);
+    }
+
+    #[test]
+    fn add_drops_expected_for_exists_and_requires_it_elsewhere() {
+        let (_, _, expected) =
+            build_assertion(r#"json("$.code")"#, "exists", Some("ignored"), None).unwrap();
+        assert!(expected.is_empty(), "exists kept {expected:?}");
+        let error = build_assertion(r#"json("$.code")"#, "equals", None, None).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("--expected is required"), "{}", error.message);
+        let probe = build_assertion(r#"json("$.a")"#, "notExists", None, None);
+        assert!(probe.is_ok(), "notExists failed: {:?}", probe.err());
+    }
+
+    #[test]
+    fn add_rejects_a_bad_expression_with_the_parser_error() {
+        for expression in ["bogus()", "", "json(", "length(status)", r#"header("")"#] {
+            let error = build_assertion(expression, "equals", Some("0"), None).unwrap_err();
+            assert_eq!(error.code, 4, "{expression}");
+            assert!(
+                error.message.contains(&format!("Invalid expression \"{expression}\"")),
+                "{}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn add_rejects_an_unknown_operator_and_lists_the_legal_ones() {
+        let error = build_assertion(r#"json("$.a")"#, "wat", Some("1"), None).unwrap_err();
+        assert_eq!(error.code, 4);
+        for operator in crate::suggestions::OPERATORS {
+            assert!(error.message.contains(operator), "{} missing {operator}", error.message);
+        }
+    }
+
+    #[test]
+    fn every_suggested_expression_passes_the_add_validation() {
+        let body = r#"{"code":0,"ok":true,"id":"x","items":[{"n":1}],"meta":{"a":1},"n":null}"#;
+        let set = crate::suggestions::suggest(body, crate::suggestions::WalkLimit::default())
+            .expect("body parses");
+        assert!(set.candidates.len() > 3);
+        for candidate in &set.candidates {
+            for suggestion in &candidate.suggest {
+                let built = build_assertion(
+                    &suggestion.expression,
+                    &suggestion.op,
+                    suggestion.expected.as_deref(),
+                    None,
+                );
+                assert!(built.is_ok(), "{} {}: {:?}", candidate.path, suggestion.op, built.err());
+            }
+        }
+    }
+
+    #[test]
+    fn step_indexes_are_one_based_and_report_the_step_count() {
+        assert_eq!(step_index("1", "step", 3).unwrap(), 0);
+        assert_eq!(step_index("3", "step", 3).unwrap(), 2);
+        let zero = step_index("0", "step", 3).unwrap_err();
+        assert_eq!(zero.code, 3);
+        assert!(zero.message.contains("the flow has 3 step(s)"), "{}", zero.message);
+        let past_end = step_index("4", "step", 3).unwrap_err();
+        assert!(past_end.message.contains("out of range"), "{}", past_end.message);
+        assert!(step_index("x", "step", 3).unwrap_err().message.contains("must be a number"));
+        // Appending to an empty flow targets position 1.
+        assert_eq!(step_index("1", "step", 1).unwrap(), 0);
+    }
+
+    #[test]
+    fn quoted_expressions_survive_a_shell() {
+        assert_eq!(shell_quote(r#"json("$.code")"#), r#"'json("$.code")'"#);
+        assert_eq!(shell_quote("a'b"), r#"'a'\''b'"#);
+    }
+
+    #[test]
+    fn exit_codes_follow_the_error_class() {
+        assert_eq!(CliError::assertion("x").code, 1);
+        assert_eq!(CliError::transport("x").code, 2);
+        assert_eq!(CliError::from("unclassified".to_string()).code, 3);
+        assert_eq!(CliError::data("x").code, 4);
+    }
+
+    #[test]
+    fn patch_field_typos_are_rejected_by_name() {
+        let error = serde_json::from_str::<crate::models::RequestPatch>(r#"{"urls":"x"}"#)
+            .expect_err("unknown field must not parse");
+        assert!(error.to_string().contains("unknown field `urls`"), "{error}");
+        let error = serde_json::from_str::<crate::models::FlowPatch>(r#"{"stepz":[]}"#)
+            .expect_err("unknown field must not parse");
+        assert!(error.to_string().contains("unknown field `stepz`"), "{error}");
+    }
+
+    #[test]
+    fn a_transport_failure_outranks_a_failed_assertion() {
+        use crate::models::*;
+        let step = |error: Option<&str>| FlowStepRun {
+            request_id: "req_1".into(),
+            request_name: "Orders/Create".into(),
+            status: "failed".into(),
+            sent_request: None,
+            response: error.map(|message| HttpResponse {
+                request_id: "req_1".into(),
+                ok: false,
+                status: 0,
+                status_text: String::new(),
+                http_version: String::new(),
+                headers: Vec::new(),
+                body_text: None,
+                body_base64: None,
+                content_type: None,
+                size: 0,
+                time_ms: 0,
+                header_time_ms: 0,
+                final_url: String::new(),
+                truncated: false,
+                cookies: Vec::new(),
+                cookie_jar: None,
+                error: Some(HttpError {
+                    kind: "connection".into(),
+                    message: message.into(),
+                }),
+            }),
+            hooks: Vec::new(),
+            assertions: Vec::new(),
+            error: Some("failed".into()),
+            duration_ms: 1,
+        };
+        let result = |step: FlowStepRun| FlowRunResult {
+            flow_id: "flow_1".into(),
+            flow_name: "E2E/Checkout".into(),
+            status: "failed".into(),
+            mode: "stop".into(),
+            steps: vec![step],
+            variables: Default::default(),
+        };
+        assert_eq!(flow_failure_code(&result(step(Some("Connection failed")))), 2);
+        assert_eq!(flow_failure_code(&result(step(None))), 1);
+    }
+
+    fn finding(name: &str, field: &str, code: &str) -> SensitiveFinding {
+        SensitiveFinding {
+            name: name.into(),
+            field: field.into(),
+            code: code.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_blocked_restore_counts_the_values_and_names_the_escape_hatch() {
+        let findings = [finding("Shop/Get", "Authorization", "header-token")];
+        let message = sensitive_block_message("restore", &findings);
+        assert!(message.contains("1 sensitive value"), "{message}");
+        assert!(
+            message.contains("Shop/Get · Authorization (header-token)"),
+            "{message}"
+        );
+        assert!(message.contains("--force"), "{message}");
+    }
+
+    #[test]
+    fn a_long_finding_list_is_summarised_instead_of_dumped() {
+        let findings: Vec<SensitiveFinding> = (0..7)
+            .map(|index| finding(&format!("R{index}"), "token", "auth-token"))
+            .collect();
+        let message = sensitive_block_message("restore", &findings);
+        assert!(message.contains("7 sensitive value(s)"), "{message}");
+        assert!(message.contains("+2 more"), "{message}");
+        assert!(message.contains("R4"), "{message}");
+        assert!(!message.contains("R5"), "{message}");
+    }
+
+    #[test]
+    fn the_restore_sentence_says_whether_anything_moved() {
+        let restored = RestoreOutcome {
+            restored: true,
+            ..Default::default()
+        };
+        let sentence = restore_sentence("73a5f3d81b42", &restored);
+        assert!(sentence.contains("Restored"), "{sentence}");
+        assert!(sentence.contains("73a5f3d"), "{sentence}");
+        let unchanged = RestoreOutcome::default();
+        assert!(restore_sentence("73a5f3d", &unchanged).contains("already matches"));
+    }
+
+    #[test]
+    fn a_change_line_carries_the_collection_and_the_path() {
+        let entity = ChangeEntity {
+            id: "request:collections/shop/get.req.yaml".into(),
+            level: "request".into(),
+            kind: "mod".into(),
+            name: "Get".into(),
+            collection: Some("Shop".into()),
+            path: Some("collections/shop/get.req.yaml".into()),
+            ..Default::default()
+        };
+        let line = change_line(&entity);
+        assert!(line.starts_with("mod"), "{line}");
+        assert!(line.contains("Shop/Get"), "{line}");
+        assert!(line.contains("collections/shop/get.req.yaml"), "{line}");
+        // A project-level entity has no collection and must not grow a stray slash.
+        let project = ChangeEntity {
+            level: "project".into(),
+            kind: "mod".into(),
+            name: "Default".into(),
+            ..Default::default()
+        };
+        assert!(change_line(&project).contains(" Default"), "{project:?}");
+    }
+
+    #[test]
+    fn diff_rows_render_adds_removes_and_changes() {
+        let changed = DiffRow {
+            kind: "chg".into(),
+            key: Some("地址".into()),
+            old: Some("https://a".into()),
+            new: Some("https://b".into()),
+            text: None,
+            sensitive: false,
+        };
+        assert_eq!(diff_row_line(&changed), "~ 地址: https://a -> https://b");
+        let added = DiffRow {
+            kind: "add".into(),
+            key: Some("Authorization".into()),
+            old: Some(String::new()),
+            new: Some("••••".into()),
+            text: None,
+            sensitive: true,
+        };
+        assert_eq!(diff_row_line(&added), "+ Authorization: ••••");
+        let removed = DiffRow {
+            kind: "del".into(),
+            key: Some("X-Trace".into()),
+            old: Some("1".into()),
+            new: Some(String::new()),
+            text: None,
+            sensitive: false,
+        };
+        assert_eq!(diff_row_line(&removed), "- X-Trace: 1");
+        // Header/env rows carry the whole text instead of old/new.
+        let text = DiffRow {
+            kind: "add".into(),
+            key: None,
+            old: None,
+            new: None,
+            text: Some("Authorization: ••••".into()),
+            sensitive: true,
+        };
+        assert_eq!(diff_row_line(&text), "+ Authorization: ••••");
+    }
+
+    #[test]
+    fn a_destructive_command_without_yes_refuses_with_exit_three() {
+        let refused = confirm_destructive(false, || "no".to_string()).unwrap_err();
+        assert_eq!(refused.code, 3);
+        assert_eq!(refused.message, "no");
+        assert!(confirm_destructive(true, || "no".to_string()).is_ok());
+    }
+
+    #[test]
+    fn clearing_history_states_how_many_entries_would_go() {
+        let one = history_clear_refusal(1, "Sandbox");
+        assert!(one.contains("1 history entry"), "{one}");
+        assert!(one.contains("Sandbox"), "{one}");
+        assert!(one.contains("--yes"), "{one}");
+        let many = history_clear_refusal(42, "Sandbox");
+        assert!(many.contains("42 history entries"), "{many}");
+    }
+
+    #[test]
+    fn workspace_positions_are_zero_based_numbers() {
+        // `move_workspace` indexes the `ws list` order, so 0 means "first".
+        assert_eq!(ws_index("0", 3).unwrap(), 0);
+        assert_eq!(ws_index("2", 3).unwrap(), 2);
+        let bad = ws_index("first", 3).unwrap_err();
+        assert_eq!(bad.code, 3);
+        assert!(bad.message.contains("0-based"), "{}", bad.message);
+        assert!(bad.message.contains("3 workspace(s)"), "{}", bad.message);
+        let negative = ws_index("-1", 3).unwrap_err();
+        assert_eq!(negative.code, 3);
+        assert!(negative.message.contains("start at 0"), "{}", negative.message);
+    }
+
+    #[test]
+    fn a_workspace_delete_names_the_directory_it_would_remove() {
+        let refusal = ws_rm_refusal("Sandbox", "sandbox", std::path::Path::new("/tmp/yame"));
+        assert!(refusal.contains("Sandbox"), "{refusal}");
+        assert!(refusal.contains("/tmp/yame/workspaces/sandbox"), "{refusal}");
+        assert!(refusal.contains("--yes"), "{refusal}");
+    }
+
+    /* hooks                                                           */
+
+    fn hook_named(id: &str, name: &str, hook_type: &str) -> Hook {
+        Hook {
+            id: id.into(),
+            name: name.into(),
+            hook_type: hook_type.into(),
+            enabled: true,
+            timing: default_hook_timing(hook_type).into(),
+            ..Default::default()
+        }
+    }
+
+    /// A workspace with one request, which is all `build_hook` needs to check a
+    /// `request` hook's id.
+    fn workspace_with(request_ids: &[&str]) -> WorkspaceData {
+        let requests: Vec<TreeNode> = request_ids
+            .iter()
+            .map(|id| {
+                TreeNode::Request(RequestNode {
+                    id: (*id).into(),
+                    name: id.to_uppercase(),
+                    method: "GET".into(),
+                    url: String::new(),
+                    params: Vec::new(),
+                    headers: Vec::new(),
+                    body: Default::default(),
+                    auth: Default::default(),
+                    docs: String::new(),
+                    hooks: Vec::new(),
+                    assertions: Vec::new(),
+                    disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
+                    order: 0,
+                    created_at: String::new(),
+                    rel_path: String::new(),
+                })
+            })
+            .collect();
+        WorkspaceData {
+            workspace: crate::models::WorkspaceMeta {
+                id: "ws_1".into(),
+                name: "Sandbox".into(),
+                slug: "sandbox".into(),
+                created_at: String::new(),
+                active_environment_id: None,
+                color: String::new(),
+            },
+            tree: vec![TreeNode::Collection(crate::models::CollectionNode {
+                id: "col_1".into(),
+                name: "Demo".into(),
+                description: String::new(),
+                order: 0,
+                rel_path: "demo".into(),
+                children: requests,
+            })],
+            environments: Vec::new(),
+            history: Vec::new(),
+            hooks: Vec::new(),
+            data_dir: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_hook_needs_only_a_name_and_a_type() {
+        let data = workspace_with(&["req_1"]);
+        let hook = build_hook(r#"{"name":"note","type":"script"}"#, &data).unwrap();
+        assert_eq!(hook.hook_type, "script");
+        assert_eq!(hook.timing, "pre");
+        assert!(hook.enabled);
+        assert_eq!(hook.name, "note");
+    }
+
+    #[test]
+    fn a_hook_type_with_one_legal_timing_defaults_to_it() {
+        let data = workspace_with(&["req_1"]);
+        let extract = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"variable":"etag"}]}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(extract.timing, "post");
+        let oauth = build_hook(r#"{"name":"o","type":"oauth","variable":"token"}"#, &data).unwrap();
+        assert_eq!(oauth.timing, "pre");
+        assert_eq!(default_hook_timing("request"), "pre");
+        assert_eq!(default_hook_timing("extract"), "post");
+    }
+
+    #[test]
+    fn a_timing_that_contradicts_the_type_is_refused_not_normalised() {
+        let data = workspace_with(&["req_1"]);
+        let extract = build_hook(
+            r#"{"name":"e","type":"extract","timing":"pre","extractions":[{"variable":"etag"}]}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(extract.code, 4);
+        assert!(extract.message.contains("cannot run at \"pre\""), "{}", extract.message);
+        assert!(extract.message.contains("\"post\""), "{}", extract.message);
+        let oauth = build_hook(
+            r#"{"name":"o","type":"oauth","timing":"post","variable":"token"}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(oauth.code, 4);
+        assert!(oauth.message.contains("\"pre\""), "{}", oauth.message);
+        // A script hook may use either timing.
+        assert!(build_hook(r#"{"name":"s","type":"script","timing":"post"}"#, &data).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_hook_type_lists_the_four_legal_ones() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"name":"x","type":"http"}"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("\"http\""), "{}", error.message);
+        for hook_type in ["script", "request", "extract", "oauth"] {
+            assert!(error.message.contains(hook_type), "{} missing {hook_type}", error.message);
+        }
+        // Case does not decide legality.
+        assert_eq!(
+            build_hook(r#"{"name":"x","type":"OAUTH","variable":"t"}"#, &data)
+                .unwrap()
+                .hook_type,
+            "oauth"
+        );
+    }
+
+    #[test]
+    fn a_hook_without_a_name_is_a_data_error() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"type":"script"}"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("needs a name"), "{}", error.message);
+        assert!(build_hook(r#"{"name":"   ","type":"script"}"#, &data).is_err());
+    }
+
+    #[test]
+    fn a_request_hook_needs_a_request_that_exists() {
+        let data = workspace_with(&["req_1"]);
+        let missing = build_hook(r#"{"name":"r","type":"request"}"#, &data).unwrap_err();
+        assert_eq!(missing.code, 4);
+        assert!(missing.message.contains("requestId"), "{}", missing.message);
+        let unknown = build_hook(r#"{"name":"r","type":"request","requestId":"req_9"}"#, &data)
+            .unwrap_err();
+        assert_eq!(unknown.code, 4);
+        assert!(unknown.message.contains("req_9"), "{}", unknown.message);
+        let ok = build_hook(r#"{"name":"r","type":"request","requestId":" req_1 "}"#, &data)
+            .unwrap();
+        assert_eq!(ok.request_id.as_deref(), Some("req_1"));
+    }
+
+    #[test]
+    fn an_extract_hook_needs_at_least_one_variable() {
+        let data = workspace_with(&["req_1"]);
+        let none = build_hook(r#"{"name":"e","type":"extract"}"#, &data).unwrap_err();
+        assert_eq!(none.code, 4);
+        assert!(none.message.contains("variable"), "{}", none.message);
+        // Blank rows are dropped the way the app drops them, which leaves
+        // nothing behind.
+        let blank = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"jsonPath":"$.a","variable":"  "}]}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(blank.code, 4);
+        let kept = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"jsonPath":"$.a","variable":"a"},{"jsonPath":"$.b","variable":""}]}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(kept.extractions.len(), 1);
+        assert_eq!(kept.extractions[0].variable, "a");
+    }
+
+    #[test]
+    fn an_oauth_hook_needs_a_variable_but_no_oauth2_block() {
+        let data = workspace_with(&["req_1"]);
+        let missing = build_hook(r#"{"name":"o","type":"oauth"}"#, &data).unwrap_err();
+        assert_eq!(missing.code, 4);
+        assert!(missing.message.contains("variable"), "{}", missing.message);
+        let minimal = build_hook(r#"{"name":"o","type":"oauth","variable":" token "}"#, &data)
+            .unwrap();
+        assert_eq!(minimal.variable, "token");
+        // The defaults storage will fill in are already there.
+        assert_eq!(minimal.oauth2, OAuth2Config::default());
+        assert_eq!(minimal.timing, "pre");
+    }
+
+    #[test]
+    fn invalid_hook_json_names_the_minimum_shape() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"name":"unterminated"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("Invalid hook JSON"), "{}", error.message);
+        assert!(error.message.contains("\"type\""), "{}", error.message);
+    }
+
+    #[test]
+    fn a_hook_selector_tries_id_then_name_then_index() {
+        let hooks = [
+            hook_named("hook_1", "save etag", "extract"),
+            hook_named("hook_2", "token", "oauth"),
+            hook_named("hook_3", "call next", "request"),
+        ];
+        assert_eq!(select_hook(&hooks, "hook_2").unwrap(), 1);
+        assert_eq!(select_hook(&hooks, "call next").unwrap(), 2);
+        assert_eq!(select_hook(&hooks, "1").unwrap(), 0);
+        assert_eq!(select_hook(&hooks, "3").unwrap(), 2);
+    }
+
+    #[test]
+    fn an_unknown_hook_selector_lists_what_can_be_picked() {
+        let hooks = [
+            hook_named("hook_1", "save etag", "extract"),
+            hook_named("hook_2", "token", "oauth"),
+        ];
+        let unknown = select_hook(&hooks, "nope").unwrap_err();
+        assert_eq!(unknown.code, 3);
+        assert!(unknown.message.contains("save etag"), "{}", unknown.message);
+        assert!(unknown.message.contains("token"), "{}", unknown.message);
+        let past_end = select_hook(&hooks, "9").unwrap_err();
+        assert_eq!(past_end.code, 3);
+        assert!(past_end.message.contains("9 is out of range"), "{}", past_end.message);
+        assert!(past_end.message.contains("2 hook(s)"), "{}", past_end.message);
+        assert_eq!(
+            select_hook(&[], "1").unwrap_err().message,
+            "No hooks at this scope, so index 1 cannot match"
+        );
+    }
+
+    #[test]
+    fn a_name_that_looks_like_an_index_is_still_a_name() {
+        let hooks = [hook_named("hook_1", "1", "script"), hook_named("hook_2", "other", "script")];
+        assert_eq!(select_hook(&hooks, "1").unwrap(), 0);
+        // Only an unmatched number falls back to the index.
+        assert_eq!(select_hook(&hooks, "2").unwrap(), 1);
+    }
+
+    #[test]
+    fn hook_scope_needs_exactly_one_way_of_asking() {
+        // A path means request scope.
+        let (scope, path) = hook_scope(None, Some("Demo/Req"), "usage").unwrap();
+        assert!(matches!(scope, HookScope::Request));
+        assert_eq!(path.as_deref(), Some("Demo/Req"));
+        // No path needs --scope workspace.
+        let (scope, path) = hook_scope(Some(HookScope::Workspace), None, "usage").unwrap();
+        assert!(matches!(scope, HookScope::Workspace));
+        assert!(path.is_none());
+        // Both is a usage error, and says why.
+        let both = hook_scope(Some(HookScope::Workspace), Some("Demo/Req"), "usage").unwrap_err();
+        assert_eq!(both.code, 3);
+        assert!(both.message.contains("cannot both be given"), "{}", both.message);
+        // Neither is a usage error too.
+        let neither = hook_scope(None, None, "usage").unwrap_err();
+        assert_eq!(neither.code, 3);
+        assert!(neither.message.contains("--scope workspace"), "{}", neither.message);
+        let request_without_path = hook_scope(Some(HookScope::Request), None, "usage").unwrap_err();
+        assert_eq!(request_without_path.code, 3);
+        assert!(
+            request_without_path.message.contains("no <request-path>"),
+            "{}",
+            request_without_path.message
+        );
+    }
+
+    #[test]
+    fn the_scope_flag_accepts_workspace_and_request_only() {
+        let mut args = vec!["--scope".to_string(), "workspace".into()];
+        assert!(matches!(
+            hook_scope_flag(&mut args).unwrap(),
+            Some(HookScope::Workspace)
+        ));
+        assert!(args.is_empty());
+        let mut args = vec!["--scope".to_string(), "collection".into()];
+        let error = hook_scope_flag(&mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("collection"), "{}", error.message);
+        assert!(hook_scope_flag(&mut vec![]).unwrap().is_none());
+    }
+
+    #[test]
+    fn rm_and_toggle_take_the_selector_before_the_path() {
+        let flag = None;
+        let (scope, selector, path) =
+            hook_selector_and_path(flag, vec!["pre".into(), "Demo/Req".into()], "usage").unwrap();
+        assert!(matches!(scope, HookScope::Request));
+        assert_eq!(selector, "pre");
+        assert_eq!(path.as_deref(), Some("Demo/Req"));
+        // A bare selector with --scope workspace has no path.
+        let (scope, selector, path) =
+            hook_selector_and_path(Some(HookScope::Workspace), vec!["pre".into()], "usage").unwrap();
+        assert!(matches!(scope, HookScope::Workspace));
+        assert_eq!(selector, "pre");
+        assert!(path.is_none());
+        // A bare selector without --scope is a usage error, not an empty scope.
+        let bare = hook_selector_and_path(None, vec!["pre".into()], "usage").unwrap_err();
+        assert_eq!(bare.code, 3);
+        // Three positionals never fit.
+        let too_many = hook_selector_and_path(
+            None,
+            vec!["a".into(), "b".into(), "c".into()],
+            "usage",
+        )
+        .unwrap_err();
+        assert_eq!(too_many.code, 3);
+    }
+
+    /* env                                                             */
+
+    fn variable(key: &str, secret: bool, enabled: bool) -> EnvironmentVariable {
+        EnvironmentVariable {
+            key: key.into(),
+            value: "v".into(),
+            enabled,
+            secret,
+        }
+    }
+
+    #[test]
+    fn rewriting_a_secret_without_the_flag_keeps_it_secret() {
+        let existing = variable("token", true, true);
+        let update = environment_update("token".into(), "new".into(), Some(&existing), None, None);
+        assert!(update.secret, "a plain rewrite un-secreted the variable");
+        assert!(update.enabled);
+        assert!(!update.remove);
+        assert_eq!(update.value, "new");
+    }
+
+    #[test]
+    fn rewriting_a_plain_variable_without_the_flag_keeps_it_plain() {
+        let existing = variable("baseUrl", false, false);
+        let update = environment_update("baseUrl".into(), "x".into(), Some(&existing), None, None);
+        assert!(!update.secret);
+        // `enabled` rides along with the same "leave it alone" rule.
+        assert!(!update.enabled);
+    }
+
+    #[test]
+    fn a_new_variable_defaults_to_plain_and_enabled() {
+        let update = environment_update("fresh".into(), "x".into(), None, None, None);
+        assert!(!update.secret);
+        assert!(update.enabled);
+    }
+
+    #[test]
+    fn an_explicit_flag_wins_over_the_existing_state() {
+        let existing = variable("token", true, true);
+        let unsecret = environment_update(
+            "token".into(),
+            "x".into(),
+            Some(&existing),
+            Some(false),
+            Some(false),
+        );
+        assert!(!unsecret.secret);
+        assert!(!unsecret.enabled);
+        let secret = environment_update(
+            "token".into(),
+            "x".into(),
+            Some(&existing),
+            Some(true),
+            None,
+        );
+        assert!(secret.secret);
+        assert!(secret.enabled, "an untouched --enabled must stay as it was");
+    }
+
+    #[test]
+    fn the_secret_and_enabled_flag_pairs_are_tri_state() {
+        let mut args: Vec<String> = vec![];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), None);
+        let mut args: Vec<String> = vec!["--secret".into()];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), Some(true));
+        let mut args: Vec<String> = vec!["--no-secret".into()];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), Some(false));
+        let mut args: Vec<String> = vec!["--disabled".into()];
+        assert_eq!(take_toggle(&mut args, "--enabled", "--disabled").unwrap(), Some(false));
+        let mut args: Vec<String> = vec!["--secret".into(), "--no-secret".into()];
+        let error = take_toggle(&mut args, "--secret", "--no-secret").unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("contradict"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_environment_delete_states_what_would_go() {
+        let env = Environment {
+            id: "env_1".into(),
+            name: "Staging".into(),
+            order: 1,
+            variables: vec![variable("token", true, true), variable("baseUrl", false, true)],
+            rel_path: String::new(),
+        };
+        let refusal = env_rm_refusal(&env);
+        assert!(refusal.contains("Staging"), "{refusal}");
+        assert!(refusal.contains("2 variable(s)"), "{refusal}");
+        assert!(refusal.contains("--yes"), "{refusal}");
+    }
+
+    /* argument lifting                                                */
+
+    #[test]
+    fn a_json_object_after_a_hook_command_stays_with_the_command() {
+        let (globals, rest) = split_globals(
+            ["hook", "add", "Demo/Req", "--json", r#"{"name":"x","type":"script"}"#]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(!globals.json);
+        assert_eq!(
+            rest,
+            ["hook", "add", "Demo/Req", "--json", r#"{"name":"x","type":"script"}"#]
+        );
+    }
+
+    #[test]
+    fn a_bare_json_after_any_other_command_is_still_the_global() {
+        let (globals, rest) = split_globals(
+            ["ls", "Demo", "--json"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["ls", "Demo"]);
+        // `--json` before the group keeps its global meaning too.
+        let (globals, rest) = split_globals(
+            ["--json", "hook", "ls", "Demo/Req"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["hook", "ls", "Demo/Req"]);
+        // A value the hook group does not take as JSON is not swallowed.
+        let (globals, rest) = split_globals(
+            ["hook", "ls", "--json", "Demo/Req"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["hook", "ls", "Demo/Req"]);
+    }
+
+    #[test]
+    fn a_stdin_dash_is_never_mistaken_for_a_json_payload() {
+        assert!(!super::is_json_payload("-"));
+        assert!(!super::is_json_payload("--json"));
+        assert!(super::is_json_payload(r#"{"a":1}"#));
+        assert!(super::is_json_payload("  [1,2]"));
+        assert!(!super::is_json_payload("Demo/Req"));
     }
 }

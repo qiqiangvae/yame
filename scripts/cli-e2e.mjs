@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { cargoBinary } from './cargo-target-dir.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yame-cli-e2e-'));
@@ -13,11 +14,12 @@ const env = {
   YAME_HOME: path.join(tmp, 'home'),
   PATH: `${cargoBin}${path.delimiter}${process.env.PATH ?? ''}`,
 };
-const appBin = path.join(root, 'src-tauri', 'target', 'debug', 'yame');
 const bin = path.join(tmp, 'yame-cli');
 const secretValue = 'test-token-value';
 
-function run(args, { json = true, expectFailure = false } = {}) {
+// Exit codes: 0 success, 1 assertion failed, 2 transport failed,
+// 3 usage error, 4 data error.
+function run(args, { json = true, expectFailure = false, expectCode } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, json ? ['--json', ...args] : args, { cwd: root, env });
     let stdout = '';
@@ -26,6 +28,15 @@ function run(args, { json = true, expectFailure = false } = {}) {
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
+      if (expectCode !== undefined) {
+        assert.equal(
+          code,
+          expectCode,
+          `${args.join(' ')} exited ${code}, expected ${expectCode}:\n${stderr || stdout}`,
+        );
+        resolve({ code, stdout, stderr });
+        return;
+      }
       if (expectFailure) {
         assert.notEqual(code, 0, `${args.join(' ')} should fail`);
         resolve({ code, stdout, stderr });
@@ -55,6 +66,7 @@ async function main() {
     );
     assert.equal(built.status, 0, 'cargo build failed');
     // Same launcher the app writes: the app binary runs with --cli.
+    const appBin = cargoBinary(root, 'yame', { env });
     const quoted = `'${appBin.replace(/'/g, "'\\''")}'`;
     fs.writeFileSync(
       bin,
@@ -146,6 +158,20 @@ async function main() {
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
     await run([...workspace, 'ls', '-r'], { json: false });
 
+    // Global options work after the command too, and `--patch -` still reads
+    // stdin instead of being mistaken for a global flag.
+    const trailing = await run([...workspace, 'ls', 'Demo', '--json']);
+    assert.ok(JSON.parse(trailing.stdout).some((node) => node.path === 'Demo/Inner'));
+    const mixed = await run(['ls', ...workspace, 'Demo', '--json']);
+    assert.ok(Array.isArray(JSON.parse(mixed.stdout)));
+
+    // Usage errors exit 3: unknown command, unknown option, missing value.
+    await run(['ls', '--nope'], { expectCode: 3 });
+    await run(['nonsense'], { expectCode: 3 });
+    await run([...workspace, 'run', 'Demo/Inner/Ping', '--timeout', 'soon'], {
+      expectCode: 3,
+    });
+
     const patch = {
       headers: [{ key: 'X-Test', value: '1', enabled: true }],
     };
@@ -160,15 +186,186 @@ async function main() {
     const updated = await json([...workspace, 'show', 'Demo/Inner/Ping']);
     assert.equal(updated.headers[0].key, 'X-Test');
 
+    // A mistyped patch field is a data error (4) that names the field, not a
+    // silent no-op.
+    const typo = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{"urls":"x"}'],
+      { expectCode: 4 },
+    );
+    assert.match(typo.stderr, /unknown field `urls`/);
+    const badJson = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{"url":'],
+      { expectCode: 4 },
+    );
+    assert.match(badJson.stderr, /Invalid patch JSON/);
+
     await json([...workspace, 'env', 'set', 'Default', `token=${secretValue}`, '--secret']);
     const masked = await json([...workspace, 'env', 'show', 'Default']);
     assert.equal(masked.variables.find((item) => item.key === 'token').value, '********');
     const revealed = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
     assert.equal(revealed.variables.find((item) => item.key === 'token').value, secretValue);
 
+    // env list masks secrets like env show; only --show-secrets reveals them.
+    // Non-secret variables stay readable.
+    await json([...workspace, 'env', 'set', 'Default', 'baseUrl=https://api.test']);
+    const listedMasked = await json([...workspace, 'env', 'list']);
+    const defaultMasked = listedMasked.find((env) => env.name === 'Default');
+    assert.equal(defaultMasked.variables.find((item) => item.key === 'token').value, '********');
+    assert.equal(
+      defaultMasked.variables.find((item) => item.key === 'baseUrl').value,
+      'https://api.test',
+    );
+    assert.ok(!JSON.stringify(listedMasked).includes(secretValue), 'env list leaked a secret');
+    const listedRevealed = await json([...workspace, 'env', 'list', '--show-secrets']);
+    assert.equal(
+      listedRevealed
+        .find((env) => env.name === 'Default')
+        .variables.find((item) => item.key === 'token').value,
+      secretValue,
+    );
+    const textList = (await run([...workspace, 'env', 'list'], { json: false })).stdout;
+    assert.ok(!textList.includes(secretValue), 'env list text leaked a secret');
+
+    // The flags are tri-state: a rewrite without --secret keeps an existing
+    // variable secret, and --no-secret is what clears it.
+    await json([...workspace, 'env', 'set', 'Default', 'token=rewritten']);
+    const rewritten = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
+    const rewrittenToken = rewritten.variables.find((item) => item.key === 'token');
+    assert.equal(rewrittenToken.secret, true, 'a plain rewrite un-secreted the variable');
+    assert.equal(rewrittenToken.value, 'rewritten');
+    await json([...workspace, 'env', 'set', 'Default', 'token=plain', '--no-secret']);
+    const unsecreted = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
+    assert.equal(unsecreted.variables.find((item) => item.key === 'token').secret, false);
+    // Put the secret back for the cookie/oauth cases below.
+    await json([...workspace, 'env', 'set', 'Default', `token=${secretValue}`, '--secret']);
+    await run([...workspace, 'env', 'set', 'Default', 'x=1', '--secret', '--no-secret'], {
+      expectCode: 3,
+    });
+
+    // env create/use/unset/rm: a whole environment lifecycle from the CLI.
+    const staging = await json([...workspace, 'env', 'create', 'Staging', '--use']);
+    assert.equal(staging.name, 'Staging');
+    assert.equal(staging.variables.length, 0);
+    await run([...workspace, 'env', 'create', 'Staging'], { expectCode: 3 });
+    const activeAfterCreate = (await json([...workspace, 'env', 'list'])).find(
+      (item) => item.id === staging.id,
+    );
+    assert.equal(
+      (await json([...workspace, 'ws', 'current'])).activeEnvironmentId,
+      staging.id,
+      'env create --use did not make the environment active',
+    );
+    assert.ok(activeAfterCreate);
+    await json([...workspace, 'env', 'set', 'Staging', 'token=one', '--secret']);
+    await json([...workspace, 'env', 'set', 'Staging', 'other=two']);
+    const unset = await json([...workspace, 'env', 'unset', 'Staging', 'token', 'ghost']);
+    assert.deepEqual(unset.removed, ['token']);
+    assert.deepEqual(unset.missing, ['ghost']);
+    assert.deepEqual(
+      unset.environment.variables.map((item) => item.key),
+      ['other'],
+    );
+    // A missing key is reported, not fatal: running it twice still exits 0.
+    const again = await json([...workspace, 'env', 'unset', 'Staging', 'ghost']);
+    assert.deepEqual(again.removed, []);
+    assert.deepEqual(again.missing, ['ghost']);
+    await run([...workspace, 'env', 'rm', 'Staging'], { expectCode: 3 });
+    const removedEnv = await json([...workspace, 'env', 'rm', 'Staging', '--yes']);
+    assert.equal(removedEnv.deleted, true);
+    assert.ok(
+      !(await json([...workspace, 'env', 'list'])).some((item) => item.name === 'Staging'),
+    );
+    const clearedActive = await json([...workspace, 'env', 'use', 'null']);
+    assert.equal(clearedActive.activeEnvironmentId, null);
+    await json([...workspace, 'env', 'use', 'Default']);
+
+    // Hooks: request scope by path, workspace scope by --scope.
+    const requestId = (await json([...workspace, 'show', 'Demo/Inner/Ping'])).id;
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']), []);
+    await run(
+      [...workspace, 'hook', 'add', 'Demo/Inner/Ping', '--json', '{"name":"x","type":"http"}'],
+      { expectCode: 4 },
+    );
+    await run(
+      [...workspace, 'hook', 'add', 'Demo/Inner/Ping', '--json', '{"name":"x","type":"request"}'],
+      { expectCode: 4 },
+    );
+    await run(
+      ['hook', 'add', 'Demo/Inner/Ping', 'Hello', '--scope', 'workspace', '--json', '{"name":"x","type":"script"}'],
+      { expectCode: 3 },
+    );
+    const addedHook = await json([
+      ...workspace,
+      'hook',
+      'add',
+      'Demo/Inner/Ping',
+      '--json',
+      JSON.stringify({ name: 'call ping', type: 'request', requestId }),
+    ]);
+    assert.equal(addedHook.length, 1);
+    assert.equal(addedHook[0].type, 'request');
+    assert.equal(addedHook[0].enabled, true);
+    const toggledOff = await json([
+      ...workspace,
+      'hook',
+      'toggle',
+      'call ping',
+      'Demo/Inner/Ping',
+      '--disable',
+    ]);
+    assert.equal(toggledOff.enabled, false);
+    assert.equal((await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']))[0].enabled, false);
+    const removedHook = await json([...workspace, 'hook', 'rm', '1', 'Demo/Inner/Ping']);
+    assert.equal(removedHook.removed, true);
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']), []);
+
+    const globalHooks = await json([
+      ...workspace,
+      'hook',
+      'add',
+      '--scope',
+      'workspace',
+      '--json',
+      JSON.stringify({ name: 'global token', type: 'oauth', variable: 'token' }),
+    ]);
+    assert.equal(globalHooks.length, 1);
+    assert.equal(globalHooks[0].timing, 'pre');
+    assert.equal((await json([...workspace, 'hook', 'ls', '--scope', 'workspace'])).length, 1);
+    assert.equal((await json([...workspace, 'hook', 'rm', 'global token', '--scope', 'workspace'])).removed, true);
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', '--scope', 'workspace']), []);
+    await run([...workspace, 'hook', 'ls'], { expectCode: 3 });
+
     const response = await json([...workspace, 'run', 'Demo/Inner/Ping']);
     assert.equal(response.status, 200);
     assert.match(response.bodyText, /"ok":true/);
+
+    // A transport failure exits 2 (not 0, and not 1 like a failed assertion).
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Dead',
+      '--method',
+      'GET',
+      '--url',
+      'http://127.0.0.1:1/unreachable',
+    ]);
+    const deadRun = await run([...workspace, 'run', 'Demo/Inner/Dead'], {
+      expectCode: 2,
+    });
+    assert.match(deadRun.stderr, /error: /);
+    const deadFlow = await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/DeadFlow',
+      '--steps',
+      'Demo/Inner/Dead',
+    ]);
+    assert.equal(deadFlow.type, 'flow');
+    await run([...workspace, 'flow', 'run', 'Demo/DeadFlow'], { expectCode: 2 });
+    await run([...workspace, 'rm', 'Demo/DeadFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Inner/Dead'], { json: false });
 
     await json([
       ...workspace,
@@ -225,7 +422,7 @@ async function main() {
       }),
     ]);
     const failedRun = await run([...workspace, 'run', 'Demo/Inner/Ping'], {
-      expectFailure: true,
+      expectCode: 1,
     });
     const failedJson = JSON.parse(failedRun.stdout);
     assert.equal(failedJson.status, 200);
@@ -242,8 +439,12 @@ async function main() {
     ]);
     assert.equal(flow.type, 'flow');
     const failedFlow = await run([...workspace, 'flow', 'run', 'Demo/AssertFlow'], {
-      expectFailure: true,
+      expectCode: 1,
     });
+    assert.match(
+      failedFlow.stderr,
+      /Flow failed: AssertFlow · step 1 "Ping" · Assertion "ok is false" failed/,
+    );
     const failedFlowJson = JSON.parse(failedFlow.stdout);
     assert.equal(failedFlowJson.status, 'failed');
     assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');
@@ -544,17 +745,32 @@ async function main() {
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
 
-    await run([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo'], { json: false });
+    // mv and rm report their result in --json too.
+    assert.deepEqual(await json([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo']), {
+      moved: true,
+      path: 'Demo/Inner/Ping',
+      parent: 'Demo',
+    });
     const listed = await json([...workspace, 'ls', 'Demo']);
     assert.ok(listed.some((node) => node.path === 'Demo/Ping'));
 
-    await run([...workspace, 'rm', 'Demo/Ping'], { json: false });
-    await run([...workspace, 'show', 'Demo/Ping'], { expectFailure: true });
+    assert.deepEqual(await json([...workspace, 'rm', 'Demo/Ping']), {
+      deleted: true,
+      path: 'Demo/Ping',
+      type: 'request',
+    });
+    await run([...workspace, 'show', 'Demo/Ping'], { expectCode: 3 });
+    await run([...workspace, 'mv', 'Demo/Inner', 'Demo'], { json: false });
+    assert.deepEqual(await json([...workspace, 'rm', 'Demo/Inner']), {
+      deleted: true,
+      path: 'Demo/Inner',
+      type: 'folder',
+    });
 
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
 
-    console.log('\nCLI e2e passed: workspace, tree, request, env, auth, cookies, run, history, move, remove.');
+    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove.');
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true });

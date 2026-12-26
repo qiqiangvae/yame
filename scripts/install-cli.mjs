@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cargoBinary } from './cargo-target-dir.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
@@ -21,13 +22,7 @@ if (built.error) {
 }
 if (built.status !== 0) process.exit(built.status ?? 1);
 
-const source = path.join(
-  root,
-  'src-tauri',
-  'target',
-  release ? 'release' : 'debug',
-  'yame',
-);
+const source = cargoBinary(root, 'yame', { release, env });
 const binDir = path.join(os.homedir(), '.local', 'bin');
 const target = path.join(binDir, 'yame-cli');
 const quoted = `'${source.replace(/'/g, "'\\''")}'`;

@@ -522,7 +522,7 @@ pub struct FlowNode {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct FlowPatch {
     pub name: Option<String>,
     pub steps: Option<Vec<FlowStep>>,
@@ -602,7 +602,7 @@ pub struct CreateNodeInput {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct RequestPatch {
     pub name: Option<String>,
     pub method: Option<String>,
@@ -871,6 +871,8 @@ pub struct FlowRunResult {
     pub flow_name: String,
     /// `ok` or `failed`.
     pub status: String,
+    /// `stop` or `continue`; the app's `FlowRunState.runMode`.
+    pub mode: String,
     pub steps: Vec<FlowStepRun>,
     pub variables: BTreeMap<String, String>,
 }

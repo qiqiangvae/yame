@@ -151,9 +151,16 @@ mod tests {
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
-        let result = crate::flow::run_flow(&state, &data, &flow, None, WireOverrides::default())
-            .await
-            .expect("flow run");
+        let result = crate::flow::run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            crate::flow::FlowRunMode::Stop,
+        )
+        .await
+        .expect("flow run");
         assert_eq!(
             result.status,
             flow_case["expected"]["status"].as_str().unwrap(),

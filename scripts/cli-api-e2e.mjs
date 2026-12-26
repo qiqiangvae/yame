@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cargoBinary } from './cargo-target-dir.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yame-cli-api-'));
@@ -12,7 +13,6 @@ const env = {
   ...process.env,
   PATH: `${cargoBin}${path.delimiter}${process.env.PATH ?? ''}`,
 };
-const appBin = path.join(root, 'src-tauri', 'target', 'debug', 'yame');
 const bin = path.join(tmp, 'yame-cli');
 const workspace = 'Public API Lab';
 
@@ -37,20 +37,22 @@ function json(args) {
   return JSON.parse(result.stdout);
 }
 
-// A case whose assertions are meant to fail: the CLI prints the JSON payload and
-// then exits non-zero with the failure summary on stderr.
-function jsonAllowFailure(args) {
+// A case that is meant to fail: the CLI prints the JSON payload and then exits
+// 1 (assertion) or 2 (transport) with a summary on stderr.
+function jsonAllowFailure(args, expectStatus) {
   const result = run(['--home', home, '--workspace', workspace, '--json', ...args]);
-  assert.notEqual(
+  assert.equal(
     result.status,
-    0,
-    `${args.join(' ')} should exit non-zero for a failed assertion`,
+    expectStatus,
+    `${args.join(' ')} exited ${result.status}, expected ${expectStatus}:\n${result.stderr}`,
   );
-  assert.match(
-    result.stderr,
-    /Assertion/,
-    `${args.join(' ')} stderr should summarise the failed assertion`,
-  );
+  if (expectStatus === 1) {
+    assert.match(
+      result.stderr,
+      /Assertion/,
+      `${args.join(' ')} stderr should summarise the failed assertion`,
+    );
+  }
   return JSON.parse(result.stdout);
 }
 
@@ -90,6 +92,7 @@ async function main() {
     fs.cpSync(path.join(root, 'e2e/fixtures/home-template'), home, {
       recursive: true,
     });
+    const appBin = cargoBinary(root, 'yame', { env });
     const quoted = `'${appBin.replace(/'/g, "'\\''")}'`;
     fs.writeFileSync(
       bin,
@@ -128,9 +131,13 @@ async function main() {
       const args = ['run', requestPath];
       if (item.timeoutMs) args.push('--timeout', String(item.timeoutMs));
       if (item.followRedirects === false) args.push('--no-follow-redirects');
+      // A case that expects a transport error exits 2, one that expects a
+      // failed assertion exits 1; everything else must exit 0.
       const response = item.expectAssertionFailure
-        ? jsonAllowFailure(args)
-        : json(args);
+        ? jsonAllowFailure(args, 1)
+        : item.expectErrorKind
+          ? jsonAllowFailure(args, 2)
+          : json(args);
       const issues = [];
       if (item.expectStatus !== undefined && response.status !== item.expectStatus) {
         issues.push(`status ${response.status} != ${item.expectStatus}`);
