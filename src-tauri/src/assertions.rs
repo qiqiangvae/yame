@@ -299,6 +299,13 @@ fn display_expected(raw: &str) -> String {
     serde_json::to_string(raw).unwrap_or_else(|_| format!("\"{raw}\""))
 }
 
+/// Parses a value expression without evaluating it, so writers can reject a
+/// typo before it reaches a file. Shares the parser the evaluator uses, so a
+/// string accepted here is a string `evaluate_all` can run.
+pub fn check_expression(raw: &str) -> Result<(), String> {
+    parse_expression(raw).map(|_| ())
+}
+
 fn validate_operator(operator: &str) -> Result<(), String> {
     match operator {
         "exists" | "notExists" | "equals" | "notEquals" | "contains" | "notContains"

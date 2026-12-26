@@ -16,6 +16,7 @@ mod oauth;
 mod parity;
 mod state;
 mod storage;
+mod suggestions;
 mod update;
 mod version;
 mod watcher;

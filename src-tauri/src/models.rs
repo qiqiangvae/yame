@@ -871,6 +871,8 @@ pub struct FlowRunResult {
     pub flow_name: String,
     /// `ok` or `failed`.
     pub status: String,
+    /// `stop` or `continue`; the app's `FlowRunState.runMode`.
+    pub mode: String,
     pub steps: Vec<FlowStepRun>,
     pub variables: BTreeMap<String, String>,
 }

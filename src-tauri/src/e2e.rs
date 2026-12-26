@@ -239,7 +239,16 @@ async fn run_flows(
             .iter()
             .find(|(flow_id, _)| *flow_id == flow.id)
             .map(|(_, assertion_id)| *assertion_id);
-        match crate::flow::run_flow(state, data, flow, None, WireOverrides::default()).await {
+        match crate::flow::run_flow(
+            state,
+            data,
+            flow,
+            None,
+            WireOverrides::default(),
+            crate::flow::FlowRunMode::Stop,
+        )
+        .await
+        {
             Err(error) => {
                 failures.push(format!("flow {}: {error}", flow.name));
                 println!("{:<38} ERROR  {error}", flow.name);

@@ -5,8 +5,10 @@
 //! are display-name paths such as `Collection/Folder/Request`; a bare name is
 //! accepted when it is unique in the workspace.
 
+use crate::flow::FlowRunMode;
 use crate::models::*;
 use crate::state::AppState;
+use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
 use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update};
 use serde::Serialize;
@@ -72,11 +74,28 @@ Cookie Jar:
   cookies rm <name> [--domain D] [--path P]   remove matching cookies
   cookies clear [--domain D]                  remove all cookies (or one domain)
 
+Assertions:
+  assert list <path>                          list a request's assertions (numbered)
+  assert add <path> --expr E --op OP [--expected V] [--name N]
+                                              append one assertion; validates the expression,
+                                              the operator and --expected before writing
+  assert rm <path> <selector>                 remove by id, exact name or 1-based index
+  assert toggle <path> <selector> [--enable|--disable]
+                                              flip, or force, the enabled flag
+  assert suggest <path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+                                              send once (no history entry) and print candidate
+                                              assertions; it never writes anything
+
 Flows:
   flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar]
-                                              run steps in order; stops at the first failure
+  flow step add <flow-path> <request> [--index N]
+  flow step rm <flow-path> <index>
+  flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+                                              run steps in order; stops at the first failure unless
+                                              --continue-on-error, which keeps going after a failed
+                                              assertion (exit code is still 1)
                                               oauth / extract / request hooks run here; script hooks
                                               need the app
 
@@ -94,6 +113,7 @@ Updates:
 /// A CLI failure plus the exit code it maps to. Every command still returns
 /// `Result<(), String>` internally; `error.into()` defaults to `Usage`, which
 /// is what an unclassified message (a missing path, an unknown name) is.
+#[derive(Debug)]
 struct CliError {
     message: String,
     code: i32,
@@ -198,6 +218,7 @@ async fn run() -> CliResult<()> {
         "rm" => remove_node(&globals, &mut args),
         "run" => run_request(&globals, &mut args).await,
         "flow" => flow_command(&globals, &mut args).await,
+        "assert" => assert_command(&globals, &mut args).await,
         "history" => history(&globals, &mut args),
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
@@ -871,57 +892,57 @@ async fn apply_oauth_hooks(
     Ok(())
 }
 
-async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    let env_name = take_value(args, "--env")?;
-    let timeout = take_value(args, "--timeout")?
-        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
-        .transpose()?;
-    let no_redirects = take_switch(args, "--no-follow-redirects");
-    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
-    let rest = positionals(std::mem::take(args))?;
-    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
-    let (state, boot) = open(globals)?;
-    let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
-    if let TreeNode::Flow(flow) = node {
-        return print_flow_run(
-            globals,
-            &state,
-            &data,
-            flow,
-            env_name.as_deref(),
-            WireOverrides {
+/// Options every sending command shares: `run`, `flow run` and `assert suggest`.
+struct SendOptions {
+    env_name: Option<String>,
+    overrides: WireOverrides,
+}
+
+impl SendOptions {
+    /// Lifts `--env`, `--timeout`, `--no-follow-redirects` and `--no-cookie-jar`
+    /// out of `args`.
+    fn take(args: &mut Vec<String>) -> CliResult<Self> {
+        let env_name = take_value(args, "--env")?;
+        let timeout = take_value(args, "--timeout")?
+            .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
+            .transpose()?;
+        let no_redirects = take_switch(args, "--no-follow-redirects");
+        let no_cookie_jar = take_switch(args, "--no-cookie-jar");
+        Ok(Self {
+            env_name,
+            overrides: WireOverrides {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
                 use_cookie_jar: no_cookie_jar.then_some(false),
                 ..Default::default()
             },
-        )
-        .await;
+        })
     }
-    let TreeNode::Request(request) = node else {
-        return Err(CliError::usage(format!("{path} is not a request or flow")));
-    };
-    let env = match env_name {
-        Some(name) => Some(
-            data.environments
-                .iter()
-                .find(|item| item.name == name || item.id == name)
-                .ok_or_else(|| format!("Environment not found: {name}"))?,
-        ),
-        None => wire::active_environment(&data),
-    };
-    let mut overrides = WireOverrides {
-        timeout_ms: timeout,
-        follow_redirects: no_redirects.then_some(false),
-        use_cookie_jar: no_cookie_jar.then_some(false),
-        ..Default::default()
-    };
+}
+
+/// What a single send produced. `snapshot` is the request as it actually went
+/// out (variables resolved, oauth token applied) and is only kept for history.
+struct SentResponse {
+    response: HttpResponse,
+    snapshot: SendRequestInput,
+}
+
+/// Sends one request the way `run` does — the active or `--env` environment,
+/// oauth pre-hooks, then `Request`, including its `disabledGlobalHookIds`.
+/// History is the caller's business: `assert suggest` must not append one.
+async fn send_request(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    options: SendOptions,
+) -> CliResult<SentResponse> {
+    let env = environment_for(data, options.env_name.as_deref())?;
+    let mut overrides = options.overrides;
     let mut variables = wire::env_variables(env);
-    apply_oauth_hooks(&state, &data, request, &mut variables).await?;
+    apply_oauth_hooks(state, data, request, &mut variables).await?;
     if request.auth.auth_type == "oauth2" {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
-            &state,
+            state,
             &data.workspace.id,
             &request.auth,
             &variables,
@@ -938,13 +959,40 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     if !missing.is_empty() {
         eprintln!("unresolved variables: {}", missing.join(", "));
     }
-    let snapshot_input = input.clone();
+    let snapshot = input.clone();
     let response = http::execute(
-        &state,
+        state,
         crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
         input,
     )
     .await;
+    Ok(SentResponse { response, snapshot })
+}
+
+async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let options = SendOptions::take(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    if let TreeNode::Flow(flow) = node {
+        return print_flow_run(
+            globals,
+            &state,
+            &data,
+            flow,
+            options.env_name.as_deref(),
+            options.overrides,
+            FlowRunMode::Stop,
+        )
+        .await;
+    }
+    let TreeNode::Request(request) = node else {
+        return Err(CliError::usage(format!("{path} is not a request or flow")));
+    };
+    let env = environment_for(&data, options.env_name.as_deref())?;
+    let SentResponse { response, snapshot } = send_request(&state, &data, request, options).await?;
     let assertion_runs = if response.error.is_none() {
         assertions::evaluate_all(
             &request.assertions,
@@ -957,7 +1005,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     storage::record_send(
         &state,
         &data.workspace.id,
-        &snapshot_input,
+        &snapshot,
         &response,
         Some(request.name.clone()),
     )?;
@@ -1031,16 +1079,29 @@ struct RequestRunOutput<'a> {
 
 async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli flow create|update|run <path>".into());
+        return Err(F_HELP.into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "create" => flow_create(globals, args),
         "update" => flow_update(globals, args),
+        "step" => flow_step_command(globals, args),
         "run" => flow_run(globals, args).await,
-        other => Err(CliError::usage(format!("Unknown flow action: {other}"))),
+        other => Err(CliError::usage(format!(
+            "Unknown flow action: {other}\n\n{F_HELP}"
+        ))),
     }
 }
+
+const F_HELP: &str = "\
+Usage: yame-cli flow <action>
+  flow create <parent>/<name> [--steps id,id]
+  flow update <path> --patch <json|@file|->
+  flow step add <flow-path> <request-path-or-id> [--index N]
+  flow step rm  <flow-path> <index>
+  flow step mv  <flow-path> <from-index> <to-index>
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+  (flow steps are numbered from 1; --json prints the updated flow node)";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
     let nodes = all_nodes(data);
@@ -1076,6 +1137,13 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, parent_node) = resolve(&data, parent)?;
+    // Parse the steps before touching the tree: an unknown request used to
+    // leave an empty flow node behind, so a retry then failed with
+    // "Ambiguous name" instead of the real error.
+    let steps = match &steps_raw {
+        Some(raw) => Some(parse_steps(&data, raw)?),
+        None => None,
+    };
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -1085,20 +1153,19 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             name: name.to_string(),
         },
     )?;
-    if let Some(raw) = steps_raw {
-        let steps = parse_steps(&data, &raw)?;
-        let updated = storage::update_flow(
-            &state,
-            &data.workspace.id,
-            node_id(&node),
-            FlowPatch {
-                steps: Some(steps),
-                ..Default::default()
-            },
-        )?;
-        return print_node(globals, &updated);
-    }
-    print_node(globals, &node)
+    let Some(steps) = steps else {
+        return print_node(globals, &node);
+    };
+    let updated = storage::update_flow(
+        &state,
+        &data.workspace.id,
+        node_id(&node),
+        FlowPatch {
+            steps: Some(steps),
+            ..Default::default()
+        },
+    )?;
+    print_node(globals, &updated)
 }
 
 fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
@@ -1121,13 +1188,125 @@ fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     print_node(globals, &updated)
 }
 
+fn flow_step_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(F_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "add" => flow_step_add(globals, args),
+        "rm" => flow_step_rm(globals, args),
+        "mv" => flow_step_mv(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown flow step action: {other}\n\n{F_HELP}"
+        ))),
+    }
+}
+
+/// Reads the flow plus a mutable copy of its steps, so `flow step` can reject
+/// a bad index *before* anything is written and only then write the whole list
+/// back through `update_flow` (which keeps the file's own normalization).
+fn flow_steps(
+    globals: &Globals,
+    path: &str,
+) -> CliResult<(AppState, WorkspaceData, FlowNode, Vec<FlowStep>)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Flow(flow) = node else {
+        return Err(CliError::usage(format!("{path} is not a flow")));
+    };
+    let (flow, steps) = (flow.clone(), flow.steps.clone());
+    Ok((state, data, flow, steps))
+}
+
+fn write_steps(
+    state: &AppState,
+    data: &WorkspaceData,
+    flow: &FlowNode,
+    steps: Vec<FlowStep>,
+) -> CliResult<TreeNode> {
+    let patch = FlowPatch {
+        steps: Some(steps),
+        ..Default::default()
+    };
+    Ok(storage::update_flow(state, &data.workspace.id, &flow.id, patch)?)
+}
+
+/// 1-based step index. Out of range is a usage error that names the count, so
+/// the caller can retry with a number that exists.
+fn step_index(raw: &str, label: &str, len: usize) -> CliResult<usize> {
+    let parsed: usize = raw
+        .parse()
+        .map_err(|_| CliError::usage(format!("{label} must be a number, got {raw}")))?;
+    if parsed == 0 || parsed > len {
+        return Err(CliError::usage(format!(
+            "{label} {parsed} is out of range: the flow has {len} step(s) (1-based)"
+        )));
+    }
+    Ok(parsed - 1)
+}
+
+fn flow_step_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let index = take_value(args, "--index")?;
+    let rest = positionals(std::mem::take(args))?;
+    let [path, target] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step add <flow-path> <request-path-or-id> [--index N]"
+            .into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let request_id = parse_steps(&data, target)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| CliError::usage(format!("Not a request: {target}")))?;
+    let position = match &index {
+        Some(raw) => step_index(raw, "step", steps.len() + 1)?,
+        None => steps.len(),
+    };
+    steps.insert(position, request_id);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_step_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, raw] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step rm <flow-path> <index>".into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let position = step_index(raw, "step", steps.len())?;
+    steps.remove(position);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_step_mv(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, from, to] = rest.as_slice() else {
+        return Err("Usage: yame-cli flow step mv <flow-path> <from-index> <to-index>".into());
+    };
+    let (state, data, flow, mut steps) = flow_steps(globals, path)?;
+    let from = step_index(from, "from-index", steps.len())?;
+    let to = step_index(to, "to-index", steps.len())?;
+    let step = steps.remove(from);
+    steps.insert(to, step);
+    let updated = write_steps(&state, &data, &flow, steps)?;
+    print_node(globals, &updated)
+}
+
+fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
+    let continue_on_error = take_switch(args, "--continue-on-error")
+        | take_switch(args, "--continue");
+    Ok(if continue_on_error {
+        FlowRunMode::Continue
+    } else {
+        FlowRunMode::Stop
+    })
+}
+
 async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    let env_name = take_value(args, "--env")?;
-    let timeout = take_value(args, "--timeout")?
-        .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
-        .transpose()?;
-    let no_redirects = take_switch(args, "--no-follow-redirects");
-    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
+    let options = SendOptions::take(args)?;
+    let mode = flow_run_mode(args)?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
@@ -1141,13 +1320,9 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         &state,
         &data,
         flow,
-        env_name.as_deref(),
-        WireOverrides {
-            timeout_ms: timeout,
-            follow_redirects: no_redirects.then_some(false),
-            use_cookie_jar: no_cookie_jar.then_some(false),
-            ..Default::default()
-        },
+        options.env_name.as_deref(),
+        options.overrides,
+        mode,
     )
     .await
 }
@@ -1159,8 +1334,9 @@ async fn print_flow_run(
     flow: &FlowNode,
     env_name: Option<&str>,
     overrides: WireOverrides,
+    mode: FlowRunMode,
 ) -> CliResult<()> {
-    let result = flow::run_flow(state, data, flow, env_name, overrides)
+    let result = flow::run_flow(state, data, flow, env_name, overrides, mode)
         .await
         .map_err(CliError::from)?;
     if globals.json {
@@ -1245,6 +1421,412 @@ fn flow_failure_code(result: &FlowRunResult) -> i32 {
         step.status == "failed" && step.response.as_ref().is_some_and(|r| r.error.is_some())
     });
     if transport { 2 } else { 1 }
+}
+
+/* ------------------------------------------------------------------ */
+/* assertions                                                          */
+/* ------------------------------------------------------------------ */
+
+const A_HELP: &str = "\
+Usage: yame-cli assert <action>
+  assert list   <request-path>
+  assert add    <request-path> --expr <expression> --op <operator> [--expected VALUE] [--name NAME]
+  assert rm     <request-path> <selector>
+  assert toggle <request-path> <selector> [--enable|--disable]
+  assert suggest <request-path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+
+  <selector> matches, in order: the assertion id, its exact name, or a 1-based
+  index into the list. An unmatched selector prints the list to pick from.
+  `add` appends; it never replaces the existing assertions. Expression syntax
+  and the legal operators are in the skill's references/assertions.md.
+  `suggest` sends one request (no history entry) and only prints candidates.";
+
+async fn assert_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(A_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "list" => assert_list(globals, args),
+        "add" => assert_add(globals, args),
+        "rm" => assert_rm(globals, args),
+        "toggle" => assert_toggle(globals, args),
+        "suggest" => assert_suggest(globals, args).await,
+        other => Err(CliError::usage(format!(
+            "Unknown assert action: {other}\n\n{A_HELP}"
+        ))),
+    }
+}
+
+/// One request, resolved by display path, from its own fresh workspace read.
+fn request_for(
+    globals: &Globals,
+    path: &str,
+    usage: &str,
+) -> CliResult<(AppState, WorkspaceData, RequestNode)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Request(request) = node else {
+        return Err(CliError::usage(format!(
+            "{path} is not a request (usage: {usage})"
+        )));
+    };
+    let request = request.clone();
+    Ok((state, data, request))
+}
+
+/// `id` > exact `name` > 1-based index, in that order.
+fn select_assertion<'a>(assertions: &'a [Assertion], selector: &str) -> CliResult<usize> {
+    if let Some(index) = assertions.iter().position(|item| item.id == selector) {
+        return Ok(index);
+    }
+    if let Some(index) = assertions.iter().position(|item| item.name == selector) {
+        return Ok(index);
+    }
+    if let Ok(number) = selector.parse::<usize>() {
+        if number >= 1 && number <= assertions.len() {
+            return Ok(number - 1);
+        }
+        if assertions.is_empty() {
+            return Err(CliError::usage(format!(
+                "No assertions on this request, so index {number} cannot match"
+            )));
+        }
+        return Err(CliError::usage(format!(
+            "Assertion index {number} is out of range: the request has {} assertion(s) (1-based)\n{}",
+            assertions.len(),
+            assertion_listing(assertions)
+        )));
+    }
+    Err(CliError::usage(format!(
+        "No assertion matches \"{selector}\" by id, name or index\n{}",
+        assertion_listing(assertions)
+    )))
+}
+
+/// The list an agent needs to pick a working selector from.
+fn assertion_listing(assertions: &[Assertion]) -> String {
+    if assertions.is_empty() {
+        return "  (the request has no assertions yet; start with `assert suggest`)".into();
+    }
+    let mut out = String::from("Pick one:");
+    for (index, assertion) in assertions.iter().enumerate() {
+        out.push_str(&format!(
+            "\n  {}  {:<20} {}{}",
+            index + 1,
+            assertion.name,
+            assertion.expression,
+            if assertion.enabled { "" } else { " (disabled)" }
+        ));
+    }
+    out
+}
+
+/// Writes back only `assertions`; every other field of the request is left to
+/// the storage layer's existing content.
+fn write_assertions(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    assertions: Vec<Assertion>,
+) -> CliResult<TreeNode> {
+    let patch = RequestPatch {
+        assertions: Some(assertions),
+        ..Default::default()
+    };
+    Ok(storage::update_request_with_hint(
+        state,
+        &data.workspace.id,
+        &request.id,
+        Some(&request.rel_path),
+        patch,
+    )?)
+}
+
+fn assertions_of(node: &TreeNode) -> Vec<Assertion> {
+    match node {
+        TreeNode::Request(request) => request.assertions.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn assert_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli assert list <request-path>")?;
+    let (_, _, request) = request_for(globals, path, "assert list <request-path>")?;
+    if globals.json {
+        return print_json(&request.assertions);
+    }
+    if request.assertions.is_empty() {
+        println!("No assertions on {path}");
+        return Ok(());
+    }
+    for (index, assertion) in request.assertions.iter().enumerate() {
+        println!(
+            "{}. [{}] {} · {} {}",
+            index + 1,
+            if assertion.enabled { "on" } else { "off" },
+            assertion.name,
+            assertion.expression,
+            assertion_condition(assertion),
+        );
+    }
+    Ok(())
+}
+
+/// The right-hand side of an assertion, the same shape `run` reports.
+fn assertion_condition(assertion: &Assertion) -> String {
+    if suggestions::requires_expected(&assertion.operator) {
+        format!("{} {:?}", assertion.operator, assertion.expected)
+    } else {
+        assertion.operator.clone()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertionRemoved {
+    removed: bool,
+    name: String,
+    selector: String,
+    remaining: usize,
+}
+
+fn assert_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [path, selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli assert rm <request-path> <selector>".into());
+    };
+    let (state, data, request) = request_for(globals, path, "assert rm <request-path> <selector>")?;
+    let mut assertions = request.assertions.clone();
+    let index = select_assertion(&assertions, selector)?;
+    let removed = assertions.remove(index);
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let remaining = assertions_of(&node).len();
+    if globals.json {
+        return print_json(&AssertionRemoved {
+            removed: true,
+            name: removed.name,
+            selector: selector.clone(),
+            remaining,
+        });
+    }
+    println!("Removed assertion \"{}\" ({remaining} left)", removed.name);
+    Ok(())
+}
+
+fn assert_toggle(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let enable = take_switch(args, "--enable");
+    let disable = take_switch(args, "--disable");
+    if enable && disable {
+        return Err("--enable and --disable contradict each other".into());
+    }
+    let rest = positionals(std::mem::take(args))?;
+    let [path, selector] = rest.as_slice() else {
+        return Err(
+            "Usage: yame-cli assert toggle <request-path> <selector> [--enable|--disable]".into(),
+        );
+    };
+    let (state, data, request) =
+        request_for(globals, path, "assert toggle <request-path> <selector> [--enable|--disable]")?;
+    let mut assertions = request.assertions.clone();
+    let index = select_assertion(&assertions, selector)?;
+    let before = assertions[index].enabled;
+    // No flag flips; the flags set an absolute state so a script can be
+    // idempotent instead of guessing the current value.
+    let after = match (enable, disable) {
+        (true, _) => true,
+        (_, true) => false,
+        _ => !before,
+    };
+    assertions[index].enabled = after;
+    let name = assertions[index].name.clone();
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let updated = assertions_of(&node);
+    let updated = updated.get(index).cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&updated);
+    }
+    println!(
+        "Assertion \"{name}\" {}",
+        if after { "enabled" } else { "disabled" }
+    );
+    Ok(())
+}
+
+fn assert_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let expression = take_value(args, "--expr")?;
+    let operator = take_value(args, "--op")?;
+    let expected = take_value(args, "--expected")?;
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or(A_HELP)?;
+    let (expression, operator) = match (expression, operator) {
+        (Some(expression), Some(operator)) => (expression, operator),
+        _ => {
+            return Err(CliError::usage(
+                "Usage: yame-cli assert add <request-path> --expr <expression> --op <operator> [--expected VALUE] [--name NAME]",
+            ))
+        }
+    };
+    let (assertion_expression, assertion_operator, assertion_expected) =
+        build_assertion(&expression, &operator, expected.as_deref(), name.as_deref())?;
+    let (state, data, request) =
+        request_for(globals, path, "assert add <request-path> --expr ... --op ...")?;
+    let mut assertions = request.assertions.clone();
+    assertions.push(Assertion {
+        id: String::new(),
+        name: assertion_expression.0,
+        enabled: true,
+        expression: assertion_expression.1,
+        operator: assertion_operator,
+        expected: assertion_expected,
+    });
+    let node = write_assertions(&state, &data, &request, assertions)?;
+    let written = assertions_of(&node);
+    let added = written.last().cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&written);
+    }
+    println!(
+        "Added assertion \"{}\" to {path} ({} total)",
+        added.name,
+        written.len()
+    );
+    Ok(())
+}
+
+/// Validates one assertion's three inputs without touching storage. Returns
+/// `(name, expression)`, the operator and its expected value.
+fn build_assertion(
+    expression: &str,
+    operator: &str,
+    expected: Option<&str>,
+    name: Option<&str>,
+) -> CliResult<((String, String), String, String)> {
+    if let Err(error) = suggestions::validate_operator(operator) {
+        return Err(CliError::data(error));
+    }
+    if let Err(error) = assertions::check_expression(expression) {
+        return Err(CliError::data(format!(
+            "Invalid expression \"{expression}\": {error}\n\
+             Use status, duration, size, contentType, text, header(\"Name\"), json(\"$.path\") \
+             or length(...) around one of them"
+        )));
+    }
+    let expected = match (suggestions::requires_expected(operator), expected) {
+        // `exists` and `notExists` read nothing on the right-hand side, so an
+        // `--expected` handed to them is dropped instead of stored unread.
+        (false, _) => String::new(),
+        (true, None) => {
+            return Err(CliError::data(format!(
+                "--expected is required for operator {operator} (only exists and notExists ignore it)"
+            )))
+        }
+        (true, Some(value)) => value.to_string(),
+    };
+    let name = name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        // `normalize_assertions` would fall back to "Untitled assertion"; give
+        // the agent something it can then select by name.
+        .unwrap_or_else(|| format!("{expression} {operator} {expected}").trim().to_string());
+    Ok((
+        (name, expression.trim().to_string()),
+        operator.trim().to_string(),
+        expected,
+    ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertSuggestOutput {
+    request_path: String,
+    status: u16,
+    #[serde(flatten)]
+    suggestion: SuggestionSet,
+}
+
+async fn assert_suggest(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let options = SendOptions::take(args)?;
+    let depth = take_value(args, "--depth")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --depth"))
+        .transpose()?
+        .unwrap_or(6);
+    let limit = take_value(args, "--limit")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
+        .transpose()?
+        .unwrap_or(200);
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest.first().ok_or(A_HELP)?;
+    let (state, data, request) =
+        request_for(globals, path, "assert suggest <request-path> [--env NAME]")?;
+    let SentResponse { response, .. } = send_request(&state, &data, &request, options).await?;
+    // Sending is the point of the command, but a dead host is not: exit 2 with
+    // no candidates rather than an empty list that looks like a parse failure.
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
+    }
+    let Some(body) = response.body_text.as_deref() else {
+        return Err(CliError::data(
+            "Response has no text body; only JSON responses can be suggested from",
+        ));
+    };
+    let suggestion = suggestions::suggest(body, WalkLimit { nodes: limit, depth })
+        .map_err(|error| CliError::data(format!("Response body is not valid JSON: {error}")))?;
+    if globals.json {
+        return print_json(&AssertSuggestOutput {
+            request_path: path.clone(),
+            status: response.status,
+            suggestion,
+        });
+    }
+    println!(
+        "{} {} · {} candidate(s){}",
+        response.status,
+        path,
+        suggestion.candidates.len(),
+        if suggestion.truncated {
+            format!(" (truncated at {limit} nodes / {depth} deep; raise --limit or --depth)")
+        } else {
+            String::new()
+        }
+    );
+    for candidate in &suggestion.candidates {
+        let mut facts = vec![candidate.node_type.clone()];
+        if let Some(length) = candidate.length {
+            facts.push(format!("len {length}"));
+        }
+        if candidate.sampled.is_some() {
+            facts.push("sample".into());
+        }
+        println!("{}  {}", candidate.path, facts.join(" · "));
+        for item in &candidate.suggest {
+            let expected = item
+                .expected
+                .as_deref()
+                .map(|value| format!(" --expected {value:?}"))
+                .unwrap_or_default();
+            println!(
+                "    yame-cli assert add {path} --expr {} --op {}{expected}",
+                shell_quote(&item.expression),
+                item.op
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Single-quotes a shell argument so a copy-pasted command keeps its JSON path.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r#"'\''"#))
 }
 
 fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
@@ -1884,7 +2466,11 @@ fn node_kind(node: &TreeNode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{flow_failure_code, parse, split_parent, take_switch, take_value, CliError, Parsed};
+    use super::{
+        build_assertion, flow_failure_code, parse, select_assertion, shell_quote, split_parent,
+        step_index, take_switch, take_value, CliError, Parsed,
+    };
+    use crate::models::Assertion;
 
     #[test]
     fn global_options_are_accepted_after_the_command() {
@@ -1952,6 +2538,149 @@ mod tests {
         assert!(split_parent("Req").is_err());
     }
 
+    fn assertions() -> Vec<Assertion> {
+        [
+            ("ast_code", "code is 0"),
+            ("ast_items", "has items"),
+            ("ast_status", "status is PAID"),
+        ]
+        .into_iter()
+        .map(|(id, name)| Assertion {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            expression: r#"json("$.code")"#.into(),
+            operator: "equals".into(),
+            expected: "0".into(),
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_selector_tries_id_then_name_then_index() {
+        let list = assertions();
+        assert_eq!(select_assertion(&list, "ast_items").unwrap(), 1);
+        assert_eq!(select_assertion(&list, "status is PAID").unwrap(), 2);
+        assert_eq!(select_assertion(&list, "1").unwrap(), 0);
+        assert_eq!(select_assertion(&list, "3").unwrap(), 2);
+    }
+
+    #[test]
+    fn an_unknown_selector_lists_what_can_be_picked() {
+        let error = select_assertion(&assertions(), "nope").unwrap_err();
+        assert_eq!(error.code, 3);
+        for name in ["code is 0", "has items", "status is PAID"] {
+            assert!(error.message.contains(name), "{} missing {name}", error.message);
+        }
+        assert!(error.message.contains(r#"json("$.code")"#));
+        assert_eq!(
+            select_assertion(&[], "1").unwrap_err().message,
+            "No assertions on this request, so index 1 cannot match"
+        );
+        let out_of_range = select_assertion(&assertions(), "9").unwrap_err();
+        assert!(out_of_range.message.contains("9 is out of range"), "{}", out_of_range.message);
+        assert!(out_of_range.message.contains("3 assertion(s)"));
+        assert!(out_of_range.message.contains("code is 0"));
+    }
+
+    #[test]
+    fn an_id_wins_over_a_name_that_looks_like_one() {
+        let mut list = assertions();
+        list[0].id = "has items".into();
+        list[1].name = "code is 0".into();
+        assert_eq!(select_assertion(&list, "has items").unwrap(), 0);
+    }
+
+    #[test]
+    fn add_accepts_a_valid_expression_and_operator() {
+        let ((name, expression), operator, expected) =
+            build_assertion(r#"json("$.code")"#, "equals", Some("0"), Some("code is 0")).unwrap();
+        assert_eq!(name, "code is 0");
+        assert_eq!(expression, r#"json("$.code")"#);
+        assert_eq!(operator, "equals");
+        assert_eq!(expected, "0");
+    }
+
+    #[test]
+    fn add_names_an_assertion_so_it_can_be_selected_later() {
+        let ((name, _), _, _) =
+            build_assertion(r#"json("$.data.items")"#, "gt", Some("0"), None).unwrap();
+        assert_eq!(name, r#"json("$.data.items") gt 0"#);
+    }
+
+    #[test]
+    fn add_drops_expected_for_exists_and_requires_it_elsewhere() {
+        let (_, _, expected) =
+            build_assertion(r#"json("$.code")"#, "exists", Some("ignored"), None).unwrap();
+        assert!(expected.is_empty(), "exists kept {expected:?}");
+        let error = build_assertion(r#"json("$.code")"#, "equals", None, None).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("--expected is required"), "{}", error.message);
+        let probe = build_assertion(r#"json("$.a")"#, "notExists", None, None);
+        assert!(probe.is_ok(), "notExists failed: {:?}", probe.err());
+    }
+
+    #[test]
+    fn add_rejects_a_bad_expression_with_the_parser_error() {
+        for expression in ["bogus()", "", "json(", "length(status)", r#"header("")"#] {
+            let error = build_assertion(expression, "equals", Some("0"), None).unwrap_err();
+            assert_eq!(error.code, 4, "{expression}");
+            assert!(
+                error.message.contains(&format!("Invalid expression \"{expression}\"")),
+                "{}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn add_rejects_an_unknown_operator_and_lists_the_legal_ones() {
+        let error = build_assertion(r#"json("$.a")"#, "wat", Some("1"), None).unwrap_err();
+        assert_eq!(error.code, 4);
+        for operator in crate::suggestions::OPERATORS {
+            assert!(error.message.contains(operator), "{} missing {operator}", error.message);
+        }
+    }
+
+    #[test]
+    fn every_suggested_expression_passes_the_add_validation() {
+        let body = r#"{"code":0,"ok":true,"id":"x","items":[{"n":1}],"meta":{"a":1},"n":null}"#;
+        let set = crate::suggestions::suggest(body, crate::suggestions::WalkLimit::default())
+            .expect("body parses");
+        assert!(set.candidates.len() > 3);
+        for candidate in &set.candidates {
+            for suggestion in &candidate.suggest {
+                let built = build_assertion(
+                    &suggestion.expression,
+                    &suggestion.op,
+                    suggestion.expected.as_deref(),
+                    None,
+                );
+                assert!(built.is_ok(), "{} {}: {:?}", candidate.path, suggestion.op, built.err());
+            }
+        }
+    }
+
+    #[test]
+    fn step_indexes_are_one_based_and_report_the_step_count() {
+        assert_eq!(step_index("1", "step", 3).unwrap(), 0);
+        assert_eq!(step_index("3", "step", 3).unwrap(), 2);
+        let zero = step_index("0", "step", 3).unwrap_err();
+        assert_eq!(zero.code, 3);
+        assert!(zero.message.contains("the flow has 3 step(s)"), "{}", zero.message);
+        let past_end = step_index("4", "step", 3).unwrap_err();
+        assert!(past_end.message.contains("out of range"), "{}", past_end.message);
+        assert!(step_index("x", "step", 3).unwrap_err().message.contains("must be a number"));
+        // Appending to an empty flow targets position 1.
+        assert_eq!(step_index("1", "step", 1).unwrap(), 0);
+    }
+
+    #[test]
+    fn quoted_expressions_survive_a_shell() {
+        assert_eq!(shell_quote(r#"json("$.code")"#), r#"'json("$.code")'"#);
+        assert_eq!(shell_quote("a'b"), r#"'a'\''b'"#);
+    }
+
     #[test]
     fn exit_codes_follow_the_error_class() {
         assert_eq!(CliError::assertion("x").code, 1);
@@ -2009,6 +2738,7 @@ mod tests {
             flow_id: "flow_1".into(),
             flow_name: "E2E/Checkout".into(),
             status: "failed".into(),
+            mode: "stop".into(),
             steps: vec![step],
             variables: Default::default(),
         };

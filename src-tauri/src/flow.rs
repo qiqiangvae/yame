@@ -3,7 +3,12 @@
 //! Mirrors `src/lib/flow.ts`: steps run in order against one in-memory
 //! variable set seeded from the environment. Writes never persist. Any hook
 //! that reports `warn` or `error` fails its step unless `continueOnError` is
-//! set, and a failed step stops the flow.
+//! set, and in the default `stop` mode a failed step stops the flow.
+//!
+//! `FlowRunMode::Continue` maps to the app's "continue on error" batch
+//! setting: a failed *assertion* does not stop the run, while a transport
+//! failure, a failing hook or a missing request still does — the rest of the
+//! run has nothing to stand on in those cases.
 //!
 //! `script` hooks are a browser Worker feature and are rejected here.
 
@@ -17,12 +22,36 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Instant;
 
+/// How a failed step affects the rest of the flow. Mirrors the app's
+/// `FlowRunMode` and the "Run flows" batch actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlowRunMode {
+    /// Stop at the first failed step; later steps are `skipped`.
+    Stop,
+    /// Keep going after a failed assertion. Every step is attempted, the run
+    /// still reports `failed` if any step failed.
+    Continue,
+}
+
+impl FlowRunMode {
+    /// Whether a failure stops the run. Only a failed assertion is survivable:
+    /// a dead host or a failing hook leaves later steps without the variables
+    /// they may depend on.
+    fn halts(self, assertion_failure: bool) -> bool {
+        match self {
+            Self::Stop => true,
+            Self::Continue => !assertion_failure,
+        }
+    }
+}
+
 pub async fn run_flow(
     state: &AppState,
     data: &WorkspaceData,
     flow: &FlowNode,
     env_name: Option<&str>,
     overrides: WireOverrides,
+    mode: FlowRunMode,
 ) -> Result<FlowRunResult, String> {
     let env = match env_name {
         Some(name) => Some(
@@ -135,11 +164,13 @@ pub async fn run_flow(
         }
 
         let mut assertion_runs = Vec::new();
+        let mut assertion_failed = false;
         if let Some(received) = response.as_ref() {
             if received.error.is_none() {
                 assertion_runs = assertions::evaluate_all(&request.assertions, received, &variables);
                 if failure.is_none() {
                     if let Some(failed) = assertion_runs.iter().find(|run| run.status == "failed") {
+                        assertion_failed = true;
                         failure = Some(assertions::failure_summary(failed));
                     }
                 }
@@ -148,7 +179,9 @@ pub async fn run_flow(
 
         if let Some(reason) = &failure {
             status = "failed";
-            stopped = Some(reason.clone());
+            if mode.halts(assertion_failed) {
+                stopped = Some(reason.clone());
+            }
         }
         steps.push(FlowStepRun {
             request_id: request.id.clone(),
@@ -167,6 +200,10 @@ pub async fn run_flow(
         flow_id: flow.id.clone(),
         flow_name: flow.name.clone(),
         status: status.into(),
+        mode: match mode {
+            FlowRunMode::Stop => "stop".into(),
+            FlowRunMode::Continue => "continue".into(),
+        },
         steps,
         variables: variables.into_iter().collect(),
     })
@@ -642,5 +679,184 @@ mod oauth_hook_tests {
         .await;
         assert_eq!(run.status, "error");
         assert!(run.error.unwrap_or_default().contains("variable"));
+    }
+}
+
+#[cfg(test)]
+mod run_mode_tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// One HTTP endpoint that answers every request with `body`.
+    fn server(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{addr}/run")
+    }
+
+    fn state() -> AppState {
+        AppState {
+            root: std::env::temp_dir().join(format!("yame-flow-mode-{}", uuid::Uuid::new_v4())),
+            config: std::sync::Mutex::new(AppConfig::default()),
+            cancels: std::sync::Mutex::new(HashMap::new()),
+            fs_lock: std::sync::Mutex::new(()),
+            git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn request(id: &str, url: &str, expected_code: &str) -> RequestNode {
+        serde_json::from_value(json!({
+            "id": id,
+            "name": id,
+            "method": "GET",
+            "url": url,
+            "params": [],
+            "headers": [],
+            "body": {"type": "none", "raw": "", "form": []},
+            "auth": {"type": "none"},
+            "docs": "",
+            "hooks": [],
+            "assertions": [{
+                "id": format!("ast_{id}"),
+                "name": format!("{id} code"),
+                "enabled": true,
+                "expression": "json(\"$.code\")",
+                "operator": "equals",
+                "expected": expected_code,
+            }],
+            "disabledGlobalHookIds": [],
+            "order": 0,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "relPath": format!("Demo/{id}.req.yaml"),
+        }))
+        .expect("request node")
+    }
+
+    fn workspace_data(url: &str, first_expected: &str) -> (WorkspaceData, FlowNode) {
+        let first = request("req_one", url, first_expected);
+        let second = request("req_two", url, "0");
+        let data = WorkspaceData {
+            workspace: serde_json::from_value(json!({
+                "id": "ws_1", "name": "Demo", "slug": "demo",
+                "createdAt": "2026-01-01T00:00:00Z", "activeEnvironmentId": null,
+                "color": "blue",
+            }))
+            .expect("workspace meta"),
+            tree: vec![TreeNode::Collection(CollectionNode {
+                id: "col_1".into(),
+                name: "Demo".into(),
+                description: String::new(),
+                order: 0,
+                rel_path: "Demo".into(),
+                children: vec![TreeNode::Request(first), TreeNode::Request(second)],
+            })],
+            environments: Vec::new(),
+            history: Vec::new(),
+            hooks: Vec::new(),
+            data_dir: String::new(),
+        };
+        let flow = FlowNode {
+            id: "flow_1".into(),
+            name: "E2E/Checkout".into(),
+            steps: vec![
+                FlowStep { request_id: "req_one".into() },
+                FlowStep { request_id: "req_two".into() },
+            ],
+            order: 0,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            rel_path: "Demo/E2E.flow.yaml".into(),
+        };
+        (data, flow)
+    }
+
+    fn statuses(result: &FlowRunResult) -> Vec<&str> {
+        result.steps.iter().map(|step| step.status.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn stop_mode_skips_the_rest_after_a_failed_assertion() {
+        let url = server(r#"{"code":1}"#);
+        let state = state();
+        let (data, flow) = workspace_data(&url, "0");
+        let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), FlowRunMode::Stop)
+            .await
+            .expect("flow run");
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.mode, "stop");
+        assert_eq!(statuses(&result), ["failed", "skipped"]);
+        assert!(result.steps[1].error.is_some());
+    }
+
+    #[tokio::test]
+    async fn continue_mode_runs_every_step_and_still_fails() {
+        let url = server(r#"{"code":1}"#);
+        let state = state();
+        let (data, flow) = workspace_data(&url, "0");
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Continue,
+        )
+        .await
+        .expect("flow run");
+        // The run as a whole still failed, but the second step was attempted
+        // and its own result is reported truthfully.
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.mode, "continue");
+        assert_eq!(statuses(&result), ["failed", "failed"]);
+        assert_eq!(result.steps[1].assertions[0].status, "failed");
+        assert!(result.steps[1].response.is_some());
+    }
+
+    #[tokio::test]
+    async fn continue_mode_does_not_help_with_a_transport_failure() {
+        // Nothing listens here, so both steps would be transport failures; the
+        // second must stay skipped instead of hammering a dead host.
+        let state = state();
+        let (data, flow) = workspace_data("http://127.0.0.1:1/run", "0");
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Continue,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.status, "failed");
+        assert_eq!(statuses(&result), ["failed", "skipped"]);
+    }
+
+    #[tokio::test]
+    async fn a_flow_with_no_steps_reports_ok_in_both_modes() {
+        let state = state();
+        let (data, mut flow) = workspace_data("http://127.0.0.1:1/run", "0");
+        flow.steps.clear();
+        for mode in [FlowRunMode::Stop, FlowRunMode::Continue] {
+            let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), mode)
+                .await
+                .expect("flow run");
+            assert_eq!(result.status, "ok");
+            assert!(result.steps.is_empty());
+        }
     }
 }
