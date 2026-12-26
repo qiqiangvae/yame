@@ -15,3 +15,5 @@ export { EmptyState } from './EmptyState';
 export { Spinner } from './Spinner';
 export { ToastStack } from './ToastStack';
 export { ConfirmDialog } from './ConfirmDialog';
+export { TabGroup } from './TabGroup';
+export type { TabGroupItem } from './TabGroup';

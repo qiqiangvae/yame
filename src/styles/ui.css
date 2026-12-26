@@ -963,6 +963,101 @@
   color: var(--text-2);
 }
 
+/* tab组 — underline tab strip, used by the request editor and environment groups */
+
+.tab-group {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  /* Deliberately not a scroll container: motion's shared-layout underline
+     measures against it, and overflow makes the bar freeze mid-flight
+     (and clip a bar drawn at the strip's edge). */
+}
+
+.tab-group-item {
+  position: relative;
+  height: 36px;
+  flex: none;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.tab-group-item:hover {
+  color: var(--text-2);
+}
+
+.tab-group-item:active {
+  background-color: var(--press-bg);
+}
+
+.tab-group-item.on {
+  color: var(--text);
+}
+
+.tab-group-item.is-muted {
+  opacity: 0.4;
+}
+
+.tab-group-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.055);
+  border-radius: var(--radius-2xs);
+  padding: 1px 4px;
+}
+
+.tab-group-item.on .tab-group-count {
+  color: #c9c2ff;
+  background: rgba(139, 123, 255, 0.14);
+}
+
+[data-theme='light'] .tab-group-count {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+[data-theme='light'] .tab-group-item.on .tab-group-count {
+  color: #5747c9;
+  background: rgba(120, 95, 255, 0.12);
+}
+
+.tab-group-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 6px rgba(95, 216, 255, 0.8);
+}
+
+.tab-group-dot.is-success {
+  background: var(--success);
+  box-shadow: none;
+}
+
+/* Sits inside the strip (0, not -1px) so a clipping ancestor can never eat it */
+.tab-group-underline {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  pointer-events: none;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;

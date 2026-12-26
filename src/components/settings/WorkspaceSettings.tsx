@@ -22,7 +22,6 @@ import {
   Trash,
   Zap,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { api } from '../../api';
 import { useApp } from '../../store';
 import { collectCollections, findRequest, walkRequests } from '../../lib/tree';
@@ -34,7 +33,6 @@ import {
   groupEnvironments,
   matchEnvironment,
 } from '../../lib/environmentGroups';
-import { motionAllowed, motionSec } from '../../lib/motion';
 import type {
   Environment,
   EnvironmentInput,
@@ -43,7 +41,7 @@ import type {
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Modal, Spinner, Switch, WindowBar } from '../ui';
+import { EmptyState, IconButton, Modal, Spinner, Switch, TabGroup, WindowBar } from '../ui';
 import {
   formatDate,
   revealPath,
@@ -387,18 +385,6 @@ function emptyDraft(name: string): EnvDraft {
 
 function variablesOf(rows: EnvRow[]): EnvironmentVariable[] {
   return rows.map(({ key, value, enabled, secret }) => ({ key, value, enabled, secret }));
-}
-
-/** Same sliding underline as the request editor's sub tabs. */
-function GroupUnderline() {
-  if (!motionAllowed()) return <span className="project-env-subtab-underline" />;
-  return (
-    <motion.span
-      layoutId="project-env-subtab-underline"
-      className="project-env-subtab-underline"
-      transition={{ duration: motionSec(0.22), ease: [0.2, 0.8, 0.2, 1] }}
-    />
-  );
 }
 
 function EnvironmentsSection({
@@ -806,36 +792,25 @@ function EnvironmentsSection({
 
         return (
           <>
-            <div className="project-env-subtabs" role="tablist" aria-label={t('wsettings.env.title')}>
-              {groups.map((item) => {
-                const on = item.key === activeKey;
-                const count = query
-                  ? `${item.hits.length}/${item.items.length}`
-                  : String(item.items.length);
-                const hasActive =
+            <TabGroup
+              className="project-env-subtabs"
+              ariaLabel={t('wsettings.env.title')}
+              value={activeKey}
+              onChange={(key) => setEnvGroupKey(key)}
+              items={groups.map((item) => ({
+                id: item.key,
+                label: item.label,
+                count: query ? `${item.hits.length}/${item.items.length}` : item.items.length,
+                dot:
                   item.key !== ENV_GROUP_ALL &&
                   item.items.some(
                     (environment) => environment.id === data.workspace.activeEnvironmentId,
-                  );
-                return (
-                  <button
-                    key={item.key || 'other'}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    className={`project-env-subtab ${on ? 'on' : ''} ${
-                      query && !item.hits.length ? 'is-zero' : ''
-                    }`}
-                    onClick={() => setEnvGroupKey(item.key)}
-                  >
-                    {hasActive ? <i className="project-env-subtab-live" /> : null}
-                    <span>{item.label}</span>
-                    <span className="project-env-count">{count}</span>
-                    {on ? <GroupUnderline /> : null}
-                  </button>
-                );
-              })}
-            </div>
+                  )
+                    ? 'success'
+                    : undefined,
+                muted: !!query && !item.hits.length,
+              }))}
+            />
 
             <div className="project-env-top">
               {draftVisible ? (
