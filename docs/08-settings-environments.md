@@ -67,7 +67,7 @@
 ### General
 - Workspace name（input，失焦/Enter 保存，调用 renameWorkspace）。
 - 数据路径、创建时间、请求/集合计数（只读）。
-- Active environment select（调用 setActiveEnvironment）。
+- Active environment select（调用 setActiveEnvironment；保存在本机 `config.yaml`，不随工作区 Git 同步）。
 - 删除工作空间入口在 Danger zone。
 
 ### Environments（默认选中）

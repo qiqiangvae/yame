@@ -35,7 +35,12 @@
         }
       },
       "lastCollectionId": "col_acme",
-      "hiddenCaseFolderIds": {}
+      "hiddenCaseFolderIds": {},
+      "activeEnvironmentIds": {
+        "ws_playground": "env_default",
+        "ws_sandbox": "env_sandbox",
+        "ws_prod": "env_prod"
+      }
     }
   },
   "workspaces": [

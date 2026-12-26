@@ -157,6 +157,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - [流程](docs/16-flow.md)
 - [断言](docs/17-assertions.md)
 - [发布流程](docs/18-release.md)
+- [历史迁移与兼容逻辑](docs/19-migrations.md)
 
 ## 本地 QA API
 

@@ -193,7 +193,6 @@ struct WorkspaceDoc {
     id: String,
     name: String,
     color: String,
-    active_environment_id: Option<String>,
     order: i64,
     hooks: Vec<Hook>,
 }
@@ -1702,14 +1701,6 @@ fn workspace_diff(old: &WorkspaceDoc, new: &WorkspaceDoc) -> Vec<DiffSection> {
     if let Some(row) = changed_row("颜色", &old.color, &new.color, false) {
         rows.push(row);
     }
-    if let Some(row) = changed_row(
-        "当前环境",
-        old.active_environment_id.as_deref().unwrap_or_default(),
-        new.active_environment_id.as_deref().unwrap_or_default(),
-        false,
-    ) {
-        rows.push(row);
-    }
     if old.order != new.order {
         rows.push(DiffRow {
             kind: "chg".into(),
@@ -3151,7 +3142,7 @@ mod tests {
         write(
             &root,
             "workspaces/test/workspace.yaml",
-            "id: ws_test\nname: Test\ncreatedAt: 2026-01-01T00:00:00Z\norder: 1\nactiveEnvironmentId: env_1\n",
+            "id: ws_test\nname: Test\ncreatedAt: 2026-01-01T00:00:00Z\norder: 1\n",
         );
         write(
             &root,

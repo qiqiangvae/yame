@@ -187,6 +187,7 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [Flows](docs/16-flow.md)
 - [Assertions](docs/17-assertions.md)
 - [Release process](docs/18-release.md)
+- [Legacy migrations](docs/19-migrations.md)
 
 ## Local QA API
 

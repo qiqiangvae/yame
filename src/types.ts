@@ -54,6 +54,8 @@ export interface UiConfig {
   hiddenWorkspaceIds: string[];
   /** Folder ids whose request nodes are hidden in the tree, per workspace. Local view state only. */
   hiddenCaseFolderIds: Record<string, string[]>;
+  /** Active environment id per workspace; local to this machine, not synced with Git. */
+  activeEnvironmentIds: Record<string, string>;
 }
 
 export interface AppConfig {

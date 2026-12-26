@@ -105,6 +105,7 @@ interface AppConfig {
     split: number;                 // request 面板占比 0.3–0.7
     tabs: Record<string, { open: string[]; active: string | null }>;
     lastCollectionId: string | null;
+    activeEnvironmentIds: Record<string, string>; // 本机当前环境，不进 Git
   };
 }
 ```

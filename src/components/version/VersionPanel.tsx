@@ -88,7 +88,6 @@ const FIELD_KEY: Record<string, MessageKey> = {
   颜色: 'version.fieldColor',
   停用的全局Hooks: 'version.fieldDisabledHooks',
   '停用的全局 Hooks': 'version.fieldDisabledHooks',
-  当前环境: 'version.fieldActiveEnvironment',
   Token: 'version.fieldToken',
   Key: 'version.fieldKey',
   Value: 'version.fieldValue',

@@ -101,6 +101,7 @@ const defaultConfig: AppConfig = {
     lastCollectionId: null,
     hiddenWorkspaceIds: [],
     hiddenCaseFolderIds: {},
+    activeEnvironmentIds: {},
   },
 };
 

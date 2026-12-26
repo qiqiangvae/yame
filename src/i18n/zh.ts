@@ -1223,7 +1223,6 @@ export const zh: Record<MessageKey, string> = {
   "tree.viewHistory": "查看版本历史",
   "version.emptyFilteredTitle": "这个接口没有待保存的更改",
   "version.emptyFilteredBody": "其他接口的更改仍会包含在下一次快照里。",
-  "version.fieldActiveEnvironment": "当前环境",
   "version.fieldScript": "脚本",
   "version.fieldTiming": "时机",
   "version.fieldRequest": "请求",

@@ -3,4 +3,3 @@ id: ws_public_api_lab
 name: Public API Lab
 createdAt: '2026-12-18T21:26:28Z'
 order: 2
-activeEnvironmentId: env_public_api

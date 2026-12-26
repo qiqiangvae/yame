@@ -1264,7 +1264,6 @@ export const en = {
   "tree.viewHistory": "View version history",
   "version.emptyFilteredTitle": "No pending changes for this request",
   "version.emptyFilteredBody": "Other requests will still be included in the next snapshot.",
-  "version.fieldActiveEnvironment": "Active environment",
   "version.fieldScript": "Script",
   "version.fieldTiming": "Timing",
   "version.fieldRequest": "Request",
