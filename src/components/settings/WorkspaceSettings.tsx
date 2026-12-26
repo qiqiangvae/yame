@@ -18,7 +18,6 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Trash,
-  X,
   Zap,
 } from 'lucide-react';
 import { api } from '../../api';
@@ -34,7 +33,7 @@ import type {
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Modal, Spinner, Switch } from '../ui';
+import { EmptyState, IconButton, Modal, Spinner, Switch, WindowBar } from '../ui';
 import {
   formatDate,
   revealPath,
@@ -100,6 +99,12 @@ export function WorkspaceSettings() {
         aria-label={t('wsettings.aria', { name: workspace.name })}
         tabIndex={-1}
       >
+        <WindowBar
+          title={t('wsettings.subtitle')}
+          closeLabel={t('wsettings.close')}
+          onClose={closeWorkspaceSettings}
+        />
+
         <header className="project-head">
           <div className="project-avatar" aria-hidden="true">
             {workspace.name.trim().charAt(0).toUpperCase() || 'W'}
@@ -115,12 +120,6 @@ export function WorkspaceSettings() {
               <i />
               {t('wsettings.local')}
             </span>
-            <IconButton
-              className="project-close"
-              label={t('wsettings.close')}
-              icon={<X size={14} />}
-              onClick={closeWorkspaceSettings}
-            />
           </div>
         </header>
 

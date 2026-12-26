@@ -16,13 +16,12 @@ import {
   Search,
   Shield,
   Upload,
-  X,
 } from 'lucide-react';
 import { api } from '../../api';
 import { findNode } from '../../lib/tree';
 import { useApp } from '../../store';
 import { getLanguageTag, useT, type MessageKey } from '../../i18n';
-import { IconButton, MethodBadge, Modal, Spinner } from '../ui';
+import { MethodBadge, Modal, Spinner, WindowBar } from '../ui';
 import type {
   BranchInfo,
   ChangeEntity,
@@ -1061,6 +1060,12 @@ export function VersionPanel() {
     <div className="version-layer">
       <div className="version-scrim" onMouseDown={closeVersionPanel} />
       <section className="version-window" aria-label={t('version.title')}>
+        <WindowBar
+          title={t('version.title')}
+          closeLabel={t('common.close')}
+          onClose={closeVersionPanel}
+        />
+
         {backupOpen || branchOpen ? (
           <div
             className="version-popover-scrim"
@@ -1076,7 +1081,6 @@ export function VersionPanel() {
             <History size={16} />
           </div>
           <div className="version-head-text">
-            <b>{t('version.title')}</b>
             <span>
               {workspaceName} · {t('version.statusDisk')}
             </span>
@@ -1113,11 +1117,6 @@ export function VersionPanel() {
             ) : null}
             <span>{backupLabel}</span>
           </button>
-          <IconButton
-            label={t('common.close')}
-            icon={<X size={14} />}
-            onClick={closeVersionPanel}
-          />
         </header>
 
         {mode === 'current' ? (

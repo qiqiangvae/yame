@@ -18,7 +18,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Terminal,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import { api } from '../../api';
@@ -32,7 +31,7 @@ import type {
   SettingsSection,
   ThemeMode,
 } from '../../types';
-import { Kbd, Switch } from '../ui';
+import { Kbd, Switch, WindowBar } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
 import type { LanguagePreference } from '../../types';
 import { formatDate, revealPath, shortHash, useOverlayFocus } from './shared';
@@ -151,21 +150,11 @@ export function SystemSettings() {
         aria-label={t('settings.title')}
         tabIndex={-1}
       >
-        <div className="settings-traffic" aria-hidden="true">
-          <i className="red" />
-          <i className="yellow" />
-          <i className="green" />
-        </div>
-        <div className="settings-window-title">{t('settings.title')}</div>
-        <button
-          type="button"
-          className="settings-close"
-          aria-label={t('settings.close')}
-          title={t('settings.close')}
-          onClick={closeSettings}
-        >
-          <X size={14} />
-        </button>
+        <WindowBar
+          title={t('settings.title')}
+          closeLabel={t('settings.close')}
+          onClose={closeSettings}
+        />
 
         <aside className="settings-sidebar">
           <div className="settings-search">
