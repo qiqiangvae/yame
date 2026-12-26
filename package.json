@@ -19,6 +19,7 @@
     "cli:install:release": "node scripts/install-cli.mjs --release",
     "test:headers": "node scripts/request-headers-test.mjs",
     "test:envgroups": "node scripts/environment-groups-test.mjs",
+    "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs"
   },
   "dependencies": {
