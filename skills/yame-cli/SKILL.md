@@ -49,9 +49,9 @@ Read the reference before using a group you have not used in this session.
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (params, headers, body, auth, docs, cookie jar) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
-| `flow create`, `flow update`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
-| `env list`, `env show`, `env set` | [references/environments.md](references/environments.md) |
-| request hooks and workspace hooks | [references/hooks.md](references/hooks.md) |
+| `flow create`, `flow update`, `flow step add/rm/mv`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
+| `env list`, `env show`, `env set`, `env unset`, `env create`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |
+| `hook ls`, `hook add`, `hook rm`, `hook toggle` (request and `--scope workspace`) | [references/hooks.md](references/hooks.md) |
 | `cookies ls`, `cookies rm`, `cookies clear` | [references/cookies.md](references/cookies.md) |
 | `auth status`, `auth token`, OAuth 2.0 config | [references/oauth.md](references/oauth.md) |
 | `import`, `history`, `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use/rename/rm/mv` | [references/io.md](references/io.md) |
@@ -63,8 +63,9 @@ Read the reference before using a group you have not used in this session.
    fields `RequestPatch` declares are accepted; `type`, `id`, `order`,
    `createdAt`, `relPath` make the command fail with exit 4. Pick the fields you
    actually want to change: `jq '{url: "..."}' node.json > patch.json`.
-2. **`env set KEY=VAL --secret` is sticky only until the next plain rewrite.**
-   Writing the same key again without `--secret` silently un-secrets it.
+2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
+   an existing variable's secret and enabled state; `--no-secret` / `--enabled`
+   are how you clear them, and `--secret` / `--disabled` set them.
 3. **Single `run` executes oauth pre-hooks only.** `extract`, `request` and
    `script` hooks need `flow run` or the app; `script` never runs in the CLI.
 4. **Flow variables are run-scoped.** `flow run` never writes hook-written
@@ -72,8 +73,16 @@ Read the reference before using a group you have not used in this session.
    environment again.
 5. **Never edit `~/.yame/**/*.yaml` by hand.** Secrets, slug renames, IDs,
    ordering and atomic writes only happen through the CLI.
-6. **Destructive commands refuse without `--yes`** (`ws rm`, `history clear`)
-   and exit 3, naming what would go. They never prompt — pass the flag.
+6. **Destructive commands refuse without `--yes`** (`ws rm`, `env rm`,
+   `history clear`) and exit 3, naming what would go. They never prompt — pass
+   the flag.
 7. **`rename` does not reject a duplicate display name.** Storage uniquifies the
    file, so two nodes can share a name and later lookups answer `Ambiguous
    name`. Pick distinct names.
+8. **A hook path means request scope; the global hooks need `--scope
+   workspace`.** `hook ls` with neither is exit 3, and `hook rm`/`toggle` take
+   the selector **before** the path: `hook rm pre "Orders/Create"`.
+9. **`hook add` validates instead of normalising.** A wrong `type`, a `request`
+   hook without a real `requestId`, an `extract` hook without a `variable` or a
+   `timing` the type cannot use is exit 4 — storage would have silently rewritten
+   it into something that only fails later.

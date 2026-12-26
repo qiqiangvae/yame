@@ -1,15 +1,78 @@
 # Environments and secrets
 
-Read this when you need to inspect or change environment variables, or when a
-secret you expected to appear somewhere did not.
+Read this when you need to inspect or change environment variables, create or
+delete an environment, or when a secret you expected to appear somewhere did not.
 
 ```bash
+YAME=yame-cli
 $YAME env list                          # one row per environment, secrets masked
 $YAME --json env list                   # full objects, secrets masked
 $YAME env show Default                  # YAML, secrets masked
 $YAME env show Default --show-secrets   # real values
-$YAME env set Default baseUrl=https://api.example.com
-$YAME env set Default token=abc --secret
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `env list [--show-secrets]` | one row per environment, active marked `*` |
+| `env show <name> [--show-secrets]` | one environment; name or id |
+| `env set <name> KEY=VALUE... [--secret\|--no-secret] [--disabled\|--enabled]` | add or update keys |
+| `env unset <name> KEY...` | remove keys |
+| `env create <name> [--use]` | new empty environment; `--use` makes it active |
+| `env rm <name> --yes` | delete an environment |
+| `env use <name\|id\|null>` | set the active environment; `null` clears it |
+
+- **`<name>`** is the display name or the id (`env_…`), in every command.
+- **`env create`** refuses a name that already exists (exit 3) instead of
+  creating a second one. `env set` is how you add variables to an existing
+  environment.
+- **`env rm` needs `--yes`** — it removes the environment file and every secret
+  value stored for it. Without the flag it exits 3 and names what would go. It
+  never prompts. Deleting the active environment prints which one becomes
+  active (storage decides, the CLI reports).
+- **`env use null`** clears the active environment. `run` then falls back to the
+  first environment. `none` and `-` mean the same thing.
+- **`env unset`** is idempotent: a key that was not there is listed in the
+  output (`missing` in `--json`) and the command still exits 0, so a cleanup
+  script can be re-run.
+
+```bash
+$YAME env create Staging --use
+$YAME env set Staging baseUrl=https://api.staging.example.com token=abc --secret
+$YAME env unset Staging token
+$YAME --json env unset Staging token      # {"environment": …, "removed": [], "missing": ["token"]}
+$YAME env use null
+$YAME env rm Staging --yes
+```
+
+## The flags do not stick, and that is on purpose
+
+**`--secret` and `--disabled` describe the keys in this call, not the ones you
+leave out.** A key you do not pass a flag for keeps whatever state it already
+had:
+
+| Situation | Result |
+| --- | --- |
+| `env set Default token=x` on an **existing secret** | stays secret, value replaced |
+| `env set Default token=x` on an **existing disabled** key | stays disabled |
+| `env set Default fresh=x` (**new** key) | plain, enabled |
+| `env set Default token=x --no-secret` | **cleared** — the value moves into the environment YAML in clear |
+| `env set Default token=x --enabled` | re-enabled |
+| `env set Default a=1 b=2 --secret` | both keys become secret (the flag is still batch-wide) |
+
+In short: leaving a flag out **preserves**, giving `--no-secret` or `--enabled`
+**clears**, giving `--secret` or `--disabled` **sets**. `--secret` together with
+`--no-secret` is exit 3.
+
+This is the one change to remember from older notes: a plain rewrite used to
+un-secret the variable. It no longer does.
+
+```bash
+$YAME env set Default token=abc --secret     # secret
+$YAME env set Default token=xyz              # STILL secret — value updated
+$YAME env show Default                       # value shown as ********
+$YAME env set Default token=xyz --no-secret  # now plain
 ```
 
 ## Secret semantics
@@ -20,15 +83,9 @@ $YAME env set Default token=abc --secret
 - Masking is uniform: `env list` and `env show` both print `********` for
   secrets unless `--show-secrets` is passed, in both JSON and text mode.
   Non-secret variables stay readable.
-- **`--secret` and `--disabled` are batch switches, not per-key toggles.** One
-  `env set` command applies the same flag to every `KEY=VALUE` in that call. A
-  later `env set` of the same key **without** `--secret` turns the secret back
-  into a plain variable — the value is written to the environment YAML in clear.
-  If a secret must stay a secret, keep passing `--secret` on every rewrite.
-- `env set` only updates the keys you name. It cannot create or delete an
-  environment, delete a variable, or re-enable a disabled one.
 
 ## Which environment `run` uses
 
 `--env NAME` (name or id wins), otherwise the active environment, otherwise the
-first one. `env set` does not change which environment is active.
+first one. `env use` and `env create --use` change which one is active; `env
+set` does not.

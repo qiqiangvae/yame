@@ -1,13 +1,60 @@
 # Hooks
 
-Read this before writing a `hooks` patch, and when a step failed on a hook you
-thought was valid.
+Read this before adding, removing or toggling a hook, and when a step failed on
+a hook you thought was valid.
 
-Hooks live on a request (`request.hooks`) or apply workspace-wide
-(`WorkspaceData.hooks`). A request opts out of a global hook with
-`disabledGlobalHookIds`.
+## Two scopes
 
-## Shape
+A hook lives in exactly one of two places:
+
+| Scope | Where it is stored | Applies to | How to address it |
+| --- | --- | --- | --- |
+| request | `hooks:` on that request's node | that request only | pass `<request-path>` |
+| workspace | `hooks:` on `workspace.yaml` | every request in the workspace | pass `--scope workspace` |
+
+A `<request-path>` **is** request scope; `--scope workspace` **is** workspace
+scope. Giving both, or neither, is exit 3 — the CLI never guesses.
+
+A request opts out of a single global hook with `disabledGlobalHookIds` (a
+request field, not a hook field).
+
+```bash
+YAME=yame-cli
+$YAME hook ls "Orders/Create"                 # this request's hooks
+$YAME hook ls --scope workspace               # the workspace-wide ones
+$YAME --json hook ls "Orders/Create"          # [{...}] full hook objects
+```
+
+## Commands
+
+```
+hook ls     [<request-path>] [--scope workspace]
+hook add    [<request-path>] [--scope workspace] --json '<hook>' | --json @file | --json -
+hook rm     <selector> [<request-path>] [--scope workspace]
+hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]
+```
+
+- **`add` appends** one hook — read all, push, write all. It never replaces the
+  list. `--json` takes the hook inline, from a file (`@path`) or from stdin (`-`);
+  `--file <path|->` is the same thing by another name.
+- **`rm` and `toggle` take the selector first**, then the optional path:
+  `hook rm pre "Orders/Create"`. A bare selector needs `--scope workspace`.
+- **`<selector>`** matches, in order: the hook **id**, its **exact name**, then a
+  **1-based index** into the list. The same order `assert` uses, so a hook named
+  `2` is never mistaken for the second one. An unmatched selector prints the
+  current list (index, state, name, type, timing) and exits 3.
+- `toggle` with no flag flips the state; `--enable` / `--disable` set it
+  outright, so a script can be idempotent.
+- `--json` output is the updated hook array for `ls` and `add`, the toggled hook
+  for `toggle`, and `{removed, name, id, selector}` for `rm`.
+
+## Fields and defaults
+
+Only `name` and `type` are required. Everything else falls back:
+
+```json
+{"name": "全局令牌", "type": "oauth", "variable": "token"}
+```
 
 ```json
 {"id": "hook_etag", "name": "Save etag", "enabled": true,
@@ -16,21 +63,60 @@ Hooks live on a request (`request.hooks`) or apply workspace-wide
  "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag", "secret": false}]}
 ```
 
-`type` is `request`, `extract`, `oauth` or `script`; `timing` is `pre` or
-`post`.
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `id` | minted by storage | stable id; the first thing a selector tries |
+| `name` | — required | what you select by |
+| `type` | — required | `script`, `request`, `extract` or `oauth` |
+| `enabled` | `true` | a disabled hook stays but does not run |
+| `timing` | per type (below) | `pre` before the request, `post` after the response |
+| `script` | `""` | body for a `script` hook; never runs in the CLI |
+| `requestId` | `null` | the request a `request` hook calls |
+| `extractions` | `[]` | what an `extract` hook writes out |
+| `continueOnError` | `false` | a failing hook does not fail the step |
+| `oauth2` | `OAuth2Config` defaults | token source for an `oauth` hook |
+| `variable` | `""` | where an `oauth` hook puts the token |
 
-## Normalization you cannot see
+### Timing per type
 
-The storage layer silently rewrites wrong values instead of rejecting them:
+| type | legal timing | default when omitted |
+| --- | --- | --- |
+| `script` | `pre`, `post` | `pre` |
+| `request` | `pre`, `post` | `pre` |
+| `extract` | `post` only | `post` |
+| `oauth` | `pre` only | `pre` |
 
-- `timing` other than `post` becomes `pre`.
-- `type` other than `request|extract|oauth` becomes `script`.
-- `extract` is forced to `post`.
-- `oauth` is forced to `pre`.
+### Required extras per type
 
-A typo therefore shows up much later, as `script hooks run in the app` at
-`flow run` time. Read back with `show --json` after writing to see what was
-actually stored.
+- `request` → `requestId` pointing at **a request that exists in this
+  workspace**. A request path is not an id: `--json show <path>` prints the id.
+- `extract` → at least one extraction with a **`variable`**. Rows with a blank
+  variable are dropped, exactly as the app drops an empty row — if that leaves
+  none, the hook is rejected.
+- `oauth` → `variable`, the environment variable the token is written to. The
+  `oauth2` block is optional; storage fills in `authorization_code`,
+  `client_secret_post` and the `53682` callback port as defaults. For
+  `client_credentials` (the only grant the CLI can fetch on its own) set
+  `{"grantType": "client_credentials", "tokenUrl": "...", "clientId": "...",
+  "clientSecret": "..."}`.
+
+## The CLI validates; storage normalises
+
+`normalize_hooks` in storage rewrites wrong values into plausible ones rather
+than rejecting them: an unknown `type` becomes `script`, a non-`post` timing
+becomes `pre`, `extract` is forced to `post`, `oauth` to `pre`. A typo would
+therefore only surface much later, at `flow run` time.
+
+**`hook add` refuses instead, with exit 4:**
+
+- `type` outside `script | request | extract | oauth`
+- a `request` hook with no `requestId`, or one that is not a request here
+- an `extract` hook with no extraction carrying a `variable`
+- an `oauth` hook with no `variable`
+- a missing `name`, or an explicit `timing` the type cannot use
+
+Nothing is silently rewritten. Storage still normalises on its own when the app
+writes, so `show --json` after a write is how you see what was actually stored.
 
 ## What runs where
 
@@ -48,13 +134,25 @@ An `oauth` hook mints a token into a variable so requests only need
 `Authorization: Bearer {{accessToken}}`. A hook config has no username/password,
 so the `password` grant stays on the request's own auth.
 
+## Recipes
+
 ```bash
-$YAME req update "E2E/Upload" --patch '{
-  "hooks": [{
-    "id": "hook_etag", "name": "Save etag", "enabled": true,
-    "timing": "post", "type": "extract", "script": "", "requestId": null,
-    "continueOnError": false,
-    "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag", "secret": false}]
-  }]
-}'
+# Mint a workspace-wide token for every request, then use it.
+$YAME hook add --scope workspace --json '{
+  "name": "全局令牌", "type": "oauth", "variable": "accessToken",
+  "oauth2": {"grantType": "client_credentials",
+             "tokenUrl": "https://auth.example.com/token",
+             "clientId": "abc", "clientSecret": "shh"}}'
+
+# Save a response header into a variable after the request.
+$YAME hook add "Orders/Create" --json '{
+  "name": "Save etag", "type": "extract",
+  "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag"}]}'
+
+# Turn a global hook off without deleting it, then back on.
+$YAME hook toggle 全局令牌 --scope workspace --disable
+$YAME hook toggle 全局令牌 --scope workspace --enable
 ```
+
+`req update --patch` still accepts a whole `hooks` array, which replaces the
+list. Prefer `hook add` / `hook rm`: they touch one hook and validate it.

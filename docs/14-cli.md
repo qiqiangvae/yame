@@ -102,7 +102,15 @@ Collection/Folder/Request
 | `history clear --yes` | ✓ | 清空该工作区全部历史与响应快照；不带 `--yes` 退出码 3 |
 | `env list [--show-secrets]` | ✓ | 环境列表；secret 默认掩码 |
 | `env show <name> [--show-secrets]` | ✓ | 环境变量；secret 默认显示 `********` |
-| `env set <name> KEY=VALUE... [--secret] [--disabled]` | ✓ | 按 key 更新变量 |
+| `env set <name> KEY=VALUE... [--secret\|--no-secret] [--disabled\|--enabled]` | ✓ | 按 key 更新变量；不带的 flag 保留原有状态 |
+| `env unset <name> KEY...` | ✓ | 按 key 删除变量；不存在的 key 只报告不失败 |
+| `env create <name> [--use]` | ✓ | 新建空环境；同名已存在则退出码 3；`--use` 同时设为活动环境 |
+| `env rm <name> --yes` | ✓ | 删除环境；不带 `--yes` 退出码 3 |
+| `env use <name\|id\|null>` | ✓ | 设置活动环境；`null` 取消 |
+| `hook ls [<request-path>] [--scope workspace]` | ✓ | 请求级或（`--scope workspace`）工作区级钩子 |
+| `hook add [<request-path>] [--scope workspace] --json <hook\|@file\|-> \| --file <path\|->` | ✓ | **追加**一个钩子；只需 `name` 与 `type`，写入前校验 |
+| `hook rm <selector> [<request-path>] [--scope workspace]` | ✓ | 按 id / 名称 / 1-based 序号删除钩子 |
+| `hook toggle <selector> [<request-path>] [--scope workspace] [--enable\|--disable]` | ✓ | 翻转或强制指定钩子的启用状态 |
 | `auth status <path> [--env NAME]` | ✓ | 令牌缓存状态，不触网 |
 | `auth token <path> [--env NAME]` | ✓ | 输出有效 access token；无 `--json` 时只打印令牌本身 |
 | `cookies ls [--show-secrets]` | ✓ | 工作区 Cookie 列表；值默认掩码 |
@@ -210,7 +218,48 @@ yame-cli flow step rm  "E2E/Checkout" 2                       # 删掉第 2 步
 - `env set` 走 `set_environment_variables`，只更新指定的 key，不覆盖其他变量。
 - `--secret` 把值写入 `.secrets.yaml`，环境 YAML 中只留空值；secret 标记会按 storage 规则同步到其他含同名 key 的环境。
 - `env list` 与 `env show` 的掩码规则一致：secret 值替换为 `********`，`--show-secrets` 才输出真实值，`--json` 与文本模式同样遵守。非 secret 变量不受影响。
-- `env set --secret` 是**整批**开关：之后不带 `--secret` 重写同一个 key 会取消它的机密标记。
+- **`env set` 的 flag 是"本次调用里这些 key 的目标状态"，不是默认值。** 一对相反 flag 给的是三态：`--secret` / `--disabled` 置真，`--no-secret` / `--enabled` 置假，两个都不给则**保留该变量原有状态**（新变量默认 `secret: false`、`enabled: true`）。所以不带 flag 重写一个 secret 变量不会把它变回明文；要取消机密标记必须显式 `--no-secret`。同一次调用里的多个 `KEY=VALUE` 仍共用同一组 flag（整批语义）。`--secret` 与 `--no-secret` 同时出现是退出码 3。
+- `env unset` 用 `remove: true` 增量删除，不动其他变量。**key 不存在不算失败**：文本模式打印 `KEY was not set; nothing to remove`，`--json` 把它放进 `missing` 数组，退出码仍是 0 —— 清理脚本可以重复执行。
+- `env create` 调 `save_environment`（`id` 传空，让 storage 生成），同名（大小写不敏感）已存在时退出码 3 并给出已有环境的 id，而不是建第二个。`--use` 对应 `makeActive`。
+- `env rm` 调 `delete_environment`；被删的是活动环境时由 storage 选出下一个并在输出里报出来（`activeEnvironmentId` / `activeEnvironmentName`）。不带 `--yes` 退出码 3 并说明会连带删掉多少变量与全部 secret，不交互提问。
+- `env use` 走 `set_active_environment`，接受名称或 id；`env use null`（`none`、`-` 同义）把活动环境置空，此时 `run` 回退到第一个环境。
+
+### 5.4.1 钩子
+
+钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜：
+
+```bash
+yame-cli hook ls "Orders/Create"                       # 请求级
+yame-cli hook ls --scope workspace                     # 工作区级（save_workspace_hooks）
+yame-cli hook add --scope workspace --json '{"name":"全局令牌","type":"oauth","variable":"token",
+  "oauth2":{"grantType":"client_credentials","tokenUrl":"https://auth.example.com/token",
+            "clientId":"abc","clientSecret":"shh"}}'
+yame-cli hook toggle 全局令牌 --scope workspace --disable
+yame-cli hook rm 全局令牌 --scope workspace
+yame-cli hook rm pre "Orders/Create"                    # selector 在前，路径在后
+```
+
+- **作用域**：给了 `<request-path>` 就是请求级；没有路径时必须 `--scope workspace`。两者都给、都不给，或 `--scope` 给了 `workspace` 以外的值，都是退出码 3 并说明原因。
+- **`add` 是追加**：读全量 hooks → push → 整份写回，只动 hooks 一个字段（请求级走 `update_request_with_hint` 的 `hooks` 补丁，工作区级走 `save_workspace_hooks`）。`--json` 接受内联、`@file` 与 `-`（stdin），与 `--patch` 的三种形态一致；`--file <path|->` 是同义写法。
+- **只需要 `name` 与 `type`**，其余取默认值：`enabled: true`、`continueOnError: false`、`script: ""`、`requestId: null`、`extractions: []`、`oauth2` 取 `OAuth2Config::default()`。`timing` 按类型取默认，见下表。
+- **selector** 与 `assert` 同一套约定：`id` → `name` 精确匹配 → 1-based 序号。匹配不到时退出码 3 并打印当前列表（序号、状态、名称、类型、timing）。`toggle` 不带 flag 是翻转，`--enable` / `--disable` 是幂等的绝对状态。
+
+| type | 允许的 timing | 省略时的默认 | 额外必填 |
+| --- | --- | --- | --- |
+| `script` | `pre`、`post` | `pre` | — |
+| `request` | `pre`、`post` | `pre` | `requestId`，且必须是本工作区里存在的请求 id |
+| `extract` | 仅 `post` | `post` | 至少一条带 `variable` 的 extraction |
+| `oauth` | 仅 `pre` | `pre` | `variable`（token 写入的环境变量名） |
+
+**写入前校验，全部 exit 4，不静默归一化。** storage 的 `normalize_hooks` 会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`），错误要拖到 `flow run` 才以「script hooks run in the app」暴露。CLI 在 `add` 之前挡住这几种情况：
+
+- `type` 不是 `script | request | extract | oauth`（大小写不敏感，错误里列全四个合法值）
+- `request` 缺 `requestId`，或该 id 在本工作区不存在
+- `extract` 的 extraction 全部没有 `variable`（`variable` 为空的行按界面规则丢弃，丢完一条不剩就报错）
+- `oauth` 缺 `variable`
+- 缺 `name`，或显式给了与类型冲突的 `timing`
+
+这些判断都放在 CLI 层，`normalize_hooks` 的既有行为没有改动 —— 它仍然是 app 的写入契约。
 
 ### 5.5 版本中心
 
@@ -302,7 +351,8 @@ skills/yame-cli/references/*.md 按模块拆分的 agent 参考，SKILL.md 按�
   yame-cli ls --home /tmp/yame --json   # 混用也可以
   ```
 
-  子命令的 flag（`--env --timeout --patch --steps --method --url --limit --show-secrets --secret --disabled --domain --path --port --role`）与全局选项不重名，不会被抢占；`--patch -` 的 `-` 是独立的 token，不会被当成全局选项。
+  子命令的 flag（`--env --timeout --patch --steps --method --url --limit --show-secrets --secret --no-secret --disabled --enabled --domain --path --port --role --scope --file --enable --use --yes --force`）与全局选项不重名，不会被抢占；`--patch -` 的 `-` 是独立的 token，不会被当成全局选项。
+- **唯一的例外是 `hook add --json '<hook>'`**：`hook` 之后紧跟一个 JSON 对象或数组时，这个 `--json` 留给命令当取值的 flag，而不是全局输出开关。其余情况（`yame-cli --json ls`、`yame-cli ls --json`、`yame-cli hook ls --json`）仍是全局开关；一个不以 `{` / `[` 开头的词不会被它吞掉。
 
 ### 9.2 退出码
 
@@ -331,6 +381,7 @@ skills/yame-cli/references/*.md 按模块拆分的 agent 参考，SKILL.md 按�
 | --- | --- | --- |
 | `history clear` | 退出码 3，说明会删掉多少条历史与全部响应快照 | 清空 `history.yaml` 与 `snapshots/` |
 | `ws rm <name>` | 退出码 3，说明会删掉 `workspaces/<slug>` 目录 | 删目录；目标是最后一个工作区时 storage 报错 `At least one workspace must be kept` |
+| `env rm <name>` | 退出码 3，说明会删掉多少变量与全部 secret | 删环境文件与 `.secrets.yaml` 里它那一段；删的是活动环境时由 storage 选出下一个 |
 
 `rm <path>`（删节点）与 `rm` 系列不在其中：它们本来就是明确的单节点删除，与第 1、2 批保持一致。`version restore` 用 `--force` 而不是 `--yes`，因为它的拦截条件是「有敏感值待提交」，语义与界面弹窗的第二个按钮一致，见 §5.5。
 

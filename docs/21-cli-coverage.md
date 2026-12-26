@@ -32,44 +32,44 @@
 | 界面区域 | 人类操作 | CLI | 备注 |
 | --- | --- | --- | --- |
 | 侧栏 · 工作区 | 新建 / 切换 | `ws create` / `ws use` | — |
-| | 重命名 / 删除 / 排序 | **无** | `rename_workspace` / `delete_workspace` / `move_workspace` 在 storage 里存在，CLI 零引用 |
+| | 重命名 / 删除 / 排序 | `ws rename` / `ws rm --yes` / `ws mv` | 已补：`ws rename`、`ws rm`、`ws mv` |
 | | 隐藏、收起侧栏、切外观 | 无 | 纯前端 config，不需要 |
 | 侧栏 · 树 | 新建集合 / 文件夹 / 请求 / 流程 | `col create` / `folder create` / `req create` / `flow create` | — |
 | | 删除节点 | `rm` | 无 `--json` |
 | | 移动节点 | `mv` | 只能移到末尾，不能指定 index；无 `--json` |
-| | 重命名节点 | **仅请求**（`req update --patch name`） | 集合/文件夹无入口 |
-| | 复制请求 | **无** | `duplicate_request` 未被暴露；agent 只能 `show` → 在别处 `req create` → 逐字段 patch |
+| | 重命名节点 | `rename` | 已补：`rename`（集合 / 文件夹 / 请求 / 流程） |
+| | 复制请求 | `req duplicate` | 已补：`req duplicate` |
 | | 拖拽排序、展开折叠、键盘导航 | 无 | 人机交互，不需要 |
 | 侧栏 · 搜索 / 环境 / 历史 | 搜索过滤 | 无 | `ls -r` + 自己过滤即可 |
-| | 切换活动环境 | **无** | `set_active_environment` 未暴露；`env set` 不切环境 |
-| | 打开历史快照 | **无** | `read_history_snapshot` 未暴露，agent 拿不到上次实际发出的 wire request |
-| | 清除历史 | **无** | `clear_history` 未暴露 |
+| | 切换活动环境 | `env use` | 已补：`env use <name\|id\|null>`、`env create --use` |
+| | 打开历史快照 | `history show` | 已补：`history show <id>` |
+| | 清除历史 | `history clear --yes` | 已补：`history clear --yes` |
 | | 历史列表 | `history` | 无按请求过滤，无快照读取 |
 | 请求面板 | 方法 / URL / 名称 | `req create --method --url` / patch | — |
 | | Params / Headers / Body / Auth / 文档 / useCookieJar | 仅 patch | 整体替换，无 append/remove |
-| | 请求级 hooks | 仅 patch | 整体替换 + 服务端静默归一化 |
-| | 断言（含 5 个快速预设） | **仅 patch** | 无 `assert` 命令；预设能力完全缺失 |
+| | 请求级 hooks | `hook ls/add/rm/toggle` | 已补：`hook` 命令组（`req update --patch hooks` 降级为后门）；写入前校验，不静默归一化 |
+| | 断言（含 5 个快速预设） | `assert list/add/rm/toggle/suggest` | 已补：`assert` 命令组（快速预设无对应命令，用 `assert suggest` 取候选） |
 | | 发送 / 取消 | `run` | 取消无 CLI 入口 |
 | 响应面板 | Body / Headers / Cookies / Timing 浏览 | `run --json` | — |
 | | 断言结果 | `run --json` 的 `assertions` | — |
 | | 复制 cURL、保存响应、清空 | 无 | 需前端能力，不建议补 |
 | 流程面板 | 改名 / 步骤整份替换 | `flow update --patch` | — |
-| | 单步增删 / 拖动排序 / Alt+↑↓ | **仅整份替换** | 无 `flow step add/rm/mv` |
+| | 单步增删 / 拖动排序 / Alt+↑↓ | `flow step add/rm/mv` | 已补：`flow step add/rm/mv`（整份替换仍是后门） |
 | | 运行（遇错即停 / 不中断） | `flow run` | **CLI 只有遇错即停**，没有不中断模式 |
 | | 停止、变量快照、断言筛选、分栏 | 无 | 人机交互 |
 | 批量运行 | 文件夹右键「运行流程（遇错即停 / 不中断）」 | **无** | 纯前端编排；CLI 需自己遍历 `ls -r` 再逐个 `flow run` |
 | 版本中心 | 提交 | `git commit` | — |
-| | 快照列表、详情、字段级 diff | **无** | `version_*` 全部未暴露 |
-| | 恢复到版本 / 恢复单文件 / 撤销恢复 | **无** | — |
+| | 快照列表、详情、字段级 diff | `version snapshots/show/diff` | 已补：`version snapshots`、`version show`、`version diff` |
+| | 恢复到版本 / 恢复单文件 / 撤销恢复 | `version restore` | 已补：`version restore`（单文件恢复与撤销恢复仍无入口，后者靠 `backupCommit`） |
 | | 分支列表 / 切换 / 新建 | **无** | — |
 | | 设置远端 / 获取更新 / 冲突解决 / push | **无** | — |
 | | 敏感值检测 | **无** | — |
-| 设置 · 环境 | 新建环境 / 复制副本 / 改名 | **无** | `save_environment` 未暴露；`env set` 只能改已有环境的变量值 |
-| | 删除环境 | **无** | `delete_environment` 未暴露 |
-| | 删除单个变量 | **无** | `env set` 永远 `remove:false` |
-| | 取消机密标记 / 重新启用变量 | **无** | `--secret`、`--disabled` 只能置真，且是整批开关 |
+| 设置 · 环境 | 新建环境 / 复制副本 / 改名 | `env create` | 已补：`env create [--use]`（复制副本与改名仍无入口） |
+| | 删除环境 | `env rm --yes` | 已补：`env rm --yes` |
+| | 删除单个变量 | `env unset` | 已补：`env unset <env> KEY...` |
+| | 取消机密标记 / 重新启用变量 | `env set --no-secret` / `--enabled` | 已补：flag 改为三态，不带 flag 保留原状态 |
 | | 改值 | `env set KEY=VALUE` | 是唯一可用的写入口 |
-| 设置 · 全局 hooks | 增删改工作区级 hooks | **无** | `save_workspace_hooks` 未暴露，只能去 app 里改 |
+| 设置 · 全局 hooks | 增删改工作区级 hooks | `hook --scope workspace` | 已补：`hook ls/add/rm/toggle --scope workspace` |
 | 设置 · Cookie Jar | 列表 / 删除 / 清空 | `cookies ls/rm/clear` | — |
 | | 手工新增一条 | **无** | 无 `cookies set` |
 | | 裁剪过期 | **无** | 可用 `cookies rm` 逐条 |
@@ -99,7 +99,9 @@
 
 需要：`flow step add/rm/mv/`（含位置参数）；保留 `flow update` 作为整份替换的后门。
 
-**A3 工作区级全局 hooks 无入口**
+**A3 工作区级全局 hooks 无入口** —— 已补：`hook ls/add/rm/toggle --scope workspace`
+
+> 第 3 批已补完。`save_workspace_hooks` 由 `hook ls/add/rm/toggle --scope workspace` 调用，请求级 hooks 也走同一组命令；`hook add` 在写入前校验 type、requestId、extract 的 variable 与 timing，冲突时 exit 4 而不是让 `normalize_hooks` 悄悄改写。
 
 现状：`save_workspace_hooks` 只有 Tauri 命令暴露，CLI 零引用。全局 oauth / extract 钩子只能去 app 里加。
 
@@ -107,13 +109,15 @@
 
 需要：`hook ls/add/rm/edit --scope workspace`（请求级 hooks 也一并从这里走，`req update --patch hooks` 降级为后门）。
 
-**A4 环境只能改值，不能增删环境、不能删变量、不能取消机密**
+**A4 环境只能改值，不能增删环境、不能删变量、不能取消机密** —— 已补：`env create`、`env rm`、`env use`、`env unset`、`env set --no-secret/--enabled`
 
 现状：`env set` 是唯一写入口，且 `--secret` / `--disabled` 是整批粘性开关：不带 `--secret` 重写一个 secret 变量会把它变回非 secret（`storage.rs:1892-1895`）。
 
 代价：agent 无法准备一份干净的多环境配置；也无法清理临时变量。而这条链路上还有一个安全隐患：`env list --json` 返回 secret 明文，`env show` 才掩码。
 
 需要：`env create / rm / use`、`env unset KEY`、`env set --secret=false` 这类可表达的开关，并把 `env list` 的掩码行为与 `env show` 对齐。
+
+> 第 3 批已补完。`env set` 的 `--secret` / `--disabled` 改成了三态：不带 flag 时保留该变量原有的 secret 与 enabled，`--no-secret` / `--enabled` 显式清除。`env rm` 需要 `--yes`。`env list` 的掩码在第 1 批已经与 `env show` 对齐。
 
 **A5 版本中心除 `git commit` 之外全无**
 
@@ -217,10 +221,10 @@
 
 **第 3 批 · 可信改动（让 agent 敢动数据）**
 
-- `version snapshot list/restore`、`version diff --json`。
-- `hook ls/add/rm --scope request|workspace`。
-- `env create/rm/use`、`env unset`、可显式取消的 `--secret` / `--enabled`。
-- `workspace rename/rm/mv`、`node rename`、`req duplicate`、`history show-snapshot/clear`。
+- `version snapshot list/restore`、`version diff --json`。已做：`version snapshots`、`version show`、`version diff`、`version restore`。
+- `hook ls/add/rm --scope request|workspace`。已做：`hook ls/add/rm/toggle`，作用域由 `<request-path>` 与 `--scope workspace` 二选一。
+- `env create/rm/use`、`env unset`、可显式取消的 `--secret` / `--enabled`。已做：`env create [--use]`、`env rm --yes`、`env use`、`env unset`，flag 改为三态。
+- `workspace rename/rm/mv`、`node rename`、`req duplicate`、`history show-snapshot/clear`。已做：`ws rename`、`ws rm`、`ws mv`、`rename`、`req duplicate`、`history show`、`history clear`。
 - 验收：agent 改坏一批数据后能自己回到上一个快照；能在一个新工作区里从零搭出「环境 + 全局 oauth 钩子 + 若干请求 + 断言 + 流程」。
 
 ## 9. 修订记录
