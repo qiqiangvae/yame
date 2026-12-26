@@ -169,12 +169,38 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 分发上 CLI 不需要单独打包：app 只产出一个可执行文件，`main.rs` 按 `argv[0]` 或 `--cli` 进入 CLI 分支；`SKILL.md` 用 `include_str!` 编译进 app，安装时直接写盘，不依赖资源文件。Settings → Agent 提供两块安装：
 
 - **CLI**：在 `~/.local/bin/yame-cli` 写一个启动脚本（`#!/bin/sh`，`exec '/Applications/Yame.app/Contents/MacOS/yame' --cli "$@"`）。它指向 app 自身，app 更新替换 bundle 后路径不变；用脚本而不是软链，是为了让路径与版本都稳定。已有普通文件时拒绝覆盖，旧版本留下的软链会迁移为脚本，从 DMG / App Translocation 运行时禁止安装；卸载只删带生成标记的脚本。
-- **Skill**：读取 `config.agent.skillsDir`（默认 `~/.agents/skills`，可改成任意 `~/...` 或绝对路径），写入 `<skillsDir>/yame-cli/SKILL.md`；与内置版本不一致时显示“可更新”，卸载只删该文件。
+- **Skill**：读取 `config.agent.skillsDir`（默认 `~/.agents/skills`，可改成任意 `~/...` 或绝对路径），写入 `<skillsDir>/yame-cli/SKILL.md` 以及它指向的 `references/*.md`（两份都用 `include_str!` 编译进二进制，索引与分册必须同时落地，否则索引里的指路是坏链）；任意一份与内置版本不一致就显示「可更新」，卸载只删这些文件。
 - 不写 `/usr/local/bin`、不改 shell rc；PATH 提示只给可复制的命令。`agent_status` 返回两者的安装状态、路径与版本。
 
 开发态由仓库里的安装脚本构建 debug app 并写入同样的启动脚本；本机若设置了全局 `build.target-dir`，产物不在 `src-tauri/target`，需要 `scripts/cargo-target-dir.mjs` 解析（`npm run cli:install` 已处理）。
 
-## 10. 后续
+## 10. 能力边界
+
+CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那部分界面能力。这两条是唯一判据：一个需要即时反馈（拖拽、可视化浏览、颜色选择）的命令无法被脚本和 agent 使用，因此不做。
+
+| 界面区域 | 对应命令 | 边界 |
+| --- | --- | --- |
+| 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `col` / `folder` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 完整 |
+| 请求面板 | `req update --patch`（字段级） | 完整，但是整份覆盖 |
+| 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
+| 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
+| 流程 | `flow *`、`flow step *` | 完整；「停止」与运行中的变量快照只存在于界面 |
+| 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
+| 历史 | `history`、`history show`、`history clear` | 完整；重发等于取快照里的请求再 `run` |
+| 环境与变量 | `env *` | 完整，含 secret 与活动环境 |
+| 钩子 | `hook *` | 完整，含请求级与工作区级 |
+| 版本中心 | `version changes` / `snapshots` / `show` / `diff` / `restore` | 读取与恢复完整，其余见下 |
+| Cookie Jar | `cookies ls` / `rm` / `clear` | 无手工新增 |
+| OAuth | `auth status` / `token` | 不能发起授权码流程，那需要浏览器 |
+| 导入 | `import` | 总是新建集合，没有合并模式 |
+| 更新 | `update check` / `download` / `install` | 无 `update restart` |
+| 设置与外观 | 无 | 不属于 CLI，见 §1 非目标 |
+
+**明确不做**：树展开状态、标签页、侧栏宽度、响应分栏比例、拖拽排序、字段级 diff 的可视化浏览、主题与背景图、App 图标、`reveal-data-folder`。这些不是「还没做」，是「不该做」—— 它们的价值就在人机交互里。
+
+**仍然没有入口的**（数据层已具备，只差一层命令）：版本中心的分支列表与切换、远端地址、`push`、应用远端更新与冲突解决、恢复单个文件；`update restart`；Cookie 手工新增。补这些不需要新语义，只需要接线，但它们排在「让 agent 能把一件事从头做完」之后。
+
+## 11. 后续
 
 - 在 CLI 中执行 hooks，或明确提供跳过/包含开关。
 - 用 MCP 封装现有命令，保持 CLI 为唯一实现。

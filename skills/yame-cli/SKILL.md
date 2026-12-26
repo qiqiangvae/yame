@@ -13,6 +13,32 @@ Install from **Yame → Settings → Agent**, or `npm run cli:install` in a repo
 checkout. For a throwaway dev build run the app binary with `--cli`. Full
 design: `docs/14-cli.md` in the Yame repo.
 
+## What Yame is
+
+A local-first REST workspace. Everything is a YAML file under `~/.yame`, and
+each workspace is its own Git repository. There is no server and no database, so
+what you change here is exactly what the app shows.
+
+The tree holds four node types: collection, folder, request, flow. A request
+carries URL, params, headers, body, auth, hooks, assertions and docs; a flow is
+an ordered list of `requestId`s. Environments hold `{{name}}` variables; a
+variable marked secret lives in `.secrets.yaml` and prints masked.
+
+Three concepts decide most mistakes:
+
+- **Assertions are pure predicates** over a response (`status`, `duration`,
+  `json("$.path")`, …). They never write variables.
+- **Hooks run the side effects**: `oauth` mints a token into a variable,
+  `extract` copies a response field into one, `request` reuses another request.
+  `script` runs only inside the app, never in the CLI.
+- **Nothing syncs by itself.** Snapshots are local Git commits in the workspace;
+  pushing to a remote is always an explicit action.
+
+Two constraints you will notice in behaviour: files are written atomically but
+there is no cross-process lock (the app and the CLI can overwrite each other,
+last writer wins), and CLI writes go through the same storage layer as the app,
+which is why ids, slugs and secret handling stay consistent.
+
 ## Addressing
 
 Paths are display names: `Collection/Folder/Request`, `/` between levels. A
