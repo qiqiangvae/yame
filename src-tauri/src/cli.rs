@@ -66,9 +66,15 @@ Requests:
   history clear --yes             drop every history entry and response snapshot
 
 Environments:
-  env list
+  env list [--show-secrets]
   env show <name> [--show-secrets]
-  env set <name> KEY=VALUE... [--secret] [--disabled]
+  env set <name> KEY=VALUE... [--secret|--no-secret] [--disabled|--enabled]
+                                  flags only move the keys you name: without them an existing
+                                  variable keeps its secret and enabled state
+  env unset <name> KEY...         remove variables by key
+  env create <name> [--use]       create an empty environment; --use makes it active
+  env rm <name> --yes             delete an environment; prints what becomes active
+  env use <name|id|null>          set the active environment; null clears it
 
 Auth (OAuth 2.0):
   auth status <path> [--env NAME]             cached token state; never touches the network
@@ -94,6 +100,17 @@ Assertions:
   assert suggest <path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
                                               send once (no history entry) and print candidate
                                               assertions; it never writes anything
+
+Hooks:
+  hook ls [<request-path>] [--scope workspace]
+                                  request hooks, or the workspace-wide ones with --scope
+  hook add [<request-path>] --scope workspace --json <hook|@file|-> | --file <path|->
+                                  append one hook; only name and type are required
+  hook rm <selector> [<request-path>] [--scope workspace]
+  hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]
+                                  <selector> is the hook id, its exact name or a 1-based index
+                                  a <request-path> means request scope; without one, --scope
+                                  workspace is required
 
 Flows:
   flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
@@ -244,6 +261,7 @@ async fn run() -> CliResult<()> {
         "run" => run_request(&globals, &mut args).await,
         "flow" => flow_command(&globals, &mut args).await,
         "assert" => assert_command(&globals, &mut args).await,
+        "hook" => hook_command(&globals, &mut args),
         "history" => history(&globals, &mut args),
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
@@ -264,7 +282,14 @@ async fn run() -> CliResult<()> {
 /// `yame-cli --json ls`. They are lifted out of argv up front by exact token
 /// match, so a subcommand flag of the same name could never be shadowed — none
 /// exists today (`--env --timeout --patch --steps --method --url --limit
-/// --show-secrets --secret --disabled --domain --path --port --role`).
+/// --show-secrets --secret --disabled --domain --path --port --role --scope
+/// --file --enable --yes --use --force`).
+///
+/// `hook add --json '{...}'` is the documented way to pass a hook. A bare
+/// `--json` stays the global output switch — a CLI that refuses
+/// `yame-cli ls --json` is worse than one that needs `--'` for an object
+/// starting with a dash — so the hook form is recognised by the value that
+/// follows: a JSON object or array, which no other command takes positionally.
 fn split_globals(args: Vec<String>) -> Result<(Globals, Vec<String>), String> {
     let mut globals = Globals {
         home: None,
@@ -272,18 +297,34 @@ fn split_globals(args: Vec<String>) -> Result<(Globals, Vec<String>), String> {
         json: false,
     };
     let mut rest = Vec::with_capacity(args.len());
-    let mut iter = args.into_iter();
+    let mut iter = args.into_iter().peekable();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--home" => globals.home = Some(next_value(&mut iter, "--home")?),
-            "--workspace" => {
-                globals.workspace = Some(next_value(&mut iter, "--workspace")?)
+            "--workspace" => globals.workspace = Some(next_value(&mut iter, "--workspace")?),
+            // A `hook` command word only counts before this flag; anything else
+            // means the group was already named (`yame-cli --json hook ls`), in
+            // which case this is the output switch as usual.
+            "--json" => {
+                let in_hook_group = rest.iter().any(|item| item == "hook");
+                let payload = iter.peek().is_some_and(|value| is_json_payload(value));
+                if in_hook_group && payload {
+                    rest.push(arg);
+                } else {
+                    globals.json = true;
+                }
             }
-            "--json" => globals.json = true,
             _ => rest.push(arg),
         }
     }
     Ok((globals, rest))
+}
+
+/// A token that can only be a JSON value: it opens an object or array and is
+/// not a flag. `-` (stdin) stays with the flag that asked for it.
+fn is_json_payload(arg: &str) -> bool {
+    let head = arg.trim_start();
+    (head.starts_with('{') || head.starts_with('[')) && !arg.starts_with('-')
 }
 
 fn parse(args: Vec<String>) -> Result<Parsed, String> {
@@ -2157,16 +2198,36 @@ fn history_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
+const E_HELP: &str = "\
+Usage: yame-cli env <action>
+  env list [--show-secrets]
+  env show   <name> [--show-secrets]
+  env set    <name> KEY=VALUE... [--secret|--no-secret] [--disabled|--enabled]
+  env unset  <name> KEY...
+  env create <name> [--use]
+  env rm     <name> --yes
+  env use    <name|id|null>
+
+--secret and --disabled set an absolute state for the keys in this call; leave
+them out and an existing key keeps the secret/enabled state it already had.
+`env use null` clears the active environment (run then falls back to the first).";
+
 fn env_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
-        return Err("Usage: yame-cli env list|show <name>|set <name> KEY=VALUE...".into());
+        return Err(E_HELP.into());
     }
     let action = args.remove(0);
     match action.as_str() {
         "list" => env_list(globals, args),
         "show" => env_show(globals, args),
         "set" => env_set(globals, args),
-        other => Err(CliError::usage(format!("Unknown env action: {other}"))),
+        "unset" => env_unset(globals, args),
+        "create" => env_create(globals, args),
+        "rm" => env_rm(globals, args),
+        "use" => env_use(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown env action: {other}\n\n{E_HELP}"
+        ))),
     }
 }
 
@@ -2229,14 +2290,62 @@ fn env_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
+/// One environment by name or id, from its own fresh workspace read.
+fn environment_in(
+    data: &WorkspaceData,
+    selector: &str,
+) -> CliResult<Environment> {
+    data.environments
+        .iter()
+        .find(|item| item.name == selector || item.id == selector)
+        .cloned()
+        .ok_or_else(|| CliError::usage(environment_not_found(data, selector)))
+}
+
+/// "Environment not found: X" plus what does exist, so a typo is one retry away.
+fn environment_not_found(data: &WorkspaceData, selector: &str) -> String {
+    if data.environments.is_empty() {
+        return format!(
+            "Environment not found: {selector}. This workspace has no environments; \
+             create one with `yame-cli env create <name>`"
+        );
+    }
+    let known: Vec<&str> = data
+        .environments
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect();
+    format!(
+        "Environment not found: {selector}. Available: {}",
+        known.join(", ")
+    )
+}
+
+/// A tri-state flag pair such as `--secret` / `--no-secret`. `None` means the
+/// caller did not say, which for an existing variable means "leave it alone".
+fn take_toggle(args: &mut Vec<String>, on: &str, off: &str) -> CliResult<Option<bool>> {
+    let yes = take_switch(args, on);
+    let no = take_switch(args, off);
+    if yes && no {
+        return Err(CliError::usage(format!(
+            "{on} and {off} contradict each other"
+        )));
+    }
+    Ok(match (yes, no) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    })
+}
+
 fn env_set(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    let secret = take_switch(args, "--secret");
-    let disabled = take_switch(args, "--disabled");
+    let secret = take_toggle(args, "--secret", "--no-secret")?;
+    let enabled = take_toggle(args, "--enabled", "--disabled")?;
     let rest = positionals(std::mem::take(args))?;
     let mut rest = rest.into_iter();
     let name = rest
         .next()
-        .ok_or("Usage: yame-cli env set <name> KEY=VALUE...")?;
+        .ok_or("Usage: yame-cli env set <name> KEY=VALUE... [--secret|--no-secret]")?;
     let assignments: Vec<(String, String)> = rest
         .map(|pair| {
             pair.split_once('=')
@@ -2249,19 +2358,12 @@ fn env_set(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let env = data
-        .environments
-        .iter()
-        .find(|item| item.name == name || item.id == name)
-        .ok_or_else(|| format!("Environment not found: {name}"))?;
+    let env = environment_in(&data, &name)?;
     let updates = assignments
         .into_iter()
-        .map(|(key, value)| EnvironmentVariableUpdate {
-            key,
-            value,
-            enabled: !disabled,
-            secret,
-            remove: false,
+        .map(|(key, value)| {
+            let existing = env.variables.iter().find(|item| item.key == key);
+            environment_update(key, value, existing, secret, enabled)
         })
         .collect();
     let env = storage::set_environment_variables(
@@ -2276,6 +2378,750 @@ fn env_set(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         return print_json(&env);
     }
     println!("Updated {} variables in {}", env.variables.len(), env.name);
+    Ok(())
+}
+
+/// One `env set` update. The flags are still batch-wide (one call, one set of
+/// switches), but each key falls back to its own current state when a switch is
+/// left out — rewriting a secret without `--secret` used to un-secret it.
+fn environment_update(
+    key: String,
+    value: String,
+    existing: Option<&EnvironmentVariable>,
+    secret: Option<bool>,
+    enabled: Option<bool>,
+) -> EnvironmentVariableUpdate {
+    EnvironmentVariableUpdate {
+        value,
+        secret: secret.unwrap_or_else(|| existing.is_some_and(|item| item.secret)),
+        enabled: enabled.unwrap_or_else(|| existing.is_none_or(|item| item.enabled)),
+        key,
+        remove: false,
+    }
+}
+
+/// Removing a key that is not there is reported, not fatal: a cleanup script
+/// stays idempotent. It is named in the summary and in `--json`'s `missing`.
+fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let mut rest = rest.into_iter();
+    let name = rest.next().ok_or("Usage: yame-cli env unset <name> KEY...")?;
+    let keys: Vec<String> = rest.map(|key| key.trim().to_string()).collect();
+    if keys.iter().all(String::is_empty) {
+        return Err("Usage: yame-cli env unset <name> KEY... (at least one key)".into());
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, &name)?;
+    let missing: Vec<String> = keys
+        .iter()
+        .filter(|key| !env.variables.iter().any(|item| item.key == **key))
+        .cloned()
+        .collect();
+    let updates = keys
+        .iter()
+        .filter(|key| !key.is_empty())
+        .map(|key| EnvironmentVariableUpdate {
+            key: key.clone(),
+            remove: true,
+            ..Default::default()
+        })
+        .collect();
+    let updated = storage::set_environment_variables(
+        &state,
+        SetEnvironmentVariablesInput {
+            workspace_id: data.workspace.id.clone(),
+            env_id: env.id.clone(),
+            updates,
+        },
+    )?;
+    if globals.json {
+        return print_json(&EnvironmentUnsetOutput {
+            environment: updated,
+            removed: keys
+                .iter()
+                .filter(|key| !missing.contains(key))
+                .cloned()
+                .collect(),
+            missing,
+        });
+    }
+    let removed = keys.len() - missing.len();
+    println!(
+        "Removed {removed} variable(s) from {}; {} left",
+        updated.name,
+        updated.variables.len()
+    );
+    for key in &missing {
+        println!("  {key} was not set; nothing to remove");
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentUnsetOutput {
+    environment: Environment,
+    removed: Vec<String>,
+    missing: Vec<String>,
+}
+
+/// An empty environment, mirroring the app's "new environment" button: no
+/// variables, and `--use` points the workspace at it right away.
+fn env_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let make_active = take_switch(args, "--use");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli env create <name> [--use]".into());
+    };
+    if name.trim().is_empty() {
+        return Err(CliError::usage("The environment name cannot be empty"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    if let Some(existing) = data
+        .environments
+        .iter()
+        .find(|item| item.name.eq_ignore_ascii_case(name))
+    {
+        return Err(CliError::usage(format!(
+            "Environment \"{}\" already exists ({}). Rename or delete it first — \
+             `env set` adds variables to an existing environment",
+            existing.name, existing.id
+        )));
+    }
+    // `save_environment` with an id creates a duplicate, so an empty id is what
+    // asks storage to mint a fresh one.
+    let env = storage::save_environment(
+        &state,
+        SaveEnvironmentInput {
+            workspace_id: data.workspace.id.clone(),
+            env: EnvironmentInput {
+                id: None,
+                name: name.trim().to_string(),
+                variables: Vec::new(),
+                make_active,
+            },
+        },
+    )?;
+    if globals.json {
+        return print_json(&env);
+    }
+    println!(
+        "Created environment {} ({}), {} variables{}",
+        env.name,
+        env.id,
+        env.variables.len(),
+        if make_active { "; it is now active" } else { "" }
+    );
+    Ok(())
+}
+
+/// `delete_environment` already decides which environment becomes active when
+/// the deleted one was; the CLI only reports the answer.
+fn env_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli env rm <name> --yes".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, name)?;
+    let was_active = data.workspace.active_environment_id.as_deref() == Some(env.id.as_str());
+    confirm_destructive(yes, || env_rm_refusal(&env))?;
+    let active_id = storage::delete_environment(&state, &data.workspace.id, &env.id)?;
+    let after = storage::load_workspace(&state, &data.workspace.id)?;
+    let active_name = active_id.as_deref().and_then(|id| {
+        after
+            .environments
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.name.clone())
+    });
+    if globals.json {
+        return print_json(&EnvironmentRemovedOutput {
+            deleted: true,
+            name: env.name,
+            id: env.id,
+            active_environment_id: active_id,
+            active_environment_name: active_name,
+        });
+    }
+    println!(
+        "Deleted environment {} ({})",
+        env.name, env.id
+    );
+    if was_active {
+        match &active_name {
+            Some(active) => println!("Active environment is now {active}"),
+            None => println!("No environment is active any more"),
+        }
+    }
+    Ok(())
+}
+
+fn env_rm_refusal(env: &Environment) -> String {
+    let count = env.variables.len();
+    format!(
+        "Refusing to delete environment \"{}\": this removes its {count} variable(s) together \
+         with every secret value stored for it; re-run with --yes to confirm",
+        env.name
+    )
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentRemovedOutput {
+    deleted: bool,
+    name: String,
+    id: String,
+    active_environment_id: Option<String>,
+    active_environment_name: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvironmentUseOutput {
+    active_environment_id: Option<String>,
+    active_environment_name: Option<String>,
+}
+
+fn env_use(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli env use <name|id|null>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    // `null`, `none` and `-` all read as "no environment". `null` is the
+    // documented spelling; the others cost nothing and match YAML habits.
+    let cleared = matches!(selector.as_str(), "null" | "none" | "-");
+    let env = if cleared {
+        None
+    } else {
+        Some(environment_in(&data, selector)?)
+    };
+    let id = env.as_ref().map(|item| item.id.clone());
+    storage::set_active_environment(&state, &data.workspace.id, id.clone())?;
+    let output = EnvironmentUseOutput {
+        active_environment_id: id,
+        active_environment_name: env.as_ref().map(|item| item.name.clone()),
+    };
+    if globals.json {
+        return print_json(&output);
+    }
+    match &output.active_environment_name {
+        Some(name) => println!("Active environment: {name}"),
+        None => println!(
+            "No active environment; run uses the first one ({})",
+            data.environments
+                .first()
+                .map(|item| item.name.as_str())
+                .unwrap_or("none exists")
+        ),
+    }
+    Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/* hooks                                                               */
+/* ------------------------------------------------------------------ */
+
+const H_HELP: &str = "\
+Usage: yame-cli hook <action>
+  hook ls     [<request-path>] [--scope workspace]
+  hook add    [<request-path>] [--scope workspace] --json <hook|@file|-> | --file <path|->
+  hook rm     <selector> [<request-path>] [--scope workspace]
+  hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]
+
+  A <request-path> means the request's own hooks. Without one, --scope workspace
+  is required; giving both, or neither, is a usage error. <selector> matches the
+  hook id, its exact name, or a 1-based index into the list.
+  `add` appends one hook and only needs name and type; everything else takes the
+  default for that type. Invalid type/timing or a missing required field is a
+  data error (exit 4) — nothing is normalised behind your back.";
+
+fn hook_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(H_HELP.into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "ls" => hook_ls(globals, args),
+        "add" => hook_add(globals, args),
+        "rm" => hook_rm(globals, args),
+        "toggle" => hook_toggle(globals, args),
+        other => Err(CliError::usage(format!(
+            "Unknown hook action: {other}\n\n{H_HELP}"
+        ))),
+    }
+}
+
+/// Where a hook lives. The two scopes are different files — `hooks:` on the
+/// request node versus `hooks:` on `workspace.yaml` — and the CLI refuses to
+/// guess between them.
+#[derive(Clone, Copy)]
+enum HookScope {
+    Request,
+    Workspace,
+}
+
+/// Splits the scope flag from the positionals. `--scope` accepts `workspace` or
+/// `request`; a `<request-path>` on its own already means request scope, so the
+/// `--scope request` spelling only exists to read naturally. Callers decide how
+/// many positionals they own — `hook add`/`ls` take at most a path, while `rm`
+/// and `toggle` take a selector and then a path — so `positionals` is left to
+/// them.
+fn hook_scope_flag(args: &mut Vec<String>) -> CliResult<Option<HookScope>> {
+    match take_value(args, "--scope")?.as_deref() {
+        None => Ok(None),
+        Some("workspace") => Ok(Some(HookScope::Workspace)),
+        Some("request") => Ok(Some(HookScope::Request)),
+        Some(other) => Err(CliError::usage(format!(
+            "Unknown --scope {other}: use `workspace` or `request` (a <request-path> already \
+             means request scope)"
+        ))),
+    }
+}
+
+/// Decides request scope versus workspace scope, and refuses to guess when the
+/// two ways of asking disagree.
+fn hook_scope(
+    flag: Option<HookScope>,
+    path: Option<&str>,
+    usage: &str,
+) -> CliResult<(HookScope, Option<String>)> {
+    match (flag, path) {
+        (Some(HookScope::Workspace), Some(_)) => Err(CliError::usage(format!(
+            "--scope workspace and a <request-path> cannot both be given: a path already means \
+             request scope (usage: {usage})"
+        ))),
+        (Some(HookScope::Workspace), None) => Ok((HookScope::Workspace, None)),
+        (Some(HookScope::Request), None) => Err(CliError::usage(format!(
+            "Scope is request but no <request-path> was given (usage: {usage})"
+        ))),
+        (_, Some(path)) => Ok((HookScope::Request, Some(path.to_string()))),
+        (None, None) => Err(CliError::usage(format!(
+            "{usage}\nNo <request-path> was given, so say where the hooks are: --scope workspace"
+        ))),
+    }
+}
+
+/// The hooks a command is about, plus the request they belong to when the
+/// scope is a request.
+fn hook_target(
+    globals: &Globals,
+    scope: HookScope,
+    path: Option<&str>,
+) -> CliResult<(AppState, WorkspaceData, Option<RequestNode>, Vec<Hook>)> {
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    match scope {
+        HookScope::Workspace => {
+            let hooks = data.hooks.clone();
+            Ok((state, data, None, hooks))
+        }
+        HookScope::Request => {
+            let path = path.ok_or("A request path is required for request scope")?;
+            let (_, node) = resolve(&data, path)?;
+            let TreeNode::Request(request) = node else {
+                return Err(CliError::usage(format!(
+                    "{path} is not a request; only requests carry their own hooks"
+                )));
+            };
+            let (request, hooks) = (request.clone(), request.hooks.clone());
+            Ok((state, data, Some(request), hooks))
+        }
+    }
+}
+
+/// Writes the whole hook list back through the matching storage entry point.
+/// Appending is "read all, push, write all" — an environment that reads hooks
+/// through the app sees no change until the write lands.
+fn write_hooks(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: Option<&RequestNode>,
+    hooks: Vec<Hook>,
+) -> CliResult<Vec<Hook>> {
+    match request {
+        Some(request) => {
+            let patch = RequestPatch {
+                hooks: Some(hooks),
+                ..Default::default()
+            };
+            let node = storage::update_request_with_hint(
+                state,
+                &data.workspace.id,
+                &request.id,
+                Some(&request.rel_path),
+                patch,
+            )?;
+            Ok(match node {
+                TreeNode::Request(updated) => updated.hooks,
+                _ => Vec::new(),
+            })
+        }
+        None => Ok(storage::save_workspace_hooks(
+            state,
+            SaveWorkspaceHooksInput {
+                workspace_id: data.workspace.id.clone(),
+                hooks,
+            },
+        )?),
+    }
+}
+
+/// `id` > exact `name` > 1-based index, the same order `assert` uses.
+fn select_hook(hooks: &[Hook], selector: &str) -> CliResult<usize> {
+    if let Some(index) = hooks.iter().position(|hook| hook.id == selector) {
+        return Ok(index);
+    }
+    if let Some(index) = hooks.iter().position(|hook| hook.name == selector) {
+        return Ok(index);
+    }
+    if let Ok(number) = selector.parse::<usize>() {
+        if number >= 1 && number <= hooks.len() {
+            return Ok(number - 1);
+        }
+        if hooks.is_empty() {
+            return Err(CliError::usage(format!(
+                "No hooks at this scope, so index {number} cannot match"
+            )));
+        }
+        return Err(CliError::usage(format!(
+            "Hook index {number} is out of range: there are {} hook(s) (1-based)\n{}",
+            hooks.len(),
+            hook_listing(hooks)
+        )));
+    }
+    Err(CliError::usage(format!(
+        "No hook matches \"{selector}\" by id, name or index\n{}",
+        hook_listing(hooks)
+    )))
+}
+
+fn hook_listing(hooks: &[Hook]) -> String {
+    if hooks.is_empty() {
+        return "  (there are no hooks at this scope yet)".into();
+    }
+    let mut out = String::from("Pick one:");
+    for (index, hook) in hooks.iter().enumerate() {
+        out.push_str(&format!(
+            "\n  {}  {:<20} {:<8} {}{}",
+            index + 1,
+            hook.name,
+            hook.hook_type,
+            hook.timing,
+            if hook.enabled { "" } else { " (disabled)" }
+        ));
+    }
+    out
+}
+
+const H_LS_USAGE: &str = "Usage: yame-cli hook ls [<request-path>] [--scope workspace]";
+const H_ADD_USAGE: &str =
+    "Usage: yame-cli hook add [<request-path>] [--scope workspace] --json <hook|@file|->";
+const H_RM_USAGE: &str =
+    "Usage: yame-cli hook rm <selector> [<request-path>] [--scope workspace]";
+const H_TOGGLE_USAGE: &str =
+    "Usage: yame-cli hook toggle <selector> [<request-path>] [--scope workspace] [--enable|--disable]";
+
+fn hook_ls(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(H_LS_USAGE));
+    }
+    let (scope, path) = hook_scope(flag, rest.first().map(String::as_str), H_LS_USAGE)?;
+    let (_, _, _, hooks) = hook_target(globals, scope, path.as_deref())?;
+    if globals.json {
+        return print_json(&hooks);
+    }
+    if hooks.is_empty() {
+        println!("No hooks at this scope");
+        return Ok(());
+    }
+    for (index, hook) in hooks.iter().enumerate() {
+        println!("{}", hook_line(index, hook));
+    }
+    Ok(())
+}
+
+/// One row: index, state, name, type|timing, and whatever that type needs.
+fn hook_line(index: usize, hook: &Hook) -> String {
+    let detail = match hook.hook_type.as_str() {
+        "request" => format!("-> {}", hook.request_id.as_deref().unwrap_or("-")),
+        "extract" => {
+            let variables: Vec<&str> = hook
+                .extractions
+                .iter()
+                .map(|extraction| extraction.variable.as_str())
+                .collect();
+            format!("-> {}", variables.join(","))
+        }
+        "oauth" => format!("-> {{{{{}}}}}", hook.variable),
+        _ => String::new(),
+    };
+    format!(
+        "{}. [{}] {:<20} {:<8} {:<4} {}",
+        index + 1,
+        if hook.enabled { "on" } else { "off" },
+        hook.name,
+        hook.hook_type,
+        hook.timing,
+        detail
+    )
+}
+
+/// The four hook types, each with the timing it is allowed to have.
+const HOOK_TYPES: [&str; 4] = ["script", "request", "extract", "oauth"];
+
+/// The timings a hook type may use. `extract` reads the response it just got and
+/// `oauth` mints the token the request that follows needs, so neither has a
+/// choice; `script` and `request` accept both.
+fn allowed_hook_timings(hook_type: &str) -> &'static [&'static str] {
+    match hook_type {
+        "extract" => &["post"],
+        "oauth" => &["pre"],
+        _ => &["pre", "post"],
+    }
+}
+
+/// What `timing` becomes when the hook JSON leaves it out. For a type with only
+/// one legal timing that is the answer by definition.
+fn default_hook_timing(hook_type: &str) -> &'static str {
+    match hook_type {
+        "extract" => "post",
+        _ => "pre",
+    }
+}
+
+fn hook_add(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    // `--json` is the documented spelling; `--file` is the same source flag
+    // `req update --patch` accepts, for callers that keep hooks on disk.
+    let source = match (take_value(args, "--json")?, take_value(args, "--file")?) {
+        (Some(_), Some(_)) => {
+            return Err(CliError::usage(
+                "Give one source: --json <hook|@file|-> or --file <path|->",
+            ))
+        }
+        (Some(source), None) | (None, Some(source)) => Some(source),
+        (None, None) => None,
+    };
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(H_ADD_USAGE));
+    }
+    let (scope, path) = hook_scope(flag, rest.first().map(String::as_str), H_ADD_USAGE)?;
+    let source = source.ok_or(CliError::usage(H_ADD_USAGE))?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let hook = build_hook(&read_patch(&source)?, &data)?;
+    hooks.push(hook);
+    let written = write_hooks(&state, &data, request.as_ref(), hooks)?;
+    if globals.json {
+        return print_json(&written);
+    }
+    let added = written.last().cloned().unwrap_or_default();
+    println!(
+        "Added hook \"{}\" ({} {}), {} total",
+        added.name,
+        added.hook_type,
+        added.timing,
+        written.len()
+    );
+    Ok(())
+}
+
+/// Validates one hook before anything is written, and returns it with its
+/// defaults filled in. Everything here is exit 4: a wrong `type`, a `request`
+/// hook without a request that exists, an `extract` hook without a variable, or
+/// a `timing` that conflicts with the type.
+///
+/// `normalize_hooks` in storage is deliberately not the gate: it rewrites bad
+/// values into plausible ones (an unknown type becomes `script`), so a typo
+/// would only surface much later, at `flow run` time.
+fn build_hook(raw: &str, data: &WorkspaceData) -> CliResult<Hook> {
+    let raw = raw.trim();
+    let parsed: serde_json::Value = serde_json::from_str(raw).map_err(|error| {
+        CliError::data(format!(
+            "Invalid hook JSON: {error}\n\
+             A hook needs at least {{\"name\":\"...\",\"type\":\"script|request|extract|oauth\"}}"
+        ))
+    })?;
+    let mut hook: Hook = serde_json::from_value(parsed.clone()).map_err(|error| {
+        CliError::data(format!("Invalid hook: {error}"))
+    })?;
+    let hook_type = hook.hook_type.trim().to_lowercase();
+    if !HOOK_TYPES.contains(&hook_type.as_str()) {
+        return Err(CliError::data(format!(
+            "Invalid hook type {:?}: use one of {}",
+            hook.hook_type,
+            HOOK_TYPES.join(", ")
+        )));
+    }
+    hook.hook_type = hook_type.clone();
+    hook.name = hook.name.trim().to_string();
+    if hook.name.is_empty() {
+        return Err(CliError::data("A hook needs a name"));
+    }
+    // Only an explicit `timing` is checked, so leaving it out takes the type's
+    // default instead of tripping over the `Hook` default (`pre`).
+    let allowed = allowed_hook_timings(&hook_type);
+    let explicit_timing = parsed
+        .get("timing")
+        .and_then(serde_json::Value::as_str)
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty());
+    match explicit_timing {
+        Some(timing) if !allowed.contains(&timing.as_str()) => {
+            return Err(CliError::data(format!(
+                "A hook of type {hook_type:?} cannot run at {timing:?}: use {}",
+                allowed
+                    .iter()
+                    .map(|value| format!("{value:?}"))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            )))
+        }
+        Some(timing) => hook.timing = timing,
+        // `extract` and `oauth` only have one legal timing and it becomes their
+        // default; `script` and `request` default to `pre`.
+        None => hook.timing = default_hook_timing(&hook_type).to_string(),
+    }
+    // Empty extraction rows are dropped, exactly as the app does when a row is
+    // added but not filled in — but an extract hook must keep at least one.
+    hook.extractions
+        .retain(|extraction| !extraction.variable.trim().is_empty());
+    match hook_type.as_str() {
+        "request" => {
+            let id = hook
+                .request_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    CliError::data(
+                        "A hook of type \"request\" needs \"requestId\": the id of a request in \
+                         this workspace",
+                    )
+                })?;
+            let known = all_nodes(data)
+                .into_iter()
+                .any(|(_, node)| matches!(node, TreeNode::Request(item) if item.id == id));
+            if !known {
+                return Err(CliError::data(format!(
+                    "requestId {id} is not a request in this workspace; use `yame-cli --json ls -r` \
+                     to find the id or pass a request path and resolve its id"
+                )));
+            }
+            hook.request_id = Some(id.to_string());
+        }
+        "extract" => {
+            if hook.extractions.is_empty() {
+                return Err(CliError::data(
+                    "A hook of type \"extract\" needs at least one extraction with a \"variable\" \
+                     (rows without one are dropped)",
+                ));
+            }
+        }
+        "oauth" => {
+            hook.variable = hook.variable.trim().to_string();
+            if hook.variable.is_empty() {
+                return Err(CliError::data(
+                    "A hook of type \"oauth\" needs \"variable\": the environment variable it \
+                     writes the token to",
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(hook)
+}
+
+fn hook_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let (scope, selector, path) = hook_selector_and_path(flag, rest, H_RM_USAGE)?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let index = select_hook(&hooks, &selector)?;
+    let removed = hooks.remove(index);
+    write_hooks(&state, &data, request.as_ref(), hooks)?;
+    if globals.json {
+        return print_json(&HookRemovedOutput {
+            removed: true,
+            name: removed.name,
+            id: removed.id,
+            selector,
+        });
+    }
+    println!("Removed hook \"{}\"", removed.name);
+    Ok(())
+}
+
+/// `hook rm` and `hook toggle` read `<selector> [<request-path>]`. Two
+/// positionals are selector-then-path; one is a bare selector, which still has
+/// to resolve its scope — through `hook_scope`, so "both, or neither" is
+/// answered in one place.
+fn hook_selector_and_path(
+    flag: Option<HookScope>,
+    rest: Vec<String>,
+    usage: &str,
+) -> CliResult<(HookScope, String, Option<String>)> {
+    match rest.as_slice() {
+        [selector, path] => {
+            let (scope, path) = hook_scope(flag, Some(path.as_str()), usage)?;
+            Ok((scope, selector.clone(), path))
+        }
+        [selector] => {
+            let (scope, path) = hook_scope(flag, None, usage)?;
+            Ok((scope, selector.clone(), path))
+        }
+        _ => Err(CliError::usage(usage)),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HookRemovedOutput {
+    removed: bool,
+    name: String,
+    id: String,
+    selector: String,
+}
+
+fn hook_toggle(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let enable = take_switch(args, "--enable");
+    let disable = take_switch(args, "--disable");
+    if enable && disable {
+        return Err(CliError::usage("--enable and --disable contradict each other"));
+    }
+    let flag = hook_scope_flag(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let (scope, selector, path) = hook_selector_and_path(flag, rest, H_TOGGLE_USAGE)?;
+    let (state, data, request, mut hooks) = hook_target(globals, scope, path.as_deref())?;
+    let index = select_hook(&hooks, &selector)?;
+    let before = hooks[index].enabled;
+    // Without a flag the state flips; with one it is set outright so a script
+    // can be idempotent.
+    let after = match (enable, disable) {
+        (true, _) => true,
+        (_, true) => false,
+        _ => !before,
+    };
+    hooks[index].enabled = after;
+    let name = hooks[index].name.clone();
+    let written = write_hooks(&state, &data, request.as_ref(), hooks)?;
+    let updated = written.get(index).cloned().unwrap_or_default();
+    if globals.json {
+        return print_json(&updated);
+    }
+    println!(
+        "Hook \"{name}\" {}",
+        if after { "enabled" } else { "disabled" }
+    );
     Ok(())
 }
 
