@@ -17,6 +17,7 @@ pub struct WireOverrides {
     pub follow_redirects: Option<bool>,
     /// Resolved OAuth 2.0 access token injected as `Authorization: Bearer`.
     pub oauth_token: Option<String>,
+    pub use_cookie_jar: Option<bool>,
 }
 
 pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
@@ -270,6 +271,7 @@ pub fn build_send_input_with_variables(
             .unwrap_or(config.request.follow_redirects),
         max_redirects: config.request.max_redirects,
         verify_tls: config.request.verify_tls,
+        use_cookie_jar: overrides.use_cookie_jar.unwrap_or(request.use_cookie_jar),
     };
     Ok((input, missing))
 }

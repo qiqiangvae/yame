@@ -1808,6 +1808,240 @@
     display: none;
   }
 }
+/* ---------------- cookie jar bar (headers tab) ---------------- */
+
+.jar-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin: 10px 14px 0;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--accent-2);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.jar-bar > svg {
+  color: var(--accent-2);
+  flex: none;
+}
+
+.jar-bar.gray {
+  border-left-color: var(--line);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.jar-bar.gray > svg {
+  color: var(--text-4);
+}
+
+.jar-bar.info {
+  border-left-color: var(--info);
+  background: var(--info-bg);
+}
+
+.jar-bar.info > svg {
+  color: var(--info);
+}
+
+.jar-bar-label {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.jar-bar.gray .jar-bar-label {
+  color: var(--text-3);
+}
+
+.jar-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jar-bar-text.muted {
+  color: var(--text-3);
+}
+
+.jar-bar-header {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.jar-bar-chip {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--accent-1);
+  background: var(--accent-soft);
+}
+
+.jar-bar-chip:hover {
+  background: var(--accent-soft);
+  filter: brightness(1.15);
+}
+
+.jar-bar-link,
+.jar-bar-btn {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-3);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.jar-bar-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jar-bar-link:hover,
+.jar-bar-btn:hover {
+  color: var(--text);
+  background: var(--field-bg);
+}
+
+.jar-bar-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.jar-bar-icon:hover {
+  background: var(--field-bg);
+  color: var(--text);
+}
+
+.jar-popover {
+  position: fixed;
+  z-index: 220;
+  width: 400px;
+  max-height: 330px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.jar-popover section + section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-faint);
+}
+
+.jar-popover h6 {
+  margin: 0 0 4px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.jar-pop-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 2px;
+}
+
+.jar-pop-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.jar-pop-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jar-pop-value {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jar-pop-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+
+.jar-pop-meta .sep {
+  color: var(--text-4);
+}
+
+.jar-pop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.jar-pop-note svg {
+  margin-top: 2px;
+  color: var(--info);
+  flex: none;
+}
+
+.jar-pop-reason {
+  flex: none;
+  font-size: 10px;
+  color: var(--warning);
+  padding-top: 1px;
+}
+
+.jar-flag {
+  font-family: var(--font-ui);
+  font-size: 8.5px;
+  font-weight: 650;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: var(--text-3);
+  background: var(--field-bg);
+}
+
 /* ---------------- variable rendering ---------------- */
 
 .secret-eye-btn {

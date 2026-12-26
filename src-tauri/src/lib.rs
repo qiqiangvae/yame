@@ -2,6 +2,7 @@ mod agent;
 mod assertions;
 pub mod cli;
 mod commands;
+mod cookies;
 #[cfg(test)]
 mod e2e;
 mod flow;
@@ -307,6 +308,11 @@ pub fn run() {
             commands::storage::read_history_snapshot,
             commands::storage::clear_history,
             commands::storage::import_project,
+            commands::cookies::list_cookies,
+            commands::cookies::save_cookie,
+            commands::cookies::delete_cookies,
+            commands::cookies::clear_cookies,
+            commands::cookies::preview_cookie_header,
             commands::http::send_request,
             commands::http::cancel_request,
             commands::http::save_export_file,

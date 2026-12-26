@@ -32,6 +32,12 @@ export interface RequestDefaults {
   verifyTls: boolean;
 }
 
+export interface CookiesConfig {
+  sessionPolicy: 'keep' | 'clearOnQuit';
+  limitPerWorkspace: number;
+  maxHeaderBytes: number;
+}
+
 export interface TabState {
   open: string[];
   active: string | null;
@@ -69,6 +75,7 @@ export interface AppConfig {
   history: { limit: number };
   agent: { skillsDir: string };
   ui: UiConfig;
+  cookies: CookiesConfig;
 }
 
 export interface AgentCliStatus {
@@ -299,6 +306,7 @@ export interface RequestNode {
   hooks: Hook[];
   assertions: Assertion[];
   disabledGlobalHookIds: string[];
+  useCookieJar?: boolean;
   order: number;
   createdAt: string;
   relPath: string;
@@ -318,6 +326,7 @@ export type RequestPatch = Partial<
     | 'hooks'
     | 'assertions'
     | 'disabledGlobalHookIds'
+    | 'useCookieJar'
   >
 >;
 
@@ -508,6 +517,7 @@ export interface SendRequestInput {
   followRedirects: boolean;
   maxRedirects: number;
   verifyTls: boolean;
+  useCookieJar?: boolean;
 }
 
 export interface HttpError {
@@ -531,7 +541,100 @@ export interface HttpResponse {
   finalUrl: string;
   truncated: boolean;
   cookies: string[];
+  cookieJar?: CookieJarReport | null;
   error: HttpError | null;
+}
+
+export interface CookieJarReport {
+  scope: string;
+  sent: string | null;
+  hops: CookieHop[];
+  writes: CookieWrite[];
+  persisted: boolean;
+  truncated: boolean;
+  error: string | null;
+}
+
+export interface CookieHop {
+  url: string;
+  status: number;
+  cookieHeader: string | null;
+  setCookieCount: number;
+  redirected: boolean;
+}
+
+export interface CookieWrite {
+  name: string;
+  domain: string;
+  path: string;
+  action: 'stored' | 'updated' | 'removed' | 'rejected';
+  reason: string | null;
+}
+
+export interface CookieRecord {
+  name: string;
+  value: string;
+  domain: string;
+  hostOnly: boolean;
+  path: string;
+  expiresAt: string | null;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: 'strict' | 'lax' | 'none' | null;
+  secret: boolean;
+  source: 'response' | 'manual' | 'import';
+  createdAt: string;
+  lastUsedAt: string;
+  origin: { requestId: string | null; requestName: string | null } | null;
+}
+
+export interface CookieKey {
+  name: string;
+  domain: string;
+  path: string;
+}
+
+export interface CookiePreviewItem {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expiresAt: string | null;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string | null;
+  secret: boolean;
+}
+
+export interface CookiePreviewExcluded {
+  name: string;
+  domain: string;
+  path: string;
+  reason: 'domain' | 'path' | 'secure' | 'expired' | 'invalid-char';
+}
+
+export interface CookiePreview {
+  header: string | null;
+  items: CookiePreviewItem[];
+  excluded: CookiePreviewExcluded[];
+  truncated: boolean;
+}
+
+export interface CookieInput {
+  name: string;
+  value: string;
+  domain: string;
+  hostOnly: boolean;
+  path: string;
+  expiresAt: string | null;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string | null;
+  secret: boolean;
+  source: string;
+  createdAt?: string | null;
+  origin?: CookieRecord['origin'];
+  oldKey?: CookieKey | null;
 }
 
 export interface HistorySnapshot {
@@ -592,6 +695,7 @@ export type SettingsSection =
 export type WorkspaceSettingsSection =
   | 'general'
   | 'environments'
+  | 'cookies'
   | 'import'
   | 'hooks'
   | 'git'

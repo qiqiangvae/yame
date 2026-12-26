@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Cookie,
   FolderOpen,
   Globe2,
   Layers,
@@ -22,6 +23,7 @@ import {
   SunMoon,
   Workflow,
 } from 'lucide-react';
+import { api } from '../../api';
 import { useApp } from '../../store';
 import { fuzzyFilter } from '../../lib/fuzzy';
 import { walkFlows, walkRequests } from '../../lib/tree';
@@ -156,6 +158,45 @@ const ACTIONS: PaletteAction[] = [
     keywordsKey: 'palette.keywords.openWorkspaceSettings',
     icon: <SlidersHorizontal size={15} />,
     run: () => useApp.getState().openWorkspaceSettings(),
+  },
+  {
+    id: 'open-cookie-jar',
+    labelKey: 'palette.action.openCookieJar',
+    keywordsKey: 'palette.keywords.openCookieJar',
+    icon: <Cookie size={15} />,
+    run: () => useApp.getState().openWorkspaceSettings('cookies'),
+  },
+  {
+    id: 'clear-cookie-jar',
+    labelKey: 'palette.action.clearCookieJar',
+    keywordsKey: 'palette.keywords.clearCookieJar',
+    icon: <Cookie size={15} />,
+    run: async () => {
+      const state = useApp.getState();
+      if (!state.data) {
+        state.toast('info', t('palette.openWorkspaceFirst'));
+        return;
+      }
+      const workspaceId = state.data.workspace.id;
+      try {
+        const cookies = await api.listCookies(workspaceId);
+        if (!cookies.length) {
+          state.toast('info', t('cookieJar.alreadyEmpty'));
+          return;
+        }
+        const ok = await state.askConfirm({
+          title: t('cookieJar.clearAll'),
+          message: t('cookieJar.clearConfirm', { count: cookies.length }),
+          confirmLabel: t('cookieJar.clearAll'),
+          danger: true,
+        });
+        if (!ok) return;
+        await api.clearCookies(workspaceId, null);
+        state.toast('success', t('cookieJar.cleared', { count: cookies.length }));
+      } catch (error) {
+        state.toast('error', String(error));
+      }
+    },
   },
   {
     id: 'reveal-data-folder',

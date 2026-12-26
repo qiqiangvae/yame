@@ -149,6 +149,7 @@ mod tests {
             cancels: std::sync::Mutex::new(HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
         let result = crate::flow::run_flow(&state, &data, &flow, None, WireOverrides::default())
             .await

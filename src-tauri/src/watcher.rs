@@ -62,6 +62,11 @@ fn relevant_path(path: &Path) -> bool {
     if text.contains("/.git/") || text.contains("/updates/") || text.ends_with(".tmp") {
         return false;
     }
+    // Runtime-only state: the jar is written after every send and the UI does
+    // not need to reload for it.
+    if text.contains("/.cookies.yaml") {
+        return false;
+    }
     text.contains("/workspaces/") || text.ends_with("/config.yaml")
 }
 

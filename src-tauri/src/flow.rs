@@ -34,6 +34,7 @@ pub async fn run_flow(
         None => wire::active_environment(data),
     };
     let mut variables = wire::env_variables(env);
+    let scope = crate::cookies::CookieScope::Workspace(data.workspace.id.clone());
     let mut steps = Vec::new();
     let mut status = "ok";
     let mut stopped: Option<String> = None;
@@ -77,7 +78,7 @@ pub async fn run_flow(
         let mut failure: Option<String> = None;
 
         for (hook, global) in ordered_hooks(data, request, "pre") {
-            let run = execute_hook(state, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
+            let run = execute_hook(state, &scope, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
             let stop = fails_step(&run, hook);
             let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
             hooks.push(run);
@@ -111,7 +112,7 @@ pub async fn run_flow(
                     step_overrides,
                 )?;
                 sent_request = Some(input.clone());
-                let received = http::execute(state, input).await;
+                let received = http::execute(state, scope.clone(), input).await;
                 if let Some(error) = &received.error {
                     failure = Some(error.message.clone());
                 }
@@ -122,7 +123,7 @@ pub async fn run_flow(
         if failure.is_none() {
             let main_response = response.as_ref().expect("response set above");
             for (hook, global) in ordered_hooks(data, request, "post") {
-                let run = execute_hook(state, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
+                let run = execute_hook(state, &scope, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
                 let stop = fails_step(&run, hook);
                 let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
                 hooks.push(run);
@@ -237,6 +238,7 @@ fn ordered_hooks<'a>(
 #[allow(clippy::too_many_arguments)]
 async fn execute_hook(
     state: &AppState,
+    scope: &crate::cookies::CookieScope,
     data: &WorkspaceData,
     variables: &mut HashMap<String, String>,
     hook: &Hook,
@@ -321,7 +323,7 @@ async fn execute_hook(
                             ) {
                                 Err(error) => Err(error),
                                 Ok((input, _missing)) => {
-                                    let response = http::execute(state, input).await;
+                                    let response = http::execute(state, scope.clone(), input).await;
                                     match &response.error {
                                         Some(error) => Err(error.message.clone()),
                                         None => match extract(&response, &hook.extractions, variables) {
@@ -351,6 +353,7 @@ async fn execute_hook(
                                                 Ok(next)
                                             }
                                         },
+
                                     }
                                 }
                             }

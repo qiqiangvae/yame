@@ -1,8 +1,10 @@
+use crate::cookies::CookieJarFile;
 use crate::models::AppConfig;
 use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::SystemTime,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -20,12 +22,20 @@ impl Default for GitRuntime {
     }
 }
 
+pub struct CachedJar {
+    pub jar: CookieJarFile,
+    /// Disk mtime the cached jar was read from; a different mtime (CLI wrote)
+    /// forces a reload.
+    pub mtime: Option<SystemTime>,
+}
+
 pub struct AppState {
     pub root: PathBuf,
     pub config: Mutex<AppConfig>,
     pub cancels: Mutex<HashMap<String, CancellationToken>>,
     pub fs_lock: Mutex<()>,
     pub git: GitRuntime,
+    pub cookies: Mutex<HashMap<String, CachedJar>>,
 }
 
 impl AppState {
@@ -43,6 +53,7 @@ impl AppState {
             cancels: Mutex::new(HashMap::new()),
             fs_lock: Mutex::new(()),
             git: GitRuntime::default(),
+            cookies: Mutex::new(HashMap::new()),
         }
     }
 

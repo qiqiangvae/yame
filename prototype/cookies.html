@@ -1,0 +1,1616 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Cookie 自动化原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,monospace;
+    --radius-xl:22px;--radius-lg:18px;--radius-md:12px;--radius-sm:8px;--radius-xs:6px;--radius-2xs:4px;
+    --dur-fast:150ms;--dur-base:220ms;--ease-out:cubic-bezier(.2,.8,.2,1);
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.52);
+    --text-4:rgba(238,238,250,.36);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --line-faint:rgba(255,255,255,.045);
+    --accent-1:#8b7bff;--accent-2:#5fd8ff;
+    --accent-soft:rgba(139,123,255,.16);--accent-faint:rgba(139,123,255,.09);--accent-glow:rgba(139,123,255,.35);
+    --field:rgba(4,4,10,.3);--field-line:rgba(255,255,255,.075);
+    --surface-1:rgba(255,255,255,.028);--surface-2:rgba(255,255,255,.045);
+    --glass-bg-strong:rgba(26,26,46,.92);
+    --success:#7ee7a8;--success-bg:rgba(80,230,150,.11);--success-line:rgba(80,230,150,.2);
+    --danger:#ff8fa3;--danger-bg:rgba(255,105,125,.12);--danger-line:rgba(255,105,125,.24);
+    --warning:#ffd47e;--warning-bg:rgba(255,200,80,.12);--warning-line:rgba(255,200,80,.22);
+    --info:#7fe6ff;--info-bg:rgba(56,217,255,.11);--info-line:rgba(56,217,255,.2);
+    --method-get:#7fe6ff;--method-get-bg:rgba(56,217,255,.11);
+    --method-post:#8ef0b0;--method-post-bg:rgba(80,230,150,.12);
+    --method-delete:#ff9daa;--method-delete-bg:rgba(255,105,125,.12);
+  }
+  [data-theme="light"]{
+    --text:#14131e;
+    --text-2:rgba(20,19,29,.84);
+    --text-3:rgba(20,19,29,.62);
+    --text-4:rgba(20,19,29,.44);
+    --line:rgba(20,18,40,.1);
+    --line-strong:rgba(20,18,40,.16);
+    --line-faint:rgba(20,18,40,.055);
+    --accent-soft:rgba(139,123,255,.14);--accent-faint:rgba(139,123,255,.08);
+    --field:rgba(20,20,50,.045);--field-line:rgba(20,18,40,.08);
+    --surface-1:rgba(20,20,50,.032);--surface-2:rgba(20,20,50,.06);
+    --glass-bg-strong:rgba(255,255,255,.97);
+    --success:#0c7f4e;--success-bg:rgba(12,150,90,.11);--success-line:rgba(12,150,90,.2);
+    --danger:#b02238;--danger-bg:rgba(200,40,60,.1);--danger-line:rgba(200,40,60,.22);
+    --warning:#9a6300;--warning-bg:rgba(200,140,0,.12);--warning-line:rgba(200,140,0,.24);
+    --info:#067b9c;--info-bg:rgba(6,140,180,.1);--info-line:rgba(6,140,180,.22);
+    --method-get:#067b9c;--method-get-bg:rgba(6,140,180,.1);
+    --method-post:#0c7f4e;--method-post-bg:rgba(12,150,90,.1);
+    --method-delete:#b02238;--method-delete-bg:rgba(200,40,60,.1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#05050a;color:var(--text);font-family:var(--font-ui);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  html[data-theme="light"],html[data-theme="light"] body{background:#e9ebf4}
+  button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+  input{font:inherit}
+  ::selection{background:rgba(139,123,255,.35)}
+  .i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  /* ================= stage + app shell ================= */
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-bottom:98px;
+    background:
+      radial-gradient(1200px 800px at 18% 10%,#191932,transparent 60%),
+      radial-gradient(1000px 700px at 84% 90%,#1a1230,transparent 60%),
+      linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d)}
+  html[data-theme="light"] .stage{background:
+    radial-gradient(1200px 800px at 18% 10%,#e6e4fb,transparent 60%),
+    radial-gradient(1000px 700px at 84% 90%,#e3e8fb,transparent 60%),
+    linear-gradient(150deg,#f4f5fc,#eceef8 55%,#f4f5fc)}
+  .desktop{width:1440px;height:900px;flex:none;position:relative;transform-origin:center center}
+  .app{position:relative;width:1440px;height:900px;border-radius:26px;overflow:hidden;
+    display:grid;grid-template-columns:68px 272px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    color:var(--text);background:#08080f;
+    box-shadow:0 60px 140px rgba(0,0,0,.72),0 24px 60px rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.16)}
+  html[data-theme="light"] .app{background:#eef0f8;
+    box-shadow:0 50px 120px rgba(40,40,90,.24),0 18px 40px rgba(40,40,90,.14),
+      0 0 0 1px rgba(255,255,255,.9),inset 0 1px 0 #fff}
+  .ambient{position:absolute;inset:0;z-index:0;overflow:hidden;background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.4),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,96,190,.18),transparent 62%),
+    linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%)}
+  html[data-theme="light"] .ambient{background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(160,140,255,.3),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(90,210,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,150,210,.16),transparent 62%),
+    linear-gradient(158deg,#f6f6fd 0%,#eef0f8 46%,#f1f2fa 100%)}
+  .traffic-lights{position:absolute;top:17px;left:15px;display:flex;gap:8px;z-index:6}
+  .traffic-lights i{width:12px;height:12px;border-radius:50%}
+  .traffic-lights .r{background:#ff5f57}.traffic-lights .y{background:#febc2e}.traffic-lights .g{background:#28c840}
+
+  /* rail */
+  .rail{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;padding:52px 0 14px;gap:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
+    box-shadow:inset -1px 0 0 rgba(255,255,255,.06)}
+  html[data-theme="light"] .rail{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.3))}
+  .ws{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.18);color:rgba(255,255,255,.86)}
+  .ws.violet{background:linear-gradient(145deg,rgba(139,123,255,.9),rgba(99,72,220,.75));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(110,80,255,.3),0 0 0 1.5px rgba(255,255,255,.22)}
+  .ws.mint{background:linear-gradient(145deg,rgba(62,230,176,.75),rgba(20,160,150,.6))}
+  .ws.amber{background:linear-gradient(145deg,rgba(255,196,110,.8),rgba(210,120,50,.6))}
+  .ws.add{color:var(--text-3);font-size:20px;font-weight:300;background:none;box-shadow:none}
+  .rail .sp{flex:1}
+  .rail .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:#171428;
+    background:linear-gradient(140deg,#d5ccff,#9fe8ff);box-shadow:inset 0 1px 0 #fff,0 6px 14px rgba(0,0,0,.3)}
+
+  /* sidebar */
+  .sidebar{position:relative;z-index:2;display:flex;flex-direction:column;min-height:0;padding:50px 12px 12px;
+    background:linear-gradient(180deg,rgba(22,22,38,.44),rgba(12,12,22,.26));
+    border-right:1px solid var(--line);box-shadow:inset -1px 0 0 rgba(0,0,0,.12)}
+  html[data-theme="light"] .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.32))}
+  .ws-head{display:flex;align-items:center;gap:10px;height:42px;padding:0 6px}
+  .ws-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:12.5px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff);box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(110,80,255,.3)}
+  .ws-name b{display:block;font-size:13px;font-weight:600}
+  .ws-name span{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px}
+  .ws-head .chev{margin-left:auto;color:var(--text-3)}
+  .search{margin-top:10px;height:34px;border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    background:var(--field);border:1px solid var(--field-line);color:var(--text-3);font-size:12px}
+  .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:10px;padding:2px 5px;border-radius:5px;background:var(--surface-2)}
+  .sec-label{margin:18px 8px 7px;font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-4)}
+  .tree{padding:0 2px;font-size:12.5px}
+  .tree-row{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:8px;color:var(--text-2);white-space:nowrap}
+  .tree-row.folder{color:var(--text-2);font-weight:550;font-size:12px}
+  .tree-row.req{padding-left:16px;color:var(--text-3)}
+  .tree-row.req.active{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.055),inset 0 1px 0 rgba(255,255,255,.06)}
+  .tree-row .m{font-family:var(--font-mono);font-size:8px;font-weight:700;letter-spacing:.02em;padding:2px 4px;border-radius:4px}
+  .m.get{color:var(--method-get);background:var(--method-get-bg)}
+  .m.post{color:var(--method-post);background:var(--method-post-bg)}
+  .m.del{color:var(--method-delete);background:var(--method-delete-bg)}
+  .side-foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding:10px 8px 0;border-top:1px solid var(--line);font-size:11px;color:var(--text-3)}
+
+  /* main */
+  .main{position:relative;z-index:2;display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 18px 16px}
+  .tabbar{height:52px;display:flex;align-items:center;gap:6px;flex:none}
+  .tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 11px;border-radius:11px;color:var(--text-2);
+    background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint);font-size:12px;white-space:nowrap}
+  .tab.active{color:var(--text);background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.055));
+    box-shadow:0 8px 22px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.2)}
+  html[data-theme="light"] .tab{background:rgba(255,255,255,.42)}
+  html[data-theme="light"] .tab.active{background:rgba(255,255,255,.88);box-shadow:0 6px 18px rgba(40,40,90,.08),inset 0 0 0 1px rgba(20,18,40,.06)}
+  .tab .method{font-family:var(--font-mono);font-size:8px;font-weight:700;padding:2px 4px;border-radius:4px}
+  .tab .x{color:var(--text-3);opacity:.8}
+  .tab-add{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--text-3)}
+  .tabbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .quick{height:28px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+    background:var(--field);border:1px solid var(--field-line)}
+
+  .view{display:none;flex:1;min-height:0;flex-direction:column}
+  .view.on{display:flex}
+  .glass{border-radius:16px;background:linear-gradient(180deg,rgba(20,20,34,.58),rgba(12,12,22,.42));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.085),inset 0 1px 0 rgba(255,255,255,.09),0 18px 40px rgba(0,0,0,.28);
+    backdrop-filter:blur(28px) saturate(1.4)}
+  html[data-theme="light"] .glass{background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,255,255,.56));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.9),0 12px 30px rgba(40,40,90,.1)}
+
+  /* request panel */
+  .req-panel{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .req-head{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 15px;border-bottom:1px solid var(--line-faint)}
+  .req-title{display:flex;align-items:center;gap:9px;min-width:0}
+  .req-title b{font-size:14px;font-weight:600;white-space:nowrap}
+  .req-title .path{font-size:11px;color:var(--text-3);white-space:nowrap}
+  .req-head .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .saved{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3)}
+  .saved .dot{width:5px;height:5px;border-radius:50%;background:var(--success);box-shadow:0 0 7px rgba(110,231,168,.6)}
+  .icon-btn{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+  .icon-btn:hover{background:var(--surface-2);color:var(--text)}
+  .url-row{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .method-pill{height:30px;padding:0 10px;border-radius:9px;display:flex;align-items:center;gap:7px;
+    background:var(--method-get-bg);color:var(--method-get);font-family:var(--font-mono);font-size:11px;font-weight:700}
+  .url-field{flex:1;height:32px;border-radius:9px;display:flex;align-items:center;padding:0 11px;gap:2px;
+    background:var(--field);border:1px solid var(--field-line);font-family:var(--font-mono);font-size:12px;color:var(--text-2);
+    overflow:hidden;white-space:nowrap}
+  .var{color:#c0b4ff;background:rgba(139,123,255,.17);border-radius:4px;padding:1px 3px}
+  html[data-theme="light"] .var{color:#5b49d6;background:rgba(139,123,255,.12)}
+  .btn{height:30px;padding:0 12px;border-radius:9px;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;
+    background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);white-space:nowrap;
+    transition:background var(--dur-fast) var(--ease-out)}
+  .btn:hover{background:rgba(255,255,255,.08);color:var(--text)}
+  html[data-theme="light"] .btn:hover{background:rgba(20,20,50,.07)}
+  .btn.primary{color:#16122a;background:linear-gradient(135deg,#b6aaff,#8fdcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 8px 20px rgba(120,95,255,.3)}
+  .btn.primary:hover{background:linear-gradient(135deg,#c2b8ff,#9fe3ff)}
+  .btn.ghost{background:transparent;box-shadow:none;color:var(--text-3);padding:0 8px}
+  .btn.sm{height:26px;padding:0 9px;font-size:11px;border-radius:8px}
+  .btn.danger-outline{color:var(--danger);background:transparent;box-shadow:inset 0 0 0 1px var(--danger-line)}
+  .btn.danger-outline:hover{background:var(--danger-bg);color:var(--danger)}
+  .btn.danger{color:#2a0c12;background:var(--danger);font-weight:600;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 16px rgba(255,105,125,.22)}
+  html[data-theme="light"] .btn.danger{color:#fff}
+
+  .subtabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .stab{position:relative;height:38px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);white-space:nowrap}
+  .stab.on{color:var(--text)}
+  .stab.on::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,var(--accent-1),var(--accent-2));box-shadow:0 0 12px rgba(139,123,255,.6)}
+  .stab .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:var(--surface-2);padding:1px 5px;border-radius:5px}
+  .stab.on .cnt{color:#c9c2ff;background:rgba(139,123,255,.14)}
+  html[data-theme="light"] .stab.on .cnt{color:#5b49d6}
+  .stab .dot{width:4px;height:4px;border-radius:50%;background:var(--accent-2);box-shadow:0 0 6px rgba(95,216,255,.8)}
+  .subtabs .right{margin-left:auto;font-size:10px;color:var(--text-4)}
+
+  .req-content{flex:1;min-height:0;overflow:auto;padding:12px 14px 16px}
+
+  /* ================= CookieJarBar ================= */
+  .jar-bar{position:relative;display:flex;align-items:center;gap:8px;min-height:34px;padding:0 8px 0 10px;
+    border-radius:8px;background:var(--field);border:1px solid var(--line-faint);border-left:2px solid var(--accent-2);
+    font-size:11.5px;color:var(--text-2);margin-bottom:10px}
+  .jar-bar.gray{border-left-color:var(--line-strong);background:var(--surface-1);color:var(--text-3)}
+  .jar-bar.info{border-left-color:var(--info);background:var(--info-bg)}
+  .jar-bar .jb-ico{width:13px;height:13px;color:var(--accent-2)}
+  .jar-bar.gray .jb-ico{color:var(--text-4)}
+  .jar-bar.info .jb-ico{color:var(--info)}
+  .jb-label{font-weight:600;font-size:11.5px;color:var(--text-2);white-space:nowrap}
+  .jar-bar.gray .jb-label{color:var(--text-3)}
+  .jb-header{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    font-family:var(--font-mono);font-size:11.5px;color:var(--text)}
+  .jb-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+  .jb-text.muted{color:var(--text-3)}
+  .jb-chip{flex:none;height:20px;padding:0 6px;border-radius:5px;font-family:var(--font-mono);font-size:9.5px;
+    color:#c0b4ff;background:var(--accent-soft);transition:background var(--dur-fast) var(--ease-out)}
+  .jb-chip:hover{background:rgba(139,123,255,.26)}
+  html[data-theme="light"] .jb-chip{color:#5b49d6}
+  .jb-link{flex:none;font-size:10.5px;color:var(--text-3);padding:2px 5px;border-radius:5px;text-decoration:underline;text-underline-offset:2px}
+  .jb-link:hover{color:var(--text);background:var(--surface-2)}
+  .jb-eye{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+  .jb-eye:hover{background:var(--surface-2);color:var(--text)}
+  .jb-eye .i{width:13px;height:13px}
+  .jb-btn{flex:none;height:24px;padding:0 7px;border-radius:6px;font-size:10.5px;color:var(--text-3)}
+  .jb-btn:hover{color:var(--text);background:var(--surface-2)}
+  .sw{position:relative;width:30px;height:18px;border-radius:10px;background:rgba(255,255,255,.14);flex:none;
+    transition:background var(--dur-fast) var(--ease-out)}
+  html[data-theme="light"] .sw{background:rgba(20,20,50,.16)}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;opacity:.85;
+    transition:left var(--dur-fast) var(--ease-out),opacity var(--dur-fast) var(--ease-out)}
+  .sw.on{background:linear-gradient(135deg,var(--accent-1),var(--accent-2))}
+  .sw.on::after{left:14px;opacity:1}
+
+  /* popover */
+  .jar-pop{position:absolute;left:8px;top:calc(100% + 6px);z-index:220;width:400px;max-height:330px;overflow:auto;
+    padding:10px 12px;border-radius:var(--radius-md);background:var(--glass-bg-strong);
+    backdrop-filter:blur(24px) saturate(1.4);
+    box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.12);color:var(--text);font-size:11px}
+  html[data-theme="light"] .jar-pop{box-shadow:0 24px 60px rgba(30,30,80,.22),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .jar-pop section + section{margin-top:8px;padding-top:8px;border-top:1px solid var(--line-faint)}
+  .jar-pop h6{margin:0 0 4px;font-size:9px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-4)}
+  .pop-item{display:flex;align-items:flex-start;gap:10px;padding:5px 2px}
+  .pop-item .pi-main{flex:1;min-width:0}
+  .pi-name{display:flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pi-name .pi-val{color:var(--text-3);overflow:hidden;text-overflow:ellipsis}
+  .pop-item.excluded .pi-name{color:var(--text-2)}
+  .pi-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-3)}
+  .pi-meta .sep-dot{color:var(--text-4)}
+  .pi-flag{font-family:var(--font-ui);font-size:8.5px;font-weight:650;padding:1px 4px;border-radius:3px;
+    color:var(--text-3);background:var(--surface-2)}
+  .pi-note{display:flex;align-items:flex-start;gap:5px;margin-top:4px;font-size:10px;line-height:1.45;color:var(--text-3)}
+  .pi-note .i{width:11px;height:11px;margin-top:2px;color:var(--info)}
+  .pi-reason{flex:none;font-size:10px;color:var(--warning);white-space:nowrap;padding-top:1px}
+
+  /* headers table */
+  .kv-table{border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-faint);background:var(--surface-1)}
+  .kv-head,.kv-row{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr) 28px;align-items:center;gap:8px;padding:0 10px}
+  .kv-head{height:28px;font-size:9px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-4);
+    border-bottom:1px solid var(--line-faint)}
+  .kv-row{height:30px;border-bottom:1px solid var(--line-faint);font-family:var(--font-mono);font-size:11px;color:var(--text-2)}
+  .kv-row:last-child{border-bottom:0}
+  .kv-row .k{display:flex;align-items:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+  .kv-row .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)}
+  .kv-row .kv-x{color:var(--text-4);justify-self:end}
+  .kv-row.manual{background:var(--info-bg)}
+  .badge-tag{font-family:var(--font-ui);font-size:8.5px;font-weight:650;padding:1px 4px;border-radius:3px;white-space:nowrap;
+    color:var(--text-3);background:var(--surface-2)}
+  .badge-tag.manual{color:var(--info);background:var(--info-bg)}
+  .badge-tag.lax{color:#c0b4ff;background:rgba(139,123,255,.14)}
+  .badge-tag.strict{color:var(--success);background:var(--success-bg)}
+  .badge-tag.none{color:var(--warning);background:var(--warning-bg)}
+  html[data-theme="light"] .badge-tag.lax{color:#5b49d6}
+
+  /* ================= response Cookies ================= */
+  .resp-panel{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .resp-head{height:44px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .status{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--success)}
+  .status .dot{width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 8px rgba(126,231,168,.6)}
+  .rmeta{display:flex;align-items:center;gap:12px;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .resp-head .right{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .resp-tabs{height:36px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .resp-tabs .stab{height:36px;font-size:11.5px;padding:0 9px}
+  .resp-content{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+  .cookie-status{height:34px;flex:none;display:flex;align-items:center;gap:7px;padding:0 16px;
+    border-bottom:1px solid var(--line-faint);font-size:11.5px;color:var(--text-2)}
+  .cookie-status .i{width:13px;height:13px}
+  .cookie-status.success .i{color:var(--success)}
+  .cookie-status.warning .i{color:var(--warning)}
+  .cookie-status.danger .i{color:var(--danger)}
+  .cookie-status.info .i{color:var(--info)}
+  .cookie-status.muted{color:var(--text-3)}
+  .cookie-status.muted .i{color:var(--text-4)}
+  .cs-link{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--accent-2);
+    padding:3px 6px;border-radius:6px;white-space:nowrap}
+  .cs-link:hover{background:var(--accent-faint);color:var(--accent-2)}
+  .cs-link .i{width:11px;height:11px}
+  html[data-theme="light"] .cs-link{color:#067b9c}
+
+  .cookie-table{margin:12px 16px 18px;border-radius:10px;background:var(--surface-1);
+    box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .c-head,.c-row{display:grid;grid-template-columns:18px minmax(84px,.85fr) minmax(110px,1.35fr) minmax(110px,1fr) 62px 92px 54px 54px 30px;
+    align-items:center;gap:8px;padding:0 10px}
+  .c-head{height:28px;font-size:9px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-4);
+    border-bottom:1px solid var(--line-faint)}
+  .c-row{position:relative;height:31px;border-bottom:1px solid var(--line-faint);font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+  .c-row:last-child{border-bottom:0}
+  .c-row:hover{background:var(--surface-1);z-index:2}
+  .c-row.removed{opacity:.55}
+  .c-name{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-val{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-domain,.c-path,.c-expires{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .c-bool{display:flex;align-items:center;color:var(--text-3)}
+  .c-bool .i{width:12px;height:12px}
+  .c-bool .none,.c-expires.none{color:var(--text-4)}
+  .c-dot{display:flex;align-items:center}
+  .jdot{position:relative;display:inline-flex;align-items:center;justify-content:center;width:10px;height:10px;border-radius:50%;cursor:default}
+  .jdot.stored,.jdot.updated{background:var(--success);box-shadow:0 0 0 2px rgba(126,231,168,.14)}
+  .jdot.rejected{border:1.5px solid var(--text-3);background:transparent}
+  .jdot.removed{border:1.5px dashed var(--text-4);background:transparent;opacity:.65}
+  .jdot.none{background:none;color:var(--text-4);font-family:var(--font-mono);font-size:10px;width:12px;height:12px}
+  .jdot[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 7px);transform:translateX(-50%);
+    z-index:40;padding:4px 7px;border-radius:6px;font-family:var(--font-ui);font-size:10px;font-weight:500;line-height:1.3;
+    color:var(--text);background:var(--glass-bg-strong);white-space:nowrap;pointer-events:none;
+    box-shadow:0 8px 22px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.12)}
+  .c-copy{display:flex;justify-content:flex-end}
+  .c-copy .cj-ibtn{opacity:0}
+  .c-row:hover .c-copy .cj-ibtn{opacity:1}
+  .c-row.removed .c-copy .cj-ibtn{opacity:.35}
+  .cj-ibtn{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);flex:none}
+  .cj-ibtn .i{width:12px;height:12px}
+  .cj-ibtn:hover{background:var(--surface-2);color:var(--text)}
+  .cj-ibtn.del:hover{background:var(--danger-bg);color:var(--danger)}
+  .cj-ibtn.save{color:var(--success)}
+  .cj-ibtn.save:hover{background:var(--success-bg);color:var(--success)}
+
+  /* ================= project settings sheet ================= */
+  .project-overlay{position:absolute;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+    background:rgba(4,4,10,.46);backdrop-filter:blur(10px) saturate(1.1)}
+  .project-overlay.on{display:flex}
+  html[data-theme="light"] .project-overlay{background:rgba(30,30,60,.2)}
+  .project-sheet{position:relative;width:884px;height:604px;border-radius:var(--radius-xl);overflow:hidden;display:flex;flex-direction:column;
+    color:var(--text);background:linear-gradient(180deg,rgba(32,32,51,.94),rgba(15,15,27,.96));
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 60px 140px rgba(0,0,0,.68),0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.17);
+    backdrop-filter:blur(31px) saturate(1.44)}
+  html[data-theme="light"] .project-sheet{background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(245,245,252,.98));
+    border-color:rgba(255,255,255,.92);box-shadow:0 60px 140px rgba(30,30,80,.3),0 24px 60px rgba(30,30,80,.18),inset 0 1px 0 #fff}
+  .project-head{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px 0 18px;
+    border-bottom:1px solid var(--line-faint)}
+  .project-avatar{width:34px;height:34px;flex:none;border-radius:var(--radius-md);display:grid;place-items:center;
+    font-size:14px;font-weight:650;color:#15122a;background:linear-gradient(145deg,#d4c9ff,#9de9ff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 6px 16px rgba(80,60,220,.22)}
+  .project-head-text{flex:1;min-width:0}
+  .project-head h1{margin:0;font-size:15px;font-weight:620;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .project-head p{margin:2px 0 0;font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .project-head p b{font-family:var(--font-mono);font-weight:400}
+  .project-head-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+  .local-pill{height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border-radius:var(--radius-xs);
+    font-size:9.5px;color:var(--success);background:var(--success-bg);box-shadow:inset 0 0 0 1px var(--success-line)}
+  .local-pill i{width:5px;height:5px;border-radius:50%;background:var(--success);box-shadow:0 0 7px var(--success)}
+  .close-x{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+  .close-x:hover{background:var(--surface-2);color:var(--text)}
+  .project-body{flex:1;min-height:0;display:grid;grid-template-columns:198px minmax(0,1fr)}
+  .project-nav{display:flex;flex-direction:column;gap:2px;min-height:0;padding:12px 10px;
+    border-right:1px solid var(--line-faint);background:var(--surface-1);overflow-y:auto}
+  .project-nav button{position:relative;height:31px;flex:none;display:flex;align-items:center;gap:8px;padding:0 9px;
+    border-radius:var(--radius-sm);font-size:12px;color:var(--text-2);text-align:left}
+  .project-nav button .i{width:14px;height:14px;color:var(--text-3)}
+  .project-nav button:hover{background:var(--surface-2);color:var(--text)}
+  .project-nav button.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  .project-nav button.on .i{color:#b3a7ff}
+  .project-nav button.danger{color:var(--danger)}
+  .project-nav button.danger .i{color:var(--danger)}
+  .project-nav .n{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:var(--surface-2);padding:1px 5px;border-radius:5px}
+  .project-nav button.on .n{color:#c9c2ff;background:rgba(139,123,255,.16)}
+  .project-nav-foot{margin-top:auto;padding:10px 8px 2px;font-size:10px;line-height:1.6;color:var(--text-4)}
+  .project-content{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .project-scroll{flex:1;min-height:0;overflow-y:auto;padding:14px 20px 10px;overscroll-behavior:contain;display:flex;flex-direction:column}
+  .project-scroll > *{flex:none}
+  .project-scroll::-webkit-scrollbar{width:8px}
+  .project-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}
+  html[data-theme="light"] .project-scroll::-webkit-scrollbar-thumb{background:rgba(20,20,50,.14)}
+  .project-foot{height:54px;flex:none;display:flex;align-items:center;gap:7px;padding:0 18px;border-top:1px solid var(--line-faint);
+    background:var(--surface-1);font-size:10px;color:var(--text-3)}
+  .project-foot .ok{display:inline-flex;align-items:center;gap:5px;color:var(--success)}
+  .project-foot .ok .i{width:11px;height:11px}
+
+  .cj-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}
+  .cj-head h2{margin:0;font-size:16px;font-weight:620;letter-spacing:-.015em;color:var(--text)}
+  .cj-head .project-desc{margin:3px 0 0;font-size:11px;line-height:1.45;color:var(--text-3)}
+  .path-copy{position:relative;display:inline-flex;align-items:center;gap:4px;vertical-align:baseline;padding:0 2px;border-radius:4px}
+  .path-copy code{font-family:var(--font-mono);font-size:10.5px;color:#c2b9ff;background:rgba(139,123,255,.12);
+    border-radius:var(--radius-2xs);padding:1px 4px}
+  html[data-theme="light"] .path-copy code{color:#5b49d6;background:rgba(139,123,255,.1)}
+  .path-copy .i{width:10px;height:10px;color:var(--text-4)}
+  .path-copy:hover .i{color:var(--text-2)}
+  .path-copy:hover code{background:rgba(139,123,255,.2)}
+  .path-copy.copied::after{content:"已复制";position:absolute;right:0;top:-17px;font-size:9px;color:var(--success);white-space:nowrap}
+  .cj-head .btn{flex:none;margin-top:2px}
+
+  .cj-tools{display:flex;align-items:center;gap:7px;height:32px;margin-bottom:8px}
+  .cj-search{flex:1;min-width:0;height:32px;display:flex;align-items:center;gap:7px;padding:0 9px;border-radius:var(--radius-sm);
+    background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint);color:var(--text-4);font-size:11px}
+  .cj-search .i{width:13px;height:13px}
+  .cj-search input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--text);font-size:11.5px}
+  .cj-search input::placeholder{color:var(--text-4)}
+  .cj-tool{height:28px;padding:0 8px;border-radius:7px;font-size:10.5px;color:var(--text-3);white-space:nowrap;
+    background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint);display:inline-flex;align-items:center;gap:5px;
+    transition:background var(--dur-fast) var(--ease-out)}
+  .cj-tool:hover{background:var(--surface-2);color:var(--text-2)}
+  .cj-tool[aria-pressed="true"]{color:#c0b4ff;background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(139,123,255,.25)}
+  html[data-theme="light"] .cj-tool[aria-pressed="true"]{color:#5b49d6}
+  .cj-tool.prune{color:var(--warning);box-shadow:inset 0 0 0 1px var(--warning-line)}
+  .cj-tool.prune:hover{background:var(--warning-bg);color:var(--warning)}
+  .cj-tool .n{font-family:var(--font-mono);font-size:9px;opacity:.85}
+  .cj-btn-add{height:28px;padding:0 9px;border-radius:7px;font-size:10.5px;font-weight:550;color:var(--text-2);white-space:nowrap;
+    background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);display:inline-flex;align-items:center;gap:4px}
+  .cj-btn-add:hover{background:rgba(255,255,255,.08);color:var(--text)}
+  html[data-theme="light"] .cj-btn-add:hover{background:rgba(20,20,50,.08)}
+
+  .cj-group{margin-bottom:5px;border-radius:10px;background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .cj-group-head{height:26px;display:flex;align-items:center;gap:7px;padding:0 6px 0 7px}
+  .cj-collapse{width:18px;height:18px;display:grid;place-items:center;border-radius:5px;color:var(--text-4)}
+  .cj-collapse:hover{background:var(--surface-2);color:var(--text-2)}
+  .cj-collapse .i{width:11px;height:11px;transition:transform var(--dur-fast) var(--ease-out)}
+  .cj-group.collapsed .cj-collapse .i{transform:rotate(-90deg)}
+  .cj-domain{font-family:var(--font-mono);font-size:12px;color:var(--text-2)}
+  .cj-gcount{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:var(--surface-2);padding:1px 5px;border-radius:5px}
+  .cj-clear-domain{margin-left:auto;height:20px;padding:0 6px;border-radius:5px;font-size:9.5px;color:var(--text-4);white-space:nowrap}
+  .cj-clear-domain:hover{background:var(--danger-bg);color:var(--danger)}
+
+  .cj-row{display:grid;grid-template-columns:minmax(68px,.85fr) minmax(96px,1.25fr) 56px 88px minmax(104px,1.15fr) 50px;
+    align-items:center;gap:6px;height:29px;padding:0 5px 0 10px;border-top:1px solid var(--line-faint);font-size:10.5px}
+  .cj-row:hover{background:var(--surface-1)}
+  .cj-row.expired{color:var(--text-3)}
+  .cj-row.expired:hover{background:transparent}
+  .cj-input{width:100%;min-width:0;height:24px;padding:0 5px;border-radius:5px;border:1px solid transparent;background:transparent;
+    font-family:var(--font-mono);font-size:11px;color:var(--text);outline:none;text-overflow:ellipsis;
+    transition:background var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out)}
+  .cj-input:hover{background:var(--surface-2)}
+  .cj-input:focus{background:var(--field);border-color:rgba(139,123,255,.5);box-shadow:0 0 0 2px var(--accent-faint)}
+  .cj-input:disabled{color:var(--text-3);cursor:default}
+  .cj-input:disabled:hover{background:transparent}
+  .cj-path{color:var(--text-3)}
+  .cj-val{position:relative;display:flex;align-items:center;gap:1px;min-width:0}
+  .cj-val .cj-input{flex:1;min-width:0}
+  .cj-val .eye{width:20px;height:20px}
+  .mask-cover{display:none;position:absolute;left:5px;top:50%;transform:translateY(-50%);font-family:var(--font-mono);font-size:11px;
+    letter-spacing:.08em;color:var(--text-2);pointer-events:none}
+  .cj-val.secret:not(.revealed) .mask-cover{display:block}
+  .cj-val.secret:not(.revealed) .cj-input{color:transparent}
+  .cj-val.secret:not(.revealed) .cj-input:focus{color:var(--text)}
+  .cj-val.secret:not(.revealed):focus-within .mask-cover{display:none}
+  .cj-expires{font-family:var(--font-mono);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--text-2);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cj-expires.session{color:var(--text-3)}
+  .cj-expires.expired{color:var(--danger)}
+  .cj-badges{display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
+  .b-ico{display:inline-flex;align-items:center;justify-content:center;min-width:12px;color:var(--text-3)}
+  .b-ico .i{width:11px;height:11px}
+  .b-ico.none{color:var(--text-4);font-family:var(--font-mono);font-size:10px}
+  .cj-actions{display:flex;align-items:center;justify-content:flex-end;gap:1px}
+  .cj-actions .copy{opacity:0}
+  .cj-row:hover .copy{opacity:1}
+
+  .cj-new-row{margin-bottom:8px;border-radius:10px;padding:8px 8px 7px 9px;background:var(--accent-faint);
+    box-shadow:inset 0 0 0 1px rgba(139,123,255,.25)}
+  .cj-new-grid{display:grid;grid-template-columns:104px minmax(90px,1fr) 116px 72px 24px 24px;gap:6px;align-items:center}
+  .cj-new-row .cj-input{background:var(--field);border-color:var(--line-faint)}
+  .cj-new-row .cj-input:focus{border-color:rgba(139,123,255,.5);box-shadow:0 0 0 2px var(--accent-faint)}
+  .cj-new-row .cj-input.invalid{border-color:var(--danger);box-shadow:0 0 0 2px var(--danger-bg)}
+  .cj-new-row .cj-new-head{display:grid;grid-template-columns:104px minmax(90px,1fr) 116px 72px 24px 24px;gap:6px;
+    margin-bottom:5px;font-size:8.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-4)}
+  .cj-flags{display:flex;align-items:center;gap:6px;margin-top:7px;padding-left:1px}
+  .cj-flags .fl-label{font-size:9px;color:var(--text-4);margin-right:1px}
+  .flag-chip{height:20px;padding:0 6px;border-radius:5px;font-size:9.5px;color:var(--text-3);background:var(--surface-2);
+    box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .flag-chip.on{color:#c0b4ff;background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(139,123,255,.28)}
+  html[data-theme="light"] .flag-chip.on{color:#5b49d6}
+  .cj-flags .fl-note{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .cj-new-error{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:10px;color:var(--danger)}
+  .cj-new-error .i{width:11px;height:11px}
+
+  .cj-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    padding:52px 20px 42px;color:var(--text-4)}
+  .cj-empty.compact{padding:30px 16px 26px}
+  .cj-empty-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;margin-bottom:10px;
+    background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint);color:var(--text-3)}
+  .cj-empty-ico .i{width:22px;height:22px}
+  .cj-empty b{font-size:13px;font-weight:550;color:var(--text-2)}
+  .cj-empty span{display:block;margin-top:4px;font-size:11px;line-height:1.5}
+  .cj-empty .btn{margin-top:11px}
+
+  .cj-foot{margin-top:auto;padding:8px 0 2px;font-size:10px;line-height:1.5;color:var(--text-3)}
+  .cj-foot .sep{margin:0 5px;color:var(--text-4)}
+
+  /* confirm dialog */
+  .confirm-layer{position:absolute;inset:0;z-index:70;display:none;place-items:center;
+    background:rgba(4,4,10,.45);backdrop-filter:blur(8px) saturate(1.1)}
+  .confirm-layer.on{display:grid}
+  html[data-theme="light"] .confirm-layer{background:rgba(30,30,60,.22)}
+  .confirm-dialog{width:340px;padding:18px 18px 15px;border-radius:16px;color:var(--text);
+    background:linear-gradient(180deg,rgba(34,34,54,.97),rgba(18,18,32,.98));
+    box-shadow:0 40px 90px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.16)}
+  html[data-theme="light"] .confirm-dialog{background:linear-gradient(180deg,#fff,#f5f5fb);
+    box-shadow:0 40px 90px rgba(30,30,80,.24),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .confirm-dialog b{display:block;font-size:13.5px;font-weight:620}
+  .confirm-dialog p{margin:6px 0 15px;font-size:11.5px;line-height:1.5;color:var(--text-3)}
+  .confirm-actions{display:flex;justify-content:flex-end;gap:7px}
+
+  /* ================= prototype controls ================= */
+  .proto-controls{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:100;
+    display:flex;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 20px)}
+  .proto-note{font-size:10px;color:var(--text-4);padding:3px 10px;border-radius:7px;
+    background:rgba(10,10,18,.62);max-width:900px;text-align:center;line-height:1.4}
+  html[data-theme="light"] .proto-note{background:rgba(255,255,255,.78);color:rgba(30,30,55,.6)}
+  .switcher{display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;max-width:100%;overflow-x:auto;
+    background:rgba(12,12,22,.86);backdrop-filter:blur(20px) saturate(1.4);
+    box-shadow:0 18px 44px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.1)}
+  html[data-theme="light"] .switcher{background:rgba(255,255,255,.86);
+    box-shadow:0 18px 44px rgba(40,40,90,.18),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .switcher button{height:26px;padding:0 11px;border-radius:8px;font-size:10.5px;color:var(--text-3);white-space:nowrap;
+    transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+  .switcher button:hover{color:var(--text-2);background:var(--surface-2)}
+  html[data-theme="light"] .switcher button:hover{background:rgba(20,20,50,.05)}
+  .switcher button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  html[data-theme="light"] .switcher button.on{background:rgba(20,20,50,.08);color:#191a29}
+  .switcher.scenes button.on{color:#fff;background:linear-gradient(135deg,rgba(139,123,255,.55),rgba(95,216,255,.36));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+  html[data-theme="light"] .switcher.scenes button.on{color:#2b2270;background:rgba(139,123,255,.18);
+    box-shadow:inset 0 0 0 1px rgba(139,123,255,.26)}
+  .switcher .sep{width:1px;height:16px;background:var(--line-strong);margin:0 3px}
+  .switcher .theme{width:28px;padding:0;display:grid;place-items:center;font-size:13px}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.6 18-4-8.4L2 8.6 21 3Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9.9 5.9A9.4 9.4 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.1 2.8m-3.1 2.1A9.2 9.2 0 0 1 12 18.5C6 18.5 2.5 12 2.5 12a17.4 17.4 0 0 1 3.3-3.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 2.9 8 7 10 4.1-2 7-5.6 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5Z"/><path d="M8.5 8.5h.01M7 14h.01M12 17h.01M15.5 12.5h.01"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 10.5A6 6 0 0 1 6 13.5C6 9.4 12 3 12 3z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M8 5h5a5 5 0 0 1 5 5v-1"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop" id="desktop">
+    <div class="app" id="app">
+      <div class="ambient"></div>
+      <div class="traffic-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+      <!-- rail -->
+      <div class="rail">
+        <div class="ws violet">A</div>
+        <div class="ws mint">P</div>
+        <div class="ws amber">S</div>
+        <div class="ws add">+</div>
+        <div class="sp"></div>
+        <div class="avatar">Q</div>
+      </div>
+
+      <!-- sidebar -->
+      <aside class="sidebar">
+        <div class="ws-head">
+          <div class="ws-mark">A</div>
+          <div class="ws-name"><b>Acme Pay</b><span>Local · ~/.yame/acme-pay</span></div>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </div>
+        <div class="search">
+          <svg class="i" style="width:14px;height:14px"><use href="#i-search"/></svg>
+          Search requests
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="sec-label">Collections</div>
+        <div class="tree">
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Auth</div>
+          <div class="tree-row req"><span class="m post">POST</span>Login</div>
+          <div class="tree-row req"><span class="m post">POST</span>Refresh token</div>
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Customers</div>
+          <div class="tree-row req active"><span class="m get">GET</span>Get customer</div>
+          <div class="tree-row req"><span class="m post">POST</span>Create customer</div>
+          <div class="tree-row req"><span class="m del">DEL</span>Delete customer</div>
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Orders</div>
+          <div class="tree-row req"><span class="m get">GET</span>List orders</div>
+        </div>
+        <div class="side-foot">
+          <svg class="i" style="width:13px;height:13px"><use href="#i-layers"/></svg>
+          2 global hooks active
+        </div>
+      </aside>
+
+      <!-- main -->
+      <main class="main">
+        <div class="tabbar">
+          <div class="tab active"><span class="method get">GET</span> Get customer <svg class="i" style="width:11px;height:11px"><use href="#i-x"/></svg></div>
+          <div class="tab"><span class="method post">POST</span> Login <svg class="i" style="width:11px;height:11px"><use href="#i-x"/></svg></div>
+          <button class="tab-add"><svg class="i" style="width:14px;height:14px"><use href="#i-plus"/></svg></button>
+          <div class="right"><div class="quick">⌘K Quick open</div></div>
+        </div>
+
+        <!-- ================= REQUEST PANEL ================= -->
+        <div class="view on" id="requestView">
+          <section class="req-panel glass">
+            <div class="req-head">
+              <div class="req-title"><b>Get customer</b><span class="path">Customers / Get customer</span></div>
+              <div class="right">
+                <span class="saved"><span class="dot"></span>Saved</span>
+                <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+              </div>
+            </div>
+            <div class="url-row">
+              <div class="method-pill">GET <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg></div>
+              <div class="url-field" id="reqUrl"></div>
+              <button class="btn"><svg class="i" style="width:13px;height:13px"><use href="#i-down"/></svg>Save</button>
+              <button class="btn primary"><svg class="i" style="width:13px;height:13px"><use href="#i-send"/></svg>Send</button>
+            </div>
+            <div class="subtabs">
+              <div class="stab">Params <span class="cnt">0</span></div>
+              <div class="stab on">Headers <span class="cnt" id="headerCount">2</span></div>
+              <div class="stab">Body <span class="dot"></span></div>
+              <div class="stab">Auth</div>
+              <div class="stab">Docs</div>
+              <div class="right">Headers are sent as written; Cookie Jar adds a derived Cookie header.</div>
+            </div>
+            <div class="req-content">
+              <div id="jarHost"></div>
+              <div id="headersHost"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ================= RESPONSE PANEL ================= -->
+        <div class="view" id="responseView">
+          <section class="resp-panel glass">
+            <div class="resp-head">
+              <span class="status"><span class="dot"></span>200 OK</span>
+              <div class="rmeta"><span>182 ms</span><span>1.24 KB</span><span>HTTP/2</span></div>
+              <div class="right">
+                <button class="btn ghost sm">Copy</button>
+                <button class="btn ghost sm">Save</button>
+                <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+              </div>
+            </div>
+            <div class="resp-tabs">
+              <div class="stab">Body</div>
+              <div class="stab">Headers <span class="cnt">9</span></div>
+              <div class="stab on">Cookies <span class="cnt" id="cookieTabCount">4</span></div>
+              <div class="stab">Timing</div>
+              <div class="stab">Hooks</div>
+            </div>
+            <div class="resp-content" id="respContent"></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- ================= WORKSPACE SETTINGS: COOKIES ================= -->
+      <div class="project-overlay" id="projectOverlay">
+        <div class="project-sheet">
+          <header class="project-head">
+            <div class="project-avatar">A</div>
+            <div class="project-head-text"><h1>Acme Pay</h1><p>工作区设置 · <b>~/.yame/workspaces/acme-pay</b></p></div>
+            <div class="project-head-right">
+              <span class="local-pill"><i></i>本地</span>
+              <button class="close-x" data-action="close-settings" aria-label="关闭工作区设置"><svg class="i"><use href="#i-x"/></svg></button>
+            </div>
+          </header>
+          <div class="project-body">
+            <nav class="project-nav" aria-label="工作区设置">
+              <button><svg class="i"><use href="#i-sliders"/></svg>通用</button>
+              <button><svg class="i"><use href="#i-drop"/></svg>环境<span class="n">2</span></button>
+              <button class="on"><svg class="i"><use href="#i-cookie"/></svg>Cookies<span class="n" id="navCookieCount">8</span></button>
+              <button><svg class="i"><use href="#i-download"/></svg>导入</button>
+              <button><svg class="i"><use href="#i-layers"/></svg>钩子<span class="n">2</span></button>
+              <button><svg class="i"><use href="#i-git"/></svg>版本控制</button>
+              <button class="danger"><svg class="i"><use href="#i-trash"/></svg>危险区域</button>
+              <div class="project-nav-foot">7 个请求 · 2 个集合<br/>创建于 2026年12月19日</div>
+            </nav>
+            <section class="project-content">
+              <div class="project-scroll" id="settingsContent"></div>
+            </section>
+          </div>
+          <footer class="project-foot">
+            <span class="ok"><svg class="i"><use href="#i-check"/></svg>所有更改已保存</span>
+            <span>·</span>
+            <span>纯 YAML · 可直接用于 Git</span>
+            <button class="btn sm" style="margin-left:auto" data-action="close-settings">完成</button>
+          </footer>
+        </div>
+      </div>
+
+      <div class="confirm-layer" id="confirmLayer"></div>
+    </div>
+  </div>
+</div>
+
+<div class="proto-controls">
+  <div class="proto-note" id="protoNote"></div>
+  <div class="switcher" id="areaRow">
+    <button data-area="request" class="on">请求 · Headers</button>
+    <button data-area="response">响应 · Cookies</button>
+    <button data-area="settings">项目设置 · Cookies</button>
+    <span class="sep"></span>
+    <button class="theme" id="themeBtn" title="切换深浅色" aria-label="切换深浅色">◐</button>
+  </div>
+  <div class="switcher scenes" id="sceneRow"></div>
+</div>
+
+<script>
+  const ICON = (id, size = 14) => `<svg class="i" style="width:${size}px;height:${size}px"><use href="#${id}"/></svg>`;
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const escAttr = escHtml;
+
+  // ---------------------------------------------------------------- data
+  const JAR = [
+    { id: 'c1', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', hostOnly: true, path: '/v1',
+      expiresText: '7 分钟后过期', expiresTitle: '2026-12-26 18:42:10 UTC', expiresStatus: 'valid',
+      httpOnly: true, secure: true, sameSite: 'Lax', secret: true, source: 'response' },
+    { id: 'c2', name: 'theme', value: 'dark', domain: 'api.acme.test', hostOnly: true, path: '/v1',
+      expiresText: '会话', expiresTitle: '会话 Cookie · 关闭时清除', expiresStatus: 'session',
+      httpOnly: false, secure: false, sameSite: null, secret: false, source: 'response' },
+    { id: 'c3', name: 'csrftoken', value: 'csrf-demo', domain: 'api.acme.test', hostOnly: false, path: '/admin',
+      expiresText: '3 天后过期', expiresTitle: '2026-12-29 16:20:00 UTC', expiresStatus: 'valid',
+      httpOnly: true, secure: true, sameSite: 'Lax', secret: true, source: 'response' },
+    { id: 'c4', name: 'sid', value: 'local-dev-session-42', domain: 'localhost', hostOnly: true, path: '/',
+      expiresText: '会话', expiresTitle: '会话 Cookie · 关闭时清除', expiresStatus: 'session',
+      httpOnly: true, secure: true, sameSite: null, secret: true, source: 'manual' },
+    { id: 'c5', name: 'locale', value: 'zh-CN', domain: 'localhost', hostOnly: true, path: '/',
+      expiresText: '会话', expiresTitle: '会话 Cookie · 关闭时清除', expiresStatus: 'session',
+      httpOnly: false, secure: false, sameSite: null, secret: false, source: 'manual' },
+    { id: 'c6', name: 'legacy_sid', value: 'expired-value-77', domain: 'localhost', hostOnly: true, path: '/',
+      expiresText: '已过期', expiresTitle: '2026-12-26 09:00:00 UTC', expiresStatus: 'expired',
+      httpOnly: true, secure: false, sameSite: null, secret: true, source: 'response' },
+    { id: 'c7', name: 'ab_test', value: 'variant_b', domain: 'staging.acme.test', hostOnly: true, path: '/',
+      expiresText: '45 分钟后过期', expiresTitle: '2026-12-26 19:20:00 UTC', expiresStatus: 'valid',
+      httpOnly: false, secure: true, sameSite: 'Strict', secret: false, source: 'response' },
+    { id: 'c8', name: 'prefs', value: 'compact', domain: 'staging.acme.test', hostOnly: true, path: '/',
+      expiresText: '会话', expiresTitle: '会话 Cookie · 关闭时清除', expiresStatus: 'session',
+      httpOnly: false, secure: false, sameSite: null, secret: false, source: 'response' }
+  ];
+
+  const REASON_LABEL = { domain: '域名不匹配', path: '路径不匹配', secure: '需要 HTTPS', expired: '已过期' };
+
+  const RESP = {
+    stored: {
+      statusKind: 'success', statusText: '已存入 Cookie Jar · 新增 2 · 更新 1', link: true,
+      rows: [
+        { dot: 'stored', tip: '已存入 Cookie Jar', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', path: '/v1', expires: '7 分钟后', httpOnly: true, secure: true },
+        { dot: 'stored', tip: '已存入 Cookie Jar', name: 'theme', value: 'dark', domain: 'api.acme.test', path: '/v1', expires: '会话', httpOnly: false, secure: false },
+        { dot: 'updated', tip: '已更新已有 Cookie（保留 createdAt）', name: 'csrftoken', value: 'csrf-demo', domain: 'api.acme.test', path: '/admin', expires: '3 天后', httpOnly: true, secure: true },
+        { dot: 'removed', tip: '已移除（Max-Age=0）', name: 'legacy_sid', value: '', domain: 'localhost', path: '/', expires: 'Max-Age=0', httpOnly: true, secure: false, removed: true }
+      ]
+    },
+    partial: {
+      statusKind: 'warning', statusText: '已存入 Cookie Jar · 新增 1 · 忽略 2', link: true,
+      rows: [
+        { dot: 'stored', tip: '已存入 Cookie Jar', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', path: '/v1', expires: '7 分钟后', httpOnly: true, secure: true },
+        { dot: 'rejected', tip: '忽略：公共后缀（TLD），不存储 Domain=com', name: 'bad_domain', value: '1', domain: 'com', path: '/', expires: '会话', httpOnly: false, secure: false },
+        { dot: 'rejected', tip: '忽略：值过大（> 4096 字节）', name: 'oversized', value: 'eyJhbGciOiJIUzI1NiIs…', domain: 'api.acme.test', path: '/', expires: '会话', httpOnly: false, secure: false }
+      ]
+    },
+    disabled: {
+      statusKind: 'muted', statusText: '此请求未使用 Cookie Jar，未保存这些 Cookie', link: false,
+      rows: [
+        { dot: 'none', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', path: '/v1', expires: '7 分钟后', httpOnly: true, secure: true },
+        { dot: 'none', name: 'theme', value: 'dark', domain: 'api.acme.test', path: '/v1', expires: '会话', httpOnly: false, secure: false }
+      ]
+    },
+    manual: {
+      statusKind: 'info', statusText: '手动 Cookie 头生效，Cookie Jar 未参与本次请求', link: false,
+      rows: [
+        { dot: 'none', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', path: '/v1', expires: '7 分钟后', httpOnly: true, secure: true },
+        { dot: 'none', name: 'theme', value: 'dark', domain: 'api.acme.test', path: '/v1', expires: '会话', httpOnly: false, secure: false }
+      ]
+    },
+    fail: {
+      statusKind: 'danger', statusText: '已记录到内存，但未能写入磁盘：权限不足（.cookies.yaml）', link: true,
+      rows: [
+        { dot: 'stored', tip: '已存入内存 Jar', name: 'sessionid', value: '8f2c1e4ba9d0f7a2c5e1', domain: 'api.acme.test', path: '/v1', expires: '7 分钟后', httpOnly: true, secure: true },
+        { dot: 'stored', tip: '已存入内存 Jar', name: 'theme', value: 'dark', domain: 'api.acme.test', path: '/v1', expires: '会话', httpOnly: false, secure: false }
+      ]
+    }
+  };
+
+  const SCENES = {
+    request: {
+      order: ['match', 'excluded', 'localhost', 'disabled', 'manual', 'empty', 'waiting'],
+      labels: {
+        match: '匹配 2 条', excluded: '仅排除', localhost: 'localhost', disabled: 'Jar 已关闭',
+        manual: '手动 Cookie 头', empty: 'Jar 为空', waiting: '等待 URL 解析'
+      },
+      notes: {
+        match: '请求面板 · 派生条常态：显示将发送的 Cookie 头、条数（悬停/点击看明细）、眼睛与开关',
+        excluded: '请求面板 · 有 Cookie 但都不适用：灰条 + 查看 popover 列出每条排除原因（含 Secure 的 localhost / 127.0.0.1 例外说明）',
+        localhost: '请求面板 · http://localhost 按安全上下文处理：Secure Cookie 照常发送，popover 中说明原因',
+        disabled: '请求面板 · 请求级 useCookieJar: false：派生条退化为灰条，开关关闭',
+        manual: '请求面板 · 手动启用的 Cookie 头存在：Jar 整条让位，不合并、不追加第二行',
+        empty: '请求面板 · Jar 为空：不渲染派生条，不占地方',
+        waiting: '请求面板 · URL 中 {{baseUrl}} 尚未解析：条内提示等待 URL 解析，不调用 preview'
+      }
+    },
+    response: {
+      order: ['stored', 'partial', 'disabled', 'manual', 'fail'],
+      labels: { stored: '全部写入', partial: '部分被拒', disabled: '未使用 Jar', manual: '手动头', fail: '落盘失败' },
+      notes: {
+        stored: '响应面板 · Cookies 页签状态条：成功写入（新增 / 更新），行首圆点区分 stored / updated / removed',
+        partial: '响应面板 · 部分被拒：warning 状态条，rejected 行是空心灰点，悬停圆点或读屏 label 显示原因',
+        disabled: '响应面板 · 本请求未使用 Cookie Jar：原始 Set-Cookie 表保持回显，不产生 Jar 状态点',
+        manual: '响应面板 · 手动 Cookie 头存在：Jar 未参与本次请求',
+        fail: '响应面板 · 已记录到内存但落盘失败：danger 状态条给出原因，不影响 HTTP 响应'
+      }
+    },
+    settings: {
+      order: ['list', 'add', 'expired', 'empty', 'clear'],
+      labels: { list: '列表', add: '新增与校验', expired: '已过期', empty: '空态', clear: '清空确认' },
+      notes: {
+        list: '项目设置 · Cookies 分区：按域名分组、倒计时、标记、遮罩与眼睛、复制/删除、清空该域/清空全部',
+        add: '项目设置 · 新增行内编辑：path 必须以 / 开头，错误在行内用 danger 文字提示；Enter 保存 / Esc 取消',
+        expired: '项目设置 · 已过期行：整行变灰、不可编辑，expires 用 danger 显示「已过期」，可一键裁剪',
+        empty: '项目设置 · 空态：引导运行请求或手动添加一条',
+        clear: '项目设置 · 清空确认：危险操作走 ConfirmDialog，文案写明会删多少条'
+      }
+    }
+  };
+
+  function cloneCookies() { return JAR.map((c) => ({ ...c })); }
+  function defaultNewCookie() {
+    return { name: 'refresh_token', value: 'refresh-demo', domain: 'api.acme.test', path: 'v2',
+      httpOnly: true, secure: true, secret: true, sameSite: 'Lax' };
+  }
+
+  const state = {
+    area: 'request',
+    reqScene: 'match',
+    respScene: 'stored',
+    setScene: 'list',
+    popOpen: false,
+    reqReveal: false,
+    revealAll: false,
+    revealed: new Set(),
+    collapsed: new Set(),
+    filter: '',
+    cookies: cloneCookies(),
+    newCookie: defaultNewCookie(),
+    confirm: null
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const byName = (name) => state.cookies.find((c) => c.name === name) || JAR.find((c) => c.name === name);
+
+  function cookieIcon(cls = '') {
+    return `<svg class="i jb-ico ${cls}" style="width:13px;height:13px"><use href="#i-cookie"/></svg>`;
+  }
+  function getPreview(scene) {
+    const c = byName;
+    if (scene === 'excluded') {
+      return {
+        url: 'http://api.acme.test/admin',
+        matched: [],
+        excluded: [
+          { c: c('sessionid'), reason: 'path' },
+          { c: c('theme'), reason: 'path' },
+          { c: c('csrftoken'), reason: 'secure' },
+          { c: c('ab_test'), reason: 'domain' },
+          { c: c('sid'), reason: 'domain' },
+          { c: c('locale'), reason: 'domain' },
+          { c: c('prefs'), reason: 'domain' }
+        ]
+      };
+    }
+    if (scene === 'localhost') {
+      return {
+        url: 'http://localhost:8080/api/orders',
+        matched: [c('sid'), c('locale')],
+        excluded: [
+          { c: c('sessionid'), reason: 'domain' },
+          { c: c('theme'), reason: 'domain' },
+          { c: c('csrftoken'), reason: 'domain' },
+          { c: c('ab_test'), reason: 'domain' },
+          { c: c('prefs'), reason: 'domain' }
+        ]
+      };
+    }
+    return {
+      url: 'https://api.acme.test/v1/customers',
+      matched: [c('sessionid'), c('theme')],
+      excluded: [
+        { c: c('csrftoken'), reason: 'path' },
+        { c: c('ab_test'), reason: 'domain' },
+        { c: c('sid'), reason: 'domain' },
+        { c: c('locale'), reason: 'domain' },
+        { c: c('prefs'), reason: 'domain' }
+      ]
+    };
+  }
+  function hostForRequestScene(scene) {
+    if (scene === 'localhost') return 'localhost';
+    if (scene === 'waiting' || scene === 'empty') return '';
+    return 'api.acme.test';
+  }
+  function isLocalSecure(url) {
+    return /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url);
+  }
+  function maskValue(c, revealed) {
+    return c.secret && !revealed ? '••••••' : c.value;
+  }
+  function cookieFlags(c) {
+    const flags = [];
+    if (c.secure) flags.push('<span class="pi-flag">Secure</span>');
+    if (c.httpOnly) flags.push('<span class="pi-flag">HttpOnly</span>');
+    if (c.sameSite) flags.push(`<span class="pi-flag">${escHtml(c.sameSite)}</span>`);
+    return flags.join('');
+  }
+
+  function popoverHtml(preview) {
+    const matched = preview.matched.map((c) => {
+      const localNote = c.secure && isLocalSecure(preview.url)
+        ? `<div class="pi-note">${ICON('i-shield', 11)}<span>localhost / 127.0.0.1 视为安全上下文，Secure Cookie 照常发送</span></div>`
+        : '';
+      return `<div class="pop-item">
+        <div class="pi-main">
+          <div class="pi-name">${escHtml(c.name)}<span class="pi-val">= ${escHtml(maskValue(c, state.reqReveal))}</span></div>
+          <div class="pi-meta"><span>${escHtml(c.domain)}</span><span class="sep-dot">·</span><span>${escHtml(c.path)}</span><span class="sep-dot">·</span><span>${escHtml(c.expiresText)}</span>${cookieFlags(c)}</div>
+          ${localNote}
+        </div>
+      </div>`;
+    }).join('');
+    const excluded = preview.excluded.map(({ c, reason }) => {
+      const note = reason === 'secure'
+        ? `<div class="pi-note">${ICON('i-shield', 11)}<span>Secure Cookie 仅通过 HTTPS 发送；http://localhost 与 http://127.0.0.1 例外</span></div>`
+        : '';
+      return `<div class="pop-item excluded">
+        <div class="pi-main">
+          <div class="pi-name">${escHtml(c.name)}</div>
+          <div class="pi-meta"><span>${escHtml(c.domain)}</span><span class="sep-dot">·</span><span>${escHtml(c.path)}</span>${cookieFlags(c)}</div>
+          ${note}
+        </div>
+        <span class="pi-reason">${REASON_LABEL[reason] || reason}</span>
+      </div>`;
+    }).join('');
+    return `<div class="jar-pop" role="dialog" aria-label="Cookie 预览">
+      ${preview.matched.length ? `<section><h6>将发送 · ${preview.matched.length}</h6>${matched}</section>` : ''}
+      ${preview.excluded.length ? `<section><h6>不发送 · ${preview.excluded.length}</h6>${excluded}</section>` : ''}
+    </div>`;
+  }
+
+  function renderJarBar() {
+    const scene = state.reqScene;
+    if (scene === 'empty') return '';
+    const domain = hostForRequestScene(scene);
+    const domainAttr = domain ? ` data-domain="${escAttr(domain)}"` : '';
+    const manage = `<button class="jb-btn" data-action="open-settings"${domainAttr}>管理</button>`;
+
+    if (scene === 'manual') {
+      return `<div class="jar-bar info">${cookieIcon()}
+        <span class="jb-text">已手动设置 Cookie 头，Cookie Jar 不参与本次请求</span>${manage}</div>`;
+    }
+    if (scene === 'disabled') {
+      return `<div class="jar-bar gray">${cookieIcon()}
+        <span class="jb-text">Cookie Jar 已关闭</span>
+        <button class="sw" role="switch" aria-checked="false" aria-label="本次请求使用 Cookie Jar" data-action="toggle-jar"></button>${manage}</div>`;
+    }
+    if (scene === 'waiting') {
+      return `<div class="jar-bar">${cookieIcon()}<span class="jb-label">Cookie Jar</span>
+        <span class="jb-text muted">等待 URL 解析</span>
+        <button class="sw on" role="switch" aria-checked="true" aria-label="本次请求使用 Cookie Jar" data-action="toggle-jar"></button>${manage}</div>`;
+    }
+    const preview = getPreview(scene);
+    const sw = `<button class="sw on" role="switch" aria-checked="true" aria-label="本次请求使用 Cookie Jar" data-action="toggle-jar"></button>`;
+    if (scene === 'excluded') {
+      const total = preview.excluded.length;
+      const reasons = '域名 / 路径 / 需要 HTTPS';
+      return `<div class="jar-bar gray">${cookieIcon()}
+        <span class="jb-text">Cookie Jar 中有 ${total} 条 Cookie，但都不适用（${reasons}）</span>
+        <button class="jb-link" data-action="toggle-pop" aria-expanded="${state.popOpen}">查看</button>
+        ${sw}${manage}
+        ${state.popOpen ? popoverHtml(preview) : ''}</div>`;
+    }
+    const fullHeader = preview.matched.map((c) => `${c.name}=${c.value}`).join('; ');
+    const shownHeader = preview.matched.map((c) => `${c.name}=${maskValue(c, state.reqReveal)}`).join('; ');
+    const eye = `<button class="jb-eye" data-action="req-eye" aria-pressed="${state.reqReveal}"
+        title="${state.reqReveal ? '隐藏 secret 值' : '显示 secret 值'}" aria-label="${state.reqReveal ? '隐藏 secret 值' : '显示 secret 值'}">
+        ${ICON(state.reqReveal ? 'i-eye-off' : 'i-eye', 13)}</button>`;
+    return `<div class="jar-bar">${cookieIcon()}<span class="jb-label">Cookie Jar</span>
+      <code class="jb-header" title="${escAttr(shownHeader)}">${escHtml(shownHeader)}</code>
+      <button class="jb-chip" data-action="toggle-pop" aria-expanded="${state.popOpen}" title="查看将发送与不发送的 Cookie">${preview.matched.length} 条</button>
+      ${eye}${sw}${manage}
+      ${state.popOpen ? popoverHtml(preview) : ''}</div>`;
+  }
+
+  function renderHeaders() {
+    const rows = [
+      ['Accept', 'application/json', false],
+      ['X-Trace', '{{traceId}}', false]
+    ];
+    if (state.reqScene === 'manual') rows.push(['Cookie', 'manual=1', true]);
+    return `<div class="kv-table">
+      <div class="kv-head"><span>KEY</span><span>VALUE</span><span></span></div>
+      ${rows.map(([k, v, manual]) => `<div class="kv-row ${manual ? 'manual' : ''}">
+        <span class="k">${escHtml(k)}${manual ? '<span class="badge-tag manual" style="margin-left:6px">手动</span>' : ''}</span>
+        <span class="v">${v.startsWith('{{') ? `<span class="var">${escHtml(v)}</span>` : escHtml(v)}</span>
+        <span class="kv-x">${ICON('i-x', 11)}</span>
+      </div>`).join('')}
+    </div>`;
+  }
+
+  function renderRequest() {
+    const urls = {
+      match: 'https://api.acme.test/v1/customers',
+      excluded: 'http://api.acme.test/admin',
+      localhost: 'http://localhost:8080/api/orders',
+      disabled: 'https://api.acme.test/v1/customers',
+      manual: 'https://api.acme.test/v1/customers',
+      empty: 'https://api.acme.test/v1/customers',
+      waiting: null
+    };
+    const url = urls[state.reqScene];
+    $('#reqUrl').innerHTML = url === null ? '<span class="var">{{baseUrl}}</span>/v1/customers' : escHtml(url);
+    $('#jarHost').innerHTML = renderJarBar();
+    $('#headersHost').innerHTML = renderHeaders();
+    $('#headerCount').textContent = String(state.reqScene === 'manual' ? 3 : 2);
+  }
+
+  function cookieStatusHtml(data) {
+    const iconId = data.statusKind === 'danger' ? 'i-alert' : 'i-cookie';
+    const link = data.link
+      ? `<button class="cs-link" data-action="open-settings">查看 Cookie Jar ${ICON('i-arrow-right', 11)}</button>`
+      : '';
+    return `<div class="cookie-status ${data.statusKind}">${ICON(iconId, 13)}<span>${escHtml(data.statusText)}</span>${link}</div>`;
+  }
+
+  function cookieTableHtml(rows) {
+    const body = rows.map((r) => {
+      const dot = r.dot === 'none'
+        ? '<span class="jdot none" aria-hidden="true">—</span>'
+        : `<span class="jdot ${r.dot}" role="img" aria-label="${escAttr(r.tip)}" title="${escAttr(r.tip)}" data-tip="${escAttr(r.tip)}"></span>`;
+      return `<div class="c-row ${r.removed ? 'removed' : ''}">
+        <span class="c-dot">${dot}</span>
+        <span class="c-name">${escHtml(r.name)}</span>
+        <span class="c-val" title="${escAttr(r.value)}">${escHtml(r.value || '—')}</span>
+        <span class="c-domain">${escHtml(r.domain)}</span>
+        <span class="c-path">${escHtml(r.path)}</span>
+        <span class="c-expires ${r.dot === 'none' ? 'none' : ''}">${escHtml(r.expires)}</span>
+        <span class="c-bool">${r.httpOnly ? ICON('i-lock', 12) : '<span class="none">—</span>'}</span>
+        <span class="c-bool">${r.secure ? ICON('i-shield', 12) : '<span class="none">—</span>'}</span>
+        <span class="c-copy"><button class="cj-ibtn" title="复制 ${escAttr(r.name)}" aria-label="复制 ${escAttr(r.name)}">${ICON('i-copy', 12)}</button></span>
+      </div>`;
+    }).join('');
+    return `<div class="cookie-table">
+      <div class="c-head"><span></span><span>NAME</span><span>VALUE</span><span>DOMAIN</span><span>PATH</span><span>EXPIRES</span><span>HTTPONLY</span><span>SECURE</span><span></span></div>
+      ${body}
+    </div>`;
+  }
+
+  function renderResponse() {
+    const data = RESP[state.respScene];
+    $('#cookieTabCount').textContent = String(data.rows.length);
+    $('#respContent').innerHTML = cookieStatusHtml(data) + cookieTableHtml(data.rows);
+  }
+
+  // ---------------------------------------------------------------- settings
+  function validateNew(n) {
+    const errs = { any: false, first: '' };
+    if (!n.name.trim()) errs.name = '名称不能为空';
+    if (!n.domain.trim()) errs.domain = '域名不能为空';
+    else if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(n.domain.trim())) errs.domain = '域名格式无效';
+    if (!n.path.startsWith('/')) errs.path = '路径必须以 / 开头';
+    if (!n.name.trim()) errs.first = errs.name;
+    else if (errs.domain) errs.first = errs.domain;
+    else if (errs.path) errs.first = errs.path;
+    errs.any = Boolean(errs.first);
+    return errs;
+  }
+
+  function renderNewRow() {
+    const n = state.newCookie;
+    const errs = validateNew(n);
+    return `<div class="cj-new-row" id="newRow">
+      <div class="cj-new-head"><span>NAME</span><span>VALUE</span><span>DOMAIN</span><span>PATH</span><span></span><span></span></div>
+      <div class="cj-new-grid">
+        <input class="cj-input ${errs.name ? 'invalid' : ''}" id="newName" placeholder="name" value="${escAttr(n.name)}" aria-label="name">
+        <input class="cj-input" id="newValue" placeholder="value" value="${escAttr(n.value)}" aria-label="value">
+        <input class="cj-input ${errs.domain ? 'invalid' : ''}" id="newDomain" placeholder="domain" value="${escAttr(n.domain)}" aria-label="domain">
+        <input class="cj-input ${errs.path ? 'invalid' : ''}" id="newPath" placeholder="/" value="${escAttr(n.path)}" aria-label="path">
+        <button class="cj-ibtn save" data-action="save-new" title="保存（Enter）" aria-label="保存">${ICON('i-check', 13)}</button>
+        <button class="cj-ibtn" data-action="cancel-new" title="取消（Esc）" aria-label="取消">${ICON('i-x', 13)}</button>
+      </div>
+      <div class="cj-flags">
+        <span class="fl-label">属性</span>
+        <button class="flag-chip ${n.httpOnly ? 'on' : ''}" data-action="flag" data-flag="httpOnly" aria-pressed="${n.httpOnly}">HttpOnly</button>
+        <button class="flag-chip ${n.secure ? 'on' : ''}" data-action="flag" data-flag="secure" aria-pressed="${n.secure}">Secure</button>
+        <button class="flag-chip ${n.secret ? 'on' : ''}" data-action="flag" data-flag="secret" aria-pressed="${n.secret}">Secret</button>
+        <button class="flag-chip ${n.sameSite ? 'on' : ''}" data-action="cycle-samesite" aria-pressed="${Boolean(n.sameSite)}">SameSite · ${n.sameSite || '—'}</button>
+        <span class="fl-note">hostOnly · 会话</span>
+      </div>
+      <div class="cj-new-error" id="newError" ${errs.any ? '' : 'hidden'}>${ICON('i-alert', 11)}<span>${escHtml(errs.first)}</span></div>
+    </div>`;
+  }
+
+  function renderSettingsHead(showClear) {
+    return `<div class="cj-head">
+      <div>
+        <h2>Cookie Jar</h2>
+        <p class="project-desc">当前工作区的 Cookie。保存在
+          <button class="path-copy" data-action="copy-path" title="复制路径"><code>/Users/qiqiang/.yame/workspaces/acme-pay/.cookies.yaml</code>${ICON('i-copy', 10)}</button>，不进入 Git。</p>
+      </div>
+      ${showClear ? `<button class="btn danger-outline sm" data-action="clear-all">清空全部</button>` : ''}
+    </div>`;
+  }
+
+  function emptyStateHtml(compact = false) {
+    return `<div class="cj-empty ${compact ? 'compact' : ''}">
+      <div class="cj-empty-ico">${ICON('i-cookie', 22)}</div>
+      <b>还没有 Cookie</b>
+      <span>运行一个会设置 Cookie 的请求，或者手动添加一条。</span>
+      <button class="btn primary sm" data-action="add-cookie">${ICON('i-plus', 12)}手动添加</button>
+    </div>`;
+  }
+
+  function renderSettings() {
+    const host = $('#settingsContent');
+    $('#navCookieCount').textContent = state.setScene === 'empty' ? '0' : String(state.cookies.length);
+    const foot = `<div class="cj-foot">最多保留 500 条，超出时淘汰最久未使用的。<span class="sep">·</span>Secure Cookie 仅通过 HTTPS 发送；http://localhost 与 http://127.0.0.1 视为安全上下文。</div>`;
+
+    if (state.setScene === 'empty') {
+      host.innerHTML = renderSettingsHead(false) + emptyStateHtml(false) + foot;
+      return;
+    }
+
+    const expiredCount = state.cookies.filter((c) => c.expiresStatus === 'expired').length;
+    const tools = `<div class="cj-tools">
+      <label class="cj-search">${ICON('i-search', 13)}<input id="cjFilter" placeholder="按域名或名称过滤" value="${escAttr(state.filter)}" autocomplete="off" spellcheck="false" aria-label="按域名或名称过滤"></label>
+      <button class="cj-tool" aria-pressed="${state.revealAll}" data-action="reveal-all">${ICON(state.revealAll ? 'i-eye-off' : 'i-eye', 13)}显示全部值</button>
+      ${expiredCount ? `<button class="cj-tool prune" data-action="prune-expired">${ICON('i-clock', 13)}裁剪已过期 <span class="n">${expiredCount}</span></button>` : ''}
+      <button class="cj-btn-add" data-action="add-cookie">${ICON('i-plus', 12)}新增</button>
+    </div>`;
+    const newRow = state.setScene === 'add' ? renderNewRow() : '';
+
+    host.innerHTML = renderSettingsHead(!state.cookies.length ? false : true) + tools + newRow +
+      `<div id="cjListHost"></div>` + foot;
+
+    const filterInput = $('#cjFilter');
+    filterInput.addEventListener('input', () => {
+      state.filter = filterInput.value;
+      renderCookieList();
+    });
+    renderCookieList();
+  }
+
+  function renderCookieList() {
+    const host = $('#cjListHost');
+    if (!host) return;
+    if (!state.cookies.length) {
+      host.innerHTML = emptyStateHtml(true);
+      return;
+    }
+    const q = state.filter.trim().toLowerCase();
+    const matched = state.cookies.filter((c) => !q ||
+      c.name.toLowerCase().includes(q) || c.domain.toLowerCase().includes(q) || c.path.toLowerCase().includes(q));
+    if (!matched.length) {
+      host.innerHTML = `<div class="cj-empty compact">
+        <div class="cj-empty-ico">${ICON('i-search', 20)}</div>
+        <b>没有匹配的 Cookie</b>
+        <span>换个名称或域名试试。</span>
+        <button class="btn sm" data-action="clear-filter">清除过滤</button>
+      </div>`;
+      return;
+    }
+    const groups = {};
+    for (const c of matched) (groups[c.domain] ||= []).push(c);
+    const domains = Object.keys(groups).sort();
+    host.innerHTML = domains.map((domain) => {
+      const items = groups[domain].slice().sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
+      const collapsed = state.collapsed.has(domain);
+      return `<section class="cj-group ${collapsed ? 'collapsed' : ''}">
+        <div class="cj-group-head">
+          <button class="cj-collapse" data-action="collapse" data-domain="${escAttr(domain)}" aria-expanded="${!collapsed}" aria-label="展开或收起 ${escAttr(domain)}">${ICON('i-chev', 11)}</button>
+          <span class="cj-domain">${escHtml(domain)}</span>
+          <span class="cj-gcount">${items.length} 条</span>
+          <button class="cj-clear-domain" data-action="clear-domain" data-domain="${escAttr(domain)}">清空该域</button>
+        </div>
+        ${collapsed ? '' : `<div class="cj-rows">${items.map(renderCookieRow).join('')}</div>`}
+      </section>`;
+    }).join('');
+  }
+
+  function renderCookieRow(c) {
+    const expired = c.expiresStatus === 'expired';
+    const revealed = state.revealAll || state.revealed.has(c.id);
+    const flags = [];
+    flags.push(c.httpOnly
+      ? `<span class="b-ico" title="HttpOnly（界面敏感标记，不参与发送匹配）">${ICON('i-lock', 11)}</span>`
+      : '<span class="b-ico none">—</span>');
+    flags.push(c.secure
+      ? `<span class="b-ico" title="Secure：仅通过 HTTPS 发送；http://localhost 与 http://127.0.0.1 按安全上下文照常发送">${ICON('i-shield', 11)}</span>`
+      : '<span class="b-ico none">—</span>');
+    flags.push(c.sameSite
+      ? `<span class="badge-tag ${c.sameSite.toLowerCase()}">${escHtml(c.sameSite)}</span>`
+      : '<span class="b-ico none">—</span>');
+    if (c.source === 'manual') flags.push('<span class="badge-tag manual">手动</span>');
+
+    const valueCell = c.secret
+      ? `<div class="cj-val secret ${revealed ? 'revealed' : ''}">
+          <input class="cj-input cj-value" value="${escAttr(c.value)}" data-field="value" data-id="${c.id}" aria-label="${escAttr(c.name)} value" ${expired ? 'disabled' : ''}>
+          <span class="mask-cover">••••••</span>
+          <button class="cj-ibtn eye" data-action="row-eye" data-id="${c.id}" aria-pressed="${revealed}"
+            title="${revealed ? '隐藏值' : '显示值'}" aria-label="${revealed ? '隐藏值' : '显示值'}">${ICON(revealed ? 'i-eye-off' : 'i-eye', 12)}</button>
+        </div>`
+      : `<div class="cj-val"><input class="cj-input cj-value" value="${escAttr(c.value)}" data-field="value" data-id="${c.id}" aria-label="${escAttr(c.name)} value" ${expired ? 'disabled' : ''}></div>`;
+
+    return `<div class="cj-row ${expired ? 'expired' : ''}" data-id="${c.id}">
+      <input class="cj-input cj-name" value="${escAttr(c.name)}" data-field="name" data-id="${c.id}" aria-label="name" ${expired ? 'disabled' : ''}>
+      ${valueCell}
+      <input class="cj-input cj-path" value="${escAttr(c.path)}" data-field="path" data-id="${c.id}" aria-label="path" ${expired ? 'disabled' : ''}>
+      <span class="cj-expires ${expired ? 'expired' : (c.expiresStatus === 'session' ? 'session' : '')}" title="${escAttr(c.expiresTitle)}">${escHtml(c.expiresText)}</span>
+      <div class="cj-badges">${flags.join('')}</div>
+      <div class="cj-actions">
+        ${expired ? '' : `<button class="cj-ibtn copy" data-action="copy-cookie" data-id="${c.id}" title="复制 ${escAttr(c.name)}=${escAttr(c.value)}" aria-label="复制 ${escAttr(c.name)}">${ICON('i-copy', 12)}</button>`}
+        <button class="cj-ibtn del" data-action="delete-cookie" data-id="${c.id}" title="删除" aria-label="删除 ${escAttr(c.name)}">${ICON('i-trash', 12)}</button>
+      </div>
+    </div>`;
+  }
+
+  function renderConfirm() {
+    const layer = $('#confirmLayer');
+    if (!state.confirm) {
+      layer.classList.remove('on');
+      layer.innerHTML = '';
+      return;
+    }
+    const { kind, domain } = state.confirm;
+    const count = kind === 'domain'
+      ? state.cookies.filter((c) => c.domain === domain).length
+      : state.cookies.length;
+    const title = kind === 'domain' ? `清空 ${domain} 的 Cookie？` : '清空全部 Cookie？';
+    const btnLabel = kind === 'domain' ? '清空该域' : '清空全部';
+    layer.innerHTML = `<div class="confirm-dialog" role="dialog" aria-modal="true" aria-label="${escAttr(title)}">
+      <b>${escHtml(title)}</b>
+      <p>将删除 ${count} 条 Cookie，且无法恢复。</p>
+      <div class="confirm-actions">
+        <button class="btn sm" data-action="confirm-cancel">取消</button>
+        <button class="btn danger sm" data-action="confirm-ok">${btnLabel}</button>
+      </div>
+    </div>`;
+    layer.classList.add('on');
+  }
+
+  // ---------------------------------------------------------------- scenes & controls
+  let currentArea = 'request';
+
+  function renderSceneButtons() {
+    const cfg = SCENES[state.area];
+    const active = state.area === 'request' ? state.reqScene : state.area === 'response' ? state.respScene : state.setScene;
+    const row = $('#sceneRow');
+    row.innerHTML = cfg.order.map((id) =>
+      `<button data-scene="${id}" class="${id === active ? 'on' : ''}">${cfg.labels[id]}</button>`).join('');
+    $('#protoNote').textContent = cfg.notes[active] || '';
+    document.querySelectorAll('#areaRow [data-area]').forEach((b) =>
+      b.classList.toggle('on', b.dataset.area === state.area));
+  }
+
+  function render() {
+    const area = state.area;
+    $('#requestView').classList.toggle('on', area === 'request');
+    $('#responseView').classList.toggle('on', area === 'response');
+    $('#projectOverlay').classList.toggle('on', area === 'settings');
+    renderSceneButtons();
+    if (area === 'request') renderRequest();
+    if (area === 'response') renderResponse();
+    if (area === 'settings') renderSettings();
+    renderConfirm();
+  }
+
+  function selectArea(area) {
+    state.area = area;
+    state.confirm = null;
+    if (area === 'request') state.popOpen = state.reqScene === 'excluded' || state.reqScene === 'localhost';
+    if (area === 'settings') {
+      if (state.setScene === 'clear') state.setScene = 'list';
+      state.filter = state.setScene === 'expired' ? 'legacy' : '';
+      if (state.setScene === 'add') state.newCookie = defaultNewCookie();
+    }
+    render();
+  }
+
+  function selectReq(scene) {
+    state.area = 'request';
+    state.reqScene = scene;
+    state.reqReveal = false;
+    state.popOpen = scene === 'excluded' || scene === 'localhost';
+    state.confirm = null;
+    render();
+  }
+
+  function selectResp(scene) {
+    state.area = 'response';
+    state.respScene = scene;
+    state.confirm = null;
+    render();
+  }
+
+  function selectSet(scene) {
+    state.area = 'settings';
+    state.setScene = scene;
+    state.confirm = scene === 'clear' ? { kind: 'all' } : null;
+    state.filter = scene === 'expired' ? 'legacy' : '';
+    if (scene === 'add') state.newCookie = defaultNewCookie();
+    render();
+  }
+
+  function updateNewValidation() {
+    const n = state.newCookie;
+    const errs = validateNew(n);
+    const fields = { newName: 'name', newDomain: 'domain', newPath: 'path' };
+    for (const [id, key] of Object.entries(fields)) {
+      const input = document.getElementById(id);
+      if (input) input.classList.toggle('invalid', Boolean(errs[key]));
+    }
+    const box = document.getElementById('newError');
+    if (box) {
+      box.hidden = !errs.any;
+      const span = box.querySelector('span');
+      if (span) span.textContent = errs.first || '';
+    }
+  }
+
+  function saveNewCookie() {
+    const n = state.newCookie;
+    const errs = validateNew(n);
+    if (errs.any) { updateNewValidation(); return; }
+    state.cookies.push({
+      id: 'c' + Date.now(),
+      name: n.name.trim(),
+      value: n.value,
+      domain: n.domain.trim().toLowerCase(),
+      hostOnly: true,
+      path: n.path.trim(),
+      expiresText: '会话',
+      expiresTitle: '会话 Cookie · 关闭时清除',
+      expiresStatus: 'session',
+      httpOnly: n.httpOnly,
+      secure: n.secure,
+      sameSite: n.sameSite,
+      secret: n.secret,
+      source: 'manual'
+    });
+    state.setScene = 'list';
+    state.filter = '';
+    render();
+  }
+
+  function openSettings(domain = '') {
+    state.area = 'settings';
+    state.setScene = 'list';
+    state.confirm = null;
+    state.filter = domain || '';
+    render();
+  }
+
+  // ---------------------------------------------------------------- events
+  $('#areaRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-area]');
+    if (btn) selectArea(btn.dataset.area);
+  });
+  $('#sceneRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-scene]');
+    if (!btn) return;
+    const id = btn.dataset.scene;
+    if (state.area === 'request') selectReq(id);
+    else if (state.area === 'response') selectResp(id);
+    else selectSet(id);
+  });
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.dataset.action;
+
+    if (action === 'toggle-jar') {
+      if (state.reqScene === 'disabled') selectReq('match');
+      else selectReq('disabled');
+      return;
+    }
+    if (action === 'toggle-pop') {
+      state.popOpen = !state.popOpen;
+      renderRequest();
+      return;
+    }
+    if (action === 'req-eye') {
+      state.reqReveal = !state.reqReveal;
+      renderRequest();
+      return;
+    }
+    if (action === 'open-settings') {
+      openSettings(el.dataset.domain || '');
+      return;
+    }
+    if (action === 'close-settings') {
+      selectArea('request');
+      return;
+    }
+    if (action === 'reveal-all') {
+      state.revealAll = !state.revealAll;
+      renderSettings();
+      return;
+    }
+    if (action === 'row-eye') {
+      const id = el.dataset.id;
+      if (state.revealed.has(id)) state.revealed.delete(id);
+      else state.revealed.add(id);
+      renderCookieList();
+      return;
+    }
+    if (action === 'collapse') {
+      const d = el.dataset.domain;
+      if (state.collapsed.has(d)) state.collapsed.delete(d);
+      else state.collapsed.add(d);
+      renderCookieList();
+      return;
+    }
+    if (action === 'copy-cookie') {
+      const c = state.cookies.find((x) => x.id === el.dataset.id);
+      if (!c) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(`${c.name}=${c.value}`).catch(() => {});
+      }
+      el.innerHTML = ICON('i-check', 12);
+      el.style.color = 'var(--success)';
+      setTimeout(() => { if (document.body.contains(el)) renderCookieList(); }, 900);
+      return;
+    }
+    if (action === 'delete-cookie') {
+      state.cookies = state.cookies.filter((c) => c.id !== el.dataset.id);
+      renderSettings();
+      renderConfirm();
+      $('#navCookieCount').textContent = String(state.cookies.length);
+      return;
+    }
+    if (action === 'clear-domain') {
+      state.confirm = { kind: 'domain', domain: el.dataset.domain };
+      renderConfirm();
+      return;
+    }
+    if (action === 'clear-all') {
+      state.confirm = { kind: 'all' };
+      renderConfirm();
+      return;
+    }
+    if (action === 'prune-expired') {
+      state.cookies = state.cookies.filter((c) => c.expiresStatus !== 'expired');
+      renderSettings();
+      $('#navCookieCount').textContent = String(state.cookies.length);
+      return;
+    }
+    if (action === 'add-cookie') {
+      state.setScene = 'add';
+      state.newCookie = defaultNewCookie();
+      render();
+      return;
+    }
+    if (action === 'cancel-new') {
+      state.setScene = 'list';
+      render();
+      return;
+    }
+    if (action === 'save-new') {
+      saveNewCookie();
+      return;
+    }
+    if (action === 'flag') {
+      const flag = el.dataset.flag;
+      state.newCookie[flag] = !state.newCookie[flag];
+      el.classList.toggle('on', state.newCookie[flag]);
+      el.setAttribute('aria-pressed', String(state.newCookie[flag]));
+      return;
+    }
+    if (action === 'cycle-samesite') {
+      const order = [null, 'Lax', 'Strict', 'None'];
+      const next = order[(order.indexOf(state.newCookie.sameSite) + 1) % order.length];
+      state.newCookie.sameSite = next;
+      el.classList.toggle('on', Boolean(next));
+      el.setAttribute('aria-pressed', String(Boolean(next)));
+      el.textContent = `SameSite · ${next || '—'}`;
+      return;
+    }
+    if (action === 'clear-filter') {
+      state.filter = '';
+      renderSettings();
+      return;
+    }
+    if (action === 'copy-path') {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText('/Users/qiqiang/.yame/workspaces/acme-pay/.cookies.yaml').catch(() => {});
+      }
+      el.classList.add('copied');
+      setTimeout(() => el.classList.remove('copied'), 1200);
+      return;
+    }
+    if (action === 'confirm-cancel') {
+      state.confirm = null;
+      if (state.setScene === 'clear') state.setScene = 'list';
+      render();
+      return;
+    }
+    if (action === 'confirm-ok') {
+      const kind = state.confirm ? state.confirm.kind : 'all';
+      const domain = state.confirm ? state.confirm.domain : null;
+      if (kind === 'domain') state.cookies = state.cookies.filter((c) => c.domain !== domain);
+      else state.cookies = [];
+      state.confirm = null;
+      if (state.setScene === 'clear') state.setScene = 'list';
+      render();
+      return;
+    }
+  });
+
+  $('#settingsContent').addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'cjFilter') return;
+    if (t.closest('#newRow')) {
+      const map = { newName: 'name', newDomain: 'domain', newPath: 'path', newValue: 'value' };
+      const key = map[t.id];
+      if (key) {
+        state.newCookie[key] = t.value;
+        updateNewValidation();
+      }
+      return;
+    }
+    if (t.dataset && t.dataset.id && t.dataset.field) {
+      const c = state.cookies.find((x) => x.id === t.dataset.id);
+      if (c) c[t.dataset.field] = t.value;
+    }
+  });
+  $('#settingsContent').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset && t.dataset.id && t.dataset.field) {
+      const c = state.cookies.find((x) => x.id === t.dataset.id);
+      if (c) c[t.dataset.field] = t.value;
+    }
+  });
+  $('#settingsContent').addEventListener('keydown', (e) => {
+    if (!e.target.closest('#newRow')) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveNewCookie();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      state.setScene = 'list';
+      render();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (state.confirm) {
+      state.confirm = null;
+      if (state.setScene === 'clear') state.setScene = 'list';
+      render();
+    } else if (state.area === 'request' && state.popOpen) {
+      state.popOpen = false;
+      renderRequest();
+    } else if (state.area === 'settings' && state.setScene === 'add' && !e.target.closest('#newRow')) {
+      state.setScene = 'list';
+      render();
+    }
+  });
+
+  $('#themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    $('#themeBtn').textContent = root.dataset.theme === 'light' ? '☀' : '◐';
+  });
+
+  // fit the 1440×900 canvas above the prototype controls
+  function fitStage() {
+    const desktop = $('#desktop');
+    const scale = Math.min((window.innerWidth - 16) / 1440, (window.innerHeight - 112) / 900, 1);
+    desktop.style.transform = `scale(${Math.max(scale, 0.35)})`;
+  }
+  fitStage();
+  window.addEventListener('resize', fitStage);
+
+  render();
+</script>
+</body>
+</html>

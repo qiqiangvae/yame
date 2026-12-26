@@ -114,6 +114,7 @@ const defaultConfig: AppConfig = {
     hiddenCaseFolderIds: {},
     activeEnvironmentIds: {},
   },
+  cookies: { sessionPolicy: 'keep', limitPerWorkspace: 500, maxHeaderBytes: 8192 },
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -1016,6 +1017,7 @@ export const useApp = create<AppStore>((set, get) => ({
           hooks: request.hooks ?? [],
           assertions: request.assertions ?? [],
           disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
+          useCookieJar: request.useCookieJar !== false,
         },
         request.relPath,
       );

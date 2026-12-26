@@ -424,6 +424,7 @@ mod tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
         storage::init(&state).unwrap();
         let workspace = storage::create_workspace(&state, "Import test").unwrap();
@@ -469,6 +470,7 @@ mod tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
         storage::init(&state).unwrap();
         let workspace = storage::create_workspace(&state, "Env import").unwrap();

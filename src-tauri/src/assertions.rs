@@ -575,6 +575,7 @@ mod tests {
             final_url: "https://api.test/orders".into(),
             truncated: false,
             cookies: vec![],
+            cookie_jar: None,
             error: None,
         }
     }

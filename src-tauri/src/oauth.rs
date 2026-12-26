@@ -1061,6 +1061,7 @@ mod tests {
             cancels: Mutex::new(HashMap::new()),
             fs_lock: Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: Mutex::new(HashMap::new()),
         }
     }
 

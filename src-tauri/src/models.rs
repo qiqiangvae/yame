@@ -63,6 +63,26 @@ pub struct UpdateConfig {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
+pub struct CookiesConfig {
+    /// `keep` keeps session cookies across restarts; `clearOnQuit` drops them
+    /// when the app starts.
+    pub session_policy: String,
+    pub limit_per_workspace: u32,
+    pub max_header_bytes: u32,
+}
+
+impl Default for CookiesConfig {
+    fn default() -> Self {
+        Self {
+            session_policy: "keep".into(),
+            limit_per_workspace: 500,
+            max_header_bytes: 8192,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
 pub struct HistoryConfig {
     pub limit: u32,
 }
@@ -144,6 +164,7 @@ pub struct AppConfig {
     pub history: HistoryConfig,
     pub agent: AgentConfig,
     pub ui: UiConfig,
+    pub cookies: CookiesConfig,
 }
 
 fn default_language() -> String {
@@ -163,6 +184,7 @@ impl Default for AppConfig {
             history: HistoryConfig::default(),
             agent: AgentConfig::default(),
             ui: UiConfig::default(),
+            cookies: CookiesConfig::default(),
         }
     }
 }
@@ -428,9 +450,16 @@ pub struct RequestNode {
     pub hooks: Vec<Hook>,
     pub assertions: Vec<Assertion>,
     pub disabled_global_hook_ids: Vec<String>,
+    /// Request-level opt-out; absent in older files means enabled.
+    #[serde(default = "default_true")]
+    pub use_cookie_jar: bool,
     pub order: i64,
     pub created_at: String,
     pub rel_path: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -565,6 +594,7 @@ pub struct RequestPatch {
     pub hooks: Option<Vec<Hook>>,
     pub assertions: Option<Vec<Assertion>>,
     pub disabled_global_hook_ids: Option<Vec<String>>,
+    pub use_cookie_jar: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -692,6 +722,9 @@ pub struct SendRequestInput {
     pub follow_redirects: bool,
     pub max_redirects: u32,
     pub verify_tls: bool,
+    /// False skips both sending and capturing cookies for this request.
+    #[serde(default = "default_true")]
+    pub use_cookie_jar: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -719,7 +752,48 @@ pub struct HttpResponse {
     pub final_url: String,
     pub truncated: bool,
     pub cookies: Vec<String>,
+    #[serde(default)]
+    pub cookie_jar: Option<CookieJarReport>,
     pub error: Option<HttpError>,
+}
+
+/* ------------------------------------------------------------------ */
+/* cookie jar reports                                                  */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CookieJarReport {
+    /// `ws_xxx`, `ephemeral` or `off`.
+    pub scope: String,
+    /// The Cookie header sent on the first hop, for display and cURL export.
+    pub sent: Option<String>,
+    pub hops: Vec<CookieHop>,
+    pub writes: Vec<CookieWrite>,
+    pub persisted: bool,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CookieHop {
+    pub url: String,
+    pub status: u16,
+    pub cookie_header: Option<String>,
+    pub set_cookie_count: u32,
+    pub redirected: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CookieWrite {
+    pub name: String,
+    pub domain: String,
+    pub path: String,
+    /// `stored` | `updated` | `removed` | `rejected`
+    pub action: String,
+    pub reason: Option<String>,
 }
 
 /* ------------------------------------------------------------------ */

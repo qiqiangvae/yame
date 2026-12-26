@@ -261,6 +261,7 @@ export function buildWireRequest(
       followRedirects: defaults.followRedirects,
       maxRedirects: defaults.maxRedirects,
       verifyTls: defaults.verifyTls,
+      useCookieJar: request.useCookieJar !== false,
     },
     finalUrl,
     missing: [...missing],
