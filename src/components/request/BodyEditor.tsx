@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, File, FileCode2, FolderOpen, X } from 'lucide-react';
-import type { FormField, RequestBody, RequestNode } from '../../types';
+import type { Environment, FormField, RequestBody, RequestNode } from '../../types';
 import { CodeSurface, EmptyState } from '../ui';
 import { prettyJson } from '../../lib/format';
 import { bodyLanguage } from '../../lib/body';
@@ -17,6 +17,7 @@ const CODE_PLACEHOLDER: Partial<Record<RequestBody['type'], string>> = {
 
 interface BodyEditorProps {
   request: RequestNode;
+  env: Environment | null;
   updateBody: (body: RequestBody) => void;
 }
 
@@ -46,7 +47,7 @@ function useJsonError(type: RequestBody['type'], raw: string): string | null {
   return error;
 }
 
-export function BodyEditor({ request, updateBody }: BodyEditorProps) {
+export function BodyEditor({ request, env, updateBody }: BodyEditorProps) {
   const t = useT();
   const toast = useApp((state) => state.toast);
   const body = request.body;
@@ -131,6 +132,7 @@ export function BodyEditor({ request, updateBody }: BodyEditorProps) {
           makeRow={() => ({ key: '', value: '', enabled: true, type: 'text' })}
           noun={t('kv.noun.field')}
           emptyLabel={t('kv.noFields')}
+          env={env}
         />
       </div>
     );
@@ -139,7 +141,7 @@ export function BodyEditor({ request, updateBody }: BodyEditorProps) {
   if (body.type === 'form-data') {
     return (
       <div className="body-editor">
-        <FormDataTable rows={body.form ?? []} onChange={(form) => updateBody({ ...body, form })} />
+        <FormDataTable rows={body.form ?? []} onChange={(form) => updateBody({ ...body, form })} env={env} />
       </div>
     );
   }
