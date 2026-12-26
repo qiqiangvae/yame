@@ -1464,16 +1464,23 @@
   padding: 14px 18px 16px;
 }
 
-/* The type switch stays reachable while the OAuth panel scrolls: without it a
-   long form pushes 无/Bearer/… off the top and there is no way back. */
 .auth-editor .segmented {
   flex: none;
   align-self: flex-start;
+}
+
+/* The type switch stays reachable while the OAuth panel scrolls: the panel is
+   taller than the tab, and once it scrolls the 无/Bearer/… row would otherwise
+   disappear off the top with no way back. Sticky sits on the scroll wrapper
+   (.segmented-scroll is itself a scroll container, so a sticky child inside it
+   would never pin). */
+.auth-editor .segmented-scroll {
+  flex: none;
+  align-self: stretch;
   position: sticky;
   top: 0;
   z-index: 2;
   padding: 4px 0;
-  /* Same glass the panel itself sits on, so scrolling content passes behind it. */
   background: var(--glass-bg);
   backdrop-filter: blur(14px);
   border-radius: var(--radius-md);

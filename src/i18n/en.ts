@@ -1505,6 +1505,7 @@ export const en = {
   'flow.moveUp': 'Move up',
   'flow.moveDown': 'Move down',
   'flow.assertions': 'Assertions',
+  'flow.assertionsToggle': 'Expand or collapse assertion details',
   'flow.assertionFailed': 'Assertion "{name}" failed: {error}',
   'flow.assertionsSummary': '{enabled} enabled · {passed} passed · {failed} failed',
   'flow.assertionsAllPassed': '{passed}/{total} passed',

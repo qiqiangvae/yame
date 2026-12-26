@@ -140,6 +140,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState('');
   const [assertOnly, setAssertOnly] = useState(false);
+  const [assertCollapsed, setAssertCollapsed] = useState(true);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
@@ -349,6 +350,14 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const selectedRuns = selectedStep?.hooks ?? [];
   const selectedAssertions = selectedStep?.assertions ?? [];
   const selectedAssertionStats = assertionStats(selectedAssertions);
+  const assertCollapsedDefault = selectedAssertionStats.failed === 0;
+  const assertFailKey = `${selected}:${assertCollapsedDefault ? 'ok' : 'fail'}`;
+  const assertOpen = !assertCollapsed;
+
+  // 断言盒默认收起，只有出现失败时才自动展开；用户手动收起后保持手动状态。
+  useEffect(() => {
+    setAssertCollapsed(assertCollapsedDefault);
+  }, [assertFailKey, assertCollapsedDefault]);
   const stepStates = flow.steps.map((_, index) => runState[index]?.status ?? 'idle');
   const okCount = stepStates.filter((status) => status === 'ok').length;
   const total = flow.steps.length;
@@ -790,9 +799,15 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                   ) : null}
 
                   {selectedAssertions.length ? (
-                    <div className="flow-assert-pane">
-                      <div className="flow-assert-head">
-                        <ChevronDown size={12} />
+                    <div className={`flow-assert-pane ${assertOpen ? '' : 'collapsed'}`}>
+                      <button
+                        type="button"
+                        className="flow-assert-head"
+                        aria-expanded={assertOpen}
+                        title={t('flow.assertionsToggle')}
+                        onClick={() => setAssertCollapsed((value) => !value)}
+                      >
+                        {assertOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         <span>{t('flow.assertions')}</span>
                         <span className="flow-pane-count">{selectedAssertions.length}</span>
                         <span className="flow-head-spacer" />
@@ -818,8 +833,10 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                                   failed: selectedAssertionStats.failed,
                                 })}
                         </span>
-                      </div>
-                      <AssertionRunList runs={selectedAssertions} ctx={runCtx} compact />
+                      </button>
+                      {assertOpen ? (
+                        <AssertionRunList runs={selectedAssertions} ctx={runCtx} compact />
+                      ) : null}
                     </div>
                   ) : null}
                 </>

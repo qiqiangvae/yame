@@ -701,7 +701,14 @@ export function AuthEditor({ auth, env, update, workspaceId }: AuthEditorProps) 
   // out of sight, which reads as "can't switch back".
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = 0;
+    if (!el) return;
+    el.scrollTop = 0;
+    // Scroll anchoring can re-apply the old offset after the new panel lays
+    // out, so pin it once more on the next frame.
+    const frame = window.requestAnimationFrame(() => {
+      el.scrollTop = 0;
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [auth.type]);
 
   return (

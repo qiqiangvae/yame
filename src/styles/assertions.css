@@ -946,6 +946,7 @@
 }
 
 .flow-assert-head {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -955,9 +956,21 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--text-3);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.flow-assert-pane.collapsed .flow-assert-head {
+  border-bottom-color: transparent;
+}
+
+.flow-assert-head:hover {
+  color: var(--text-2);
 }
 
 .flow-assert-head > svg {
+  flex: none;
   color: var(--text-4);
 }
 
