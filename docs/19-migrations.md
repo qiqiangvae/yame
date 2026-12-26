@@ -11,7 +11,7 @@
 
 | 编号 | 迁移内容 | 引入 | 位置 | 触发与行为 | 移除条件 |
 | --- | --- | --- | --- | --- | --- |
-| M1 | 当前环境 `activeEnvironmentId` 从 `workspace.yaml` 迁到 `config.yaml` 的 `ui.activeEnvironmentIds` | 本次改动（`qiqiangvae/active-env-local-config`，2026-12-26，未随版本发布） | `src-tauri/src/storage.rs`：`WorkspaceFile.active_environment_id`、`bootstrap` 迁移循环、`active_environment_for_ids`、`delete_environment` | `bootstrap` 时若 config 没有该工作区条目、而 `workspace.yaml` 有旧字段：写入 `config.yaml`，并重写 `workspace.yaml` 去掉旧字段（`skip_serializing` 保证后续不再写出）。`delete_environment` 仍会读一次旧字段兜底 | 发布后经过 1–2 个小版本，确认不会再有旧版本直接升级 |
+| M1 | 当前环境 `activeEnvironmentId` 从 `workspace.yaml` 迁到 `config.yaml` 的 `ui.activeEnvironmentIds` | `e88da3b`（v0.6.1，2026-12-26） | `src-tauri/src/storage.rs`：`WorkspaceFile.active_environment_id`、`bootstrap` 迁移循环、`active_environment_for_ids`、`delete_environment` | `bootstrap` 时若 config 没有该工作区条目、而 `workspace.yaml` 有旧字段：写入 `config.yaml`，并重写 `workspace.yaml` 去掉旧字段（`skip_serializing` 保证后续不再写出）。`delete_environment` 仍会读一次旧字段兜底 | 发布后经过 1–2 个小版本，确认不会再有旧版本直接升级 |
 | M2 | 旧 `agent.skillsDir` 默认值 `~/agents/skills` → `~/.agents/skills` | `e8451e7`（2026-12-22） | `src-tauri/src/storage.rs::load_config` | 加载 `config.yaml` 时若 `agent/skillsDir` 精确等于旧默认值，原地改写为新默认值；用户自定义路径不动 | 不再有旧版本直接升级 |
 | M3 | 旧工作区缺少 `color` 字段时按 rail 顺序补色 | `78568f7`（2026-12-20） | `src-tauri/src/storage.rs::bootstrap` 颜色补齐循环 | 启动时发现 `workspace.yaml` 的 `color` 为空，按当前排序位置写入调色板颜色 | 所有现存工作区都有颜色且无旧版本直接升级；删除前确认前端对空 `color` 有回退 |
 | M4 | 删除旧的单仓库模型 `~/.yame/.git` | `117db4c`（2026-12-20） | `src-tauri/src/git.rs::ensure_repo` / `remove_legacy_repo` | 启动时每个工作区仓库初始化成功后，发现数据根目录有 `.git` 就删除；旧历史不做迁移（见 `docs/03-git.md`） | 不再有旧版本直接升级 |
