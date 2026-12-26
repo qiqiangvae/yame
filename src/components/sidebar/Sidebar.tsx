@@ -173,7 +173,6 @@ function SidebarFooter() {
         items={[]}
         sections={envSections}
         footerItems={envFooter}
-        groupNav={!query && envSections.length > 1}
         search={{
           value: envQuery,
           onChange: setEnvQuery,
