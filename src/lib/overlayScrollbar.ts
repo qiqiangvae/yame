@@ -12,7 +12,7 @@ const THICKNESS = 6;
 const INSET = 2;
 const MIN_LENGTH = 28;
 const GROW = 1.4;
-const IDLE_HIDE = 700;
+const IDLE_HIDE = 260;
 
 export interface BarMetrics {
   /** Thumb length along the axis, in px. */
