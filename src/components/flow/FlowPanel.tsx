@@ -352,8 +352,52 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
 
   const onStepDrop = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     const from = dragStep;
     const at = dropAt;
+    endStepDrag();
+    if (from === null || !at) return;
+    moveStepTo(from, at.after ? at.index + 1 : at.index);
+  };
+
+  /**
+   * Above the first row and below the last one there is no row to hover, so
+   * the list answers for its own two edges — otherwise dragging a step to the
+   * very top or bottom loses the insertion line exactly where it matters.
+   * `null` means the pointer is inside a row, which handles itself.
+   */
+  const dropAtForListEdge = (clientY: number) => {
+    const rows = stepsRef.current?.querySelectorAll('.flow-step');
+    if (!rows?.length) return null;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const at =
+      clientY < first.top + first.height / 2
+        ? { index: visibleRows[0].index, after: false }
+        : clientY > last.top + last.height / 2
+          ? { index: visibleRows[visibleRows.length - 1].index, after: true }
+          : null;
+    if (!at || at.index === dragStep) return null;
+    return at;
+  };
+
+  const onListDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (dragStep === null) return;
+    if ((event.target as HTMLElement).closest('.flow-step')) return;
+    const at = dropAtForListEdge(event.clientY);
+    if (!at) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropAt((current) =>
+      current?.index === at.index && current.after === at.after ? current : at,
+    );
+  };
+
+  const onListDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('.flow-step')) return;
+    event.preventDefault();
+    const from = dragStep;
+    const at = dropAtForListEdge(event.clientY);
     endStepDrag();
     if (from === null || !at) return;
     moveStepTo(from, at.after ? at.index + 1 : at.index);
@@ -569,7 +613,16 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       </div>
 
       <div className="flow-body">
-        <div className="flow-steps" ref={stepsRef}>
+        <div
+          className="flow-steps"
+          ref={stepsRef}
+          onDragOver={onListDragOver}
+          onDrop={onListDrop}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDropAt(null);
+          }}
+        >
           <div className="flow-steps-top">
             <div className="flow-steps-head">
               <span>{t('flow.steps')}</span>

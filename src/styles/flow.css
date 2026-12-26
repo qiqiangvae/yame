@@ -441,12 +441,15 @@
   pointer-events: none;
 }
 
+/* The line sits on the row's own edge rather than in the 4px gap: the list
+   header is sticky (z-index 3), so anything painted above the first row would
+   be swallowed there — exactly where "drop at the top" needs to show. */
 .flow-step.is-drop-before::after {
-  top: -3px;
+  top: 0;
 }
 
 .flow-step.is-drop-after::after {
-  bottom: -3px;
+  bottom: 0;
 }
 
 .flow-step:hover {

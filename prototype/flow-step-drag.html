@@ -94,8 +94,8 @@
     content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px;
     background: var(--accent-1); box-shadow: 0 0 8px var(--accent-glow); pointer-events: none;
   }
-  .step.is-drop-before::after { top: -3px; }
-  .step.is-drop-after::after { bottom: -3px; }
+  .step.is-drop-before::after { top: 0; }
+  .step.is-drop-after::after { bottom: 0; }
 
   .step-state {
     flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
@@ -264,25 +264,53 @@
     row.classList.add('is-dragging');
   });
 
+  // 第一行之上 / 最后一行之下没有行可以悬停，落点由列表自己认领
+  function edgeDropAt(clientY) {
+    const rows = [...list.children].filter((el) => el.classList.contains('step'));
+    if (!rows.length) return null;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const at = clientY < first.top + first.height / 2
+      ? { index: 0, after: false }
+      : clientY > last.top + last.height / 2
+        ? { index: rows.length - 1, after: true }
+        : null;
+    if (!at || at.index === dragIndex) return null;
+    return at;
+  }
+
+  function applyDropAt(index, after) {
+    if (dropAt && dropAt.index === index && dropAt.after === after) return;
+    dropAt = { index, after };
+    [...list.children].forEach((el) => el.classList.remove('is-drop-before', 'is-drop-after'));
+    const target = list.children[index];
+    if (target) target.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+  }
+
   list.addEventListener('dragover', (event) => {
     if (dragIndex === null) return;
     const row = event.target.closest('.step');
-    if (!row) return;
+    if (!row) {
+      const at = edgeDropAt(event.clientY);
+      if (!at) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      applyDropAt(at.index, at.after);
+      return;
+    }
     const index = Number(row.dataset.index);
     if (index === dragIndex) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const rect = row.getBoundingClientRect();
-    const after = (event.clientY - rect.top) / rect.height > 0.5;
-    if (dropAt && dropAt.index === index && dropAt.after === after) return;
-    dropAt = { index, after };
-    [...list.children].forEach((el) => el.classList.remove('is-drop-before', 'is-drop-after'));
-    row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    applyDropAt(index, (event.clientY - rect.top) / rect.height > 0.5);
   });
 
   list.addEventListener('drop', (event) => {
     event.preventDefault();
-    if (dragIndex === null || !dropAt) return;
+    if (dragIndex === null) return;
+    if (!event.target.closest('.step')) dropAt = edgeDropAt(event.clientY) || dropAt;
+    if (!dropAt) return;
     const to = dropAt.after ? dropAt.index + 1 : dropAt.index;
     const from = dragIndex;
     resetDrag();
