@@ -26,7 +26,7 @@
 - 卡片圆角 20，厚材质；位于请求面板下方。
 - 与请求面板之间有 8px 拖拽条（`--split-gap`）：cursor row-resize，拖动更新 `config.ui.split`（0.3–0.7），双击恢复 0.46。拖拽条属于本模块，但作用于整体布局（通过 store.patchConfig）。
 - 响应区有**两种高度**，由响应状态与该标签的折叠意图决定（详见 `design/request-response-empty-state.md`）：
-  - **折叠条（41px）**：还没收到过任何响应时（首次进入）、以及用户手动折叠之后。细条本身就是发送入口；resizer 隐藏（`pointer-events: none`）——它此刻没有可描述的边界。
+  - **折叠条（41px）**：还没收到过任何响应时（首次进入）、以及用户手动折叠之后。细条只负责展开已有响应，**点它不会发送请求**（发送只走请求面板的发送按钮 / `⌘↵`）；未授予时它连按钮都不是。resizer 隐藏（`pointer-events: none`）——它此刻没有可描述的边界。
   - **展开**：loading / success / error / cancelled，以及「已授予 + 展开 + 无响应」的空态。高度仍是 `--split`。
   - 高度只在 `idle → loading` 时变化**一次**（41px → `--split`，`--dur-slow`）；响应到达不再改高度，读正文时面板不会自己动。`prefers-reduced-motion` 与 `[data-motion='reduced']` 下这次变化为 0ms。
   - 折叠意图按标签记忆，**仅存内存**，不写 `config.ui.split`、不落盘。
@@ -45,7 +45,7 @@
   - Timing 模式：完整执行时间线（钩子 + 主请求）+ 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
   - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
   - Assertions 模式：断言结果摘要（启用 / 通过 / 失败 / 禁用）与列表（名称、完整表达式、实际值 / 期望值、失败原因、禁用项）；结果来自响应后钩子之后的纯判断，不改变响应状态或历史。
-- 折叠条：未收到响应时为 `响应就绪后在此显示` + `⌘↵` 提示；折叠前有过响应时携带摘要 `● 200 OK · 182 ms · 1.34 KB`（状态 pill 用状态色，耗时/大小在 < 1100px 收起，进 title）。条本体是 `<button aria-expanded>`，已授予的标签点它展开。
+- 折叠条：未收到响应时只有请求目标胶囊 `POST {{baseUrl}}/v1/customers` + `⌘↵` 提示（**没有**「响应就绪后在此显示」这句占位文案），整条不可点、不发送；折叠前有过响应时携带摘要 `● 200 OK · 182 ms · 1.34 KB`（状态 pill 用状态色，耗时/大小在 < 1100px 收起，进 title）。条本体在已授予时是 `<button aria-expanded>`，点它展开；未授予时是静态 `<div>`。
 - 空白（已授予、未折叠）：不再是一整块 EmptyState。上方是发送引导 + `⌘↵`，中部是**这条请求最近 3 次历史**（点击打开快照，无快照的条目禁用），下方是**URL 变量解析值**（secret 仍按掩码显示，缺失变量标灰）。底部回显方法与 URL。未授予的标签永远只有细条，不出现这块内容。
 - 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。
 - 错误/取消：错误卡片显示 kind + message + 重试按钮；普通标签调用 `store.sendRequest(activeTabId)`，历史快照标签调用 `store.resendHistory`（快照文件缺失时改为重新读取）。取消显示中性提示 + 重新发送。

@@ -666,7 +666,6 @@ export const zh: Record<MessageKey, string> = {
   'response.noUrl': '还没有 URL',
   'response.press': '按',
   'response.toSend': '发送',
-  'response.bar.waiting': '响应就绪后在此显示',
   'response.bar.cleared': '响应已清除 · 点此展开',
   'response.bar.noRequest': '未选择请求',
   'response.bar.noTab': '没有打开的标签',

@@ -701,7 +701,6 @@ export const en = {
   'response.noUrl': 'No URL yet',
   'response.press': 'Press',
   'response.toSend': 'to send',
-  'response.bar.waiting': 'Response appears here',
   'response.bar.cleared': 'Response cleared · open to expand',
   'response.bar.noRequest': 'No request selected',
   'response.bar.noTab': 'No tab open',

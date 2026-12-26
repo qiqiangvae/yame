@@ -276,7 +276,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               : t('response.failedTitle')
         : granted
           ? t('response.bar.cleared')
-          : t('response.bar.waiting');
+          : '';
   const barMeta =
     barHasResponse && response
       ? [
@@ -311,14 +311,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     if (tabId) setResponseCollapsed(tabId, false);
   };
 
-  // The bar is a send surface before it is a fold toggle: sending is the only
-  // thing a first-run user can want from it.
-  const handleBarSend = () => {
-    if (!tabId) return;
-    if (isSnapshotTab) void resendHistory(tabId);
-    else void sendRequest(tabId);
-  };
-
   if (view === 'bar') {
     return (
       <ResponseBar
@@ -331,7 +323,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         method={target.method}
         target={target.hasRequest ? target.url : undefined}
         onExpand={handleExpand}
-        onSend={handleBarSend}
         onResend={handleRetry}
       />
     );
@@ -981,7 +972,6 @@ function ResponseBar({
   method,
   target,
   onExpand,
-  onSend,
   onResend,
 }: {
   label: string;
@@ -994,7 +984,6 @@ function ResponseBar({
   /** F6: the request changed after the summarised response arrived. */
   stale: boolean;
   onExpand: () => void;
-  onSend: () => void;
   onResend: () => void;
 }) {
   const t = useT();
@@ -1013,6 +1002,50 @@ function ResponseBar({
 
   const title = [label, ...meta].join(' · ');
 
+  // The bar never sends: clicking it only opens a response that already
+  // exists. Sending stays on the request's own send button / ⌘↵.
+  const body = (
+    <>
+      <span className="response-bar-grip" aria-hidden="true">
+        <PanelBottom size={13} />
+      </span>
+      {label ? (
+        <span className={`response-status ${tone} response-bar-status`} title={label}>
+          <span className="response-status-dot" aria-hidden="true" />
+          <span className="response-status-label">{label}</span>
+        </span>
+      ) : null}
+      {meta.length && !windowNarrow ? (
+        <span className="response-bar-meta">
+          {meta.map((part) => (
+            <span key={part} className="response-meta">
+              {part}
+            </span>
+          ))}
+        </span>
+      ) : null}
+      {!canExpand && target ? (
+        // F7: the idle bar names what the keyboard shortcut would send.
+        <span className="response-bar-target" title={`${method ?? ''} ${target}`}>
+          <span className="response-bar-target-method">{method}</span>
+          <span className="response-bar-target-url">{target}</span>
+        </span>
+      ) : null}
+      <span className="response-bar-right">
+        {hint ? (
+          <span className="response-bar-hint">
+            <Kbd>⌘</Kbd>
+            <Kbd>↵</Kbd>
+            <span>{t('response.toSend')}</span>
+          </span>
+        ) : null}
+        <span className="response-bar-chevron" aria-hidden="true">
+          {canExpand ? <ChevronRight size={13} /> : null}
+        </span>
+      </span>
+    </>
+  );
+
   return (
     <section className={`response-panel content-card response-panel-bar ${stale ? 'is-stale' : ''}`}>
       {stale ? (
@@ -1025,56 +1058,22 @@ function ResponseBar({
           {t('response.stale')}
         </button>
       ) : null}
-      <button
-        type="button"
-        className="response-bar"
-        aria-expanded={canExpand ? false : undefined}
-        aria-controls="response-panel-region"
-        title={title}
-        onClick={canExpand ? onExpand : onSend}
-      >
-        <span className="response-bar-grip" aria-hidden="true">
-          <PanelBottom size={13} />
-        </span>
-        <span className={`response-status ${tone} response-bar-status`} title={label}>
-          <span className="response-status-dot" aria-hidden="true" />
-          <span className="response-status-label">{label}</span>
-        </span>
-        {meta.length && !windowNarrow ? (
-          <span className="response-bar-meta">
-            {meta.map((part) => (
-              <span key={part} className="response-meta">
-                {part}
-              </span>
-            ))}
-          </span>
-        ) : null}
-        {!canExpand && target ? (
-          // F7: the idle bar names what it would send. It is its own button so
-          // the ghost capsule and the fold affordance never overlap.
-          <button
-            type="button"
-            className="response-bar-target"
-            title={`${method ?? ''} ${target} · ${t('response.toSend')}`}
-            onClick={onSend}
-          >
-            <span className="response-bar-target-method">{method}</span>
-            <span className="response-bar-target-url">{target}</span>
-          </button>
-        ) : null}
-        <span className="response-bar-right">
-          {hint ? (
-            <span className="response-bar-hint">
-              <Kbd>⌘</Kbd>
-              <Kbd>↵</Kbd>
-              <span>{t('response.toSend')}</span>
-            </span>
-          ) : null}
-          <span className="response-bar-chevron" aria-hidden="true">
-            {canExpand ? <ChevronRight size={13} /> : null}
-          </span>
-        </span>
-      </button>
+      {canExpand ? (
+        <button
+          type="button"
+          className="response-bar"
+          aria-expanded={false}
+          aria-controls="response-panel-region"
+          title={title}
+          onClick={onExpand}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="response-bar is-static" title={title}>
+          {body}
+        </div>
+      )}
     </section>
   );
 }
