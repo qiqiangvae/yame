@@ -310,7 +310,7 @@ export function Dropdown({
                   </button>
                   {navOpen ? (
                     <div className="dd-nav-pop" role="listbox" aria-label="跳转到分组">
-                      {sections.map((section, index) => (
+                      {sections.map((section) => (
                         <button
                           key={section.key}
                           type="button"
@@ -320,7 +320,6 @@ export function Dropdown({
                           onClick={() => jumpToGroup(section.key)}
                         >
                           <span className="dd-nav-name">{section.label}</span>
-                          {index === 0 ? <span className="dd-nav-top">顶部</span> : null}
                           <span className="dd-nav-n">{section.items.length}</span>
                         </button>
                       ))}
