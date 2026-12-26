@@ -85,14 +85,14 @@ npm run test:hooks
 npm run tauri:build -- --bundles app,dmg
 ```
 
-- `scripts/tauri.mjs` 默认把 `CARGO_TARGET_DIR` 指向 `~/.cache/yame-cargo-target`，因此产物在：
-  - 应用：`~/.cache/yame-cargo-target/release/bundle/macos/Yame.app`
-  - DMG：`~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg`
+- `scripts/tauri.mjs` 默认把 `CARGO_TARGET_DIR` 指向 `~/.cache/cargo-target`，因此产物在：
+  - 应用：`~/.cache/cargo-target/release/bundle/macos/Yame.app`
+  - DMG：`~/.cache/cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg`
 - 核对应用包版本：
 
 ```bash
 /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
-  ~/.cache/yame-cargo-target/release/bundle/macos/Yame.app/Contents/Info.plist
+  ~/.cache/cargo-target/release/bundle/macos/Yame.app/Contents/Info.plist
 ```
 
 按改动范围可选跑 `npm run test:e2e`、`npm run test:cli`、`npm run test:cli:api`。
@@ -139,7 +139,7 @@ git ls-remote origin refs/heads/main refs/tags/vX.Y.Z refs/tags/vX.Y.Z^{}
 release notes 先写到 `/tmp/release-notes-vX.Y.Z.md`（不放进仓库）。先用本地发布私钥签名 DMG（私钥位于 `~/.config/yame/release-signing.pem`，不进入仓库；必须离线备份，丢失后无法再签发已被内置公钥信任的更新），再把 DMG 和 `.sig` 一起上传。客户端会校验 `.sig`，缺少签名的 Release 不会被视为可用更新。预发布版本（如 `v0.6.1-beta`）同样需要签名，并会在 GitHub Release 中标记为 pre-release；客户端按 SemVer 把预发布版本纳入升级候选（`0.6.1-beta < 0.6.1`）：
 
 ```bash
-DMG=~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg
+DMG=~/.cache/cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg
 node scripts/sign-update.mjs "$DMG"
 gh release create vX.Y.Z \
   --repo qiqiangvae/yame \
