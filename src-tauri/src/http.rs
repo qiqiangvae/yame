@@ -347,6 +347,7 @@ struct JarWork {
     session: JarSession,
     hops: Vec<CookieHop>,
     sent: Option<String>,
+    sent_secret_names: Vec<String>,
     truncated: bool,
 }
 
@@ -362,6 +363,7 @@ fn finish_jar(state: &AppState, scope: &CookieScope, work: &Arc<Mutex<JarWork>>)
     let touched = work.session.touched;
     let hops = work.hops.clone();
     let sent = work.sent.clone();
+    let sent_secret_names = work.sent_secret_names.clone();
     let truncated = work.truncated;
     let mut persisted = true;
     let mut error = None;
@@ -374,6 +376,7 @@ fn finish_jar(state: &AppState, scope: &CookieScope, work: &Arc<Mutex<JarWork>>)
     CookieJarReport {
         scope: cookies::scope_label(scope),
         sent,
+        secret_names: sent_secret_names,
         hops,
         writes: reports,
         persisted,
@@ -511,6 +514,14 @@ async fn send(
                     if let Ok(value) = HeaderValue::from_str(&header) {
                         headers.insert(COOKIE, value);
                         cookie_used = Some(header);
+                        if work.sent.is_none() {
+                            work.sent_secret_names = built
+                                .matched
+                                .iter()
+                                .filter(|record| record.secret)
+                                .map(|record| record.name.clone())
+                                .collect();
+                        }
                     }
                 }
                 if work.sent.is_none() {
@@ -1470,7 +1481,7 @@ mod redirect_jar_tests {
             if request.starts_with("GET /login") {
                 respond(
                     "302 Found",
-                    "Location: /home\r\nSet-Cookie: sid=1; Path=/\r\n",
+                    "Location: /home\r\nSet-Cookie: sid=1; Path=/; HttpOnly\r\nSet-Cookie: theme=dark; Path=/\r\n",
                     "",
                 )
             } else {
@@ -1495,7 +1506,8 @@ mod redirect_jar_tests {
         let report = response.cookie_jar.expect("jar report");
         assert_eq!(report.scope, "ephemeral");
         assert_eq!(report.hops.len(), 2);
-        assert_eq!(report.sent.as_deref(), Some("sid=1"));
+        assert_eq!(report.sent.as_deref(), Some("sid=1; theme=dark"));
+        assert_eq!(report.secret_names, vec!["sid".to_string()]);
         assert!(report.writes.iter().any(|write| write.action == "stored"));
         assert!(report.persisted);
     }

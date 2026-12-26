@@ -768,6 +768,8 @@ pub struct CookieJarReport {
     pub scope: String,
     /// The Cookie header sent on the first hop, for display and cURL export.
     pub sent: Option<String>,
+    /// Names of `sent` pairs whose values should be masked in the UI.
+    pub secret_names: Vec<String>,
     pub hops: Vec<CookieHop>,
     pub writes: Vec<CookieWrite>,
     pub persisted: bool,

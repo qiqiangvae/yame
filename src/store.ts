@@ -1321,7 +1321,9 @@ export const useApp = create<AppStore>((set, get) => ({
       } else {
         get().toast('error', outcome.aborted.message);
       }
-      finishWith('error', failureResponse(outcome.aborted.message, outcome.draft.url));
+      const failure = failureResponse(outcome.aborted.message, outcome.draft.url);
+      if (outcome.aborted.oauth) failure.oauthAction = 'get-token';
+      finishWith('error', failure);
       return;
     }
     if (outcome.missing.length) {

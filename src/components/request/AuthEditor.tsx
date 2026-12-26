@@ -348,7 +348,7 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
         kind: 'err',
         title: t('oauth.status.failed'),
         pill: t('oauth.status.pill.failed'),
-        detail: error,
+        detail: `${error} · ${t('oauth.errorHint')}`,
         spinner: false,
       };
     }
@@ -376,7 +376,7 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
         title: t('oauth.status.expired'),
         pill: t('oauth.status.pill.expired'),
         detail: expiresAt !== null
-          ? t('oauth.expiresAt', { time: formatDateTime(expiresAt) })
+          ? t('oauth.expiredDetail', { time: formatDateTime(expiresAt) })
           : t('oauth.noExpiry'),
         spinner: false,
       };
@@ -391,6 +391,20 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
       spinner: false,
     };
   })();
+
+  const canRefresh = !isClientCredentials;
+  const primaryAction =
+    busy !== 'idle'
+      ? null
+      : error
+        ? { kind: 'get' as const, label: t('oauth.regetToken'), run: handleGetToken }
+        : !token || cancelled
+          ? { kind: 'get' as const, label: t('oauth.getToken'), run: handleGetToken }
+          : expired
+            ? canRefresh
+              ? { kind: 'refresh' as const, label: t('oauth.refresh'), run: handleRefresh }
+              : { kind: 'get' as const, label: t('oauth.getToken'), run: handleGetToken }
+            : null;
 
   return (
     <>
@@ -595,38 +609,41 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
       </div>
 
       <div className="oauth-actions">
-        <button
-          type="button"
-          className="oauth-btn primary"
-          onClick={() => void handleGetToken()}
-          disabled={busy !== 'idle'}
-        >
-          {busy === 'exchanging' || busy === 'authorizing' ? (
-            <Spinner size={11} />
+        {busy === 'idle' ? (
+          primaryAction ? (
+            <>
+              {primaryAction.kind === 'refresh' ? (
+                <button type="button" className="oauth-btn" onClick={() => void handleGetToken()}>
+                  <KeyRound size={12} />
+                  <span>{t('oauth.regetToken')}</span>
+                </button>
+              ) : null}
+              {primaryAction.kind === 'get' && error && canRefresh ? (
+                <button type="button" className="oauth-btn" onClick={() => void handleRefresh()}>
+                  <RefreshCw size={12} />
+                  <span>{t('oauth.retryRefresh')}</span>
+                </button>
+              ) : null}
+            </>
           ) : (
-            <KeyRound size={12} />
-          )}
-          <span>
-            {busy === 'authorizing'
-              ? t('oauth.waiting')
-              : busy === 'exchanging'
-                ? t('oauth.fetching')
-                : token
-                  ? t('oauth.regetToken')
-                  : t('oauth.getToken')}
-          </span>
-        </button>
-        {isClientCredentials ? null : (
-          <button
-            type="button"
-            className="oauth-btn"
-            onClick={() => void handleRefresh()}
-            disabled={busy !== 'idle'}
-          >
-            {busy === 'refreshing' ? <Spinner size={11} /> : <RefreshCw size={12} />}
-            <span>{busy === 'refreshing' ? t('oauth.refreshing') : t('oauth.refresh')}</span>
-          </button>
-        )}
+            <>
+              <button
+                type="button"
+                className="oauth-btn primary"
+                onClick={() => void handleGetToken()}
+              >
+                <KeyRound size={12} />
+                <span>{token ? t('oauth.regetToken') : t('oauth.getToken')}</span>
+              </button>
+              {canRefresh ? (
+                <button type="button" className="oauth-btn" onClick={() => void handleRefresh()}>
+                  <RefreshCw size={12} />
+                  <span>{t('oauth.refresh')}</span>
+                </button>
+              ) : null}
+            </>
+          )
+        ) : null}
         {activeFlowId ? (
           <button type="button" className="oauth-btn danger" onClick={handleCancel}>
             {t('oauth.cancel')}
@@ -634,7 +651,12 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
         ) : null}
       </div>
 
-      <div className={`oauth-status ${status.kind}`} role="status" aria-live="polite">
+      <div
+        className={`oauth-status ${status.kind}`}
+        id="auth-oauth-status"
+        role="status"
+        aria-live="polite"
+      >
         {status.spinner ? <Spinner size={12} /> : <span className="oauth-status-dot" />}
         <div className="oauth-status-main">
           <div className="oauth-status-title">
@@ -648,6 +670,16 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
           </div>
           <div className="oauth-status-detail">{status.detail}</div>
         </div>
+        {primaryAction ? (
+          <button
+            type="button"
+            className="oauth-btn primary oauth-status-action"
+            onClick={() => void primaryAction.run()}
+          >
+            {primaryAction.kind === 'refresh' ? <RefreshCw size={12} /> : <KeyRound size={12} />}
+            <span>{primaryAction.label}</span>
+          </button>
+        ) : null}
       </div>
     </>
   );

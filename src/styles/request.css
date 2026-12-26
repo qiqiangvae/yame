@@ -2207,3 +2207,9 @@
 .var-field.auth.has-secret .var-field-input {
   padding-right: 30px;
 }
+
+.oauth-status-action {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}

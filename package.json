@@ -16,7 +16,8 @@
     "test:cli": "node scripts/cli-e2e.mjs",
     "test:cli:api": "node scripts/cli-api-e2e.mjs",
     "cli:install": "node scripts/install-cli.mjs",
-    "cli:install:release": "node scripts/install-cli.mjs --release"
+    "cli:install:release": "node scripts/install-cli.mjs --release",
+    "test:headers": "node scripts/request-headers-test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

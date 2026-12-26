@@ -96,7 +96,7 @@ export interface RunRequestOutcome {
   history?: import('../types').HistoryEntry | null;
   finalUrl: string;
   missing: string[];
-  aborted?: { message: string; hook?: Hook };
+  aborted?: { message: string; hook?: Hook; oauth?: boolean };
   postError?: { hook: Hook; message: string };
   cancelled?: boolean;
 }
@@ -178,7 +178,10 @@ export async function runRequestWithHooks(
       );
       oauthToken = token.accessToken;
     } catch (error) {
-      outcome.aborted = { message: error instanceof Error ? error.message : String(error) };
+      outcome.aborted = {
+        message: error instanceof Error ? error.message : String(error),
+        oauth: true,
+      };
       return outcome;
     }
     if (isCancelled()) {

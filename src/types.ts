@@ -542,12 +542,15 @@ export interface HttpResponse {
   truncated: boolean;
   cookies: string[];
   cookieJar?: CookieJarReport | null;
+  /** Set when the send stopped before transport because OAuth2 had no token. */
+  oauthAction?: 'get-token';
   error: HttpError | null;
 }
 
 export interface CookieJarReport {
   scope: string;
   sent: string | null;
+  secretNames?: string[];
   hops: CookieHop[];
   writes: CookieWrite[];
   persisted: boolean;

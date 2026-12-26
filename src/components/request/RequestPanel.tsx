@@ -18,7 +18,7 @@ import { UrlField } from './UrlField';
 import { KeyValueTable } from './KeyValueTable';
 import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
-import { REQUEST_NAME_FOCUS_EVENT } from './events';
+import { REQUEST_AUTH_FOCUS_EVENT, REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
 import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
@@ -111,6 +111,20 @@ export function RequestPanel() {
     window.addEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
     return () => window.removeEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
   }, []);
+
+  useEffect(() => {
+    if (!request) return;
+    const onFocusAuth = () => {
+      setEditorTabByRequest((current) => ({ ...current, [request.id]: 'auth' }));
+      window.setTimeout(() => {
+        document
+          .getElementById('auth-oauth-status')
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 40);
+    };
+    window.addEventListener(REQUEST_AUTH_FOCUS_EVENT, onFocusAuth);
+    return () => window.removeEventListener(REQUEST_AUTH_FOCUS_EVENT, onFocusAuth);
+  }, [request]);
 
   const patch = (next: RequestPatch) => {
     if (!request) return;

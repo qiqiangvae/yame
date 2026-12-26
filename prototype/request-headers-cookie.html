@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 请求头 Cookie 与 OAuth 就绪状态原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,monospace;
+    --radius-xl:22px;--radius-lg:18px;--radius-md:12px;--radius-sm:8px;--radius-xs:6px;--radius-2xs:4px;
+    --dur-fast:150ms;--dur-base:220ms;--ease-out:cubic-bezier(.2,.8,.2,1);
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.52);
+    --text-4:rgba(238,238,250,.36);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --line-faint:rgba(255,255,255,.045);
+    --accent-1:#8b7bff;--accent-2:#5fd8ff;
+    --accent-soft:rgba(139,123,255,.16);--accent-faint:rgba(139,123,255,.09);
+    --field:rgba(4,4,10,.3);--field-line:rgba(255,255,255,.075);
+    --surface-1:rgba(255,255,255,.028);--surface-2:rgba(255,255,255,.045);
+    --glass-bg-strong:rgba(26,26,46,.92);
+    --success:#7ee7a8;--success-bg:rgba(80,230,150,.11);--success-line:rgba(80,230,150,.2);
+    --danger:#ff8fa3;--danger-bg:rgba(255,105,125,.12);--danger-line:rgba(255,105,125,.24);
+    --warning:#ffd47e;--warning-bg:rgba(255,200,80,.12);--warning-line:rgba(255,200,80,.22);
+    --info:#7fe6ff;--info-bg:rgba(56,217,255,.11);--info-line:rgba(56,217,255,.2);
+    --method-get:#7fe6ff;--method-get-bg:rgba(56,217,255,.11);
+    --method-post:#8ef0b0;--method-post-bg:rgba(80,230,150,.12);
+  }
+  [data-theme="light"]{
+    --text:#14131e;
+    --text-2:rgba(20,19,29,.84);
+    --text-3:rgba(20,19,29,.62);
+    --text-4:rgba(20,19,29,.44);
+    --line:rgba(20,18,40,.1);
+    --line-strong:rgba(20,18,40,.16);
+    --line-faint:rgba(20,18,40,.055);
+    --accent-soft:rgba(139,123,255,.14);--accent-faint:rgba(139,123,255,.08);
+    --field:rgba(20,20,50,.045);--field-line:rgba(20,18,40,.08);
+    --surface-1:rgba(20,20,50,.032);--surface-2:rgba(20,20,50,.06);
+    --glass-bg-strong:rgba(255,255,255,.97);
+    --success:#0c7f4e;--success-bg:rgba(12,150,90,.11);--success-line:rgba(12,150,90,.2);
+    --danger:#b02238;--danger-bg:rgba(200,40,60,.1);--danger-line:rgba(200,40,60,.22);
+    --warning:#9a6300;--warning-bg:rgba(200,140,0,.12);--warning-line:rgba(200,140,0,.24);
+    --info:#067b9c;--info-bg:rgba(6,140,180,.1);--info-line:rgba(6,140,180,.22);
+    --method-get:#067b9c;--method-get-bg:rgba(6,140,180,.1);
+    --method-post:#0c7f4e;--method-post-bg:rgba(12,150,90,.1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#05050a;color:var(--text);font-family:var(--font-ui);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  html[data-theme="light"],html[data-theme="light"] body{background:#e9ebf4}
+  button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+  input{font:inherit}
+  .i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding-bottom:96px;
+    background:
+      radial-gradient(1200px 800px at 18% 10%,#191932,transparent 60%),
+      radial-gradient(1000px 700px at 84% 90%,#1a1230,transparent 60%),
+      linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d)}
+  html[data-theme="light"] .stage{background:
+    radial-gradient(1200px 800px at 18% 10%,#e6e4fb,transparent 60%),
+    radial-gradient(1000px 700px at 84% 90%,#e3e8fb,transparent 60%),
+    linear-gradient(150deg,#f4f5fc,#eceef8 55%,#f4f5fc)}
+
+  .desktop{width:1280px;height:820px;flex:none;position:relative;transform-origin:center center}
+  .app{position:relative;width:1280px;height:820px;border-radius:26px;overflow:hidden;
+    display:grid;grid-template-columns:68px 244px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    color:var(--text);background:#08080f;
+    box-shadow:0 60px 140px rgba(0,0,0,.72),0 24px 60px rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.16)}
+  html[data-theme="light"] .app{background:#eef0f8;
+    box-shadow:0 50px 120px rgba(40,40,90,.24),0 18px 40px rgba(40,40,90,.14),
+      0 0 0 1px rgba(255,255,255,.9),inset 0 1px 0 #fff}
+  .ambient{position:absolute;inset:0;z-index:0;overflow:hidden;background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.4),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,96,190,.18),transparent 62%),
+    linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%)}
+  html[data-theme="light"] .ambient{background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(160,140,255,.3),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(90,210,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,150,210,.16),transparent 62%),
+    linear-gradient(158deg,#f6f6fd 0%,#eef0f8 46%,#f1f2fa 100%)}
+  .traffic-lights{position:absolute;top:17px;left:15px;display:flex;gap:8px;z-index:6}
+  .traffic-lights i{width:12px;height:12px;border-radius:50%}
+  .traffic-lights .r{background:#ff5f57}.traffic-lights .y{background:#febc2e}.traffic-lights .g{background:#28c840}
+
+  .rail{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;padding:52px 0 14px;gap:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
+    box-shadow:inset -1px 0 0 rgba(255,255,255,.06)}
+  html[data-theme="light"] .rail{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.3))}
+  .ws{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:rgba(255,255,255,.86)}
+  .ws.violet{background:linear-gradient(145deg,rgba(139,123,255,.9),rgba(99,72,220,.75));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(110,80,255,.3),0 0 0 1.5px rgba(255,255,255,.22)}
+  .ws.mint{background:linear-gradient(145deg,rgba(62,230,176,.75),rgba(20,160,150,.6))}
+  .ws.add{color:var(--text-3);font-size:20px;font-weight:300;background:none;box-shadow:none}
+  .rail .sp{flex:1}
+  .rail .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:#171428;
+    background:linear-gradient(140deg,#d5ccff,#9fe8ff)}
+
+  .sidebar{position:relative;z-index:2;display:flex;flex-direction:column;min-height:0;padding:50px 12px 12px;
+    background:linear-gradient(180deg,rgba(22,22,38,.44),rgba(12,12,22,.26));
+    border-right:1px solid var(--line)}
+  html[data-theme="light"] .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.32))}
+  .ws-head{display:flex;align-items:center;gap:10px;height:42px;padding:0 6px}
+  .ws-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:12.5px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff)}
+  .ws-name b{display:block;font-size:13px;font-weight:600}
+  .ws-name span{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px}
+  .search{margin-top:10px;height:34px;border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    background:var(--field);border:1px solid var(--field-line);color:var(--text-3);font-size:12px}
+  .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:10px;padding:2px 5px;border-radius:5px;background:var(--surface-2)}
+  .sec-label{margin:18px 8px 7px;font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-4)}
+  .tree{padding:0 2px;font-size:12.5px}
+  .tree-row{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:8px;color:var(--text-2);white-space:nowrap}
+  .tree-row.folder{font-weight:550;font-size:12px}
+  .tree-row.req{padding-left:16px;color:var(--text-3)}
+  .tree-row.req.active{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.055),inset 0 1px 0 rgba(255,255,255,.06)}
+  .tree-row .m{font-family:var(--font-mono);font-size:8px;font-weight:700;padding:2px 4px;border-radius:4px}
+  .m.get{color:var(--method-get);background:var(--method-get-bg)}
+  .m.post{color:var(--method-post);background:var(--method-post-bg)}
+  .side-foot{margin-top:auto;padding:10px 8px 0;border-top:1px solid var(--line);font-size:11px;color:var(--text-3)}
+
+  .main{position:relative;z-index:2;display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 18px 16px}
+  .tabbar{height:52px;display:flex;align-items:center;gap:6px;flex:none}
+  .tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 11px;border-radius:11px;color:var(--text-2);
+    background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint);font-size:12px;white-space:nowrap}
+  .tab.active{color:var(--text);background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.055));
+    box-shadow:0 8px 22px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.2)}
+  html[data-theme="light"] .tab{background:rgba(255,255,255,.42)}
+  html[data-theme="light"] .tab.active{background:rgba(255,255,255,.88);box-shadow:0 6px 18px rgba(40,40,90,.08),inset 0 0 0 1px rgba(20,18,40,.06)}
+  .tab .method{font-family:var(--font-mono);font-size:8px;font-weight:700;padding:2px 4px;border-radius:4px}
+  .tabbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .quick{height:28px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+    background:var(--field);border:1px solid var(--field-line)}
+
+  .glass{border-radius:16px;background:linear-gradient(180deg,rgba(20,20,34,.58),rgba(12,12,22,.42));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.085),inset 0 1px 0 rgba(255,255,255,.09),0 18px 40px rgba(0,0,0,.28);
+    backdrop-filter:blur(28px) saturate(1.4)}
+  html[data-theme="light"] .glass{background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,255,255,.56));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.9),0 12px 30px rgba(40,40,90,.1)}
+
+  /* response panel + details */
+  .resp-wrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:14px}
+  .resp-panel{display:flex;flex-direction:column;overflow:hidden}
+  .resp-head{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .status{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--success)}
+  .status .dot{width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 8px rgba(126,231,168,.6)}
+  .rmeta{display:flex;align-items:center;gap:12px;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .resp-head .right{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .btn{height:30px;padding:0 12px;border-radius:9px;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;
+    background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);white-space:nowrap}
+  .btn:hover{background:rgba(255,255,255,.08);color:var(--text)}
+  html[data-theme="light"] .btn:hover{background:rgba(20,20,50,.07)}
+  .btn.primary{color:#16122a;background:linear-gradient(135deg,#b6aaff,#8fdcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 8px 20px rgba(120,95,255,.3)}
+  .btn.primary:hover{background:linear-gradient(135deg,#c2b8ff,#9fe3ff)}
+  .btn.sm{height:26px;padding:0 9px;font-size:11px;border-radius:8px}
+  .btn.ghost{background:transparent;box-shadow:none;color:var(--text-3)}
+  .icon-btn{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+  .icon-btn:hover{background:var(--surface-2);color:var(--text)}
+  .resp-tabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .stab{position:relative;height:38px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);white-space:nowrap}
+  .stab.on{color:var(--text)}
+  .stab.on::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,var(--accent-1),var(--accent-2));box-shadow:0 0 12px rgba(139,123,255,.6)}
+  .stab .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:var(--surface-2);padding:1px 5px;border-radius:5px}
+  .stab.on .cnt{color:#c9c2ff;background:rgba(139,123,255,.14)}
+  html[data-theme="light"] .stab.on .cnt{color:#5b49d6}
+  .resp-body{flex:1;min-height:0;overflow:auto;padding:16px 16px 18px}
+  .code-card{border-radius:10px;background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-faint);
+    padding:14px 16px;font-family:var(--font-mono);font-size:11px;line-height:1.8;color:var(--text-3);white-space:pre-wrap}
+  .code-card b{color:var(--text-2);font-weight:500}
+
+  .details{display:flex;flex-direction:column;overflow:hidden;padding:0 0 12px}
+  .details-head{padding:12px 14px 10px;border-bottom:1px solid var(--line-faint)}
+  .details-switch{display:inline-flex;padding:3px;border-radius:9px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .details-switch button{height:26px;padding:0 9px;border-radius:7px;display:flex;align-items:center;gap:6px;
+    font-size:11px;color:var(--text-3);white-space:nowrap}
+  .details-switch button.on{color:var(--text);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+  .details-switch button:disabled{opacity:.45}
+  .details-count{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:var(--surface-2);padding:1px 5px;border-radius:5px}
+  .details-switch button.on .details-count{color:#c9c2ff;background:rgba(139,123,255,.14)}
+  .details-sub{padding:8px 14px 0;font-size:10px;color:var(--text-4);line-height:1.5}
+  .header-list{padding:6px 8px 0;display:flex;flex-direction:column;gap:1px;overflow:auto}
+  .rh-row{display:grid;grid-template-columns:minmax(76px,.8fr) minmax(0,1.4fr) auto 22px;align-items:center;gap:8px;
+    min-height:34px;padding:4px 7px;border-radius:7px;text-align:left;font-family:var(--font-mono);font-size:10.5px;
+    color:var(--text-2)}
+  .rh-row:hover{background:var(--surface-1)}
+  .rh-row.derived{background:var(--accent-faint);box-shadow:inset 2px 0 0 var(--accent-2);margin:3px 0}
+  .rh-row.manual{background:var(--info-bg);box-shadow:inset 2px 0 0 var(--info);margin:3px 0}
+  .rh-key{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rh-row.derived .rh-key{color:var(--accent-1)}
+  html[data-theme="light"] .rh-row.derived .rh-key{color:#5b49d6}
+  .rh-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3);
+    display:flex;align-items:center;gap:3px}
+  .rh-tag{justify-self:end;font-family:var(--font-ui);font-size:8.5px;font-weight:650;padding:1px 5px;border-radius:4px;white-space:nowrap}
+  .rh-tag.jar{color:var(--accent-1);background:var(--accent-soft)}
+  html[data-theme="light"] .rh-tag.jar{color:#5b49d6}
+  .rh-tag.manual{color:var(--info);background:var(--info-bg)}
+  .rh-eye{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+  .rh-eye:hover{background:var(--surface-2);color:var(--text)}
+  .rh-eye .i{width:12px;height:12px}
+  .rh-empty{padding:2px 6px 0;font-size:10px;color:var(--text-4)}
+  .rh-note{display:flex;gap:6px;margin:4px 6px 8px;padding:8px 9px;border-radius:8px;font-size:10.5px;line-height:1.5}
+  .rh-note.info{background:var(--info-bg);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--info-line)}
+  .rh-note .i{width:12px;height:12px;margin-top:1px;color:var(--info)}
+  .masked{color:var(--text-2);letter-spacing:.1em}
+  .details-timing{margin-top:auto;padding:12px 14px 0;border-top:1px solid var(--line-faint)}
+  .dt-row{display:flex;align-items:center;gap:8px;height:22px;font-size:10.5px;color:var(--text-3)}
+  .dt-row b{margin-left:auto;font-family:var(--font-mono);font-weight:400;color:var(--text-2)}
+  .details-url{padding:10px 14px 0;font-family:var(--font-mono);font-size:10px;color:var(--text-4);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* request panel (auth area) */
+  .req-panel{display:flex;flex-direction:column;overflow:hidden;min-height:0;flex:1}
+  .req-head{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 15px;border-bottom:1px solid var(--line-faint)}
+  .req-title{display:flex;align-items:center;gap:9px;min-width:0}
+  .req-title b{font-size:13.5px;font-weight:600;white-space:nowrap}
+  .req-title .path{font-size:11px;color:var(--text-3)}
+  .url-row{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .method-pill{height:28px;padding:0 9px;border-radius:8px;display:flex;align-items:center;gap:6px;
+    background:var(--method-post-bg);color:var(--method-post);font-family:var(--font-mono);font-size:11px;font-weight:700}
+  .url-field{flex:1;min-width:0;height:30px;border-radius:9px;display:flex;align-items:center;padding:0 11px;
+    background:var(--field);border:1px solid var(--field-line);font-family:var(--font-mono);font-size:12px;color:var(--text-2);
+    overflow:hidden;white-space:nowrap}
+  .var{color:#c0b4ff;background:rgba(139,123,255,.17);border-radius:4px;padding:1px 3px}
+  html[data-theme="light"] .var{color:#5b49d6;background:rgba(139,123,255,.12)}
+  .subtabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .req-content{flex:1;min-height:0;overflow:auto;padding:14px 16px 18px}
+  .auth-fields{display:flex;flex-direction:column;gap:11px;max-width:640px}
+  .field label,.field .label{display:block;font-size:10px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text-4);margin-bottom:5px}
+  .input{width:100%;height:32px;padding:0 10px;border-radius:8px;background:var(--field);border:1px solid var(--field-line);
+    color:var(--text);font-size:12px;outline:none}
+  .input:focus{border-color:rgba(139,123,255,.55);box-shadow:0 0 0 2px var(--accent-faint)}
+  .input.mono{font-family:var(--font-mono);font-size:11.5px}
+  .field-row{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:10px;align-items:end}
+  .segmented{display:inline-flex;padding:3px;border-radius:9px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .segmented button{height:26px;padding:0 10px;border-radius:7px;font-size:11px;color:var(--text-3)}
+  .segmented button.on{color:var(--text);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+  .secret-field{position:relative}
+  .secret-field .input{padding-right:34px}
+  .secret-eye{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:6px;
+    display:grid;place-items:center;color:var(--text-3)}
+  .secret-eye:hover{background:var(--surface-2);color:var(--text)}
+  .oauth-actions{display:flex;align-items:center;gap:7px;margin-top:2px}
+  .oauth-btn{height:28px;padding:0 10px;border-radius:8px;display:inline-flex;align-items:center;gap:5px;font-size:11px;
+    color:var(--text-2);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+  .oauth-btn.primary{color:#16122a;background:linear-gradient(135deg,#b6aaff,#8fdcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 6px 16px rgba(120,95,255,.28)}
+  .oauth-btn:disabled{opacity:.5}
+  .oauth-btn .i{width:12px;height:12px}
+
+  .oauth-hint{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:12px;
+    border:1px solid var(--line);background:var(--field)}
+  .oauth-hint.wait{border-color:var(--warning-line);background:var(--warning-bg)}
+  .oauth-hint.err{border-color:var(--danger-line);background:var(--danger-bg)}
+  .oauth-hint .oh-dot{width:8px;height:8px;margin-top:5px;border-radius:50%;flex:none;background:var(--text-4)}
+  .oauth-hint.wait .oh-dot{background:var(--warning)}
+  .oauth-hint.err .oh-dot{background:var(--danger)}
+  .oh-main{flex:1;min-width:0}
+  .oh-title{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600}
+  .oh-pill{font-family:var(--font-mono);font-size:9px;font-weight:650;padding:1px 5px;border-radius:4px;border:1px solid currentColor}
+  .oauth-hint.wait .oh-pill{color:var(--warning)}
+  .oauth-hint.err .oh-pill{color:var(--danger)}
+  .oh-detail{margin-top:3px;font-size:10.5px;line-height:1.55;color:var(--text-3)}
+  .oh-detail code{font-family:var(--font-mono);font-size:10px;color:var(--text-2);background:var(--surface-2);padding:1px 4px;border-radius:4px}
+  .oh-action{flex:none;align-self:center}
+
+  /* send error card */
+  .send-error{display:flex;align-items:flex-start;gap:10px;margin-top:10px;padding:11px 12px;border-radius:12px;
+    background:var(--danger-bg);box-shadow:inset 0 0 0 1px var(--danger-line)}
+  .send-error .se-ico{color:var(--danger);margin-top:1px}
+  .se-main{flex:1;min-width:0}
+  .se-title{font-size:11.5px;font-weight:600;color:var(--text)}
+  .se-detail{margin-top:3px;font-size:10.5px;line-height:1.55;color:var(--text-3)}
+  .se-actions{display:flex;align-items:center;gap:6px;flex:none;align-self:center}
+
+  .note-strip{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:10px;padding:8px 10px;border-radius:9px;
+    background:var(--info-bg);box-shadow:inset 0 0 0 1px var(--info-line);font-size:10.5px;color:var(--text-2)}
+  .note-strip .i{color:var(--info)}
+
+  /* prototype controls */
+  .proto-controls{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:100;
+    display:flex;flex-direction:column;align-items:center;gap:6px;max-width:calc(100vw - 20px)}
+  .proto-note{font-size:10px;color:var(--text-4);padding:3px 10px;border-radius:7px;
+    background:rgba(10,10,18,.62);max-width:920px;text-align:center;line-height:1.4}
+  html[data-theme="light"] .proto-note{background:rgba(255,255,255,.78);color:rgba(30,30,55,.6)}
+  .switcher{display:flex;align-items:center;gap:2px;padding:4px;border-radius:12px;max-width:100%;overflow-x:auto;
+    background:rgba(12,12,22,.86);backdrop-filter:blur(20px) saturate(1.4);
+    box-shadow:0 18px 44px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.1)}
+  html[data-theme="light"] .switcher{background:rgba(255,255,255,.86);box-shadow:0 18px 44px rgba(40,40,90,.18),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .switcher button{height:26px;padding:0 11px;border-radius:8px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .switcher button:hover{color:var(--text-2);background:var(--surface-2)}
+  html[data-theme="light"] .switcher button:hover{background:rgba(20,20,50,.05)}
+  .switcher button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  html[data-theme="light"] .switcher button.on{background:rgba(20,20,50,.08);color:#191a29}
+  .switcher.scenes button.on{color:#fff;background:linear-gradient(135deg,rgba(139,123,255,.55),rgba(95,216,255,.36));
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+  html[data-theme="light"] .switcher.scenes button.on{color:#2b2270;background:rgba(139,123,255,.18);box-shadow:inset 0 0 0 1px rgba(139,123,255,.26)}
+  .switcher .sep{width:1px;height:16px;background:var(--line-strong);margin:0 3px}
+  .switcher .theme{width:28px;padding:0;display:grid;place-items:center;font-size:13px}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.6 18-4-8.4L2 8.6 21 3Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9.9 5.9A9.4 9.4 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.1 2.8m-3.1 2.1A9.2 9.2 0 0 1 12 18.5C6 18.5 2.5 12 2.5 12a17.4 17.4 0 0 1 3.3-3.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5Z"/><path d="M8.5 8.5h.01M7 14h.01M12 17h.01M15.5 12.5h.01"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 4l4 4M14 6l4 4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 2.9 8 7 10 4.1-2 7-5.6 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop" id="desktop">
+    <div class="app">
+      <div class="ambient"></div>
+      <div class="traffic-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+      <div class="rail">
+        <div class="ws violet">A</div>
+        <div class="ws mint">P</div>
+        <div class="ws add">+</div>
+        <div class="sp"></div>
+        <div class="avatar">Q</div>
+      </div>
+
+      <aside class="sidebar">
+        <div class="ws-head">
+          <div class="ws-mark">A</div>
+          <div class="ws-name"><b>Acme Pay</b><span>Local · ~/.yame/acme-pay</span></div>
+          <svg class="i chev" style="margin-left:auto;color:var(--text-3)"><use href="#i-chev"/></svg>
+        </div>
+        <div class="search"><svg class="i" style="width:14px;height:14px"><use href="#i-search"/></svg>Search requests<span class="kbd">⌘K</span></div>
+        <div class="sec-label">Collections</div>
+        <div class="tree">
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Auth</div>
+          <div class="tree-row req active"><span class="m post">POST</span>Create customer</div>
+          <div class="tree-row req"><span class="m post">POST</span>Login</div>
+          <div class="tree-row folder"><svg class="i" style="width:13px;height:13px"><use href="#i-chev"/></svg>Customers</div>
+          <div class="tree-row req"><span class="m get">GET</span>Get customer</div>
+        </div>
+        <div class="side-foot">2 global hooks active</div>
+      </aside>
+
+      <main class="main">
+        <div class="tabbar">
+          <div class="tab active"><span class="method post">POST</span> Create customer <svg class="i" style="width:11px;height:11px"><use href="#i-x"/></svg></div>
+          <div class="tab"><span class="method get">GET</span> Get customer</div>
+          <div class="right"><div class="quick">⌘K Quick open</div></div>
+        </div>
+
+        <!-- ================= REQUEST HEADERS / RESPONSE DETAILS ================= -->
+        <div id="viewResponse" class="resp-wrap">
+          <section class="resp-panel glass">
+            <div class="resp-head">
+              <span class="status"><span class="dot"></span>201 Created</span>
+              <div class="rmeta"><span>186 ms</span><span>1.24 KB</span><span>HTTP/2</span></div>
+              <div class="right">
+                <button class="btn ghost sm">Copy</button>
+                <button class="btn ghost sm">Save</button>
+                <button class="icon-btn"><svg class="i"><use href="#i-more"/></svg></button>
+              </div>
+            </div>
+            <div class="resp-tabs">
+              <div class="stab on">Body</div>
+              <div class="stab">Headers <span class="cnt">7</span></div>
+              <div class="stab">Cookies <span class="cnt">1</span></div>
+              <div class="stab">Timing</div>
+              <div class="stab">Hooks</div>
+            </div>
+            <div class="resp-body">
+              <div class="code-card"><b>{
+  "id": "cus_7f3a",
+  "name": "Ada Lovelace",
+  "plan": "pro",
+  "createdAt": "2026-12-26T09:41:20Z"
+}</b></div>
+            </div>
+          </section>
+
+          <aside class="details glass">
+            <div class="details-head">
+              <div class="details-switch" role="group" aria-label="响应头或请求头">
+                <button type="button">响应头 <span class="details-count">7</span></button>
+                <button type="button" class="on">请求头 <span class="details-count" id="reqHeaderCount">2</span></button>
+              </div>
+              <div class="details-sub" id="detailsSub"></div>
+            </div>
+            <div class="header-list" id="requestHeaderList"></div>
+            <div class="details-timing">
+              <div class="dt-row">等待 <b>142 ms</b></div>
+              <div class="dt-row">下载 <b>44 ms</b></div>
+              <div class="dt-row">总计 <b>186 ms</b></div>
+            </div>
+            <div class="details-url">https://api.acme.test/v1/customers</div>
+          </aside>
+        </div>
+
+        <!-- ================= AUTH ================= -->
+        <div id="viewAuth" class="req-panel glass" hidden>
+          <div class="req-head">
+            <div class="req-title"><b>Create customer</b><span class="path">Auth / Create customer</span></div>
+          </div>
+          <div class="url-row">
+            <div class="method-pill">POST <svg class="i" style="width:11px;height:11px"><use href="#i-chev"/></svg></div>
+            <div class="url-field">https://api.acme.test/v1/customers</div>
+            <button class="btn"><svg class="i" style="width:13px;height:13px"><use href="#i-down"/></svg>Save</button>
+            <button class="btn primary"><svg class="i" style="width:13px;height:13px"><use href="#i-send"/></svg>Send</button>
+          </div>
+          <div class="subtabs">
+            <div class="stab">Params <span class="cnt">0</span></div>
+            <div class="stab">Headers <span class="cnt">2</span></div>
+            <div class="stab">Body <span class="cnt">3</span></div>
+            <div class="stab on">Auth</div>
+            <div class="stab">Docs</div>
+            <div class="stab">Hooks</div>
+            <div class="stab">Assertions</div>
+          </div>
+          <div class="req-content">
+            <div class="auth-fields">
+              <div class="field">
+                <span class="label">Auth type</span>
+                <div class="segmented">
+                  <button>None</button><button>Bearer</button><button>Basic</button><button>API Key</button><button class="on">OAuth 2.0</button>
+                </div>
+              </div>
+              <div class="field">
+                <span class="label">Grant type</span>
+                <div class="segmented">
+                  <button>Authorization Code</button><button class="on">Client Credentials</button><button>Password</button><button>Refresh Token</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Token URL</label>
+                <input class="input mono" value="https://auth.acme.test/oauth/token" readonly />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label>Client ID</label>
+                  <input class="input mono" value="acme-customer-service" readonly />
+                </div>
+                <div class="field">
+                  <label>Client Secret</label>
+                  <div class="secret-field">
+                    <input class="input mono" type="password" value="{{clientSecret}}" readonly />
+                    <button class="secret-eye" data-action="toggle-secret" aria-label="显示 Client Secret">
+                      <svg class="i" style="width:12px;height:12px"><use href="#i-eye"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div id="oauthStatus"></div>
+              <div class="oauth-actions" id="oauthActions"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="sendError" class="send-error" hidden></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<div class="proto-controls">
+  <div class="proto-note" id="protoNote"></div>
+  <div class="switcher" id="areaRow">
+    <button data-area="response" class="on">响应详情 · 请求头</button>
+    <button data-area="auth">认证 · OAuth2</button>
+    <span class="sep"></span>
+    <button class="theme" id="themeBtn" title="切换深浅色" aria-label="切换深浅色">◐</button>
+  </div>
+  <div class="switcher scenes" id="sceneRow"></div>
+</div>
+
+<script>
+  const ICON = (id, size = 14) => `<svg class="i" style="width:${size}px;height:${size}px"><use href="#${id}"/></svg>`;
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const BASE_HEADERS = [
+    ['Accept', 'application/json'],
+    ['X-Trace', '{{traceId}}'],
+  ];
+  const DERIVED_VALUE = 'sessionid=8f2c1e4ba9d0; csrftoken=csrf-demo';
+  const DERIVED_MASKED = 'sessionid=••••••; csrftoken=csrf-demo';
+
+  const SCENES = {
+    response: {
+      order: ['plain', 'derived', 'manual'],
+      labels: { plain: '无 Cookie Jar', derived: '派生 Cookie', manual: '手动头覆盖' },
+      notes: {
+        plain: '现状：请求头 tab 只列出请求模型里的头（Accept、X-Trace），计数 2。历史快照里的 cookieJar.sent 有值，但这里看不到。',
+        derived: '新增：Cookie Jar 注入的 Cookie 作为只读派生行列出，标「Cookie Jar」来源，secret 值遮罩并与眼睛联动；计数 2 → 3。',
+        manual: '新增：手动 Cookie 头存在时 Jar 不参与，派生行不出现；上方 info 说明原因，计数为 3（含手动 Cookie 行）。',
+      },
+    },
+    auth: {
+      order: ['missing', 'expired', 'failed'],
+      labels: { missing: '未获取 Token', expired: 'Token 已过期', failed: '刷新失败' },
+      notes: {
+        missing: '未取 token：认证面板的状态块直接给出「获取 Token」主操作；发送失败时不再只有底部红字，就地给出下一步。',
+        expired: 'token 已过期：状态块显示过期时间与「刷新 Token」；发送错误给出「刷新后重试」与「重新获取」两条路径。',
+        failed: '刷新失败（invalid_grant）：状态块给出具体原因与「重新获取 Token」；发送错误提示需要新的 refresh token 或重新授权。',
+      },
+    },
+  };
+
+  const state = { area: 'response', responseScene: 'plain', authScene: 'missing', revealedSecret: false };
+
+  const $ = (sel) => document.querySelector(sel);
+
+  function renderRequestHeaders() {
+    const scene = state.responseScene;
+    const list = $('#requestHeaderList');
+    const count = $('#reqHeaderCount');
+    const sub = $('#detailsSub');
+    const manualCookie = ['Cookie', 'sessionid=manual-session; theme=light'];
+
+    if (scene === 'manual') {
+      count.textContent = '3';
+      sub.textContent = '请求头 · 本次共 3 行';
+      list.innerHTML = `<div class="rh-note info">${ICON('i-info', 12)}<span>已手动设置 Cookie 头，Cookie Jar 未参与本次请求；下方为实际发送的请求头。</span></div>` +
+        BASE_HEADERS.slice(0, 1).map(headerRow).join('') +
+        `<div class="rh-row manual">
+          <span class="rh-key">${manualCookie[0]}</span>
+          <span class="rh-value" title="${escHtml(manualCookie[1])}">${escHtml(manualCookie[1])}</span>
+          <span class="rh-tag manual">手动</span>
+          <button class="rh-eye" title="复制" aria-label="复制 Cookie">${ICON('i-copy', 12)}</button>
+        </div>` +
+        BASE_HEADERS.slice(1).map(headerRow).join('');
+      return;
+    }
+
+    if (scene === 'derived') {
+      count.textContent = '3';
+      sub.textContent = '请求头 · 本次共 3 行，其中 1 行由 Cookie Jar 派生';
+      list.innerHTML = BASE_HEADERS.slice(0, 1).map(headerRow).join('') +
+        `<div class="rh-row derived">
+          <span class="rh-key">Cookie</span>
+          <span class="rh-value" title="${escHtml(state.revealedSecret ? DERIVED_VALUE : DERIVED_MASKED)}">
+            ${escHtml(state.revealedSecret ? DERIVED_VALUE : DERIVED_MASKED)}
+          </span>
+          <span class="rh-tag jar">Cookie Jar</span>
+          <button class="rh-eye" data-action="toggle-derived" title="${state.revealedSecret ? '隐藏 secret 值' : '显示 secret 值'}"
+            aria-pressed="${state.revealedSecret}" aria-label="${state.revealedSecret ? '隐藏 secret 值' : '显示 secret 值'}">
+            ${ICON(state.revealedSecret ? 'i-eye-off' : 'i-eye', 12)}
+          </button>
+        </div>` +
+        BASE_HEADERS.slice(1).map(headerRow).join('');
+      return;
+    }
+
+    count.textContent = '2';
+    sub.textContent = '请求头 · 本次共 2 行';
+    list.innerHTML = BASE_HEADERS.map(headerRow).join('');
+  }
+
+  function headerRow([key, value]) {
+    return `<div class="rh-row" title="点击复制 ${escHtml(key)}">
+      <span class="rh-key">${escHtml(key)}</span>
+      <span class="rh-value">${value.startsWith('{{') ? `<span class="var">${escHtml(value)}</span>` : escHtml(value)}</span>
+      <span></span>
+      <button class="rh-eye" title="复制" aria-label="复制 ${escHtml(key)}">${ICON('i-copy', 12)}</button>
+    </div>`;
+  }
+
+  function renderAuth() {
+    const scene = state.authScene;
+    const status = $('#oauthStatus');
+    const actions = $('#oauthActions');
+    const error = $('#sendError');
+
+    if (scene === 'missing') {
+      status.innerHTML = `<div class="oauth-hint wait">
+        <span class="oh-dot"></span>
+        <div class="oh-main">
+          <div class="oh-title">尚未获取 Token <span class="oh-pill">NEEDS TOKEN</span></div>
+          <div class="oh-detail">发送前先获取 Token。成功后会自动缓存，并在过期前复用；OAuth2 请求会自动带上 <code>Authorization: Bearer …</code>。</div>
+        </div>
+        <button class="oauth-btn primary oh-action">${ICON('i-key', 12)}获取 Token</button>
+      </div>`;
+      actions.innerHTML = '';
+      error.hidden = false;
+      error.innerHTML = `<span class="se-ico">${ICON('i-alert', 14)}</span>
+        <div class="se-main">
+          <div class="se-title">请求未发送：OAuth2 尚未获取 Token</div>
+          <div class="se-detail">先获取 Token，成功后带着 Authorization 头重试即可；也可以换用 Bearer 或手动 Authorization 头。</div>
+        </div>
+        <div class="se-actions"><button class="btn sm">换用 Bearer</button><button class="btn primary sm">${ICON('i-key', 11)}获取 Token</button></div>`;
+      return;
+    }
+
+    if (scene === 'expired') {
+      status.innerHTML = `<div class="oauth-hint wait">
+        <span class="oh-dot"></span>
+        <div class="oh-main">
+          <div class="oh-title">Token 已过期 <span class="oh-pill">EXPIRED</span></div>
+          <div class="oh-detail">过期于 2026-12-26 09:20（12 分钟前）。刷新 Token 后即可重试，不需要重新授权。</div>
+        </div>
+        <button class="oauth-btn primary oh-action">${ICON('i-refresh', 12)}刷新 Token</button>
+      </div>`;
+      actions.innerHTML = `<button class="oauth-btn">${ICON('i-key', 12)}重新获取 Token</button>`;
+      error.hidden = false;
+      error.innerHTML = `<span class="se-ico">${ICON('i-alert', 14)}</span>
+        <div class="se-main">
+          <div class="se-title">请求未发送：OAuth2 Token 已过期</div>
+          <div class="se-detail">刷新 Token 后会自动重试；refresh token 也失效时，再重新获取一次。</div>
+        </div>
+        <div class="se-actions"><button class="btn sm">重新获取 Token</button><button class="btn primary sm">${ICON('i-refresh', 11)}刷新 Token</button></div>`;
+      return;
+    }
+
+    status.innerHTML = `<div class="oauth-hint err">
+      <span class="oh-dot"></span>
+      <div class="oh-main">
+        <div class="oh-title">刷新 Token 失败 <span class="oh-pill">FAILED</span></div>
+        <div class="oh-detail">刷新被拒绝：<code>invalid_grant</code> · The refresh token is invalid or revoked. 需要重新获取一次 Token，或填写新的 refresh token。</div>
+      </div>
+      <button class="oauth-btn primary oh-action">${ICON('i-key', 12)}重新获取 Token</button>
+    </div>`;
+    actions.innerHTML = `<button class="oauth-btn">${ICON('i-refresh', 12)}再试一次刷新</button>`;
+    error.hidden = false;
+    error.innerHTML = `<span class="se-ico">${ICON('i-alert', 14)}</span>
+      <div class="se-main">
+        <div class="se-title">请求未发送：OAuth2 刷新失败，无法拿到有效 Token</div>
+        <div class="se-detail">重新获取 Token（可能需要在浏览器里重新授权），或更新 refresh token 后再发送。</div>
+      </div>
+      <div class="se-actions"><button class="btn sm">检查凭据</button><button class="btn primary sm">${ICON('i-key', 11)}重新获取 Token</button></div>`;
+  }
+
+  function renderSceneButtons() {
+    const cfg = SCENES[state.area];
+    const active = state.area === 'response' ? state.responseScene : state.authScene;
+    $('#sceneRow').innerHTML = cfg.order.map((id) =>
+      `<button data-scene="${id}" class="${id === active ? 'on' : ''}">${cfg.labels[id]}</button>`).join('');
+    $('#protoNote').textContent = cfg.notes[active] || '';
+    document.querySelectorAll('#areaRow [data-area]').forEach((button) =>
+      button.classList.toggle('on', button.dataset.area === state.area));
+  }
+
+  function render() {
+    const response = state.area === 'response';
+    $('#viewResponse').hidden = !response;
+    $('#viewAuth').hidden = response;
+    $('#sendError').hidden = response || state.authScene === 'none';
+    renderSceneButtons();
+    if (response) renderRequestHeaders();
+    else renderAuth();
+  }
+
+  function selectArea(area) {
+    state.area = area;
+    render();
+  }
+
+  function selectScene(id) {
+    if (state.area === 'response') state.responseScene = id;
+    else state.authScene = id;
+    state.revealedSecret = false;
+    render();
+  }
+
+  $('#areaRow').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-area]');
+    if (button) selectArea(button.dataset.area);
+  });
+  $('#sceneRow').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-scene]');
+    if (button) selectScene(button.dataset.scene);
+  });
+  document.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-action]');
+    if (action && action.dataset.action === 'toggle-derived') {
+      state.revealedSecret = !state.revealedSecret;
+      renderRequestHeaders();
+    }
+    if (action && action.dataset.action === 'toggle-secret') {
+      const input = action.previousElementSibling;
+      input.type = input.type === 'password' ? 'text' : 'password';
+    }
+  });
+
+  $('#themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    $('#themeBtn').textContent = root.dataset.theme === 'light' ? '☀' : '◐';
+  });
+
+  function fitStage() {
+    const scale = Math.min((window.innerWidth - 16) / 1280, (window.innerHeight - 108) / 820, 1);
+    $('#desktop').style.transform = `scale(${Math.max(scale, 0.35)})`;
+  }
+  fitStage();
+  window.addEventListener('resize', fitStage);
+
+  render();
+</script>
+</body>
+</html>

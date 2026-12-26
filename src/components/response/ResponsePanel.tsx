@@ -39,6 +39,7 @@ import {
 } from './responseUtils';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
+import { requestAuthFocus } from '../request/events';
 import { useT } from '../../i18n';
 import type { Hook, HttpResponse } from '../../types';
 
@@ -459,10 +460,19 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               <AlertTriangle size={24} aria-hidden="true" />
             )
           }
-          kind={errorKind}
-          title={errorTitle}
+          kind={response?.oauthAction ? t('response.oauth.kind') : errorKind}
+          title={response?.oauthAction ? t('response.oauth.title') : errorTitle}
           message={
-            response?.error?.message || t('response.errorBody')
+            response?.oauthAction
+              ? `${response?.error?.message ?? ''} ${t('response.oauth.hint')}`
+              : response?.error?.message || t('response.errorBody')
+          }
+          action={
+            response?.oauthAction ? (
+              <button type="button" className="btn btn-primary" onClick={requestAuthFocus}>
+                {t('response.oauth.action')}
+              </button>
+            ) : undefined
           }
           onRetry={handleRetry}
         />
@@ -587,6 +597,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       response={response}
                       overlay={windowNarrow}
                       requestHeaders={sentRequest?.headers ?? null}
+                      cookieJar={jar}
                       startedAt={startedAt}
                       onCopyHeader={(key, value, source) =>
                         void copyValue(
@@ -718,6 +729,7 @@ function ResponseState({
   kind,
   title,
   message,
+  action,
   onRetry,
 }: {
   tone: 'danger' | 'neutral';
@@ -725,6 +737,7 @@ function ResponseState({
   kind: string;
   title: string;
   message: string;
+  action?: ReactNode;
   onRetry: () => void;
 }) {
   const t = useT();
@@ -735,7 +748,12 @@ function ResponseState({
       <h3>{title}</h3>
       <p className="response-state-message selectable">{message}</p>
       <div className="response-state-actions">
-        <button type="button" className="btn btn-primary" onClick={onRetry}>
+        {action}
+        <button
+          type="button"
+          className={`btn ${action ? 'btn-ghost' : 'btn-primary'}`}
+          onClick={onRetry}
+        >
           <RotateCcw size={13} aria-hidden="true" />
           {t('common.retry')}
         </button>
