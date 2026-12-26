@@ -123,22 +123,28 @@
   grid-template-columns: 290px minmax(0, 1fr);
 }
 
+/* The header sits above the list instead of sticking over it: a sticky header
+   inside the glass panel has to paint its own surface, and that second layer
+   reads as a differently coloured slab. */
 .flow-steps {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: auto;
-  padding: 0 10px 14px 12px;
+  min-height: 0;
   border-right: 1px solid var(--line-faint);
 }
 
 .flow-steps-top {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  margin: 0 -10px 0 -12px;
+  flex: none;
   padding: 12px 10px 8px 12px;
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.flow-steps-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 10px 14px 12px;
 }
 
 .flow-steps-head {

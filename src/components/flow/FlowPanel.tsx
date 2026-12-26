@@ -615,7 +615,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       <div className="flow-body">
         <div
           className="flow-steps"
-          ref={stepsRef}
           onDragOver={onListDragOver}
           onDrop={onListDrop}
           onDragLeave={(event) => {
@@ -677,146 +676,148 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
               </div>
             ) : null}
           </div>
-          {!flow.steps.length ? (
-            <div className="flow-empty">
-              <b>{t('flow.noSteps')}</b>
-              <span>{t('flow.noStepsHint')}</span>
-            </div>
-          ) : visibleRows.length ? (
-            visibleRows.map(({ step, index, request }) => {
-              const stepRun = runState[index];
-              const status = stepRun?.status ?? 'idle';
-              const dropEdge =
-                dragStep !== null && dropAt?.index === index
-                  ? dropAt.after
-                    ? 'is-drop-after'
-                    : 'is-drop-before'
-                  : '';
-              return (
-                <div
-                  key={`${step.requestId}-${index}`}
-                  className={`flow-step ${status} ${index === selected ? 'sel' : ''} ${
-                    dragStep === index ? 'is-dragging' : ''
-                  } ${dropEdge}`}
-                  role="button"
-                  tabIndex={0}
-                  // A filtered list has gaps in its indices, so a drop line
-                  // would not map to a real slot. Dragging stays off until the
-                  // list shows every step again.
-                  draggable={!filterActive}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', String(index));
-                    setDragStep(index);
-                    setDropAt(null);
-                  }}
-                  onDragOver={(event) => onStepDragOver(event, index)}
-                  onDrop={onStepDrop}
-                  onDragEnd={endStepDrag}
-                  onClick={() => setSelected(index)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSelected(index);
-                    } else if (event.altKey && event.key === 'ArrowUp') {
-                      // The drag is the mouse gesture; this is its keyboard
-                      // equivalent, now that the arrow buttons are gone.
-                      event.preventDefault();
-                      moveStep(index, -1);
-                    } else if (event.altKey && event.key === 'ArrowDown') {
-                      event.preventDefault();
-                      moveStep(index, 1);
-                    }
+          <div className="flow-steps-scroll" ref={stepsRef}>
+            {!flow.steps.length ? (
+              <div className="flow-empty">
+                <b>{t('flow.noSteps')}</b>
+                <span>{t('flow.noStepsHint')}</span>
+              </div>
+            ) : visibleRows.length ? (
+              visibleRows.map(({ step, index, request }) => {
+                const stepRun = runState[index];
+                const status = stepRun?.status ?? 'idle';
+                const dropEdge =
+                  dragStep !== null && dropAt?.index === index
+                    ? dropAt.after
+                      ? 'is-drop-after'
+                      : 'is-drop-before'
+                    : '';
+                return (
+                  <div
+                    key={`${step.requestId}-${index}`}
+                    className={`flow-step ${status} ${index === selected ? 'sel' : ''} ${
+                      dragStep === index ? 'is-dragging' : ''
+                    } ${dropEdge}`}
+                    role="button"
+                    tabIndex={0}
+                    // A filtered list has gaps in its indices, so a drop line
+                    // would not map to a real slot. Dragging stays off until the
+                    // list shows every step again.
+                    draggable={!filterActive}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', String(index));
+                      setDragStep(index);
+                      setDropAt(null);
+                    }}
+                    onDragOver={(event) => onStepDragOver(event, index)}
+                    onDrop={onStepDrop}
+                    onDragEnd={endStepDrag}
+                    onClick={() => setSelected(index)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelected(index);
+                      } else if (event.altKey && event.key === 'ArrowUp') {
+                        // The drag is the mouse gesture; this is its keyboard
+                        // equivalent, now that the arrow buttons are gone.
+                        event.preventDefault();
+                        moveStep(index, -1);
+                      } else if (event.altKey && event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        moveStep(index, 1);
+                      }
+                    }}
+                  >
+                    {filterActive ? (
+                      <span className="flow-step-index">{index + 1}</span>
+                    ) : null}
+                    <span className={`flow-step-state ${status}`}>
+                      <StepStateIcon status={status} />
+                    </span>
+                    <span className="flow-step-main">
+                      <span className="flow-step-name">
+                        {request?.name ?? step.requestId}
+                      </span>
+                      <span className="flow-step-sub">
+                        {request ? (
+                          <MethodBadge method={request.method} size="xs" />
+                        ) : null}
+                        {stepRun?.status === 'running'
+                          ? t('flow.running')
+                          : stepRun?.status === 'failed'
+                            ? (stepRun.error ?? t('flow.failed'))
+                            : stepRun?.status === 'skipped'
+                              ? t('flow.skipped')
+                              : request
+                                ? <VariableText value={request.url} ctx={envCtx} mode="template" eye={false} />
+                                : t('flow.requestMissing', { id: step.requestId })}
+                      </span>
+                    </span>
+                    <span className="flow-step-time">
+                      {stepRun && stepRun.durationMs
+                        ? formatMs(stepRun.durationMs)
+                        : stepRun?.status === 'ok'
+                          ? formatMs(0)
+                          : ''}
+                    </span>
+                    <span className="flow-step-actions">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          removeStep(index);
+                        }}
+                      >
+                        <XCircle size={11} />
+                      </button>
+                    </span>
+                  </div>
+                );
+              })
+            ) : assertOnly && !anyAssertionFailure ? (
+              <div className="flow-empty">
+                <b>{t('flow.noAssertionFailure')}</b>
+                <span>{t('flow.noAssertionFailureHint')}</span>
+                <button
+                  type="button"
+                  className="flow-empty-action"
+                  onClick={() => {
+                    setAssertOnly(false);
+                    setFilter('');
+                    filterRef.current?.focus();
                   }}
                 >
-                  {filterActive ? (
-                    <span className="flow-step-index">{index + 1}</span>
-                  ) : null}
-                  <span className={`flow-step-state ${status}`}>
-                    <StepStateIcon status={status} />
-                  </span>
-                  <span className="flow-step-main">
-                    <span className="flow-step-name">
-                      {request?.name ?? step.requestId}
-                    </span>
-                    <span className="flow-step-sub">
-                      {request ? (
-                        <MethodBadge method={request.method} size="xs" />
-                      ) : null}
-                      {stepRun?.status === 'running'
-                        ? t('flow.running')
-                        : stepRun?.status === 'failed'
-                          ? (stepRun.error ?? t('flow.failed'))
-                          : stepRun?.status === 'skipped'
-                            ? t('flow.skipped')
-                            : request
-                              ? <VariableText value={request.url} ctx={envCtx} mode="template" eye={false} />
-                              : t('flow.requestMissing', { id: step.requestId })}
-                    </span>
-                  </span>
-                  <span className="flow-step-time">
-                    {stepRun && stepRun.durationMs
-                      ? formatMs(stepRun.durationMs)
-                      : stepRun?.status === 'ok'
-                        ? formatMs(0)
-                        : ''}
-                  </span>
-                  <span className="flow-step-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={t('common.delete')}
-                      title={t('common.delete')}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        removeStep(index);
-                      }}
-                    >
-                      <XCircle size={11} />
-                    </button>
-                  </span>
-                </div>
-              );
-            })
-          ) : assertOnly && !anyAssertionFailure ? (
-            <div className="flow-empty">
-              <b>{t('flow.noAssertionFailure')}</b>
-              <span>{t('flow.noAssertionFailureHint')}</span>
-              <button
-                type="button"
-                className="flow-empty-action"
-                onClick={() => {
-                  setAssertOnly(false);
-                  setFilter('');
-                  filterRef.current?.focus();
-                }}
-              >
-                {t('flow.showAllSteps')}
-              </button>
+                  {t('flow.showAllSteps')}
+                </button>
+              </div>
+            ) : (
+              <div className="flow-empty">
+                <b>{t('flow.noFilterMatch')}</b>
+                <span>{t('flow.noFilterMatchHint', { query: filter.trim() })}</span>
+                <button
+                  type="button"
+                  className="flow-empty-action"
+                  onClick={() => {
+                    setFilter('');
+                    filterRef.current?.focus();
+                  }}
+                >
+                  {t('flow.clearFilter')}
+                </button>
+              </div>
+            )}
+            <div className="flow-add-step">
+              <FolderPlus size={12} />
+              <RequestPicker
+                tree={data?.tree ?? []}
+                value={null}
+                onChange={(requestId) => addStep(requestId)}
+              />
             </div>
-          ) : (
-            <div className="flow-empty">
-              <b>{t('flow.noFilterMatch')}</b>
-              <span>{t('flow.noFilterMatchHint', { query: filter.trim() })}</span>
-              <button
-                type="button"
-                className="flow-empty-action"
-                onClick={() => {
-                  setFilter('');
-                  filterRef.current?.focus();
-                }}
-              >
-                {t('flow.clearFilter')}
-              </button>
-            </div>
-          )}
-          <div className="flow-add-step">
-            <FolderPlus size={12} />
-            <RequestPicker
-              tree={data?.tree ?? []}
-              value={null}
-              onChange={(requestId) => addStep(requestId)}
-            />
           </div>
         </div>
 
