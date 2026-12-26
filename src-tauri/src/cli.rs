@@ -388,11 +388,29 @@ fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a Workspa
 /* ------------------------------------------------------------------ */
 
 fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(
+            "Usage: yame-cli ws list|current|create <name>|use <name|id>|rename <old> <new>|rm <name> --yes|mv <name> <index>"
+                .into(),
+        );
+    }
+    // The action is read before `positionals` so subcommands can own flags of
+    // their own (`ws rm --yes`).
+    let action = args.remove(0);
+    match action.as_str() {
+        "rename" => ws_rename(globals, args),
+        "rm" => ws_rm(globals, args),
+        "mv" => ws_mv(globals, args),
+        other => ws_simple(globals, other, args),
+    }
+}
+
+fn ws_simple(globals: &Globals, action: &str, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
-    let (action, name) = match rest.as_slice() {
-        [action] => (action.as_str(), None),
-        [action, name] => (action.as_str(), Some(name.as_str())),
-        _ => return Err("Usage: yame-cli ws list|current|create <name>|use <name>".into()),
+    let name = match rest.as_slice() {
+        [] => None,
+        [name] => Some(name.as_str()),
+        _ => return Err(CliError::usage(format!("Usage: yame-cli ws {action} <name>"))),
     };
     let (state, boot) = open(globals)?;
     match action {
@@ -400,19 +418,7 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             if globals.json {
                 return print_json(&boot.workspaces);
             }
-            for item in &boot.workspaces {
-                let active = boot
-                    .config
-                    .active_workspace_id
-                    .as_deref()
-                    .is_some_and(|id| id == item.id);
-                println!(
-                    "{} {:<24} {}",
-                    if active { "*" } else { " " },
-                    item.name,
-                    item.id
-                );
-            }
+            print_workspace_list(&boot);
             Ok(())
         }
         "current" => {
@@ -454,6 +460,139 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         }
         other => Err(CliError::usage(format!("Unknown ws action: {other}"))),
     }
+}
+
+fn print_workspace_list(boot: &Bootstrap) {
+    for item in &boot.workspaces {
+        let active = boot
+            .config
+            .active_workspace_id
+            .as_deref()
+            .is_some_and(|id| id == item.id);
+        println!(
+            "{} {:<24} {}",
+            if active { "*" } else { " " },
+            item.name,
+            item.id
+        );
+    }
+}
+
+fn ws_rename(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [old, new] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws rename <old> <new>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, old)?;
+    let renamed = storage::rename_workspace(&state, &meta.id, new)?;
+    if globals.json {
+        return print_json(&renamed);
+    }
+    println!(
+        "Renamed workspace {} to {} ({})",
+        meta.name, renamed.name, renamed.id
+    );
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceDeletedOutput {
+    deleted: bool,
+    name: String,
+    id: String,
+    /// Workspace that became active because the deleted one was active.
+    active_workspace_id: Option<String>,
+}
+
+fn ws_rm_refusal(name: &str, slug: &str, root: &Path) -> String {
+    format!(
+        "Refusing to delete workspace \"{name}\": this removes {} and every collection, \
+         environment and history file inside it; re-run with --yes to confirm",
+        root.join("workspaces").join(slug).display()
+    )
+}
+
+fn ws_rm(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws rm <name> --yes".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, name)?;
+    confirm_destructive(yes, || ws_rm_refusal(&meta.name, &meta.slug, &state.root))?;
+    let was_active = boot.config.active_workspace_id.as_deref() == Some(meta.id.as_str());
+    // The "last workspace" rule belongs to storage; do not re-implement it here.
+    storage::delete_workspace(&state, &meta.id)?;
+    let after = storage::bootstrap(&state)?;
+    let active = if was_active {
+        after.config.active_workspace_id.clone()
+    } else {
+        None
+    };
+    if globals.json {
+        return print_json(&WorkspaceDeletedOutput {
+            deleted: true,
+            name: meta.name.clone(),
+            id: meta.id.clone(),
+            active_workspace_id: active,
+        });
+    }
+    println!("Deleted workspace {} ({})", meta.name, meta.id);
+    if let Some(active) = &active {
+        let switched = after
+            .workspaces
+            .iter()
+            .find(|item| &item.id == active)
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| active.clone());
+        println!("Active workspace is now {switched}");
+    }
+    Ok(())
+}
+
+/// `move_workspace` counts from 0 in `ws list` order and clamps anything past
+/// the end to the last slot. Negative positions are rejected here: `ws mv X -1`
+/// reading as "first" would be a surprise, and `positionals` would reject the
+/// leading dash anyway.
+fn ws_index(raw: &str, count: usize) -> CliResult<usize> {
+    let index: i64 = raw.parse().map_err(|_| {
+        CliError::usage(format!(
+            "Invalid index: {raw}. Positions are 0-based numbers in `ws list` order \
+             (0 = first of {count} workspace(s))"
+        ))
+    })?;
+    if index < 0 {
+        return Err(CliError::usage(format!(
+            "Invalid index: {raw}. Positions start at 0; there are {count} workspace(s)"
+        )));
+    }
+    Ok(index as usize)
+}
+
+fn ws_mv(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [name, index] = rest.as_slice() else {
+        return Err("Usage: yame-cli ws mv <name> <index>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, name)?;
+    let target = ws_index(index, boot.workspaces.len())?;
+    storage::move_workspace(&state, &meta.id, target as i64)?;
+    let after = storage::bootstrap(&state)?;
+    if globals.json {
+        return print_json(&after.workspaces);
+    }
+    let landed = after
+        .workspaces
+        .iter()
+        .position(|item| item.id == meta.id)
+        .unwrap_or(target);
+    println!("Moved workspace {} to position {landed}", meta.name);
+    print_workspace_list(&after);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -2854,7 +2993,8 @@ mod tests {
     use super::{
         build_assertion, change_line, confirm_destructive, diff_row_line, flow_failure_code,
         history_clear_refusal, parse, restore_sentence, select_assertion, sensitive_block_message,
-        shell_quote, split_parent, step_index, take_switch, take_value, CliError, Parsed,
+        shell_quote, split_parent, step_index, take_switch, take_value, ws_index, ws_rm_refusal,
+        CliError, Parsed,
     };
     use crate::models::{
         Assertion, ChangeEntity, DiffRow, RestoreOutcome, SensitiveFinding,
@@ -3262,5 +3402,27 @@ mod tests {
         assert!(one.contains("--yes"), "{one}");
         let many = history_clear_refusal(42, "Sandbox");
         assert!(many.contains("42 history entries"), "{many}");
+    }
+
+    #[test]
+    fn workspace_positions_are_zero_based_numbers() {
+        // `move_workspace` indexes the `ws list` order, so 0 means "first".
+        assert_eq!(ws_index("0", 3).unwrap(), 0);
+        assert_eq!(ws_index("2", 3).unwrap(), 2);
+        let bad = ws_index("first", 3).unwrap_err();
+        assert_eq!(bad.code, 3);
+        assert!(bad.message.contains("0-based"), "{}", bad.message);
+        assert!(bad.message.contains("3 workspace(s)"), "{}", bad.message);
+        let negative = ws_index("-1", 3).unwrap_err();
+        assert_eq!(negative.code, 3);
+        assert!(negative.message.contains("start at 0"), "{}", negative.message);
+    }
+
+    #[test]
+    fn a_workspace_delete_names_the_directory_it_would_remove() {
+        let refusal = ws_rm_refusal("Sandbox", "sandbox", std::path::Path::new("/tmp/yame"));
+        assert!(refusal.contains("Sandbox"), "{refusal}");
+        assert!(refusal.contains("/tmp/yame/workspaces/sandbox"), "{refusal}");
+        assert!(refusal.contains("--yes"), "{refusal}");
     }
 }

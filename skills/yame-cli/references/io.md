@@ -10,10 +10,24 @@ $YAME ws list                    # every workspace, * marks the active one
 $YAME ws current                 # the workspace you are operating on
 $YAME ws create "Sandbox"
 $YAME ws use "Public API Lab"    # writes activeWorkspaceId to config.yaml
+$YAME ws rename "Sandbox" "Scratch"   # renames the workspace and its directory slug
+$YAME ws mv "Scratch" 0               # 0-based position in `ws list` order
+$YAME ws rm "Scratch" --yes           # deletes the workspace directory
 ```
 
 `--workspace NAME` (name, slug or id) targets one workspace for a single call
-without changing the active one. There is no rename, delete or reorder command.
+without changing the active one.
+
+- `ws rename <old> <new>` keeps the workspace id; only the name and the
+  directory slug change. Address it by the new name afterwards.
+- `ws mv <name> <index>` takes a **0-based** position in `ws list` order
+  (`0` = first); an index past the end lands on the last slot. It prints the
+  new order.
+- `ws rm <name>` deletes the whole workspace directory, so it refuses with exit
+  3 unless you pass `--yes`, and the refusal names the directory. Deleting the
+  **active** workspace makes storage switch to another one (the CLI says which);
+  deleting the **last** workspace fails with `At least one workspace must be
+  kept`. Storage owns both rules — the CLI does not work around them.
 
 ## Import
 

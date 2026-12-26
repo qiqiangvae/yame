@@ -45,6 +45,9 @@ yame（唯一可执行文件）
 - 工作区选择：`--workspace` 按名称、slug 或 ID 匹配；未指定时用 `config.yaml` 的 `activeWorkspaceId`。
 - `ws use` 会写 `config.yaml` 的 `activeWorkspaceId`，与 app 的切换行为一致。
 - `ws current` 输出当前生效的工作区；带 `--workspace` 时输出被覆盖后的目标，而不是配置里的 active。
+- `ws rename` 走 `storage::rename_workspace`：改 `workspace.yaml` 的 `name`，并让目录 slug 跟着新名字走（新 slug 撞名时由 storage 追加 `-2`），`id` 不变。旧名字/旧 slug 只在这次调用里作为寻址用，之后要按新名字寻址。
+- `ws mv <name> <index>` 的 `index` 是 **0-based**，以 `ws list` 的输出顺序为准：`0` 是第一个。语义与 `storage::move_workspace` 完全一致 —— 先把目标从列表里取出，再插入到 `index` 位置；超过末尾的会被夹到最后一个位置。负数与非数字是退出码 3（`positionals` 也会先拦住以 `-` 开头的 token）。成功后输出新的顺序。
+- `ws rm` 直接调用 `storage::delete_workspace`：删掉整个 `workspaces/<slug>` 目录与 Cookie，删的是 active 工作区时由 storage 把 active 换成另一个（CLI 会打印换成了谁），删最后一个工作区时 storage 报 `At least one workspace must be kept`（退出码 3）。CLI 不重复实现这两条规则。
 
 ## 4. 节点寻址
 
@@ -69,6 +72,9 @@ Collection/Folder/Request
 | `ws current` | ✓ | 输出当前生效的工作区（受 `--workspace` 覆盖） |
 | `ws create <name>` | ✓ | 新建工作区（含默认环境） |
 | `ws use <name\|id>` | ✓ | 设为 active 工作区 |
+| `ws rename <old> <new>` | ✓ | 重命名工作区（同时改目录 slug，id 不变） |
+| `ws rm <name> --yes` | ✓ | 删除工作区目录；不带 `--yes` 退出码 3 |
+| `ws mv <name> <index>` | ✓ | 调整顺序；index 是 `ws list` 顺序里的 0-based 位置 |
 | `ls [path] [-r]` | ✓ | 列出根集合或某个容器的子节点；`-r` 递归输出整棵子树 |
 | `show <path>` | ✓ | 输出节点；默认 YAML，`--json` 输出节点 JSON |
 | `col create <name>` | ✓ | 在根创建集合 |
@@ -322,6 +328,7 @@ skills/yame-cli/references/*.md 按模块拆分的 agent 参考，SKILL.md 按�
 | 命令 | 不带 `--yes` | 带 `--yes` |
 | --- | --- | --- |
 | `history clear` | 退出码 3，说明会删掉多少条历史与全部响应快照 | 清空 `history.yaml` 与 `snapshots/` |
+| `ws rm <name>` | 退出码 3，说明会删掉 `workspaces/<slug>` 目录 | 删目录；目标是最后一个工作区时 storage 报错 `At least one workspace must be kept` |
 
 `rm <path>`（删节点）与 `rm` 系列不在其中：它们本来就是明确的单节点删除，与第 1、2 批保持一致。`version restore` 用 `--force` 而不是 `--yes`，因为它的拦截条件是「有敏感值待提交」，语义与界面弹窗的第二个按钮一致，见 §5.5。
 
