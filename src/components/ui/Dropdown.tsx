@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
+import { useExitPresence } from '../../hooks/useExitPresence';
 
 export interface DropdownItem {
   id: string;
@@ -37,8 +38,12 @@ export function Dropdown({
 }: DropdownProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
+  /** Which side of the anchor the menu ended up on; drives the entrance
+   *  direction (`data-placement`) and the transform origin. */
+  const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom');
   const anchorRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { mounted, closing } = useExitPresence(open);
 
   const toggle = useCallback(() => setOpen((value) => !value), []);
   const close = useCallback(() => setOpen(false), []);
@@ -49,7 +54,12 @@ export function Dropdown({
       const rect = anchorRef.current!.getBoundingClientRect();
       const menuHeight = menuRef.current?.offsetHeight ?? items.length * 34 + 12;
       let top = rect.bottom + 6;
-      if (top + menuHeight > window.innerHeight - 10) top = Math.max(10, rect.top - menuHeight - 6);
+      let flipped = false;
+      if (top + menuHeight > window.innerHeight - 10) {
+        top = Math.max(10, rect.top - menuHeight - 6);
+        flipped = true;
+      }
+      setPlacement(flipped ? 'top' : 'bottom');
       let left = align === 'right' ? rect.right - width : rect.left;
       left = Math.min(Math.max(8, left), window.innerWidth - width - 8);
       setPos({ top, left });
@@ -107,11 +117,12 @@ export function Dropdown({
       <div ref={anchorRef} className={`dropdown-anchor ${className}`}>
         {trigger({ open, toggle })}
       </div>
-      {open
+      {mounted
         ? createPortal(
             <div
               ref={menuRef}
-              className="dropdown-menu"
+              className={`dropdown-menu ${closing ? 'is-closing' : ''}`}
+              data-placement={placement}
               style={{ top: pos.top, left: pos.left, width }}
               role="menu"
               tabIndex={-1}

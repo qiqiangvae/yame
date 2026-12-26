@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
@@ -37,8 +37,9 @@ import {
   timingSummary,
 } from './responseUtils';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT } from '../../i18n';
-import type { Hook } from '../../types';
+import type { Hook, HttpResponse } from '../../types';
 
 type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
@@ -99,6 +100,22 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
+
+  // A new response object means a new arrival: bumping the key remounts the
+  // result stage so it can fade in over the skeleton / empty state it replaces.
+  const arrivalRef = useRef({ response: null as HttpResponse | null, generation: 0 });
+  if (arrivalRef.current.response !== response) {
+    arrivalRef.current = {
+      response,
+      generation: arrivalRef.current.generation + 1,
+    };
+  }
+  const arrival = arrivalRef.current.generation;
+
+  // The details drawer keeps its node for the exit animation, so its open
+  // state has to be readable before the idle-state early return below.
+  const detailsVisible = !windowNarrow || detailsOpen;
+  const details = useExitPresence(detailsVisible);
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
@@ -280,7 +297,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       : response?.error?.kind === 'invalid'
         ? t('response.invalidTitle')
         : t('response.failedTitle');
-  const detailsVisible = !windowNarrow || detailsOpen;
 
   return (
     <section className="response-panel content-card">
@@ -445,7 +461,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           onRetry={handleRetry}
         />
       ) : status === 'success' && response ? (
-        <>
+        <div className="response-result" key={`result-${arrival}`}>
           <div className="response-tabs">
             <div
               className="response-tablist"
@@ -514,7 +530,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           </div>
 
           <div
-            className="response-body"
+            className={`response-body ${details.closing ? 'is-details-closing' : ''}`}
             role="tabpanel"
             id={`response-panel-${tab}`}
             aria-labelledby={`response-tab-${tab}`}
@@ -537,13 +553,16 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       : undefined
                   }
                 />
-                {detailsVisible ? (
+                {details.mounted ? (
                   <>
                     {windowNarrow ? (
                       <button
                         type="button"
-                        className="response-details-scrim"
+                        className={`response-details-scrim ${
+                          details.closing ? 'is-closing' : ''
+                        }`}
                         aria-label={t('response.detailsClose')}
+                        tabIndex={details.closing ? -1 : undefined}
                         onClick={() => setDetailsOpen(false)}
                       />
                     ) : null}
@@ -627,7 +646,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
               )
             ) : null}
           </div>
-        </>
+        </div>
       ) : (
         <EmptyState
           compact

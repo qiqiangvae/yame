@@ -27,6 +27,7 @@ import { fuzzyFilter } from '../../lib/fuzzy';
 import { walkFlows, walkRequests } from '../../lib/tree';
 import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { t, useT, type MessageKey } from '../../i18n';
 
 interface PaletteRow {
@@ -183,7 +184,13 @@ function rowId(index: number): string {
 export function CommandPalette() {
   const t = useT();
   const open = useApp((state) => state.overlays.palette);
-  const data = useApp((state) => (state.overlays.palette ? state.data : null));
+  const liveData = useApp((state) => (state.overlays.palette ? state.data : null));
+  // The palette stays mounted for the exit animation, so it keeps showing the
+  // rows it had when it was closed instead of flashing empty.
+  const presence = useExitPresence(open);
+  const lastData = useRef(liveData);
+  if (liveData) lastData.current = liveData;
+  const data = liveData ?? (presence.mounted ? lastData.current : null);
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<PaletteCategoryId>('requests');
@@ -318,7 +325,7 @@ export function CommandPalette() {
     node?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, open, query, rows.length]);
 
-  if (!open) return null;
+  if (!presence.mounted) return null;
 
   const close = () => useApp.getState().closePalette();
 
@@ -379,13 +386,13 @@ export function CommandPalette() {
 
   return createPortal(
     <div
-      className="palette-layer"
+      className={`palette-layer ${presence.closing ? 'is-closing' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}
     >
       <div
-        className="palette-panel"
+        className={`palette-panel ${presence.closing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={t('palette.aria')}

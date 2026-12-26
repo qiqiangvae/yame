@@ -10,7 +10,34 @@
   --radius-xs: 6px;
   --radius-2xs: 4px;
 
-  --dur-fast: 0.16s;
+  /* Motion -----------------------------------------------------------------
+     One cadence for every surface: press → hover → small overlay → panel →
+     exit. Durations are the tiers, easings are the named curves, and the
+     move/scale tokens keep offsets and press feedback identical everywhere.
+     --dur-breath/--dur-pulse/--dur-shimmer/--dur-spin are the looping
+     indicators (status dot, load pulse, skeleton, spinner). */
+  --dur-instant: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 300ms;
+  --dur-exit: 140ms;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0.9, 0.28, 1.08);
+  --ease-linear: linear;
+
+  --move-sm: 6px;
+  --move-md: 12px;
+  --press-scale: 0.97;
+  --enter-scale: 0.995;
+  --enter-scale-sm: 0.96;
+
+  --dur-breath: 4.4s;
+  --dur-pulse: 1.15s;
+  --dur-shimmer: 1.4s;
+  --dur-spin: 0.7s;
 
   --text: #f5f5fb;
   --text-2: rgba(238, 238, 250, 0.74);
@@ -78,6 +105,8 @@
   --shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.38);
   --shadow-window: 0 60px 140px rgba(0, 0, 0, 0.68);
   --backdrop-dim: rgba(4, 4, 10, 0.46);
+  /* Pressed background for list rows (no scaling on those). */
+  --press-bg: rgba(255, 255, 255, 0.1);
 
   --sidebar-width: 286px;
   --split: 0.46;
@@ -140,6 +169,7 @@
   --shadow-panel: 0 24px 50px rgba(30, 30, 80, 0.13);
   --shadow-window: 0 60px 140px rgba(30, 30, 80, 0.3);
   --backdrop-dim: rgba(235, 235, 248, 0.46);
+  --press-bg: rgba(20, 20, 50, 0.09);
 }
 
 @media (prefers-contrast: more) {

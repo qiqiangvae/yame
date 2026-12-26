@@ -523,6 +523,10 @@ export interface ToastItem {
   kind: 'success' | 'error' | 'info';
   message: string;
   action?: { label: string; onClick: () => void };
+  /** True while the pointer or focus holds the toast open; its timer is frozen. */
+  paused?: boolean;
+  /** Milliseconds left on the dismiss timer. */
+  remainingMs?: number;
 }
 
 export interface ConfirmOptions {

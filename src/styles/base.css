@@ -101,19 +101,23 @@ code,
 }
 
 .app-grid {
+  /* The rail width is also the offset the sidebar travels when it collapses
+     (see sidebar.css), so both sides read the same value. */
+  --rail-width: 68px;
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 68px var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) var(--sidebar-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
-  transition: grid-template-columns 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
+/* The track snaps; the sidebar itself slides on the compositor. Animating
+   grid-template-columns here re-laid out the whole shell every frame. */
 .app-grid.sidebar-collapsed {
-  grid-template-columns: 68px 0px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) 0px minmax(0, 1fr);
 }
 
 .workspace-main {
@@ -183,7 +187,7 @@ code,
     transparent
   );
   opacity: 0;
-  transition: opacity var(--dur-fast) ease;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .split-handle:hover::after,
@@ -219,13 +223,58 @@ code,
   }
 }
 
+/* ---------- theme switch ----------
+   lib/theme.ts wraps the swap in document.startViewTransition() when it can;
+   these rules keep that crossfade on the shared curve. Browsers without view
+   transitions get `.theme-switching` on <html> for a short colour-only
+   crossfade — never backdrop-filter/filter, they repaint too much. */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-out);
+}
+
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke !important;
+  transition-duration: 180ms !important;
+  transition-timing-function: var(--ease-out) !important;
+}
+
+/* ---------- reduced motion ----------
+   Transitions and entrance animations snap to their end state. Progress
+   indicators are the exception: a frozen spinner reads as "stuck", so
+   spinners, the loading pulse and the skeleton shimmer keep signalling work
+   with an opacity breath that never moves anything. */
+
+@keyframes motion-progress-breathe {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 [data-motion='reduced'] *,
 [data-motion='reduced'] *::before,
 [data-motion='reduced'] *::after {
   animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
   scroll-behavior: auto !important;
+}
+
+[data-motion='reduced'] .spinner,
+[data-motion='reduced'] .statusbar .status-pulse,
+[data-motion='reduced'] .response-skeleton span,
+[data-motion='reduced'] .rail-update-spin {
+  animation: motion-progress-breathe 2s var(--ease-in-out) infinite !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -233,8 +282,18 @@ code,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spinner,
+  .statusbar .status-pulse,
+  .response-skeleton span,
+  .rail-update-spin {
+    animation: motion-progress-breathe 2s var(--ease-in-out) infinite !important;
   }
 }
 
@@ -271,6 +330,26 @@ code,
   padding: 32px;
 }
 
+@keyframes loading-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--enter-scale-sm));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes loading-text-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .app-loading .mark,
 .app-error .mark {
   width: 52px;
@@ -283,6 +362,7 @@ code,
   color: #15122a;
   background: linear-gradient(145deg, #d4c9ff, #9de9ff);
   box-shadow: 0 16px 40px rgba(118, 92, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  animation: loading-mark-in var(--dur-slow) var(--ease-out) both;
 }
 
 .app-loading p,
@@ -291,6 +371,7 @@ code,
   color: var(--text-3);
   font-size: 12px;
   max-width: 460px;
+  animation: loading-text-in var(--dur-slow) var(--ease-out) 60ms both;
 }
 
 .app-error h1 {

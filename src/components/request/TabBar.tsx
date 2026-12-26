@@ -294,6 +294,9 @@ export function TabBar() {
               onDrop={(event) => handleTabDrop(event, id)}
               onDragEnd={resetDrag}
             >
+              {/* Declared first so the content paints above it; the selected
+                  surface fades in because a gradient cannot interpolate. */}
+              <span className="tab-bg" aria-hidden="true" />
               {flow ? (
                 <span className="tab-flow-icon" aria-hidden="true">
                   <Workflow size={13} />

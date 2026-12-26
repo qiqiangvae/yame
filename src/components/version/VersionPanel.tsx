@@ -22,6 +22,7 @@ import { findNode } from '../../lib/tree';
 import { useApp } from '../../store';
 import { getLanguageTag, useT, type MessageKey } from '../../i18n';
 import { MethodBadge, Modal, Spinner, WindowBar } from '../ui';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import type {
   BranchInfo,
   ChangeEntity,
@@ -278,6 +279,7 @@ export function VersionPanel() {
     targetPath: string;
   } | null>(null);
   const detailRequest = useRef<string | null>(null);
+  const { mounted, closing } = useExitPresence(open);
 
   const filterPath = filter?.path ?? null;
 
@@ -937,7 +939,7 @@ export function VersionPanel() {
     setSelectedEntityId(activeEntities[next].id);
   };
 
-  if (!open || !workspaceId) return null;
+  if (!mounted || !workspaceId) return null;
 
   const restoreModal = modal?.kind === 'restore' ? modal : null;
   const sensitiveModal = modal?.kind === 'sensitive' ? modal : null;
@@ -1057,9 +1059,12 @@ export function VersionPanel() {
   };
 
   return (
-    <div className="version-layer">
-      <div className="version-scrim" onMouseDown={closeVersionPanel} />
-      <section className="version-window" aria-label={t('version.title')}>
+    <div className={`version-layer ${closing ? 'is-closing' : ''}`}>
+      <div
+        className={`version-scrim ${closing ? 'is-closing' : ''}`}
+        onMouseDown={closeVersionPanel}
+      />
+      <section className={`version-window ${closing ? 'is-closing' : ''}`} aria-label={t('version.title')}>
         <WindowBar
           title={t('version.title')}
           closeLabel={t('common.close')}

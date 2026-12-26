@@ -13,13 +13,23 @@
   pointer-events: none;
 }
 
+.version-layer.is-closing {
+  pointer-events: none;
+}
+
 .version-scrim {
   position: absolute;
   inset: 0;
   pointer-events: auto;
   background: rgba(4, 4, 10, 0.42);
-  -webkit-backdrop-filter: blur(8px) saturate(0.95);
-  backdrop-filter: blur(8px) saturate(0.95);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
+  animation: version-scrim-in var(--dur-slow) var(--ease-out);
+}
+
+.version-scrim.is-closing {
+  animation: version-scrim-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
 }
 
 .version-window {
@@ -38,15 +48,53 @@
   box-shadow:
     0 50px 120px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  -webkit-backdrop-filter: blur(44px) saturate(1.4);
-  backdrop-filter: blur(44px) saturate(1.4);
-  animation: version-window-in 0.26s cubic-bezier(0.2, 0.9, 0.28, 1.05);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  animation: version-window-in var(--dur-slow) var(--ease-out);
+}
+
+.version-window.is-closing {
+  animation: version-window-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+@keyframes version-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes version-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes version-window-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.986);
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes version-window-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
   }
 }
 
@@ -217,6 +265,7 @@
   border-radius: 8px;
   text-align: left;
   color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .version-branch-item:hover {
@@ -476,6 +525,7 @@
   border-radius: 9px;
   text-align: left;
   color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .version-timeline-item:hover {
@@ -686,6 +736,8 @@
   border-radius: 8px;
   text-align: left;
   color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .version-entity:hover {
@@ -1512,6 +1564,7 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--line);
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
 .version-choice:hover {
@@ -1676,5 +1729,36 @@
 @media (max-height: 700px) {
   .version-layer {
     padding: 8px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Press feedback                                                      */
+/* Row-level buttons darken instead of scaling.                         */
+/* ------------------------------------------------------------------ */
+
+.version-timeline-item:active,
+.version-entity:active,
+.version-branch-item:active,
+.version-branch-new:active,
+.version-choice:active,
+.version-diff-nav button:active,
+.version-timeline-foot button:active,
+.version-popover-foot button:active {
+  background-color: var(--press-bg);
+  transition-duration: var(--dur-instant);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduce transparency                                                 */
+/* theme.ts writes --glass-blur inline on <html>, which beats the       */
+/* `:root` override in base.css, so opt the panel out directly.         */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-transparency: reduce) {
+  .version-scrim,
+  .version-window {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

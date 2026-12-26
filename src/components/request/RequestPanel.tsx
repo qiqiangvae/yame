@@ -22,9 +22,28 @@ import { REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
 import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
+import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT, type MessageKey } from '../../i18n';
 
 type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks' | 'assertions';
+
+const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
+
+/**
+ * The underline slides between editor tabs. With reduced motion it is a plain
+ * element, so the bar lands on the new tab in the same frame instead of
+ * waiting out a projection.
+ */
+function SubtabUnderline({ layoutId }: { layoutId: string }) {
+  if (!motionAllowed()) return <span className="request-subtab-underline" />;
+  return (
+    <motion.span
+      layoutId={layoutId}
+      className="request-subtab-underline"
+      transition={{ duration: motionSec(0.22), ease: EASE_OUT }}
+    />
+  );
+}
 
 const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
   { id: 'none', labelKey: 'request.bodyTypes.none' },
@@ -255,17 +274,21 @@ export function RequestPanel() {
               else void sendRequest(request.id);
             }}
           >
-            {sending ? (
-              <>
-                <Spinner size={13} />
-                <span>{t('request.cancel')}</span>
-              </>
-            ) : (
-              <>
-                <Send size={14} />
-                <span>{t('request.send')}</span>
-              </>
-            )}
+            {/* Keyed so Send ⇄ Cancel fades the new label in instead of
+                swapping the icon and text in one frame. */}
+            <span className="send-btn-content" key={sending ? 'cancel' : 'send'}>
+              {sending ? (
+                <>
+                  <Spinner size={13} />
+                  <span>{t('request.cancel')}</span>
+                </>
+              ) : (
+                <>
+                  <Send size={14} />
+                  <span>{t('request.send')}</span>
+                </>
+              )}
+            </span>
           </button>
         </div>
       </div>
@@ -298,11 +321,7 @@ export function RequestPanel() {
             ) : null}
             {tab.dot ? <span className="request-dot" aria-label={t('request.configured')} /> : null}
             {editorTab === tab.id ? (
-              <motion.span
-                layoutId="request-subtab-underline"
-                className="request-subtab-underline"
-                transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-              />
+              <SubtabUnderline layoutId="request-subtab-underline" />
             ) : null}
           </button>
         ))}

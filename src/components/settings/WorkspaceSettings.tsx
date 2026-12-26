@@ -44,6 +44,7 @@ import {
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
 import { ImportSection } from './ImportSection';
+import { useExitPresence } from '../../hooks/useExitPresence';
 
 const NAV_ITEMS: {
   id: WorkspaceSettingsSection;
@@ -68,6 +69,7 @@ export function WorkspaceSettings() {
   const workspaces = useApp((state) => state.workspaces);
   const root = useApp((state) => state.root);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  const { mounted, closing } = useExitPresence(open);
 
   const panelRef = useOverlayFocus(open, closeWorkspaceSettings);
   const reportSave = useCallback((value: SaveState) => setSaveState(value), []);
@@ -76,7 +78,7 @@ export function WorkspaceSettings() {
     if (open) setSaveState('saved');
   }, [open]);
 
-  if (!open || !data) return null;
+  if (!mounted || !data) return null;
 
   const workspace = data.workspace;
   const workspacePath = data.dataDir || (root ? `${root}/workspaces/${workspace.slug}` : '~/.yame');
@@ -86,14 +88,14 @@ export function WorkspaceSettings() {
 
   return createPortal(
     <div
-      className="project-overlay"
+      className={`project-overlay ${closing ? 'is-closing' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeWorkspaceSettings();
       }}
     >
       <div
         ref={panelRef}
-        className="project-sheet"
+        className={`project-sheet ${closing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={t('wsettings.aria', { name: workspace.name })}

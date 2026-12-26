@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -35,6 +35,7 @@ import { Kbd, Switch, WindowBar } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
 import type { LanguagePreference } from '../../types';
 import { formatDate, revealPath, shortHash, useOverlayFocus } from './shared';
+import { useExitPresence } from '../../hooks/useExitPresence';
 
 const NAV_ITEMS: {
   id: SettingsSection;
@@ -108,6 +109,7 @@ export function SystemSettings() {
   const closeSettings = useApp((state) => state.closeSettings);
   const themeMode = useApp((state) => state.config.theme.mode);
   const [query, setQuery] = useState('');
+  const { mounted, closing } = useExitPresence(open);
 
   const panelRef = useOverlayFocus(open, closeSettings);
 
@@ -116,7 +118,7 @@ export function SystemSettings() {
     return q ? NAV_ITEMS.filter((item) => sectionMatches(item, q, t)) : NAV_ITEMS;
   }, [query, t]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const onSearch = (value: string) => {
     setQuery(value);
@@ -137,14 +139,14 @@ export function SystemSettings() {
 
   return createPortal(
     <div
-      className="settings-overlay"
+      className={`settings-overlay ${closing ? 'is-closing' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeSettings();
       }}
     >
       <div
         ref={panelRef}
-        className="settings-window"
+        className={`settings-window ${closing ? 'is-closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={t('settings.title')}
@@ -239,7 +241,7 @@ function AppearanceSection() {
   const patchConfig = useApp((state) => state.patchConfig);
   const setTheme = useApp((state) => state.setTheme);
   const toast = useApp((state) => state.toast);
-  const glass = Math.min(100, Math.max(0, config.theme.glass));
+  const glassSetting = Math.min(100, Math.max(0, config.theme.glass));
   const accents = Object.keys(ACCENTS) as Accent[];
   const background = config.theme.background;
   const ambient = background === 'ambient';
@@ -248,6 +250,52 @@ function AppearanceSection() {
   const blur = Math.min(24, Math.max(0, config.theme.backgroundBlur));
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState(false);
+  // 玻璃强度：拖动时只改本地值，避免每次 setTheme 都重写 --glass-blur
+  // 让整窗 backdrop-filter 每帧重算；松手（或停顿 120ms）才落到配置。
+  const [glassDraft, setGlassDraft] = useState(glassSetting);
+  const glassRef = useRef(glassSetting);
+  const glassTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    // 有待提交的拖动就别回灌，否则滑杆会往回跳。
+    if (glassTimer.current !== null) return;
+    glassRef.current = glassSetting;
+    setGlassDraft(glassSetting);
+  }, [glassSetting]);
+
+  useEffect(
+    () => () => {
+      if (glassTimer.current === null) return;
+      window.clearTimeout(glassTimer.current);
+      glassTimer.current = null;
+      setTheme({ glass: glassRef.current });
+    },
+    [setTheme],
+  );
+
+  const commitGlass = () => {
+    if (glassTimer.current !== null) {
+      window.clearTimeout(glassTimer.current);
+      glassTimer.current = null;
+    }
+    setTheme({ glass: glassRef.current });
+  };
+
+  const onGlassInput = (value: number) => {
+    const next = Math.min(100, Math.max(0, value));
+    glassRef.current = next;
+    setGlassDraft(next);
+    if (glassTimer.current !== null) window.clearTimeout(glassTimer.current);
+    glassTimer.current = window.setTimeout(() => {
+      glassTimer.current = null;
+      setTheme({ glass: glassRef.current });
+    }, 120);
+  };
+
+  const flushGlass = () => {
+    if (glassTimer.current === null) return;
+    commitGlass();
+  };
 
   useEffect(() => {
     setPreview(null);
@@ -371,14 +419,18 @@ function AppearanceSection() {
             type="range"
             min={0}
             max={100}
-            value={glass}
+            value={glassDraft}
             aria-label={t('settings.glass.aria')}
-            onChange={(event) => setTheme({ glass: Number(event.target.value) })}
+            onChange={(event) => onGlassInput(Number(event.target.value))}
+            onPointerUp={flushGlass}
+            onPointerCancel={flushGlass}
+            onKeyUp={flushGlass}
+            onBlur={flushGlass}
             style={{
-              background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${glass}%, var(--line-strong) ${glass}%, var(--line-strong) 100%)`,
+              background: `linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) ${glassDraft}%, var(--line-strong) ${glassDraft}%, var(--line-strong) 100%)`,
             }}
           />
-          <span className="settings-slider-value">{glass}%</span>
+          <span className="settings-slider-value">{glassDraft}%</span>
         </div>
         <div className="settings-slider-labels">
           <span>{t('settings.glass.subtle')}</span>

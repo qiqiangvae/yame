@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
+import { useExitPresence } from '../../hooks/useExitPresence';
 
 export interface ContextMenuItem {
   id: string;
@@ -43,15 +44,24 @@ const VIEWPORT_PAD = 8;
  * the collection tree. Rendered in a portal so it is never clipped.
  */
 export function ContextMenu({ menu, onClose }: ContextMenuProps) {
-  if (!menu) return null;
-  return <ContextMenuPanel menu={menu} onClose={onClose} />;
+  const { mounted, closing } = useExitPresence(!!menu);
+  // Hold on to the last menu so it can animate out after `menu` becomes null.
+  const lastMenu = useRef<ContextMenuState | null>(null);
+  if (menu) lastMenu.current = menu;
+  const shown = menu ?? lastMenu.current;
+  if (!mounted || !shown) return null;
+  return <ContextMenuPanel menu={shown} closing={closing} onClose={onClose} />;
 }
 
-function ContextMenuPanel({ menu, onClose }: { menu: ContextMenuState } & ContextMenuProps) {
+function ContextMenuPanel({
+  menu,
+  closing,
+  onClose,
+}: { menu: ContextMenuState; closing: boolean } & ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const [pos, setPos] = useState({ top: menu.y, left: menu.x });
+  const [pos, setPos] = useState({ top: menu.y, left: menu.x, originX: 0, originY: 0 });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -65,7 +75,16 @@ function ContextMenuPanel({ menu, onClose }: { menu: ContextMenuState } & Contex
       Math.max(VIEWPORT_PAD, menu.y),
       Math.max(VIEWPORT_PAD, window.innerHeight - rect.height - VIEWPORT_PAD),
     );
-    setPos({ top, left });
+    // The menu grows out of the click point: keep the transform origin where
+    // the pointer actually landed, clamped to the panel box.
+    const clampX = (value: number) => Math.min(Math.max(value, 0), rect.width);
+    const clampY = (value: number) => Math.min(Math.max(value, 0), rect.height);
+    setPos({
+      top,
+      left,
+      originX: clampX(menu.x - left),
+      originY: clampY(menu.y - top),
+    });
   }, [menu]);
 
   useEffect(() => {
@@ -121,8 +140,12 @@ function ContextMenuPanel({ menu, onClose }: { menu: ContextMenuState } & Contex
   return createPortal(
     <div
       ref={ref}
-      className="dropdown-menu context-menu"
-      style={{ top: pos.top, left: pos.left }}
+      className={`dropdown-menu context-menu ${closing ? 'is-closing' : ''}`}
+      style={{
+        top: pos.top,
+        left: pos.left,
+        transformOrigin: `${pos.originX}px ${pos.originY}px`,
+      }}
       role="menu"
       tabIndex={-1}
       onContextMenu={(event) => event.preventDefault()}

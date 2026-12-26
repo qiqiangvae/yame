@@ -9,7 +9,8 @@
   justify-content: center;
   border-radius: var(--radius-xs);
   color: var(--text-3);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out), transform var(--dur-instant) var(--ease-out);
 }
 .icon-btn:hover {
   background: rgba(255, 255, 255, 0.07);
@@ -19,7 +20,7 @@
   background: rgba(20, 20, 50, 0.06);
 }
 .icon-btn:active {
-  transform: scale(0.94);
+  transform: scale(var(--press-scale));
 }
 .icon-btn.sm {
   width: 24px;
@@ -45,12 +46,14 @@
   gap: 6px;
   font-size: 11.5px;
   font-weight: 550;
-  transition: background var(--dur-fast) ease, transform var(--dur-fast) ease, opacity var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out), opacity var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
   white-space: nowrap;
 }
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(var(--press-scale));
 }
 .btn:disabled {
   opacity: 0.45;
@@ -177,15 +180,31 @@
   height: 20px;
   flex: none;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.13);
+  background-color: rgba(255, 255, 255, 0.13);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  transition: background var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 [data-theme='light'] .switch {
-  background: rgba(20, 20, 50, 0.14);
+  background-color: rgba(20, 20, 50, 0.14);
+}
+/* The "on" fill is a gradient, and gradients can't transition — so the
+   gradient lives on a layer that fades in over the transitioning track. */
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  pointer-events: none;
+}
+.switch.on::before {
+  opacity: 1;
 }
 .switch.on {
-  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  background-color: transparent;
 }
 .switch-thumb {
   position: absolute;
@@ -196,7 +215,8 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.25, 1.2);
+  /* Small overshoot on purpose: the thumb should feel like it clicks in. */
+  transition: transform var(--dur-base) var(--ease-emphasized);
 }
 .switch.on .switch-thumb {
   transform: translateX(14px);
@@ -232,17 +252,75 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   max-height: 340px;
   overflow: auto;
-  animation: dropdown-in 0.15s cubic-bezier(0.2, 0.9, 0.25, 1.1);
+  /* Grows out of the anchor: Dropdown sets data-placement, ContextMenu sets
+     transform-origin inline at the pointer. */
+  transform-origin: top center;
+  animation: dropdown-in var(--dur-base) var(--ease-out);
   outline: none;
+}
+.dropdown-menu[data-placement='top'] {
+  transform-origin: bottom center;
+  animation-name: dropdown-in-up;
+}
+.dropdown-menu.is-closing {
+  animation: dropdown-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
 }
 @keyframes dropdown-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: translateY(calc(var(--move-sm) * -1)) scale(var(--enter-scale-sm));
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+@keyframes dropdown-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale-sm));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dropdown-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--enter-scale-sm));
+  }
+}
+/* Context menu: no translation, it grows out of the click point. */
+.dropdown-menu.context-menu {
+  animation-name: context-menu-in;
+}
+.dropdown-menu.context-menu.is-closing {
+  animation-name: context-menu-out;
+}
+@keyframes context-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--enter-scale-sm));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes context-menu-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--enter-scale-sm));
   }
 }
 .dropdown-item {
@@ -257,20 +335,27 @@
   color: var(--text-2);
   text-align: left;
   white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .dropdown-item:hover,
 .dropdown-item:focus-visible {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
   outline: none;
 }
 [data-theme='light'] .dropdown-item:hover,
 [data-theme='light'] .dropdown-item:focus-visible {
-  background: rgba(20, 20, 50, 0.055);
+  background-color: rgba(20, 20, 50, 0.055);
+}
+/* Menu rows deepen on press instead of scaling. */
+.dropdown-item:active,
+[data-theme='light'] .dropdown-item:active {
+  background-color: var(--press-bg);
 }
 .dropdown-item.selected {
   color: var(--text);
-  background: var(--accent-faint);
+  background-color: var(--accent-faint);
 }
 .dropdown-item.danger {
   color: var(--danger);
@@ -316,7 +401,11 @@
     var(--backdrop-dim);
   -webkit-backdrop-filter: blur(14px) saturate(0.95);
   backdrop-filter: blur(14px) saturate(0.95);
-  animation: fade-in var(--dur-fast) ease;
+  animation: fade-in var(--dur-slow) var(--ease-out);
+}
+.modal-backdrop.is-closing {
+  animation: fade-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
 }
 @keyframes fade-in {
   from {
@@ -324,6 +413,14 @@
   }
   to {
     opacity: 1;
+  }
+}
+@keyframes fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 .modal {
@@ -337,16 +434,29 @@
   box-shadow: 0 50px 130px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-highlight);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  animation: modal-in 0.24s cubic-bezier(0.2, 0.9, 0.25, 1.1);
+  animation: modal-in var(--dur-slow) var(--ease-out);
+}
+.modal.is-closing {
+  animation: modal-out var(--dur-exit) var(--ease-in) forwards;
 }
 @keyframes modal-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+@keyframes modal-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
   }
 }
 .modal-head {
@@ -432,7 +542,8 @@
 .toast-stack {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  /* Clears the 26px status bar (plus the 9px shell padding under it). */
+  bottom: 46px;
   transform: translateX(-50%);
   z-index: 400;
   display: flex;
@@ -443,6 +554,8 @@
   max-width: min(560px, calc(100vw - 48px));
 }
 .toast {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -457,6 +570,34 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   color: var(--text);
   font-size: 12px;
+}
+/* Remaining-time bar. ToastStack sets the duration inline to match the
+   store's dismissal timer; hovering freezes the bar so the user can read. */
+.toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  transform-origin: left center;
+  opacity: 0.8;
+  pointer-events: none;
+  /* ToastStack sets the real duration inline (it matches the dismissal
+     timer); this is just a sane default. */
+  animation: toast-progress var(--dur-shimmer) var(--ease-linear) forwards;
+}
+.toast:hover .toast-progress {
+  animation-play-state: paused;
+}
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 .toast-icon {
   flex: none;
@@ -562,7 +703,7 @@
   border-radius: 50%;
   border: 1.6px solid currentColor;
   border-right-color: transparent;
-  animation: spin 0.7s linear infinite;
+  animation: spin var(--dur-spin) var(--ease-linear) infinite;
 }
 @keyframes spin {
   to {
@@ -630,7 +771,8 @@
   font-size: 10px;
   color: var(--text-3);
   white-space: nowrap;
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .surface-btn:hover {
   background: rgba(255, 255, 255, 0.07);
@@ -806,7 +948,7 @@
   border-radius: var(--radius-2xs);
   font-size: 10px;
   color: var(--text-3);
-  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 .segmented button.on {
   color: var(--text);

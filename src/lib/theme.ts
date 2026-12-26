@@ -1,4 +1,5 @@
 import type { Accent, ThemeConfig, ThemeMode } from '../types';
+import { REDUCED_MOTION_QUERY, prefersReducedMotion } from './motion';
 
 export const ACCENTS: Record<
   Accent,
@@ -22,6 +23,12 @@ export function resolvedMode(mode: ThemeMode): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+/** OS-level "reduce motion"; mirrors the CSS media query. */
+export function systemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
 function hexToRgba(hex: string, alpha: number): string {
   const value = hex.replace('#', '');
   const r = parseInt(value.slice(0, 2), 16);
@@ -30,7 +37,35 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function applyTheme(theme: ThemeConfig): void {
+/** Length of the colour-only fallback crossfade (see base.css). */
+const THEME_SWITCH_MS = 180;
+const THEME_SWITCH_CLASS = 'theme-switching';
+
+/** `mode|accent` of the last applied theme; glass/background tweaks reuse it. */
+let lastThemeKey: string | null = null;
+let appliedTheme: ThemeConfig | null = null;
+let motionWatchInstalled = false;
+
+function syncMotion(theme: ThemeConfig): void {
+  // The OS preference wins: CSS already drops to instant motion through
+  // `@media (prefers-reduced-motion: reduce)`, so keep `data-motion` (which
+  // JS reads) in agreement. `theme.motion` itself is left alone, so turning
+  // the OS setting back off restores the user's choice.
+  const allow = theme.motion && !systemReducedMotion();
+  document.documentElement.dataset.motion = allow ? 'full' : 'reduced';
+}
+
+/** Keeps `data-motion` in sync with the OS when it changes mid-session. */
+function watchMotionPreference(): void {
+  if (motionWatchInstalled) return;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  motionWatchInstalled = true;
+  window.matchMedia(REDUCED_MOTION_QUERY).addEventListener('change', () => {
+    if (appliedTheme) syncMotion(appliedTheme);
+  });
+}
+
+function applyThemeVars(theme: ThemeConfig): void {
   const root = document.documentElement;
   const mode = resolvedMode(theme.mode);
   const accent = ACCENTS[theme.accent] ?? ACCENTS.aurora;
@@ -40,9 +75,12 @@ export function applyTheme(theme: ThemeConfig): void {
   // panels so the backdrop actually reads through the glass.
   const thin = theme.background !== 'ambient';
 
+  appliedTheme = theme;
+  watchMotionPreference();
+
   root.dataset.theme = mode;
   root.dataset.accent = theme.accent;
-  root.dataset.motion = theme.motion ? 'full' : 'reduced';
+  syncMotion(theme);
   root.dataset.aurora = theme.aurora ? 'on' : 'off';
   root.dataset.background = theme.background ?? 'ambient';
   root.style.colorScheme = mode;
@@ -58,9 +96,14 @@ export function applyTheme(theme: ThemeConfig): void {
   // Accent fills are light in both themes, so their text stays dark.
   root.style.setProperty('--accent-contrast', '#0a0a14');
 
-  root.style.setProperty('--glass-blur', `${(10 + strength * 30).toFixed(1)}px`);
-  root.style.setProperty('--glass-sat', `${(1.08 + strength * 0.5).toFixed(2)}`);
-  root.style.setProperty('--glass-blur-soft', `${(6 + strength * 20).toFixed(1)}px`);
+  // Inline styles override the base.css prefers-reduced-transparency fallback,
+  // so honor the preference here too.
+  const reduceTransparency =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+  root.style.setProperty('--glass-blur', reduceTransparency ? '0px' : `${(10 + strength * 30).toFixed(1)}px`);
+  root.style.setProperty('--glass-sat', `${(reduceTransparency ? 1 : 1.08 + strength * 0.5).toFixed(2)}`);
+  root.style.setProperty('--glass-blur-soft', reduceTransparency ? '0px' : `${(6 + strength * 20).toFixed(1)}px`);
 
   if (mode === 'dark') {
     root.style.setProperty('--glass-bg', `rgba(20, 20, 35, ${(0.4 + strength * 0.24).toFixed(3)})`);
@@ -93,10 +136,56 @@ export function applyTheme(theme: ThemeConfig): void {
   }
 }
 
+/**
+ * Writes the theme to `<html>`. A mode or accent change repaints the whole
+ * window, so it goes through a view transition (or, where that's missing, a
+ * short colour-only crossfade) instead of hard-cutting; glass/background
+ * tweaks — which fire on every slider tick — are applied straight away.
+ */
+export function applyTheme(theme: ThemeConfig): void {
+  const key = `${resolvedMode(theme.mode)}|${theme.accent}`;
+  const animate = lastThemeKey !== null && lastThemeKey !== key;
+  lastThemeKey = key;
+
+  if (!animate || prefersReducedMotion()) {
+    applyThemeVars(theme);
+    return;
+  }
+
+  const startViewTransition = (
+    document as Document & { startViewTransition?: (callback: () => void) => unknown }
+  ).startViewTransition;
+  if (typeof startViewTransition === 'function') {
+    startViewTransition.call(document, () => applyThemeVars(theme));
+    return;
+  }
+
+  const root = document.documentElement;
+  root.classList.add(THEME_SWITCH_CLASS);
+  applyThemeVars(theme);
+  window.setTimeout(() => root.classList.remove(THEME_SWITCH_CLASS), THEME_SWITCH_MS);
+}
+
+/** Watches the system preferences the theme depends on. */
 export function watchSystemTheme(callback: () => void): () => void {
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
-  media.addEventListener('change', callback);
-  return () => media.removeEventListener('change', callback);
+  const color = window.matchMedia('(prefers-color-scheme: dark)');
+  const motion = window.matchMedia(REDUCED_MOTION_QUERY);
+  const transparency = window.matchMedia('(prefers-reduced-transparency: reduce)');
+  color.addEventListener('change', callback);
+  motion.addEventListener('change', callback);
+  transparency.addEventListener('change', callback);
+  return () => {
+    color.removeEventListener('change', callback);
+    motion.removeEventListener('change', callback);
+    transparency.removeEventListener('change', callback);
+  };
+}
+
+/** Watches the OS "reduce motion" preference on its own. */
+export function watchSystemMotion(callback: () => void): () => void {
+  const motion = window.matchMedia(REDUCED_MOTION_QUERY);
+  motion.addEventListener('change', callback);
+  return () => motion.removeEventListener('change', callback);
 }
 
 export function nextThemeMode(mode: ThemeMode): ThemeMode {

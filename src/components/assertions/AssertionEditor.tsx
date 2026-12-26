@@ -8,6 +8,7 @@ import {
   type ParsedExpression,
 } from '../../lib/assertions';
 import { Modal, Switch } from '../ui';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT } from '../../i18n';
 import {
   BUILTIN_EXPRESSIONS,
@@ -117,6 +118,9 @@ export function AssertionEditor({
   const [source, setSource] = useState<ExpressionSource>('json');
   const [arg, setArg] = useState('$.data');
   const [takeLength, setTakeLength] = useState(false);
+  // Keeps the editor mounted (with its draft) for the length of Modal's exit
+  // animation instead of unmounting it in the same commit as `open`.
+  const presence = useExitPresence(open && Boolean(draft));
 
   useEffect(() => {
     if (!open || !assertion) return;
@@ -164,7 +168,7 @@ export function AssertionEditor({
     return null;
   }, [draft, usesExpected, t]);
 
-  if (!open || !draft) return null;
+  if (!presence.mounted || !draft) return null;
 
   const canSave = parsed.ok && expectedError === null;
 
