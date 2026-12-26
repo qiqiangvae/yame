@@ -86,7 +86,7 @@ ym.response.timeMs
 ym.console.log/warn/error           // 写入执行日志
 ```
 
-抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限。
+抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限：Worker 启动时移除 `fetch`、`WebSocket`、`XMLHttpRequest`、`importScripts` 等网络入口，页面 CSP 的 `connect-src` 也限制外联。
 
 ### `request`
 

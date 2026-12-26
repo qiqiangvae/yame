@@ -57,12 +57,6 @@ impl Default for RequestDefaults {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub struct GitConfig {
-    pub auto_commit: bool,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase", default)]
 pub struct UpdateConfig {
     pub auto_download: bool,
 }
@@ -143,7 +137,6 @@ pub struct AppConfig {
     pub app_icon: String,
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
-    pub git: GitConfig,
     pub updates: UpdateConfig,
     pub history: HistoryConfig,
     pub agent: AgentConfig,
@@ -163,7 +156,6 @@ impl Default for AppConfig {
             app_icon: "ivory".into(),
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
-            git: GitConfig { auto_commit: true },
             updates: UpdateConfig::default(),
             history: HistoryConfig::default(),
             agent: AgentConfig::default(),
@@ -423,6 +415,7 @@ pub struct FlowPatch {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum TreeNode {
     Collection(CollectionNode),
     Folder(FolderNode),

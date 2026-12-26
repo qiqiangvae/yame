@@ -183,7 +183,7 @@ function rowId(index: number): string {
 export function CommandPalette() {
   const t = useT();
   const open = useApp((state) => state.overlays.palette);
-  const data = useApp((state) => state.data);
+  const data = useApp((state) => (state.overlays.palette ? state.data : null));
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<PaletteCategoryId>('requests');

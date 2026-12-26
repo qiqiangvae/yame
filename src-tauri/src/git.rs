@@ -6,18 +6,15 @@
 //! and messages containing spaces or non-ASCII characters are safe.
 //!
 //! Failures degrade gracefully: [`status`] reports `available` / `initialized`
-//! flags instead of panicking, and background auto-commit errors are recorded
-//! in [`GitRuntime::last_error`] rather than being propagated.
+//! flags instead of panicking.
 
 use crate::models::{GitCommit, GitCommitResult, GitFileChange, GitStatus};
-use crate::state::{AppState, GitRuntime};
+use crate::state::AppState;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 /// Entries that must always be present in the repository `.gitignore`.
 const GITIGNORE_ENTRIES: [&str; 6] = [
@@ -33,10 +30,6 @@ const INITIAL_COMMIT_MESSAGE: &str = "chore: initialize Yame workspace";
 const DEFAULT_COMMIT_MESSAGE: &str = "chore: update workspace";
 const FALLBACK_USER_NAME: &str = "Yame";
 const FALLBACK_USER_EMAIL: &str = "yame@localhost";
-
-const AUTO_COMMIT_PREFIX: &str = "yame: ";
-const AUTO_COMMIT_MAX_CHARS: usize = 72;
-const AUTO_COMMIT_DEBOUNCE: Duration = Duration::from_millis(2000);
 
 /// `%x1f` (unit separator) separates fields, `%x1e` (record separator) ends a
 /// commit. Order: hash, author, relative date, subject.
@@ -401,101 +394,6 @@ fn normalized_commit_message(message: &str) -> String {
 }
 
 /* ------------------------------------------------------------------ */
-/* auto-commit                                                        */
-/* ------------------------------------------------------------------ */
-
-/// Debounced auto-commit, callable from synchronous storage commands.
-///
-/// Each call bumps `git.generation`; a task only commits if its generation is
-/// still the newest after the 2s debounce (and after taking the commit lock).
-/// Must run on Tauri's async runtime because callers are not async.
-///
-/// The storage command wrapper in the app shell wires this up; it lives here as
-/// a public entry point so other modules never need to touch `git.rs`.
-#[allow(dead_code)] // called once the storage command wrapper is wired
-pub fn schedule_auto_commit(root: PathBuf, git: GitRuntime, enabled: bool, summary: String) {
-    if !enabled {
-        // No commit is scheduled. Bumping the generation also invalidates any
-        // task queued before auto-commit was disabled, so it skips on wake-up.
-        git.generation.fetch_add(1, Ordering::SeqCst);
-        return;
-    }
-
-    let generation = git.generation.fetch_add(1, Ordering::SeqCst) + 1;
-
-    let _handle = tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(AUTO_COMMIT_DEBOUNCE).await;
-
-        if git.generation.load(Ordering::SeqCst) != generation {
-            return; // superseded by a newer mutation
-        }
-
-        let _guard = git.commit_lock.lock().await;
-
-        // A manual commit or a newer mutation may have landed while waiting.
-        if git.generation.load(Ordering::SeqCst) != generation {
-            return;
-        }
-
-        match auto_commit(&root, &summary) {
-            Ok(_) => record_last_error(&git, None),
-            Err(err) => {
-                eprintln!("[yame] auto-commit failed: {err}");
-                record_last_error(&git, Some(err));
-            }
-        }
-    });
-}
-
-fn auto_commit(root: &Path, summary: &str) -> Result<bool, String> {
-    if !git_available() {
-        return Err("Git command not found".into());
-    }
-    if !is_repo(root) {
-        return Err("Git repository is not initialized".into());
-    }
-
-    let output = run_git(root, &["add", "-A"])?;
-    if !output.status.success() {
-        return Err(command_failure("Stage changes", &output));
-    }
-    if !has_staged_changes(root)? {
-        return Ok(false);
-    }
-
-    let message = auto_commit_message(summary);
-    let output = run_git(root, &["commit", "-m", &message])?;
-    if !output.status.success() {
-        return Err(command_failure("Auto-commit", &output));
-    }
-    Ok(true)
-}
-
-fn auto_commit_message(summary: &str) -> String {
-    let summary = summary.replace('\r', " ").replace('\n', " ");
-    let summary = summary.trim();
-    let full = if summary.is_empty() {
-        format!("{AUTO_COMMIT_PREFIX}update workspace")
-    } else {
-        format!("{AUTO_COMMIT_PREFIX}{summary}")
-    };
-    truncate_chars(&full, AUTO_COMMIT_MAX_CHARS)
-}
-
-fn truncate_chars(value: &str, max_chars: usize) -> String {
-    if value.chars().count() <= max_chars {
-        return value.to_string();
-    }
-    value.chars().take(max_chars).collect()
-}
-
-fn record_last_error(git: &GitRuntime, error: Option<String>) {
-    if let Ok(mut slot) = git.last_error.lock() {
-        *slot = error;
-    }
-}
-
-/* ------------------------------------------------------------------ */
 /* parsing                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -639,6 +537,7 @@ fn parse_log_record(record: &str) -> Option<GitCommit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::GitRuntime;
 
     fn change<'a>(parsed: &'a ParsedStatus, path: &str) -> &'a GitFileChange {
         parsed
@@ -731,36 +630,6 @@ u UU N... 100644 100644 100644 100644 1111 2222 3333 conflict.yaml
         assert_eq!(parsed.changes.len(), 1);
         assert_eq!(parsed.changes[0].status, "U");
         assert!(!parsed.changes[0].staged);
-    }
-
-    #[test]
-    fn auto_commit_message_truncates_to_72_chars() {
-        let message = auto_commit_message(&"x".repeat(200));
-        assert_eq!(message.chars().count(), 72);
-        assert!(message.starts_with("yame: "));
-        assert!(message
-            .chars()
-            .all(|c| matches!(c, 'x' | 'y' | 'a' | 'm' | 'e' | ':' | ' ')));
-    }
-
-    #[test]
-    fn auto_commit_message_respects_utf8_boundaries() {
-        let message = auto_commit_message(&"change".repeat(100));
-        assert_eq!(message.chars().count(), 72);
-        assert!(message.starts_with("yame: "));
-        // Slicing must be valid UTF-8 (String guarantees it, but the original
-        // byte-slice implementation would have panicked here).
-        assert!(message.is_char_boundary(message.len()));
-    }
-
-    #[test]
-    fn auto_commit_message_keeps_short_summaries_and_flattens_newlines() {
-        assert_eq!(
-            auto_commit_message("update request \"Get users\""),
-            "yame: update request \"Get users\""
-        );
-        assert_eq!(auto_commit_message("  "), "yame: update workspace");
-        assert!(!auto_commit_message("line one\nline two").contains('\n'));
     }
 
     #[test]

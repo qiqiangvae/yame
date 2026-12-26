@@ -157,12 +157,12 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 ## 7. 更新
 
 - 版本源：app 用 `AppHandle::package_info().version`，CLI 用 `CARGO_PKG_VERSION`；两者来自同一 crate 版本。
-- 检查：GitHub Releases 的 `releases/latest`，按 `tag_name` 做点分数字比较（忽略前导 `v`）。
+- 检查：GitHub Releases 列表（`/releases?per_page=100`），按 SemVer 比较 `tag_name`（忽略前导 `v`，支持 `-beta` 等预发布版本）；在已发布且带匹配 DMG 与 `.dmg.sig` 的 Release 中取版本最高者，`draft` 与未签名 Release 跳过。
 - 资产选择：优先匹配当前架构（`aarch64` / `arm64`、`x86_64` / `x64` / `amd64`），否则用 `universal` 的 `.dmg`。
-- 下载：保存到 `<root>/updates/<version>/<asset>`，先写 `.part` 再 rename；已存在则直接复用。
-- 安装：校验路径位于 `<root>/updates` 下，挂载 DMG，把 app bundle 复制到同级暂存目录后替换；失败则回退为打开 DMG 手动拖拽。
+- 下载：保存到 `<root>/updates/<version>/<asset>`，同时拉取 `<asset>.sig` 并校验 Ed25519 签名，先写 `.part` 再 rename；已存在但签名无效的会重新下载。
+- 安装：校验路径位于 `<root>/updates` 下，再次校验签名，挂载 DMG，把 app bundle 复制到同级暂存目录后替换；失败则回退为打开 DMG 手动拖拽。
 - CLI 从 `.app` 内运行时与 app 一样原地替换；从 `target/debug` 等独立路径运行时只打开 DMG。
-- 安全边界：资产 URL 必须是 `https://github.com/...`；版本与资产名不能包含路径分隔符或 `..`；安装路径必须 canonicalize 后仍位于 updates 目录。
+- 安全边界：资产 URL 必须是 `https://github.com/...`；版本与资产名不能包含路径分隔符或 `..`；安装路径必须 canonicalize 后仍位于 updates 目录；内置 Ed25519 公钥校验 DMG 签名。
 
 ## 8. 文件与模块
 

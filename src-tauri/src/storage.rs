@@ -26,11 +26,12 @@ use crate::models::*;
 use crate::state::AppState;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::MutexGuard;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
@@ -42,21 +43,52 @@ const MAX_SNAPSHOT_BYTES: u64 = 500 * 1024 * 1024;
 const SNAPSHOTS_DIR: &str = "snapshots";
 const DEFAULT_BASE_URL: &str = "http://localhost:8080";
 
-/// Millisecond timestamp of the last write made by this process. The file
-/// watcher uses it to ignore the app's own autosaves; CLI writes do not touch
-/// this value because they run in another process.
-static LAST_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+const SELF_WRITE_WINDOW_MS: u64 = 10_000;
 
-pub fn last_write_ms() -> u64 {
-    LAST_WRITE_MS.load(Ordering::Relaxed)
-}
+/// Paths written by this process, with the hash of the content we wrote.
+/// The watcher ignores an event only when the file still matches one of these
+/// writes; a CLI overwrite of the same path has different content and still
+/// triggers a reload.
+static SELF_WRITES: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn mark_write() {
-    let now = SystemTime::now()
+fn now_ms() -> u64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
-        .unwrap_or(0);
-    LAST_WRITE_MS.store(now, Ordering::Relaxed);
+        .unwrap_or(0)
+}
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn mark_write(path: &Path, bytes: &[u8]) {
+    let now = now_ms();
+    let Ok(mut writes) = SELF_WRITES.lock() else {
+        return;
+    };
+    writes.retain(|_, (at, _)| now.saturating_sub(*at) < SELF_WRITE_WINDOW_MS);
+    writes.insert(path.to_path_buf(), (now, content_hash(bytes)));
+}
+
+pub fn is_self_write(path: &Path) -> bool {
+    let now = now_ms();
+    let Ok(mut writes) = SELF_WRITES.lock() else {
+        return false;
+    };
+    writes.retain(|_, (at, _)| now.saturating_sub(*at) < SELF_WRITE_WINDOW_MS);
+    let Some((at, hash)) = writes.get(path) else {
+        return false;
+    };
+    if now.saturating_sub(*at) >= SELF_WRITE_WINDOW_MS {
+        return false;
+    }
+    fs::read(path)
+        .map(|bytes| content_hash(&bytes) == *hash)
+        .unwrap_or(false)
 }
 
 /* ------------------------------------------------------------------ */
@@ -91,27 +123,23 @@ fn ensure_layout(state: &AppState) -> Result<(), String> {
 pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
     ensure_layout(state)?;
 
-    let (config, records, seeded, backfilled) = {
+    let (config, records) = {
         let _guard = lock_fs(state)?;
         let mut config = load_config(&state.root)?;
         let mut records = list_workspaces(&state.root)?;
-        let mut seeded = false;
         if records.is_empty() {
             create_workspace_inner(state, "Playground", true)?;
             records = list_workspaces(&state.root)?;
-            seeded = true;
         }
 
         // Workspaces created before colours were stored get one once, fixed
         // to their current rail position.
-        let mut backfilled = false;
         for (index, record) in records.iter_mut().enumerate() {
             if !record.file.color.is_empty() {
                 continue;
             }
             record.file.color = workspace_color(index);
             write_workspace_file(&record.dir, &record.file)?;
-            backfilled = true;
         }
 
         let active_is_valid = config
@@ -124,19 +152,13 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
             write_config_file(&state.root, &config)?;
         }
         state.set_config(config.clone());
-        (config, records, seeded, backfilled)
+        (config, records)
     };
 
     let active_workspace = match config.active_workspace_id.as_deref() {
         Some(id) => Some(load_workspace(state, id)?),
         None => None,
     };
-
-    if seeded {
-        schedule(state, "Initialize Yame data");
-    } else if backfilled {
-        schedule(state, "Set workspace colors");
-    }
 
     Ok(Bootstrap {
         root: state.root.display().to_string(),
@@ -167,7 +189,6 @@ pub fn patch_config(state: &AppState, patch: serde_json::Value) -> Result<AppCon
         state.set_config(config.clone());
         config
     };
-    schedule(state, "Update config");
     Ok(config)
 }
 
@@ -233,7 +254,6 @@ pub fn create_workspace(state: &AppState, name: &str) -> Result<WorkspaceMeta, S
         let _guard = lock_fs(state)?;
         create_workspace_inner(state, name, false)?
     };
-    schedule(state, format!("Create workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -299,7 +319,6 @@ pub fn rename_workspace(
         write_workspace_file(&target, &file)?;
         workspace_meta(&target, &file)
     };
-    schedule(state, format!("Rename workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -327,7 +346,6 @@ pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), Stri
             state.set_config(config);
         }
     }
-    schedule(state, "Delete workspace");
     Ok(())
 }
 
@@ -351,7 +369,6 @@ pub fn move_workspace(state: &AppState, workspace_id: &str, index: i64) -> Resul
             write_workspace_file(&record.dir, &record.file)?;
         }
     }
-    schedule(state, "Reorder workspaces");
     Ok(())
 }
 
@@ -369,7 +386,6 @@ pub fn set_active_workspace(
         state.set_config(config);
         record.meta()
     };
-    schedule(state, format!("Set active workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -387,7 +403,6 @@ pub fn save_workspace_hooks(
         write_yaml(&path, &file)?;
         file.hooks
     };
-    schedule(state, "Save workspace hooks");
     Ok(hooks)
 }
 
@@ -557,6 +572,7 @@ fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
     Ok(nodes)
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ChildEntry {
     Folder { path: PathBuf, file: FolderFile },
     Request { path: PathBuf, file: RequestFile },
@@ -790,18 +806,8 @@ fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
 /* ------------------------------------------------------------------ */
 
 pub fn create_node(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
-    let node = {
-        let _guard = lock_fs(state)?;
-        create_node_inner(state, input)?
-    };
-    let label = match node {
-        TreeNode::Collection(_) => "collection",
-        TreeNode::Folder(_) => "folder",
-        TreeNode::Request(_) => "request",
-        TreeNode::Flow(_) => "flow",
-    };
-    schedule(state, format!("Create {label} {}", node_name(&node)));
-    Ok(node)
+    let _guard = lock_fs(state)?;
+    create_node_inner(state, input)
 }
 
 fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
@@ -934,7 +940,6 @@ pub fn duplicate_request(
         let ws_dir = workspace_dir(state, workspace_id)?;
         duplicate_request_inner(&ws_dir, request_id, name)?
     };
-    schedule(state, format!("Duplicate request {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1004,7 +1009,6 @@ pub fn import_batch(
         let ws_dir = workspace_dir(state, workspace_id)?;
         import_batch_inner(&ws_dir, collection_name, nodes)?;
     }
-    schedule(state, format!("Import collection {collection_name}"));
     Ok(())
 }
 
@@ -1118,7 +1122,6 @@ pub fn update_request_with_hint(
         let ws_dir = workspace_dir(state, workspace_id)?;
         update_request_inner(&ws_dir, request_id, rel_path, patch)?
     };
-    schedule(state, format!("Update request {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1260,7 +1263,6 @@ pub fn update_flow(
         let ws_dir = workspace_dir(state, workspace_id)?;
         update_flow_inner(&ws_dir, flow_id, patch)?
     };
-    schedule(state, format!("Update flow {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1311,7 +1313,6 @@ pub fn rename_node(
         let ws_dir = workspace_dir(state, workspace_id)?;
         rename_node_inner(&ws_dir, node_id, name)?
     };
-    schedule(state, format!("Rename node {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1410,7 +1411,6 @@ pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Resul
             }
         }
     }
-    schedule(state, "Delete node");
     Ok(())
 }
 
@@ -1419,7 +1419,6 @@ pub fn move_node(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
         let _guard = lock_fs(state)?;
         move_node_inner(state, input)?;
     }
-    schedule(state, "Move node");
     Ok(())
 }
 
@@ -1596,7 +1595,6 @@ pub fn save_environment(
         let ws_dir = workspace_dir(state, &input.workspace_id)?;
         save_environment_inner(&ws_dir, input)?
     };
-    schedule(state, format!("Save environment {}", environment.name));
     Ok(environment)
 }
 
@@ -1712,7 +1710,6 @@ pub fn set_environment_variables(
         let ws_dir = workspace_dir(state, &input.workspace_id)?;
         set_environment_variables_inner(&ws_dir, &input.env_id, input.updates)?
     };
-    schedule(state, format!("Update environment {}", environment.name));
     Ok(environment)
 }
 
@@ -1857,7 +1854,6 @@ pub fn delete_environment(
         }
         workspace.active_environment_id
     };
-    schedule(state, "Delete environment");
     Ok(active)
 }
 
@@ -1879,7 +1875,6 @@ pub fn set_active_environment(
         }
         update_workspace_active(&ws_dir, env_id.as_deref())?;
     }
-    schedule(state, "Set active environment");
     Ok(())
 }
 
@@ -2208,7 +2203,6 @@ pub fn add_history(
         write_history(&ws_dir, &history)?;
         entry
     };
-    schedule(state, "Add history entry");
     Ok(entry)
 }
 
@@ -2263,7 +2257,6 @@ pub fn record_send(
         write_history(&ws_dir, &history)?;
         entry
     };
-    schedule(state, "Record response snapshot");
     Ok(entry)
 }
 
@@ -2287,7 +2280,6 @@ pub fn clear_history(state: &AppState, workspace_id: &str) -> Result<(), String>
         write_history(&ws_dir, &[])?;
         let _ = fs::remove_dir_all(snapshots_dir(&ws_dir));
     }
-    schedule(state, "Clear history");
     Ok(())
 }
 
@@ -2850,7 +2842,7 @@ fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to save {}: {e}", path.display()));
     }
-    mark_write();
+    mark_write(path, contents.as_bytes());
     Ok(())
 }
 
@@ -2859,11 +2851,6 @@ fn lock_fs(state: &AppState) -> Result<MutexGuard<'_, ()>, String> {
         .fs_lock
         .lock()
         .map_err(|_| "Storage is busy; please retry".to_string())
-}
-
-fn schedule(_state: &AppState, _summary: impl Into<String>) {
-    // Version history is manual: storage writes never create snapshots on
-    // their own. The user explicitly saves a snapshot from the version panel.
 }
 
 const README_CONTENT: &str = "\
@@ -2900,6 +2887,23 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn self_writes_are_tracked_by_path_and_content() {
+        let dir = temp_dir("self-write");
+        let written = dir.join("written.yaml");
+        atomic_write(&written, "from app").unwrap();
+        assert!(is_self_write(&written));
+
+        let external = dir.join("external.yaml");
+        fs::write(&external, "from cli").unwrap();
+        assert!(!is_self_write(&external));
+
+        // A CLI overwrite of the same path changes the content hash.
+        fs::write(&written, "from cli").unwrap();
+        assert!(!is_self_write(&written));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -27,20 +27,24 @@ import { useT } from '../../i18n';
 const DEFAULT_SIDEBAR_WIDTH = 286;
 const MIN_SIDEBAR_WIDTH = 240;
 const MAX_SIDEBAR_WIDTH = 420;
+const NO_ENVIRONMENTS: never[] = [];
 
 function SidebarFooter() {
   const t = useT();
-  const data = useApp((state) => state.data);
+  const environments = useApp((state) => state.data?.environments ?? NO_ENVIRONMENTS);
+  const activeEnvironmentId = useApp(
+    (state) => state.data?.workspace.activeEnvironmentId ?? null,
+  );
+  const hasWorkspace = useApp((state) => state.data !== null);
   const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const versionChanges = useApp((state) => state.versionChanges);
 
-  const environments = data?.environments ?? [];
   const activeEnvironment =
-    environments.find((env) => env.id === data?.workspace.activeEnvironmentId) ?? null;
+    environments.find((env) => env.id === activeEnvironmentId) ?? null;
 
-  if (!data) {
+  if (!hasWorkspace) {
     return (
       <footer className="sidebar-foot">
         <button
@@ -246,9 +250,11 @@ function SidebarResizer() {
 
 export function Sidebar() {
   const t = useT();
-  const data = useApp((state) => state.data);
   const workspaces = useApp((state) => state.workspaces);
-  const activeId = data?.workspace.id ?? null;
+  const activeId = useApp((state) => state.data?.workspace.id ?? null);
+  const workspaceNameRaw = useApp((state) => state.data?.workspace.name ?? '');
+  const historyCount = useApp((state) => state.data?.history.length ?? 0);
+  const hasWorkspace = useApp((state) => state.data !== null);
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
   const sidebarMode = useApp((state) => state.sidebarMode);
@@ -266,8 +272,7 @@ export function Sidebar() {
 
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
-  const workspaceName = data?.workspace.name ?? t('sidebar.noWorkspace');
-  const historyCount = data?.history.length ?? 0;
+  const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
   const showNewCollection =
     sidebarMode === 'collections' && searchQuery.trim().length === 0;
 
@@ -338,7 +343,7 @@ export function Sidebar() {
                   </span>
                   <span className="sidebar-ws-name">
                     <b>{workspaceName}</b>
-                    {data ? null : <span>{t('sidebar.noWorkspaceOpen')}</span>}
+                    {hasWorkspace ? null : <span>{t('sidebar.noWorkspaceOpen')}</span>}
                   </span>
                   <ChevronDown size={12} className="sidebar-ws-chevron" aria-hidden="true" />
                 </button>
@@ -349,7 +354,7 @@ export function Sidebar() {
               label={t('sidebar.workspaceSettings')}
               title={t('sidebar.workspaceSettings')}
               icon={<Settings2 size={15} />}
-              disabled={!data}
+              disabled={!hasWorkspace}
               onClick={() => openWorkspaceSettings()}
             />
           </header>
@@ -428,7 +433,7 @@ export function Sidebar() {
                   label={t('tree.empty.newCollection')}
                   title={t('tree.empty.newCollection')}
                   icon={<Plus size={13} />}
-                  disabled={!data}
+                  disabled={!hasWorkspace}
                   onClick={requestNewCollection}
                 />
               ) : null

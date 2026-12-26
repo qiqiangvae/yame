@@ -5070,7 +5070,7 @@ checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yame"
-version = "0.6.0"
+version = "0.6.1-beta.1"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -5087,6 +5087,8 @@ dependencies = [
  "objc2-web-kit",
  "regex",
  "reqwest 0.12.28",
+ "ring",
+ "semver",
  "serde",
  "serde_json",
  "serde_yaml",

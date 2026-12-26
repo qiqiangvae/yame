@@ -81,10 +81,11 @@ pub struct WireBody {
 
 ## 5. 文件保存
 
-`write_export_file(path, contents, is_base64)`：
+`save_export_file(default_name, filter_name, extensions, contents, is_base64)`：
+- Rust 侧弹出保存对话框，用户选择路径后写入；WebView 不接触任意文件路径。
 - 若 `is_base64`，base64 解码后写 bytes；否则 UTF-8 写入。
-- 路径由前端通过 dialog 插件选择；Rust 不弹窗。
-- 原子写；返回 `()`；错误可读。
+- 原子写；返回是否保存（取消返回 `false`）；错误可读。
+- `write_dev_export(contents)` 仅供 QA 管道使用，只写入进程环境变量 `YAME_EXPORT` 指定的路径。
 
 ## 6. 前端约定（供 UI 模块使用）
 

@@ -238,7 +238,8 @@ export function VersionPanel() {
   const remote = useApp((state) => state.versionRemote);
   const detail = useApp((state) => state.versionDetail);
   const loading = useApp((state) => state.versionLoading);
-  const data = useApp((state) => state.data);
+  const workspaceId = useApp((state) => state.data?.workspace.id ?? null);
+  const workspaceName = useApp((state) => state.data?.workspace.name ?? '');
   const root = useApp((state) => state.root);
 
   const closeVersionPanel = useApp((state) => state.closeVersionPanel);
@@ -280,7 +281,6 @@ export function VersionPanel() {
   } | null>(null);
   const detailRequest = useRef<string | null>(null);
 
-  const workspaceId = data?.workspace.id;
   const filterPath = filter?.path ?? null;
 
   const filteredChanges = useMemo(
@@ -502,6 +502,7 @@ export function VersionPanel() {
 
   const currentPathFor = (entity: ChangeEntity): string | null => {
     if (!entity.stableId) return null;
+    const data = useApp.getState().data;
     if (entity.level === 'request') {
       const node = findNode(data?.tree ?? [], entity.stableId);
       return node?.type === 'request' ? node.relPath : null;
@@ -938,7 +939,7 @@ export function VersionPanel() {
     setSelectedEntityId(activeEntities[next].id);
   };
 
-  if (!open || !data || !workspaceId) return null;
+  if (!open || !workspaceId) return null;
 
   const restoreModal = modal?.kind === 'restore' ? modal : null;
   const sensitiveModal = modal?.kind === 'sensitive' ? modal : null;
@@ -1078,7 +1079,7 @@ export function VersionPanel() {
           <div className="version-head-text">
             <b>{t('version.title')}</b>
             <span>
-              {data.workspace.name} · {t('version.statusDisk')}
+              {workspaceName} · {t('version.statusDisk')}
             </span>
           </div>
           {mode === 'snapshot' ? (
@@ -1540,7 +1541,7 @@ export function VersionPanel() {
           >
             <div className="version-popover-head">
               <b>{t('version.branchSwitch')}</b>
-              <span>{data?.workspace.name}</span>
+              <span>{workspaceName}</span>
             </div>
             {branchesLoading ? (
               <div className="version-branch-state">
@@ -1624,7 +1625,7 @@ export function VersionPanel() {
           >
             <div className="version-popover-head">
               <b>{t('version.backupTitle')}</b>
-              <span>{data?.workspace.name}</span>
+              <span>{workspaceName}</span>
             </div>
             <div className="version-popover-row">
               <span>{t('version.backupLocation')}</span>

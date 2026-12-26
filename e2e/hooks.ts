@@ -335,6 +335,23 @@ async function main(): Promise<void> {
     assert.equal(context.persisted.length, 0);
   });
 
+  await scenario('script pre · network APIs are unavailable', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_net',
+      name: 'Network lockdown',
+      script:
+        "ym.console.log([typeof fetch, typeof WebSocket, typeof XMLHttpRequest, typeof importScripts].join(','));",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.logs, [
+      'undefined,undefined,undefined,undefined',
+    ]);
+  });
+
   await scenario('disabled hook · skipped without running the script', async () => {
     const context = harness();
     const hook = makeHook({

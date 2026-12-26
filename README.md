@@ -121,7 +121,8 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 - `npm run build` — TypeScript + Vite production build.
 - `cargo test --manifest-path src-tauri/Cargo.toml` — Rust tests for storage, hooks, HTTP, Git, version, file watching and CLI arguments.
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
-- `npm run test:hooks` — 16 hook and assertion scenarios against the real worker and hook pipeline (script → extract → request → assertions), with a local mock server.
+- `npm run test:hooks` — 17 hook and assertion scenarios against the real worker and hook pipeline (script → extract → request → assertions), with a local mock server.
+- `npm run test:parity` — shared golden cases for the TypeScript and Rust jsonpath, assertions, wire and flow implementations.
 - `npm run test:cli` — builds `yame-cli` and drives a temp `YAME_HOME` plus a local HTTP server through tree, request, environment, run, history, move and delete.
 - `npm run test:cli:api` — runs the 23 Public API Lab cases through `yame-cli run` against the checked-in fixture.
 - `cargo check` — clean, no warnings.

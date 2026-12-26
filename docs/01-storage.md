@@ -48,7 +48,6 @@ version: 1
 activeWorkspaceId: ws_xxx
 theme: { mode: dark, accent: aurora, glass: 72, aurora: true, motion: true }
 request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true }
-git: { autoCommit: true }   # 保留字段；自动提交已关闭，快照只能手动保存
 ui:
   sidebarWidth: 286
   split: 0.46
