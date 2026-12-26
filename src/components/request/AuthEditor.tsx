@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  ChevronDown,
-  Eye,
-  EyeOff,
-  Info,
-  KeyRound,
-  RefreshCw,
-  ShieldOff,
-} from 'lucide-react';
+import { ChevronDown, Info, KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
 import type {
   AuthConfig,
   AuthType,
@@ -23,11 +15,12 @@ import { Dropdown, EmptyState, Segmented, Spinner } from '../ui';
 import { defaultOAuth2Config, defaultOAuthRedirectUri } from '../../lib/auth';
 import { resolveOAuthAuthInput } from '../../lib/wire';
 import {
-  VariableInput,
-  secretKeysInTemplate,
-  setSecretGroupRevealed,
-  useVariableContext,
-} from './VarRender';
+  AuthSecretField as SecretField,
+  OAuthCoreFields,
+  OAuthFieldMapping,
+  OAUTH_GRANT_TYPES,
+} from '../oauth/OAuthFields';
+import { VariableInput } from './VarRender';
 import { getLanguageTag, t, useT, type MessageKey } from '../../i18n';
 
 const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
@@ -37,81 +30,6 @@ const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
   { id: 'apiKey', labelKey: 'request.authTypes.apiKey' },
   { id: 'oauth2', labelKey: 'request.authTypes.oauth2' },
 ];
-
-const GRANT_TYPES: { id: OAuthGrantType; labelKey: MessageKey }[] = [
-  { id: 'authorization_code', labelKey: 'oauth.grant.authorization_code' },
-  { id: 'client_credentials', labelKey: 'oauth.grant.client_credentials' },
-  { id: 'refresh_token', labelKey: 'oauth.grant.refresh_token' },
-  { id: 'password', labelKey: 'oauth.grant.password' },
-];
-
-interface SecretFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  placeholder: string;
-  env: Environment | null;
-  onChange: (value: string) => void;
-}
-
-function SecretField({ id, label, value, placeholder, env, onChange }: SecretFieldProps) {
-  const t = useT();
-  const ctx = useVariableContext(env);
-  const [visible, setVisible] = useState(false);
-
-  // The field has one eye: revealing it also reveals the secret variables it
-  // references, so a token is never left half-hidden behind a second button.
-  const toggleVisible = () => {
-    const next = !visible;
-    setVisible(next);
-    setSecretGroupRevealed(ctx, secretKeysInTemplate(value, ctx), next);
-  };
-
-  return (
-    <div className="auth-field">
-      <label htmlFor={id}>{label}</label>
-      <div className="auth-secret">
-        {visible ? (
-          <VariableInput
-            className="auth"
-            inputId={id}
-            value={value}
-            env={env}
-            onChange={onChange}
-            ariaLabel={label}
-            showEye={false}
-          />
-        ) : (
-          <input
-            id={id}
-            className="auth-input"
-            type="password"
-            value={value}
-            placeholder={placeholder}
-            onChange={(event) => onChange(event.target.value)}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-          />
-        )}
-        <button
-          type="button"
-          className="auth-eye"
-          aria-label={
-            visible
-              ? t('auth.hide', { label: label.toLowerCase() })
-              : t('auth.show', { label: label.toLowerCase() })
-          }
-          title={visible ? t('auth.hideValue') : t('auth.showValue')}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={toggleVisible}
-        >
-          {visible ? <EyeOff size={13} /> : <Eye size={13} />}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function authNote(auth: AuthConfig): ReactNode {
   if (auth.type === 'bearer') return t('auth.note.bearer');
@@ -408,205 +326,111 @@ function OAuthPanel({ auth, update, workspaceId, environment }: OAuthPanelProps)
 
   return (
     <>
-      <div className="auth-field">
-        <span className="auth-label">{t('auth.grantType')}</span>
-        <Dropdown
-          width={240}
-          items={GRANT_TYPES.map((item) => ({
-            id: item.id,
-            label: t(item.labelKey),
-            selected: grant === item.id,
-            onSelect: () => updateOAuth({ grantType: item.id }),
-          }))}
-          trigger={({ open, toggle }) => (
-            <button
-              type="button"
-              className="request-type-btn oauth-dropdown-btn"
-              onClick={toggle}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              aria-label={t('oauth.grantTypeAria')}
-              title={t('oauth.grantTypeAria')}
-            >
-              <span>
-                {t(GRANT_TYPES.find((item) => item.id === grant)?.labelKey ?? 'oauth.grant.authorization_code')}
-              </span>
-              <ChevronDown size={11} className="chev" />
-            </button>
-          )}
-        />
-      </div>
-
-      {isAuthCode ? (
-        <div className="auth-field">
-          <label htmlFor="auth-oauth-authorization-url">{t('auth.authorizationUrl')}</label>
-          <input
-            id="auth-oauth-authorization-url"
-            className="auth-input"
-            value={oauth.authorizationUrl}
-            placeholder="https://id.example.com/oauth2/authorize"
-            onChange={(event) => updateOAuth({ authorizationUrl: event.target.value })}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-          />
-        </div>
-      ) : null}
-
-      <div className="auth-field">
-        <label htmlFor="auth-oauth-token-url">{t('auth.tokenUrl')}</label>
-        <input
-          id="auth-oauth-token-url"
-          className="auth-input"
-          value={oauth.tokenUrl}
-          placeholder="https://id.example.com/oauth2/token"
-          onChange={(event) => updateOAuth({ tokenUrl: event.target.value })}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-        />
-      </div>
-
-      <div className="auth-field">
-        <label htmlFor="auth-oauth-client-id">{t('auth.clientId')}</label>
-        <input
-          id="auth-oauth-client-id"
-          className="auth-input"
-          value={oauth.clientId}
-          placeholder="client-id"
-          onChange={(event) => updateOAuth({ clientId: event.target.value })}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-        />
-      </div>
-
-      <SecretField
-        id="auth-oauth-client-secret"
-        label={t('auth.clientSecret')}
-        value={oauth.clientSecret}
-        placeholder="{{clientSecret}}"
+      <OAuthCoreFields
+        config={oauth}
+        onChange={updateOAuth}
+        idPrefix="auth-oauth"
         env={environment}
-        onChange={(clientSecret) => updateOAuth({ clientSecret })}
+        grants={OAUTH_GRANT_TYPES}
+        hideScope={isRefreshGrant}
+        beforeTokenUrl={
+          isAuthCode ? (
+            <div className="auth-field">
+              <label htmlFor="auth-oauth-authorization-url">{t('auth.authorizationUrl')}</label>
+              <input
+                id="auth-oauth-authorization-url"
+                className="auth-input"
+                value={oauth.authorizationUrl}
+                placeholder="https://id.example.com/oauth2/authorize"
+                onChange={(event) => updateOAuth({ authorizationUrl: event.target.value })}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
+            </div>
+          ) : null
+        }
+        afterScope={
+          <>
+            {isPassword ? (
+              <>
+                <div className="auth-field">
+                  <label htmlFor="auth-oauth-username">{t('auth.username')}</label>
+                  <input
+                    id="auth-oauth-username"
+                    className="auth-input"
+                    value={auth.username}
+                    placeholder="username"
+                    onChange={(event) => update({ username: event.target.value })}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                  />
+                </div>
+                <SecretField
+                  id="auth-oauth-password"
+                  label={t('auth.password')}
+                  value={auth.password}
+                  placeholder="{{password}}"
+                  env={environment}
+                  onChange={(password) => update({ password })}
+                />
+              </>
+            ) : null}
+            {isRefreshGrant ? (
+              <SecretField
+                id="auth-oauth-refresh-token"
+                label={t('auth.refreshToken')}
+                value={manualRefreshToken}
+                placeholder={t('auth.refreshTokenPlaceholder')}
+                env={environment}
+                onChange={setManualRefreshToken}
+              />
+            ) : null}
+            {isAuthCode ? (
+              <div className="auth-field-row">
+                <div className="auth-field">
+                  <label htmlFor="auth-oauth-redirect-uri">{t('auth.redirectUri')}</label>
+                  <input
+                    id="auth-oauth-redirect-uri"
+                    className="auth-input"
+                    value={oauth.redirectUri}
+                    placeholder={defaultOAuthRedirectUri(oauth.redirectPort)}
+                    onChange={(event) => updateOAuth({ redirectUri: event.target.value })}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                  />
+                </div>
+                <div className="auth-field oauth-port-field">
+                  <label htmlFor="auth-oauth-redirect-port">{t('auth.redirectPort')}</label>
+                  <input
+                    id="auth-oauth-redirect-port"
+                    className="auth-input"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={oauth.redirectPort}
+                    onChange={(event) => {
+                      const next = Number(event.target.value);
+                      if (!Number.isInteger(next) || next < 1 || next > 65535) return;
+                      const isLoopback =
+                        !oauth.redirectUri.trim() ||
+                        /^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(oauth.redirectUri);
+                      updateOAuth({
+                        redirectPort: next,
+                        ...(isLoopback ? { redirectUri: defaultOAuthRedirectUri(next) } : {}),
+                      });
+                    }}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </>
+        }
       />
 
-      {isPassword ? (
-        <>
-          <div className="auth-field">
-            <label htmlFor="auth-oauth-username">{t('auth.username')}</label>
-            <input
-              id="auth-oauth-username"
-              className="auth-input"
-              value={auth.username}
-              placeholder="username"
-              onChange={(event) => update({ username: event.target.value })}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-            />
-          </div>
-          <SecretField
-            id="auth-oauth-password"
-            label={t('auth.password')}
-            value={auth.password}
-            placeholder="{{password}}"
-            env={environment}
-            onChange={(password) => update({ password })}
-          />
-        </>
-      ) : null}
-
-      {!isRefreshGrant ? (
-        <div className="auth-field">
-          <label htmlFor="auth-oauth-scope">{t('auth.scope')}</label>
-          <input
-            id="auth-oauth-scope"
-            className="auth-input"
-            value={oauth.scope}
-            placeholder="read write"
-            onChange={(event) => updateOAuth({ scope: event.target.value })}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-          />
-        </div>
-      ) : (
-        <SecretField
-          id="auth-oauth-refresh-token"
-          label={t('auth.refreshToken')}
-          value={manualRefreshToken}
-          placeholder={t('auth.refreshTokenPlaceholder')}
-          env={environment}
-          onChange={setManualRefreshToken}
-        />
-      )}
-
-      {isAuthCode ? (
-        <div className="auth-field-row">
-          <div className="auth-field">
-            <label htmlFor="auth-oauth-redirect-uri">{t('auth.redirectUri')}</label>
-            <input
-              id="auth-oauth-redirect-uri"
-              className="auth-input"
-              value={oauth.redirectUri}
-              placeholder={defaultOAuthRedirectUri(oauth.redirectPort)}
-              onChange={(event) => updateOAuth({ redirectUri: event.target.value })}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-            />
-          </div>
-          <div className="auth-field oauth-port-field">
-            <label htmlFor="auth-oauth-redirect-port">{t('auth.redirectPort')}</label>
-            <input
-              id="auth-oauth-redirect-port"
-              className="auth-input"
-              type="number"
-              min={1}
-              max={65535}
-              value={oauth.redirectPort}
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                if (!Number.isInteger(next) || next < 1 || next > 65535) return;
-                const isLoopback =
-                  !oauth.redirectUri.trim() ||
-                  /^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(oauth.redirectUri);
-                updateOAuth({
-                  redirectPort: next,
-                  ...(isLoopback ? { redirectUri: defaultOAuthRedirectUri(next) } : {}),
-                });
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      <div className="auth-field">
-        <span className="auth-label">{t('auth.clientAuth')}</span>
-        <Dropdown
-          width={200}
-          items={(['client_secret_post', 'client_secret_basic'] as OAuthClientAuth[]).map((id) => ({
-            id,
-            label: id,
-            selected: oauth.clientAuth === id,
-            onSelect: () => updateOAuth({ clientAuth: id }),
-          }))}
-          trigger={({ open, toggle }) => (
-            <button
-              type="button"
-              className="request-type-btn oauth-dropdown-btn oauth-client-auth-btn"
-              onClick={toggle}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              aria-label={t('oauth.clientAuthAria')}
-              title={t('oauth.clientAuthAria')}
-            >
-              <span>{oauth.clientAuth}</span>
-              <ChevronDown size={11} className="chev" />
-            </button>
-          )}
-        />
-      </div>
+      <OAuthFieldMapping config={oauth} onChange={updateOAuth} />
 
       <div className="oauth-actions">
         {busy === 'idle' ? (

@@ -332,7 +332,13 @@ async fn public_api_regression() {
             ..Default::default()
         };
         let (input, missing) =
-            match wire::build_send_input(request, env, &config, &request_id, overrides) {
+            match wire::build_send_input_with_variables(
+                request,
+                &wire::env_variables(env),
+                &config,
+                &request_id,
+                overrides,
+            ) {
             Ok(result) => result,
             Err(error) => {
                 failures.push(format!("{}: {error}", case.name));

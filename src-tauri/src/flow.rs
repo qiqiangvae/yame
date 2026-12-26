@@ -271,6 +271,45 @@ async fn execute_hook(
             "script hooks run in the Yame app; yame-cli supports extract and request hooks only"
                 .into(),
         ),
+        "oauth" => {
+            if timing != "pre" {
+                Err("OAuth hooks only run before the request".into())
+            } else {
+                let variable = hook.variable.trim().to_string();
+                if variable.is_empty() {
+                    Err("OAuth hook has no variable to write the token to".into())
+                } else {
+                    let input = crate::oauth::request_input_for_hook(
+                        &data.workspace.id,
+                        &hook.oauth2,
+                        variables,
+                    );
+                    let grant = input.config.grant_type.clone();
+                    match crate::oauth::ensure_token(state, input).await {
+                        Err(error) => {
+                            if grant == "authorization_code" {
+                                Err(format!(
+                                    "{error} Fetch a token in the Yame app first; OAuth hooks cannot open a browser."
+                                ))
+                            } else {
+                                Err(error)
+                            }
+                        }
+                        Ok(token) => {
+                            variables.insert(variable.clone(), token.access_token.clone());
+                            let mut next = run.clone();
+                            next.writes = mask(vec![FlowVariableWrite {
+                                key: variable,
+                                value: token.access_token,
+                                secret: true,
+                            }]);
+                            next.message = Some(writes_summary(&next.writes));
+                            Ok(next)
+                        }
+                    }
+                }
+            }
+        }
         "extract" => {
             if timing != "post" {
                 Err("Extract hooks only run after the response".into())
@@ -474,4 +513,134 @@ fn writes_summary(writes: &[FlowVariableWrite]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+#[cfg(test)]
+mod oauth_hook_tests {
+    use super::*;
+    use crate::cookies::CookieScope;
+    use crate::models::{AppConfig, Hook, OAuth2Config, WorkspaceData, WorkspaceMeta};
+    use crate::state::{AppState, GitRuntime};
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    fn token_server() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind token server");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let body = r#"{"access_token":"hook-token","token_type":"Bearer","expires_in":3600}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{addr}/oauth/token")
+    }
+
+    fn state() -> AppState {
+        AppState {
+            root: std::env::temp_dir().join(format!("yame-flow-oauth-{}", uuid::Uuid::new_v4())),
+            config: Mutex::new(AppConfig::default()),
+            cancels: Mutex::new(HashMap::new()),
+            fs_lock: Mutex::new(()),
+            git: GitRuntime::default(),
+            cookies: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn workspace(state: &AppState) -> WorkspaceData {
+        crate::storage::init(state).expect("storage init");
+        let meta = crate::storage::create_workspace(state, "OAuth").expect("workspace");
+        WorkspaceData {
+            workspace: meta,
+            tree: Vec::new(),
+            environments: Vec::new(),
+            history: Vec::new(),
+            hooks: Vec::new(),
+            data_dir: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn oauth_hook_writes_the_token_masked() {
+        let token_url = token_server();
+        let hook = Hook {
+            id: "hook_oauth".into(),
+            name: "OAuth token".into(),
+            enabled: true,
+            timing: "pre".into(),
+            hook_type: "oauth".into(),
+            variable: "accessToken".into(),
+            oauth2: OAuth2Config {
+                grant_type: "client_credentials".into(),
+                token_url,
+                client_id: "client".into(),
+                client_secret: "secret".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let state = state();
+        let data = workspace(&state);
+        let mut variables = HashMap::new();
+        let run = execute_hook(
+            &state,
+            &CookieScope::Ephemeral,
+            &data,
+            &mut variables,
+            &hook,
+            true,
+            "pre",
+            None,
+            WireOverrides::default(),
+        )
+        .await;
+
+        assert_eq!(run.status, "ok", "hook failed: {:?}", run.error);
+        assert_eq!(
+            variables.get("accessToken").map(String::as_str),
+            Some("hook-token")
+        );
+        assert_eq!(run.writes.len(), 1);
+        assert_eq!(run.writes[0].key, "accessToken");
+        assert_eq!(run.writes[0].value, "••••");
+        assert!(!run.message.unwrap_or_default().contains("hook-token"));
+    }
+
+    #[tokio::test]
+    async fn oauth_hook_without_a_variable_fails() {
+        let hook = Hook {
+            id: "hook_oauth".into(),
+            name: "OAuth token".into(),
+            enabled: true,
+            timing: "pre".into(),
+            hook_type: "oauth".into(),
+            variable: String::new(),
+            ..Default::default()
+        };
+        let state = state();
+        let data = workspace(&state);
+        let mut variables = HashMap::new();
+        let run = execute_hook(
+            &state,
+            &CookieScope::Ephemeral,
+            &data,
+            &mut variables,
+            &hook,
+            false,
+            "pre",
+            None,
+            WireOverrides::default(),
+        )
+        .await;
+        assert_eq!(run.status, "error");
+        assert!(run.error.unwrap_or_default().contains("variable"));
+    }
 }

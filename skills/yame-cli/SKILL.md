@@ -72,8 +72,10 @@ $YAME history --limit 10
 ```
 
 `run` resolves `{{variables}}`, query params and auth, sends through the real
-HTTP engine and appends a history entry. It does not execute JavaScript hooks —
-the app runs those in its renderer. When the request has assertions, `run`
+HTTP engine and appends a history entry. It executes **oauth pre-hooks** (the
+workspace globals, then the request's own) so headers using `{{token}}` work,
+and nothing else: script / extract / request hooks need `flow run` or the app
+(the script ones run in the app's renderer). When the request has assertions, `run`
 evaluates them after the response, prints results, and exits non-zero on a
 failed assertion; `--json` adds an `assertions` array to the response fields.
 
@@ -105,9 +107,10 @@ $YAME --json flow run "E2E/Checkout"      # each step includes assertions
 ```
 
 In `flow run`, a failed assertion fails the step and stops the flow like a hook
-failure. Single `run` does not execute hooks, so assertions there can only
-interpolate environment variables; use `flow run` (or the app) for assertions
-that depend on post-extract variables. Full design: `docs/17-assertions.md`.
+failure. Single `run` only executes oauth pre-hooks, so assertions there can
+only interpolate environment variables plus whatever those hooks wrote; use
+`flow run` (or the app) for assertions that depend on post-extract variables.
+Full design: `docs/17-assertions.md`.
 
 ## Flows (multi-step API e2e)
 
@@ -141,10 +144,10 @@ Run semantics:
   error, a missing request, a failed assertion or a failed step stops the flow;
   remaining steps are reported as `skipped`. Exit code is non-zero when the
   flow fails.
-- Hook types supported by the CLI runner: `extract` and `request`. `script`
-  hooks need the app's Web Worker runtime and report an error here — design
-  flows around `extract` / `request` hooks so they stay CLI-runnable, and use
-  the app for script-heavy flows.
+- Hook types supported by the CLI runner: `oauth`, `extract` and `request`.
+  `script` hooks need the app's Web Worker runtime and report an error here —
+  design flows around `oauth` / `extract` / `request` hooks so they stay
+  CLI-runnable, and use the app for script-heavy flows.
 
 Extracting from headers (for example an upload ETag) uses the same `extract`
 hook with `header` set instead of `jsonPath`:
@@ -200,6 +203,71 @@ $YAME --json auth token "Orders/Create"                   # {accessToken, expire
 - The client secret and refresh token are never printed; only the access token
   is written to stdout. `--env NAME` selects the environment used to
   interpolate the OAuth fields, same as `run`.
+
+### Token response fields (JSON Path)
+
+A token endpoint that does not answer in the standard shape is mapped per
+request, under the request's `oauth2` config. Leave a path empty to read the
+standard top-level key.
+
+```bash
+$YAME req update "Orders/Create" --patch '{
+  "auth": {"type": "oauth2", "oauth2": {
+    "grantType": "client_credentials",
+    "tokenUrl": "https://id.example.com/oauth2/token",
+    "clientId": "yame-cli", "clientSecret": "{{clientSecret}}",
+    "accessTokenPath":  "$.data.accessToken",
+    "refreshTokenPath": "$.data.tokens.refreshToken",
+    "tokenTypePath":    "$.data.tokenType",
+    "expiresInPath":    "$.data.expiresIn"
+  }}
+}'
+```
+
+- Fields: `accessTokenPath` (default `access_token`), `refreshTokenPath`
+  (`refresh_token`), `tokenTypePath` (`token_type`), `expiresInPath`
+  (`expires_in`). Empty = standard key.
+- Paths use the same JSON Path subset as extract hooks. `expiresIn` accepts a
+  number or a numeric string; a missing `tokenType` falls back to `Bearer`.
+- The mapping applies to every path that parses a token: `run` / `flow run`
+  auth, `auth token`, and oauth hooks.
+
+### OAuth hook (one token for every request)
+
+A hook of type `oauth` mints the token once and writes it into a variable, so
+individual requests only carry `Authorization: Bearer {{accessToken}}` instead
+of each having their own OAuth config. It is always a `pre` hook; place it in
+the workspace hooks (Settings → Hooks) to cover every request, and opt a
+request out with `disabledGlobalHookIds`.
+
+```bash
+$YAME req update "Orders/Create" --patch '{
+  "hooks": [{
+    "id": "hook_oauth", "name": "Workspace token", "enabled": true,
+    "timing": "pre", "type": "oauth", "script": "", "requestId": null,
+    "variable": "accessToken", "continueOnError": false,
+    "oauth2": {
+      "grantType": "client_credentials",
+      "tokenUrl": "https://id.example.com/oauth2/token",
+      "clientId": "yame-cli", "clientSecret": "{{clientSecret}}",
+      "accessTokenPath": "$.data.accessToken"
+    },
+    "extractions": []
+  }]
+}'
+```
+
+- Execution order matches other pre hooks: workspace globals, then the
+  request's own. `disabledGlobalHookIds` is respected.
+- The token is cached (`.secrets.yaml`, `oauth2:<hash>`) and reused across
+  requests; it is refreshed when a refresh token exists. Writes are masked in
+  hook output (`••••`).
+- The variable is run-scoped in the CLI (never written back to the
+  environment); the app writes it into the current environment instead.
+- `authorization_code` works only with a cached token or refresh token —
+  fetch one in the app first, a hook never opens a browser.
+- The hook config has no username/password, so `password` grant stays on the
+  request's own auth.
 
 ## Cookie Jar
 

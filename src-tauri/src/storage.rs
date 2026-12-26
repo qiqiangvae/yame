@@ -2751,6 +2751,7 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
             hook.hook_type = match hook.hook_type.trim().to_lowercase().as_str() {
                 "request" => "request",
                 "extract" => "extract",
+                "oauth" => "oauth",
                 _ => "script",
             }
             .to_string();
@@ -2758,6 +2759,13 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
             if hook.hook_type == "extract" {
                 hook.timing = "post".into();
             }
+            // OAuth hooks mint a token for the request that follows, so they
+            // are normalized to `pre` instead of failing at run time.
+            if hook.hook_type == "oauth" {
+                hook.timing = "pre".into();
+            }
+            hook.variable = hook.variable.trim().to_string();
+            hook.oauth2 = hook.oauth2.normalized();
             hook.script = hook.script.trim_end().to_string();
             hook.request_id = hook
                 .request_id
@@ -4151,6 +4159,7 @@ mod tests {
             request_id: None,
             extractions: Vec::new(),
             continue_on_error: false,
+            ..Default::default()
         };
         let saved = save_workspace_hooks(
             &state,
@@ -4185,6 +4194,7 @@ mod tests {
                 secret: true,
             }],
             continue_on_error: true,
+            ..Default::default()
         };
         update_request(
             &state,

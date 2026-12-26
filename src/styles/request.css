@@ -2141,3 +2141,91 @@
   align-self: center;
   margin-left: auto;
 }
+
+/* ---------------- OAuth response field mapping (shared) ---------------- */
+
+.oauth-map {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+  overflow: hidden;
+}
+
+.oauth-map.open {
+  border-color: var(--line-strong);
+  background: var(--surface-1);
+}
+
+.oauth-map-head {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.oauth-map-head:hover {
+  color: var(--text);
+}
+
+.oauth-map-chev {
+  color: var(--text-3);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.oauth-map.open .oauth-map-chev {
+  transform: rotate(90deg);
+  color: var(--text-2);
+}
+
+.oauth-map-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-1);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  opacity: 0;
+}
+
+.oauth-map.custom .oauth-map-dot {
+  opacity: 1;
+}
+
+.oauth-map-sum {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.oauth-map-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 2px 10px 10px;
+}
+
+.oauth-map-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+}
+
+.oauth-map-input {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.oauth-map-foot {
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: var(--text-4);
+}

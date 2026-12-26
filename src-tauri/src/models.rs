@@ -286,6 +286,11 @@ pub struct OAuth2Config {
     pub redirect_uri: String,
     pub redirect_port: u16,
     pub client_auth: String,
+    // Optional response field paths; empty means the standard top-level key.
+    pub access_token_path: String,
+    pub refresh_token_path: String,
+    pub token_type_path: String,
+    pub expires_in_path: String,
 }
 
 impl Default for OAuth2Config {
@@ -300,6 +305,10 @@ impl Default for OAuth2Config {
             redirect_uri: "http://127.0.0.1:53682/callback".into(),
             redirect_port: 53682,
             client_auth: "client_secret_post".into(),
+            access_token_path: String::new(),
+            refresh_token_path: String::new(),
+            token_type_path: String::new(),
+            expires_in_path: String::new(),
         }
     }
 }
@@ -326,6 +335,10 @@ impl OAuth2Config {
         if self.redirect_uri.trim().is_empty() {
             self.redirect_uri = format!("http://127.0.0.1:{}/callback", self.redirect_port);
         }
+        self.access_token_path = self.access_token_path.trim().to_string();
+        self.refresh_token_path = self.refresh_token_path.trim().to_string();
+        self.token_type_path = self.token_type_path.trim().to_string();
+        self.expires_in_path = self.expires_in_path.trim().to_string();
         self
     }
 
@@ -375,6 +388,12 @@ pub struct Hook {
     pub request_id: Option<String>,
     pub extractions: Vec<HookExtraction>,
     pub continue_on_error: bool,
+    /// Used when `hook_type == "oauth"`.
+    #[serde(default, skip_serializing_if = "OAuth2Config::is_default")]
+    pub oauth2: OAuth2Config,
+    /// Environment variable an `oauth` hook writes the access token to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub variable: String,
 }
 
 impl Default for Hook {
@@ -389,6 +408,8 @@ impl Default for Hook {
             request_id: None,
             extractions: Vec::new(),
             continue_on_error: false,
+            oauth2: OAuth2Config::default(),
+            variable: String::new(),
         }
     }
 }

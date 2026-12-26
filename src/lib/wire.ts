@@ -160,6 +160,21 @@ function resolveAuth(
   return resolved;
 }
 
+/** OAuth input for a hook, which owns an OAuth2Config but no username/password. */
+export function resolveOAuthConfigInput(
+  config: OAuth2Config,
+  workspaceId: string,
+  variables: Map<string, string>,
+): OAuthRequestInput {
+  const missing = new Set<string>();
+  return {
+    workspaceId,
+    config: interpolateOAuth2(config, variables, missing),
+    username: '',
+    password: '',
+  };
+}
+
 export function resolveOAuthAuthInput(
   auth: AuthConfig,
   env: Environment | null,

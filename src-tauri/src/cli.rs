@@ -42,6 +42,8 @@ Tree:
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+                                  runs oauth pre-hooks (global then request) before sending;
+                                  other hook types run in `flow run` or the app
   history [--limit N]
 
 Environments:
@@ -53,6 +55,9 @@ Auth (OAuth 2.0):
   auth status <path> [--env NAME]             cached token state; never touches the network
   auth token <path> [--env NAME]              print a valid access token (prints only the token)
                                               authorization_code needs a token fetched in the app
+                                              token fields default to access_token / refresh_token /
+                                              token_type / expires_in; set accessTokenPath etc. in
+                                              the request's oauth2 config for other shapes
 
 Cookie Jar:
   cookies ls [--show-secrets]                 list workspace cookies; values masked by default
@@ -64,6 +69,8 @@ Flows:
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
   flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar]
                                               run steps in order; stops at the first failure
+                                              oauth / extract / request hooks run here; script hooks
+                                              need the app
 
 Import and Git:
   import <file>
@@ -710,6 +717,63 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
     Ok(())
 }
 
+/// Single `run` executes OAuth hooks only: they mint the token a request's
+/// headers reference. Other hook types stay a `flow run` / app concern.
+async fn apply_oauth_hooks(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    variables: &mut std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    let disabled = &request.disabled_global_hook_ids;
+    let globals = data
+        .hooks
+        .iter()
+        .filter(|hook| {
+            hook.hook_type == "oauth" && hook.timing == "pre" && !disabled.contains(&hook.id)
+        });
+    let locals = request
+        .hooks
+        .iter()
+        .filter(|hook| hook.hook_type == "oauth" && hook.timing == "pre");
+    for hook in globals.chain(locals) {
+        if !hook.enabled {
+            continue;
+        }
+        let variable = hook.variable.trim();
+        let input = crate::oauth::request_input_for_hook(
+            &data.workspace.id,
+            &hook.oauth2,
+            variables,
+        );
+        let grant = input.config.grant_type.clone();
+        let outcome = if variable.is_empty() {
+            Err("OAuth hook has no variable to write the token to".to_string())
+        } else {
+            crate::oauth::ensure_token(state, input)
+                .await
+                .map(|token| (variable.to_string(), token.access_token))
+        };
+        match outcome {
+            Ok((variable, token)) => {
+                variables.insert(variable, token);
+            }
+            Err(error) => {
+                if hook.continue_on_error {
+                    continue;
+                }
+                if grant == "authorization_code" {
+                    return Err(format!(
+                        "{error} Fetch a token in the Yame app first; OAuth hooks cannot open a browser."
+                    ));
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     let env_name = take_value(args, "--env")?;
     let timeout = take_value(args, "--timeout")?
@@ -756,18 +820,20 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         use_cookie_jar: no_cookie_jar.then_some(false),
         ..Default::default()
     };
+    let mut variables = wire::env_variables(env);
+    apply_oauth_hooks(&state, &data, request, &mut variables).await?;
     if request.auth.auth_type == "oauth2" {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
             &state,
             &data.workspace.id,
             &request.auth,
-            &wire::env_variables(env),
+            &variables,
         )
         .await?;
     }
-    let (input, missing) = wire::build_send_input(
+    let (input, missing) = wire::build_send_input_with_variables(
         request,
-        env,
+        &variables,
         &state.config(),
         &request.id,
         overrides,

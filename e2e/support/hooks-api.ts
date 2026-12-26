@@ -3,7 +3,12 @@
  * `api.sendRequest`, so the stub keeps the same contract and performs a real
  * fetch against the test's local mock server.
  */
-import type { HttpResponse, SendRequestInput } from '../../src/types';
+import type {
+  HttpResponse,
+  OAuthRequestInput,
+  OAuthToken,
+  SendRequestInput,
+} from '../../src/types';
 
 export interface SentRequest {
   method: string;
@@ -14,6 +19,18 @@ export interface SentRequest {
 
 export const sent: SentRequest[] = [];
 
+/** OAuth stub: records calls and can fail like the Rust token command. */
+export const oauthStub = {
+  token: 'e2e-oauth-token',
+  error: null as string | null,
+  calls: [] as OAuthRequestInput[],
+};
+
+export function resetOAuth(): void {
+  oauthStub.error = null;
+  oauthStub.calls.length = 0;
+}
+
 export function resetSent(): void {
   sent.length = 0;
 }
@@ -23,6 +40,18 @@ function requestBody(input: SendRequestInput): string | undefined {
 }
 
 export const api = {
+  async oauthEnsureToken(input: OAuthRequestInput): Promise<OAuthToken> {
+    oauthStub.calls.push(input);
+    if (oauthStub.error) throw new Error(oauthStub.error);
+    return {
+      accessToken: oauthStub.token,
+      refreshToken: null,
+      tokenType: 'Bearer',
+      expiresAt: Date.now() + 3_600_000,
+      scope: null,
+    };
+  },
+
   async sendRequest(
     _workspaceId: string | null,
     _requestName: string | null,

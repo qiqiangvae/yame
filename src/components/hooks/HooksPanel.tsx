@@ -17,12 +17,14 @@ const TYPE_CODE: Record<Hook['type'], string> = {
   script: 'JS',
   request: 'RUN',
   extract: 'PATH',
+  oauth: 'OA',
 };
 
 const TYPE_LABEL: Record<Hook['type'], MessageKey> = {
   script: 'hooks.type.script',
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
+  oauth: 'hooks.type.oauth',
 };
 
 interface HooksPanelProps {
@@ -44,7 +46,16 @@ interface HookRowProps {
   onOpenWorkspace?: () => void;
 }
 
-function hookSummary(hook: Hook, targetName: string | null): string {
+function hookSummary(
+  hook: Hook,
+  targetName: string | null,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  if (hook.type === 'oauth') {
+    return t('hooks.oauthWrite', {
+      name: hook.variable?.trim() ? `{{${hook.variable}}}` : '—',
+    });
+  }
   if (hook.type === 'script') {
     const first = hook.script
       .split('\n')
@@ -99,8 +110,8 @@ function HookRow({
           <span className={`hook-tag ${hook.type}`}>{t(TYPE_LABEL[hook.type])}</span>
           {global ? <span className="hook-tag global">{t('hooks.global')}</span> : null}
         </div>
-        <div className="hook-summary" title={hookSummary(hook, targetName)}>
-          {hookSummary(hook, targetName)}
+        <div className="hook-summary" title={hookSummary(hook, targetName, t)}>
+          {hookSummary(hook, targetName, t)}
         </div>
       </div>
       {global ? (

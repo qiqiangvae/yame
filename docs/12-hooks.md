@@ -4,6 +4,7 @@
 
 - 发送前调用另一个请求（例如登录）并把响应用 JSON Path 提取到环境变量；
 - 发送前用脚本签名、补充 header 或生成追踪 ID；
+- 发送前用 OAuth 2.0 钩子取 token 写入环境变量，请求头里引用 `{{token}}`；
 - 响应后从主请求响应提取字段写入环境变量。
 
 ## 1. 作用域
@@ -96,6 +97,39 @@ ym.console.log/warn/error           // 写入执行日志
 - 不会递归执行被选用例自己的钩子（避免循环）；
 - 传输失败视为钩子失败；4xx/5xx 仍然是有效响应，可以提取。
 
+### `oauth`
+
+仅允许 `pre`。用一条 OAuth 2.0 配置确保当前工作空间有一枚有效 access token，并写入指定环境变量：
+
+```yaml
+hooks:
+  - id: hook_oauth
+    name: Shop OAuth token
+    enabled: true
+    timing: pre
+    type: oauth
+    variable: accessToken
+    oauth2:
+      grantType: client_credentials
+      tokenUrl: https://id.example.com/oauth2/token
+      clientId: yame-desktop
+      clientSecret: "{{clientSecret}}"
+      scope: orders:read
+      clientAuth: client_secret_post
+      accessTokenPath: ""          # 留空 = 顶层 access_token
+      refreshTokenPath: ""         # 留空 = 顶层 refresh_token
+      tokenTypePath: ""            # 留空 = 顶层 token_type（缺失按 Bearer）
+      expiresInPath: ""            # 留空 = 顶层 expires_in
+```
+
+- 取 token 的规则与请求认证页相同：缓存未过期直接复用；过期且有 refresh token 就刷新；否则按 grant 请求。`authorization_code` 需要先在 Yame app 里取过一次（或已有 refresh token），钩子不会打开浏览器。
+- `variable` 为空或钩子时机不是 `pre` 时视为错误；存储层会把 `oauth` 钩子的时机规范化成 `pre`。
+- 写入的变量 `secret: true`：会进入 `.secrets.yaml`，执行日志与 UI 里只显示遮罩。
+- 响应字段映射（4 个路径）与请求认证页共用同一套解析：路径留空读标准顶层键；非空按 JSON Path 取第一个命中值；`expires_in` 同时接受数字与字符串数字。
+- `password` / `refresh_token` 这两种 grant 需要用户名密码或手工 refresh token，钩子里没有这些字段，因此钩子编辑器只提供 `authorization_code` / `client_credentials` / `refresh_token`；需要在请求认证页配置的 token 请直接用请求级 OAuth 2.0。
+- 与其他钩子的关系：`oauth` 钩子是普通的前置钩子，按 §2 的顺序参与执行；写出的变量立即对后续前置钩子和主请求的 `{{name}}` 生效。它只负责“拿到 token 写变量”，不会自动加 `Authorization` 头——头仍由请求自己写 `Bearer {{accessToken}}`。
+- CLI：`yame-cli run` 只执行 oauth 前置钩子（其他类型的钩子仍由 `flow run` 或 app 执行）；`flow run` 与 app 走完整钩子链。
+
 ### `extract`
 
 仅允许 `post`，从响应中提取。默认按 JSON Path 读响应体；把提取项的 `header` 设为响应头名（大小写不敏感，例如 `ETag`）时改为读取响应头，`jsonPath` 留空即可。适合保存新建资源的 id、上传后的 ETag 等。
@@ -115,7 +149,8 @@ ym.console.log/warn/error           // 写入执行日志
 - 变量不存在时自动创建；
 - `secret: true` 的值进入 `.secrets.yaml`，普通 YAML 中只保留空值；
 - 写入通过 `set_environment_variables` 命令按 key 更新，不会覆盖环境中未涉及的变量；
-- 前置钩子写入的变量会立即用于后续钩子和主请求的 `{{name}}` 解析。
+- 前置钩子写入的变量会立即用于后续钩子和主请求的 `{{name}}` 解析；
+- `oauth` 钩子写入的 access token 固定按 `secret: true` 处理（即便界面没有显式开关）。
 
 ## 6. 失败语义
 
@@ -136,6 +171,7 @@ fetch 版 stub（`e2e/support/hooks-api.ts`）并指向本地 mock 服务，`../
 覆盖：全局/请求钩子的 pre 与 post 顺序、禁用钩子跳过、脚本写入与 secret
 掩码、`env.unset`、请求变更、`extract` 的单值/多值/未命中/错误时机、
 `request` 钩子的目标执行、变量即时可见性、传输失败与未选择目标。
+Rust 单测另行覆盖 `oauth` 钩子的取 token、变量写入与遮罩（`cargo test oauth_hook`）。
 
 ## 8. UI
 

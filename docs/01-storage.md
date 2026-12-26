@@ -118,6 +118,8 @@ variables:
 - 删除变量时同时删除对应 secret；其他环境中的同名 key 不受影响。
 - `.secrets.yaml` 必须已在工作区仓库的 `.gitignore` 中；仓库初始化时写入，缺失时补写。
 - OAuth 2.0 的 access token / refresh token / `expiresAt` 存在 `.secrets.yaml` 的 `oauth2:<配置指纹>` 段，不写入请求 YAML 或 `workspace.yaml`；内存缓存与磁盘缓存同读同写。
+- OAuth 2.0 配置新增 `accessTokenPath` / `refreshTokenPath` / `tokenTypePath` / `expiresInPath`（响应字段映射）。旧文件缺少这四个字段时按空字符串补齐，语义等同标准顶层键（`access_token` / `refresh_token` / `token_type` / `expires_in`），且空值不产生额外 diff。
+- `oauth` 钩子在 `*.req.yaml` / `workspace.yaml` 的 `hooks:` 里使用同一份 `oauth2:` 配置，另有 `variable:` 指定写入的环境变量；`type: oauth` 的时机固定为 `pre`，`oauth2` 为默认配置时不写回磁盘。
 
 ### history.yaml
 
