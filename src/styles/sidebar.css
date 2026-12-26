@@ -1064,36 +1064,51 @@
 .tree-hidden-hint {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   height: 24px;
   flex: none;
   padding-right: 7px;
   padding-left: calc(4px + var(--depth, 0) * 16px + 19px);
   font-size: 10.5px;
   color: var(--text-3);
+}
+
+.tree-hidden-hint > span {
   opacity: 0.75;
 }
 
-.tree-hidden-hint svg {
+.tree-hidden-eye {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-left: -2px;
+  border-radius: var(--radius-2xs);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+
+.tree-hidden-eye svg {
   width: 11px;
   height: 11px;
   flex: none;
 }
 
-.tree-hidden-show {
-  margin-left: auto;
-  padding: 2px 5px;
-  border-radius: var(--radius-2xs);
-  font-size: 10.5px;
-  font-weight: 550;
-  color: var(--accent-2);
+.tree-hidden-eye:hover,
+.tree-hidden-hint:hover .tree-hidden-eye {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.09);
 }
 
-.tree-hidden-show:hover {
-  background: var(--accent-faint);
+[data-theme='light'] .tree-hidden-eye:hover,
+[data-theme='light'] .tree-hidden-hint:hover .tree-hidden-eye {
+  background: rgba(20, 20, 50, 0.07);
 }
 
-.tree-hidden-show:focus-visible {
+.tree-hidden-eye:focus-visible {
   outline: 2px solid var(--accent-2);
   outline-offset: -2px;
 }
