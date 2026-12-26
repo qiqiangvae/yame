@@ -10,7 +10,7 @@ use crate::models::*;
 use crate::state::AppState;
 use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
-use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update};
+use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update, version};
 use serde::Serialize;
 use std::io::Read;
 use std::path::Path;
@@ -39,6 +39,9 @@ Workspaces:
   ws current
   ws create <name>
   ws use <name|id>
+  ws rename <old> <new>
+  ws rm <name> --yes              deletes the workspace directory; refuses without --yes
+  ws mv <name> <index>            0-based position in `ws list` order (0 = first)
 
 Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
@@ -47,14 +50,20 @@ Tree:
   folder create <path>
   req create <path> [--method M] [--url U]
   req update <path> --patch <json|@file|->
+  req duplicate <path> [--name NEW]
+                                  copy a request next to the original; without --name the copy
+                                  is called \"{name} copy\"
   mv <path> <parent-path>
   rm <path>
+  rename <path> <new-name>        rename a collection, folder, request or flow
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
-  history [--limit N]
+  history [--limit N]             recent sends, newest first
+  history show <id>               the request that was actually sent plus its response
+  history clear --yes             drop every history entry and response snapshot
 
 Environments:
   env list
@@ -103,6 +112,21 @@ Import and Git:
   import <file>
   git status
   git commit [-m message]
+
+Version centre:
+  version changes                 uncommitted changes plus the sensitive-value scan
+  version snapshots [--limit N] [--path REL]
+                                  snapshots, newest first (default 30); --path is a
+                                  workspace-relative file such as requests/req_1.req.yaml
+  version show <hash>             entities the snapshot changed against its parent
+  version diff [<hash>] [--entity ID]
+                                  field-level diff of the uncommitted changes, or of one
+                                  snapshot against its parent; without --entity every
+                                  changed entity is diffed
+  version restore <hash> [--force]
+                                  restore the workspace to that snapshot; refuses with exit 4
+                                  while the pre-restore auto-save would commit sensitive
+                                  values — --force is the same override the app's dialog has
 
 Updates:
   update check
@@ -225,6 +249,7 @@ async fn run() -> CliResult<()> {
         "cookies" => cookies_command(&globals, &mut args),
         "import" => import_project(&globals, &mut args),
         "git" => git_command(&globals, &mut args).await,
+        "version" => version_command(&globals, &mut args),
         "update" => update_command(&globals, &mut args).await,
         other => Err(CliError::usage(format!("Unknown command: {other}\n\n{HELP}"))),
     }
@@ -2045,6 +2070,279 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* version centre                                                      */
+/* ------------------------------------------------------------------ */
+
+fn version_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(
+            "Usage: yame-cli version changes|snapshots|show <hash>|diff [<hash>]|restore <hash>"
+                .into(),
+        );
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "changes" => version_changes(globals, args),
+        "snapshots" => version_snapshots(globals, args),
+        "show" => version_show(globals, args),
+        "diff" => version_diff(globals, args),
+        "restore" => version_restore(globals, args),
+        other => Err(CliError::usage(format!("Unknown version action: {other}"))),
+    }
+}
+
+/// `version changes` carries both halves the app's version panel shows: the
+/// entity list (`versionChanges`) and the sensitive-value scan
+/// (`versionSensitive`), so an agent does not need two round trips.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VersionChangesOutput {
+    changes: Vec<ChangeEntity>,
+    sensitive: Vec<SensitiveFinding>,
+}
+
+/// One entity plus its field-level diff. Both halves are existing model types;
+/// the pair is the only new shape, and `version diff` prints an array of them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EntityDiffEntry {
+    entity: ChangeEntity,
+    diff: EntityDiff,
+}
+
+fn version_changes(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let changes = version::changes(&state, &data.workspace.id)?;
+    let sensitive = version::sensitive_findings(&state, &data.workspace.id)?;
+    if globals.json {
+        return print_json(&VersionChangesOutput { changes, sensitive });
+    }
+    if changes.is_empty() {
+        println!("No uncommitted changes");
+    }
+    for entity in &changes {
+        println!("{}", change_line(entity));
+    }
+    for finding in &sensitive {
+        println!(
+            "sensitive {}  {} · {}  {}",
+            finding.code,
+            finding.name,
+            finding.field,
+            finding.path.clone().unwrap_or_default()
+        );
+    }
+    Ok(())
+}
+
+fn change_line(entity: &ChangeEntity) -> String {
+    let name = match entity.collection.as_deref() {
+        Some(collection) if !collection.is_empty() => format!("{collection}/{name}", name = entity.name),
+        _ => entity.name.clone(),
+    };
+    let detail = entity
+        .detail
+        .as_deref()
+        .map(|detail| format!("  {detail}"))
+        .unwrap_or_default();
+    format!(
+        "{:<3} {:<10} {name}{detail}  {}",
+        entity.kind,
+        entity.level,
+        entity.path.clone().unwrap_or_default()
+    )
+}
+
+fn version_snapshots(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let limit = take_value(args, "--limit")?
+        .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
+        .transpose()?
+        .unwrap_or(30);
+    let path = take_value(args, "--path")?;
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let snapshots = version::snapshots(&state, &data.workspace.id, limit, path.as_deref())?;
+    if globals.json {
+        return print_json(&snapshots);
+    }
+    if snapshots.is_empty() {
+        println!("No snapshots yet; `yame-cli git commit -m \"...\"` creates the first one");
+        return Ok(());
+    }
+    for snapshot in &snapshots {
+        println!(
+            "{}  {}  {}  {}",
+            snapshot.short_hash, snapshot.date, snapshot.author, snapshot.subject
+        );
+    }
+    Ok(())
+}
+
+fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [hash] = rest.as_slice() else {
+        return Err("Usage: yame-cli version show <hash>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let entities = version::snapshot_detail(&state, &data.workspace.id, hash)?;
+    if globals.json {
+        return print_json(&entities);
+    }
+    if entities.is_empty() {
+        println!("{hash} changed nothing against its parent");
+        return Ok(());
+    }
+    for entity in &entities {
+        println!("{}", change_line(entity));
+    }
+    Ok(())
+}
+
+fn version_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let entity_id = take_value(args, "--entity")?;
+    let rest = positionals(std::mem::take(args))?;
+    let hash = match rest.as_slice() {
+        [] => None,
+        [hash] => Some(hash.as_str()),
+        _ => return Err("Usage: yame-cli version diff [<hash>] [--entity <id>]".into()),
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let workspace_id = data.workspace.id;
+    let entities = match hash {
+        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash)?,
+        None => version::changes(&state, &workspace_id)?,
+    };
+    if entities.is_empty() {
+        if globals.json {
+            return print_json(&Vec::<EntityDiffEntry>::new());
+        }
+        println!("Nothing to diff");
+        return Ok(());
+    }
+    let selected: Vec<&ChangeEntity> = match &entity_id {
+        Some(selector) => {
+            let found: Vec<&ChangeEntity> = entities
+                .iter()
+                .filter(|entity| {
+                    entity.id == *selector || entity.stable_id.as_deref() == Some(selector.as_str())
+                })
+                .collect();
+            if found.is_empty() {
+                let known: Vec<&str> = entities.iter().map(|entity| entity.id.as_str()).collect();
+                return Err(CliError::usage(format!(
+                    "Not a changed entity: {selector}. Changed entities: {}",
+                    known.join(", ")
+                )));
+            }
+            found
+        }
+        None => entities.iter().collect(),
+    };
+    let mut entries = Vec::with_capacity(selected.len());
+    for entity in selected {
+        let diff = version::entity_diff(&state, &workspace_id, &entity.id, hash)?;
+        entries.push(EntityDiffEntry {
+            entity: entity.clone(),
+            diff,
+        });
+    }
+    if globals.json {
+        return print_json(&entries);
+    }
+    for entry in &entries {
+        println!("{}  {}", entry.entity.name, entry.diff.summary);
+        for section in &entry.diff.sections {
+            println!("  {}", section.title);
+            for row in &section.rows {
+                println!("    {}", diff_row_line(row));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn diff_row_line(row: &DiffRow) -> String {
+    let sign = match row.kind.as_str() {
+        "add" => "+",
+        "del" => "-",
+        "chg" => "~",
+        _ => " ",
+    };
+    let with_key = |body: String| match &row.key {
+        Some(key) => format!("{sign} {key}: {body}"),
+        None => format!("{sign} {body}"),
+    };
+    match (&row.old, &row.new, &row.text) {
+        (Some(old), Some(new), _) if old != new && old.is_empty() => with_key(new.clone()),
+        (Some(old), Some(new), _) if old != new && new.is_empty() => with_key(old.clone()),
+        (Some(old), Some(new), _) if old != new => with_key(format!("{old} -> {new}")),
+        (_, _, Some(text)) => format!("{sign} {text}"),
+        _ => match &row.key {
+            Some(key) => format!("{sign} {key}"),
+            None => sign.to_string(),
+        },
+    }
+}
+
+fn version_restore(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let force = take_switch(args, "--force");
+    let rest = positionals(std::mem::take(args))?;
+    let [hash] = rest.as_slice() else {
+        return Err("Usage: yame-cli version restore <hash> [--force]".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let outcome = version::restore(&state, &data.workspace.id, hash, force)?;
+    if outcome.blocked {
+        return Err(CliError::data(sensitive_block_message(
+            "restore",
+            &outcome.findings,
+        )));
+    }
+    if globals.json {
+        return print_json(&outcome);
+    }
+    println!("{}", restore_sentence(hash, &outcome));
+    Ok(())
+}
+
+/// The app asks the user in a dialog before restoring over sensitive values.
+/// The CLI has nobody to ask, so it refuses with exit 4 and names the flag that
+/// means "yes" — the same choice the dialog's second button makes.
+fn sensitive_block_message(action: &str, findings: &[SensitiveFinding]) -> String {
+    let listed: Vec<String> = findings
+        .iter()
+        .take(5)
+        .map(|finding| format!("{} · {} ({})", finding.name, finding.field, finding.code))
+        .collect();
+    let more = if findings.len() > listed.len() {
+        format!(", +{} more", findings.len() - listed.len())
+    } else {
+        String::new()
+    };
+    format!(
+        "Refusing to {action}: {} sensitive value(s) would be committed — {}{more}; \
+         re-run with --force to {action} anyway",
+        findings.len(),
+        listed.join(", ")
+    )
+}
+
+fn restore_sentence(hash: &str, outcome: &RestoreOutcome) -> String {
+    let short: String = hash.chars().take(7).collect();
+    if outcome.restored {
+        format!("Restored the workspace to {short}; the previous state was saved as a snapshot first")
+    } else {
+        format!("The workspace already matches {short}; nothing to restore")
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DownloadOutput {
@@ -2467,10 +2765,13 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_assertion, flow_failure_code, parse, select_assertion, shell_quote, split_parent,
-        step_index, take_switch, take_value, CliError, Parsed,
+        build_assertion, change_line, diff_row_line, flow_failure_code, parse, restore_sentence,
+        select_assertion, sensitive_block_message, shell_quote, split_parent, step_index,
+        take_switch, take_value, CliError, Parsed,
     };
-    use crate::models::Assertion;
+    use crate::models::{
+        Assertion, ChangeEntity, DiffRow, RestoreOutcome, SensitiveFinding,
+    };
 
     #[test]
     fn global_options_are_accepted_after_the_command() {
@@ -2744,5 +3045,117 @@ mod tests {
         };
         assert_eq!(flow_failure_code(&result(step(Some("Connection failed")))), 2);
         assert_eq!(flow_failure_code(&result(step(None))), 1);
+    }
+
+    fn finding(name: &str, field: &str, code: &str) -> SensitiveFinding {
+        SensitiveFinding {
+            name: name.into(),
+            field: field.into(),
+            code: code.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_blocked_restore_counts_the_values_and_names_the_escape_hatch() {
+        let findings = [finding("Shop/Get", "Authorization", "header-token")];
+        let message = sensitive_block_message("restore", &findings);
+        assert!(message.contains("1 sensitive value"), "{message}");
+        assert!(
+            message.contains("Shop/Get · Authorization (header-token)"),
+            "{message}"
+        );
+        assert!(message.contains("--force"), "{message}");
+    }
+
+    #[test]
+    fn a_long_finding_list_is_summarised_instead_of_dumped() {
+        let findings: Vec<SensitiveFinding> = (0..7)
+            .map(|index| finding(&format!("R{index}"), "token", "auth-token"))
+            .collect();
+        let message = sensitive_block_message("restore", &findings);
+        assert!(message.contains("7 sensitive value(s)"), "{message}");
+        assert!(message.contains("+2 more"), "{message}");
+        assert!(message.contains("R4"), "{message}");
+        assert!(!message.contains("R5"), "{message}");
+    }
+
+    #[test]
+    fn the_restore_sentence_says_whether_anything_moved() {
+        let restored = RestoreOutcome {
+            restored: true,
+            ..Default::default()
+        };
+        let sentence = restore_sentence("73a5f3d81b42", &restored);
+        assert!(sentence.contains("Restored"), "{sentence}");
+        assert!(sentence.contains("73a5f3d"), "{sentence}");
+        let unchanged = RestoreOutcome::default();
+        assert!(restore_sentence("73a5f3d", &unchanged).contains("already matches"));
+    }
+
+    #[test]
+    fn a_change_line_carries_the_collection_and_the_path() {
+        let entity = ChangeEntity {
+            id: "request:collections/shop/get.req.yaml".into(),
+            level: "request".into(),
+            kind: "mod".into(),
+            name: "Get".into(),
+            collection: Some("Shop".into()),
+            path: Some("collections/shop/get.req.yaml".into()),
+            ..Default::default()
+        };
+        let line = change_line(&entity);
+        assert!(line.starts_with("mod"), "{line}");
+        assert!(line.contains("Shop/Get"), "{line}");
+        assert!(line.contains("collections/shop/get.req.yaml"), "{line}");
+        // A project-level entity has no collection and must not grow a stray slash.
+        let project = ChangeEntity {
+            level: "project".into(),
+            kind: "mod".into(),
+            name: "Default".into(),
+            ..Default::default()
+        };
+        assert!(change_line(&project).contains(" Default"), "{project:?}");
+    }
+
+    #[test]
+    fn diff_rows_render_adds_removes_and_changes() {
+        let changed = DiffRow {
+            kind: "chg".into(),
+            key: Some("地址".into()),
+            old: Some("https://a".into()),
+            new: Some("https://b".into()),
+            text: None,
+            sensitive: false,
+        };
+        assert_eq!(diff_row_line(&changed), "~ 地址: https://a -> https://b");
+        let added = DiffRow {
+            kind: "add".into(),
+            key: Some("Authorization".into()),
+            old: Some(String::new()),
+            new: Some("••••".into()),
+            text: None,
+            sensitive: true,
+        };
+        assert_eq!(diff_row_line(&added), "+ Authorization: ••••");
+        let removed = DiffRow {
+            kind: "del".into(),
+            key: Some("X-Trace".into()),
+            old: Some("1".into()),
+            new: Some(String::new()),
+            text: None,
+            sensitive: false,
+        };
+        assert_eq!(diff_row_line(&removed), "- X-Trace: 1");
+        // Header/env rows carry the whole text instead of old/new.
+        let text = DiffRow {
+            kind: "add".into(),
+            key: None,
+            old: None,
+            new: None,
+            text: Some("Authorization: ••••".into()),
+            sensitive: true,
+        };
+        assert_eq!(diff_row_line(&text), "+ Authorization: ••••");
     }
 }

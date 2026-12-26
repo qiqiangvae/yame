@@ -101,6 +101,11 @@ Collection/Folder/Request
 | `import <file>` | ✓ | Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 |
 | `git status` | ✓ | 当前工作区仓库的 Git 状态 |
 | `git commit [-m msg]` | ✓ | 提交当前工作区 |
+| `version changes` | ✓ | 未提交变更实体 + 敏感值检测（`{changes, sensitive}`） |
+| `version snapshots [--limit N] [--path REL]` | ✓ | 快照列表，默认 30 条最新在前 |
+| `version show <hash>` | ✓ | 该快照相对父提交改动的实体 |
+| `version diff [<hash>] [--entity ID]` | ✓ | 字段级 diff：不带 hash 看未提交变更，带 hash 看该快照 |
+| `version restore <hash> [--force]` | ✓ | 恢复到快照；有敏感值命中时默认拒绝（退出码 4） |
 | `update check` | ✓ | 查询 GitHub 最新 Release |
 | `update download [version asset-name asset-url]` | ✓ | 下载匹配架构的 DMG；无参数时先检查 |
 | `update install <dmg>` | ✓ | 挂载并安装 DMG |
@@ -196,6 +201,27 @@ yame-cli flow step rm  "E2E/Checkout" 2                       # 删掉第 2 步
 - `--secret` 把值写入 `.secrets.yaml`，环境 YAML 中只留空值；secret 标记会按 storage 规则同步到其他含同名 key 的环境。
 - `env list` 与 `env show` 的掩码规则一致：secret 值替换为 `********`，`--show-secrets` 才输出真实值，`--json` 与文本模式同样遵守。非 secret 变量不受影响。
 - `env set --secret` 是**整批**开关：之后不带 `--secret` 重写同一个 key 会取消它的机密标记。
+
+### 5.5 版本中心
+
+版本中心是工作区目录里的一个 Git 仓库（`<workspace>/.git`），界面里的「提交 / 快照 / 恢复 / 敏感值检测」都直接调用 `version.rs`。CLI 只暴露读取与恢复，分支、远端、`push`、应用远端更新留给后面的批次。
+
+```bash
+yame-cli version changes                        # 未提交变更 + 敏感值命中
+yame-cli version snapshots --limit 10           # 快照列表
+yame-cli version show 73a5f3d                   # 该快照相对父提交改了什么
+yame-cli version diff                           # 未提交变更的字段级 diff
+yame-cli version diff 73a5f3d --entity request:collections/shop/get.req.yaml
+yame-cli version restore 73a5f3d --force
+```
+
+- **第一次调用会建仓库并打一个初始提交。** `version::ensure_ready` 在仓库不存在时 `git init -b main` 并执行 `maybe_initial_commit`，把当时已经存在的所有 YAML 一次性提交为 `chore: initialize Yame workspace`。所以新建工作区后第一次 `version changes` 是干净的，这也意味着「初始快照」不是空仓库。
+- **`version changes --json` 是 `{changes, sensitive}`**：`changes` 是 `ChangeEntity[]`（`id/level/kind/name/collection/method/detail/cascade/stableId/path/oldPath`），`sensitive` 是 `versionSensitive` 的 `SensitiveFinding[]`（`id/level/name/collection/requestId/field/code/path`）。一次调用给全界面面板要的两半数据，不用分两次查。
+- **`version diff` 的两种形态都落到 `version::entity_diff`**：不带 hash 用 `version::changes` 的实体列表，带 hash 用 `version::snapshot_detail` 的实体列表，逐个取 `EntityDiff`。`--json` 输出 `[{entity, diff}]`，`diff` 就是 `EntityDiff{summary, sections[{title, rows[{kind,key,old,new,text,sensitive}]}]}`。`--entity` 接受实体 `id` 或 `stableId`（`req_…`），不匹配时报退出码 3 并列出当前可选的实体 id。
+- **恢复是两步提交**：`version::restore` 先打一个 `恢复前自动保存` 备份提交，再 `checkout` 快照内容并提交 `恢复至 <short>`。`--json` 输出 `RestoreOutcome`，其中 `backupCommit` 就是撤销恢复用的那个提交。
+- **敏感值拦截与界面弹窗同义**：`version restore` 在 `outcome.blocked` 时以**退出码 4** 结束，stderr 写明命中几处、命中在哪（`名称 · 字段 (code)`，最多列 5 条）以及 `--force` 可以强行恢复 —— 对应界面弹窗里的「仍然恢复」。`--json` 不改变这一点：被拒时 stdout 不输出 `RestoreOutcome`，只走 stderr + 退出码。
+- 拦截判据是**当前工作区**的敏感值命中（`version::sensitive_findings`），因为恢复前的自动保存会把它们一起提交。所以工作区干净时 `restore` 永远不会被拦。
+- 只读动作（`changes` / `snapshots` / `show` / `diff`）不写仓库；`restore` 是唯一会改工作区文件的命令。恢复单文件（界面里的「恢复单个文件」）不在本批范围。
 
 ## 6. 一致性与外部变更
 

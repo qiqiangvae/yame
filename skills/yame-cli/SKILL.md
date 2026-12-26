@@ -55,6 +55,7 @@ Read the reference before using a group you have not used in this session.
 | `cookies ls`, `cookies rm`, `cookies clear` | [references/cookies.md](references/cookies.md) |
 | `auth status`, `auth token`, OAuth 2.0 config | [references/oauth.md](references/oauth.md) |
 | `import`, `history`, `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use` | [references/io.md](references/io.md) |
+| `version changes`, `version snapshots`, `version show`, `version diff`, `version restore` (snapshots, `--force` on a blocked restore) | [references/version.md](references/version.md) |
 
 ## Traps
 
