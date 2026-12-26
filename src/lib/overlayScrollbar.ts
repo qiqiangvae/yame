@@ -98,19 +98,6 @@ export function mountOverlayScrollbars(): () => void {
     return getComputedStyle(el).scrollbarWidth === 'none';
   }
 
-  function scrollable(node: Element | null): HTMLElement | null {
-    let el: Element | null = node;
-    while (el && el !== document.body && el !== document.documentElement) {
-      if (el instanceof HTMLElement) {
-        const canY = el.scrollHeight > el.clientHeight + 1;
-        const canX = el.scrollWidth > el.clientWidth + 1;
-        if ((canY || canX) && !optOut(el)) return el;
-      }
-      el = el.parentElement;
-    }
-    return null;
-  }
-
   function trackOf(el: HTMLElement) {
     const rect = el.getBoundingClientRect();
     return {
@@ -198,24 +185,6 @@ export function mountOverlayScrollbars(): () => void {
     fadeOut();
   }
 
-  function onPointerOver(event: PointerEvent) {
-    if (dragging) return;
-    const el = scrollable(event.target as Element | null);
-    if (!el) {
-      if (!layer.contains(event.target as Node)) fadeOut(0);
-      return;
-    }
-    if (el !== target) show(el);
-    else clearTimeout(hideTimer);
-  }
-
-  function onPointerOut(event: PointerEvent) {
-    if (dragging) return;
-    const related = event.relatedTarget as Element | null;
-    if (related && target?.contains(related)) return;
-    fadeOut();
-  }
-
   function startDrag(bar: AxisBar, event: PointerEvent) {
     if (!target || bar.travel <= 0) return;
     event.preventDefault();
@@ -269,14 +238,10 @@ export function mountOverlayScrollbars(): () => void {
   const onResize = () => hide();
 
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-  document.addEventListener('pointerover', onPointerOver, { passive: true });
-  document.addEventListener('pointerout', onPointerOut, { passive: true });
   window.addEventListener('resize', onResize);
 
   teardown = () => {
     document.removeEventListener('scroll', onScroll, { capture: true });
-    document.removeEventListener('pointerover', onPointerOver);
-    document.removeEventListener('pointerout', onPointerOut);
     window.removeEventListener('resize', onResize);
     resizeObserver.disconnect();
     clearTimeout(hideTimer);
