@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 流程步骤拖动排序原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-lg: 16px; --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52); --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085); --line-strong: rgba(255,255,255,.14); --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09); --accent-glow: rgba(139,123,255,.45);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+    --method-del: #ff9daa; --method-del-bg: rgba(255,105,125,.12);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.1);
+    --method-del: #b02238; --method-del-bg: rgba(200,40,60,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  svg { flex: none; }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 14px;
+    background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: var(--text-4); padding: 4px 10px; border-radius: 8px;
+    background: rgba(10,10,18,.6); white-space: nowrap;
+  }
+
+  .wrap { height: 100%; padding: 62px 14px 14px; display: flex; justify-content: center; }
+  .panel {
+    width: 560px; height: 100%; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px rgba(0,0,0,.38);
+  }
+  [data-theme="light"] .panel { background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(244,244,252,.9)); }
+
+  .flow-head { height: 45px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line-faint); }
+  .flow-title { font-size: 14px; font-weight: 600; }
+  .flow-path { font-size: 11px; color: var(--text-3); }
+  .run-btn {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 11px;
+    border-radius: var(--radius-sm); font-size: 11.5px; font-weight: 550; color: #0b0b14;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent-1)); cursor: pointer;
+  }
+
+  .steps { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 16px; }
+  .steps-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 8px; font-size: 10px;
+    letter-spacing: .09em; text-transform: uppercase; color: var(--text-4); }
+  .steps-head b { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0; color: var(--text-3); }
+
+  .step {
+    position: relative; display: flex; align-items: center; gap: 8px; padding: 8px; margin-bottom: 4px;
+    border-radius: var(--radius-sm); background: rgba(255,255,255,.024);
+    box-shadow: inset 0 0 0 1px var(--line-faint); cursor: default;
+  }
+  [data-theme="light"] .step { background: rgba(20,18,40,.025); }
+  .step:hover { background: rgba(255,255,255,.04); }
+  [data-theme="light"] .step:hover { background: rgba(20,18,40,.045); }
+  .step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.26); }
+  .step.failed { background: rgba(255,105,125,.05); box-shadow: inset 0 0 0 1px rgba(255,105,125,.16); }
+  .step.failed.sel { box-shadow: inset 0 0 0 1px rgba(255,105,125,.34); }
+  .step.skipped { opacity: .55; }
+
+  .step.is-dragging { opacity: .4; }
+  .step.is-drop-before::after,
+  .step.is-drop-after::after {
+    content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px;
+    background: var(--accent-1); box-shadow: 0 0 8px var(--accent-glow); pointer-events: none;
+  }
+  .step.is-drop-before::after { top: 0; }
+  .step.is-drop-after::after { bottom: 0; }
+
+  .step-state {
+    flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+    color: var(--text-4); background: rgba(255,255,255,.05);
+  }
+  .step-state.ok { color: var(--success); background: var(--success-bg); }
+  .step-state.failed { color: var(--danger); background: var(--danger-bg); }
+  .step-state.running { color: var(--accent-2); background: var(--info-bg); }
+  .step-main { flex: 1; min-width: 0; }
+  .step-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: var(--text-2); }
+  .step-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; overflow: hidden; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-sub .u { overflow: hidden; text-overflow: ellipsis; }
+  .step.failed .step-sub { color: var(--danger); }
+  .step-time { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+
+  .method-badge {
+    display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; padding: 1px 2px;
+    border-radius: var(--radius-2xs); font-family: var(--font-mono); font-size: 7.5px; font-weight: 700; letter-spacing: .03em;
+  }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .method-badge.del { color: var(--method-del); background: var(--method-del-bg); }
+
+  .step-actions { flex: none; display: none; align-items: center; gap: 1px; }
+  .step:hover .step-actions { display: flex; }
+  .icon-btn {
+    width: 20px; height: 20px; display: grid; place-items: center; border-radius: var(--radius-2xs);
+    color: var(--text-3); cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  [data-theme="light"] .icon-btn:hover { background: rgba(20,20,50,.07); }
+  .icon-btn:disabled { opacity: .3; pointer-events: none; }
+
+  /* 旧方案：上下箭头只在 hover 时出现 —— 演示对比用 */
+  .step.mode-arrows .step-actions { display: none; }
+  .step.mode-arrows:hover .step-actions { display: flex; }
+
+  .add-step {
+    display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 4px 4px 8px;
+    border-radius: var(--radius-sm); border: 1px dashed var(--line-strong); color: var(--text-4); font-size: 11px;
+  }
+  .hint { padding: 8px 2px 0; font-size: 10.5px; color: var(--text-4); }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-mode="arrows">旧：悬停出现上下箭头</button>
+  <button data-mode="drag" class="on">新：拖动排序</button>
+  <span class="sep"></span>
+  <button id="theme-btn">浅色</button>
+</div>
+<div class="proto-note" id="note">按住任意一行上下拖动，松手即换位置 · 拖动中行会淡出，落点显示紫色插入线</div>
+
+<div class="wrap">
+  <div class="panel">
+    <header class="flow-head">
+      <span class="flow-title">下单主流程</span>
+      <span class="flow-path">Acme Pay API / Payments</span>
+      <button class="run-btn">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+        运行
+      </button>
+    </header>
+
+    <div class="steps">
+      <div class="steps-head"><span>步骤</span><b id="count">6 步</b></div>
+      <div id="list"></div>
+      <div class="add-step">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        选择请求加入流程
+      </div>
+      <div class="hint" id="hint"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const STEPS = [
+    { name: 'Create customer', method: 'POST', url: '{{baseUrl}}/v1/customers', status: 'ok', time: '182 ms' },
+    { name: 'Create payment intent', method: 'POST', url: '{{baseUrl}}/v1/payment_intents', status: 'ok', time: '241 ms' },
+    { name: 'Confirm payment', method: 'POST', url: '{{baseUrl}}/v1/payment_intents/{{id}}/confirm', status: 'ok', time: '318 ms' },
+    { name: 'Retrieve customer', method: 'GET', url: '{{baseUrl}}/v1/customers/{{customerId}}', status: 'running', time: '' },
+    { name: 'List payments', method: 'GET', url: '{{baseUrl}}/v1/payments?limit=10', status: '', time: '' },
+    { name: 'Refund payment', method: 'POST', url: '{{baseUrl}}/v1/refunds', status: '', time: '' },
+  ];
+  let mode = 'drag';
+  let selected = 2;
+
+  const ICON = {
+    up: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+    down: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
+    x: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+    dot: '<svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="5"/></svg>',
+    ok: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>',
+    ring: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="8"/></svg>',
+  };
+
+  const stateIcon = (status) => status === 'ok' ? ICON.ok : status === 'running' ? ICON.ring : ICON.dot;
+  const methodClass = (method) => method === 'GET' ? 'get' : method === 'DELETE' ? 'del' : 'post';
+
+  const list = document.getElementById('list');
+
+  function render() {
+    list.innerHTML = STEPS.map((step, index) => `
+      <div class="step ${step.status} ${index === selected ? 'sel' : ''} ${mode === 'arrows' ? 'mode-arrows' : 'drag-on'}"
+           data-index="${index}" ${mode === 'drag' ? 'draggable="true"' : ''}>
+        <span class="step-state ${step.status}">${stateIcon(step.status)}</span>
+        <span class="step-main">
+          <span class="step-name">${step.name}</span>
+          <span class="step-sub">
+            <span class="method-badge ${methodClass(step.method)}">${step.method}</span>
+            <span class="u">${step.url}</span>
+          </span>
+        </span>
+        <span class="step-time">${step.time}</span>
+        <span class="step-actions">
+          ${mode === 'arrows' ? `
+            <button class="icon-btn" data-act="up" ${index === 0 ? 'disabled' : ''} title="上移">${ICON.up}</button>
+            <button class="icon-btn" data-act="down" ${index === STEPS.length - 1 ? 'disabled' : ''} title="下移">${ICON.down}</button>
+          ` : ''}
+          <button class="icon-btn" data-act="remove" title="删除">${ICON.x}</button>
+        </span>
+      </div>
+    `).join('');
+    document.getElementById('count').textContent = `${STEPS.length} 步`;
+    document.getElementById('hint').textContent = mode === 'drag'
+      ? '拖动排序 · 过滤中不提供拖动（索引不连续）· 键盘 Alt + ↑ / ↓ 也能调整'
+      : '悬停行尾出现 ↑ ↓ · 只能一次挪一格，长列表要挪十几次';
+    document.getElementById('note').textContent = mode === 'drag'
+      ? '按住任意一行上下拖动，松手即换位置 · 拖动中行淡出，落点显示紫色插入线'
+      : '悬停行尾出现上 / 下箭头 · 每次只能移动一格';
+  }
+
+  function move(from, to) {
+    const target = from < to ? to - 1 : to;
+    if (target === from) return;
+    const [moved] = STEPS.splice(from, 1);
+    STEPS.splice(target, 0, moved);
+    selected = target;
+    render();
+  }
+
+  list.addEventListener('click', (event) => {
+    const row = event.target.closest('.step');
+    if (!row) return;
+    const index = Number(row.dataset.index);
+    const act = event.target.closest('.icon-btn')?.dataset.act;
+    if (act === 'remove') { STEPS.splice(index, 1); selected = Math.min(selected, STEPS.length - 1); render(); return; }
+    if (act === 'up') { move(index, index - 1); return; }
+    if (act === 'down') { move(index, index + 2); return; }
+    selected = index;
+    render();
+  });
+
+  // 拖动排序：拖动行淡出，落点画在指针更近的那条边上
+  let dragIndex = null;
+  let dropAt = null;
+
+  list.addEventListener('dragstart', (event) => {
+    const row = event.target.closest('.step');
+    if (!row || mode !== 'drag') return;
+    dragIndex = Number(row.dataset.index);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(dragIndex));
+    row.classList.add('is-dragging');
+  });
+
+  // 第一行之上 / 最后一行之下没有行可以悬停，落点由列表自己认领
+  function edgeDropAt(clientY) {
+    const rows = [...list.children].filter((el) => el.classList.contains('step'));
+    if (!rows.length) return null;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const at = clientY < first.top + first.height / 2
+      ? { index: 0, after: false }
+      : clientY > last.top + last.height / 2
+        ? { index: rows.length - 1, after: true }
+        : null;
+    if (!at || at.index === dragIndex) return null;
+    return at;
+  }
+
+  function applyDropAt(index, after) {
+    if (dropAt && dropAt.index === index && dropAt.after === after) return;
+    dropAt = { index, after };
+    [...list.children].forEach((el) => el.classList.remove('is-drop-before', 'is-drop-after'));
+    const target = list.children[index];
+    if (target) target.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+  }
+
+  list.addEventListener('dragover', (event) => {
+    if (dragIndex === null) return;
+    const row = event.target.closest('.step');
+    if (!row) {
+      const at = edgeDropAt(event.clientY);
+      if (!at) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      applyDropAt(at.index, at.after);
+      return;
+    }
+    const index = Number(row.dataset.index);
+    if (index === dragIndex) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = row.getBoundingClientRect();
+    applyDropAt(index, (event.clientY - rect.top) / rect.height > 0.5);
+  });
+
+  list.addEventListener('drop', (event) => {
+    event.preventDefault();
+    if (dragIndex === null) return;
+    if (!event.target.closest('.step')) dropAt = edgeDropAt(event.clientY) || dropAt;
+    if (!dropAt) return;
+    const to = dropAt.after ? dropAt.index + 1 : dropAt.index;
+    const from = dragIndex;
+    resetDrag();
+    move(from, to);
+  });
+
+  function resetDrag() {
+    dragIndex = null;
+    dropAt = null;
+    [...list.children].forEach((el) => el.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after'));
+  }
+  list.addEventListener('dragend', resetDrag);
+
+  document.querySelectorAll('.proto-bar [data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      document.querySelectorAll('.proto-bar [data-mode]').forEach((b) => b.classList.toggle('on', b === btn));
+      resetDrag();
+      render();
+    });
+  });
+
+  document.getElementById('theme-btn').addEventListener('click', (event) => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    event.currentTarget.textContent = next === 'dark' ? '浅色' : '深色';
+  });
+
+  render();
+</script>
+</body>
+</html>

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   AlertTriangle,
   MoreHorizontal,
@@ -12,7 +11,7 @@ import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { missingVariables } from '../../lib/wire';
-import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
+import { Dropdown, EmptyState, IconButton, Segmented, Spinner, TabGroup } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
 import { KeyValueTable } from './KeyValueTable';
@@ -23,28 +22,9 @@ import { HooksPanel } from '../hooks/HooksPanel';
 import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
 import { CookieJarBar } from './CookieJarBar';
-import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT, type MessageKey } from '../../i18n';
 
 type EditorTab = 'params' | 'headers' | 'body' | 'auth' | 'docs' | 'hooks' | 'assertions';
-
-const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
-
-/**
- * The underline slides between editor tabs. With reduced motion it is a plain
- * element, so the bar lands on the new tab in the same frame instead of
- * waiting out a projection.
- */
-function SubtabUnderline({ layoutId }: { layoutId: string }) {
-  if (!motionAllowed()) return <span className="request-subtab-underline" />;
-  return (
-    <motion.span
-      layoutId={layoutId}
-      className="request-subtab-underline"
-      transition={{ duration: motionSec(0.22), ease: EASE_OUT }}
-    />
-  );
-}
 
 const BODY_TYPES: { id: BodyType; labelKey: MessageKey }[] = [
   { id: 'none', labelKey: 'request.bodyTypes.none' },
@@ -320,27 +300,19 @@ export function RequestPanel() {
         </div>
       ) : null}
 
-      <div className="request-subtabs" role="tablist" aria-label={t('request.sections')}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={editorTab === tab.id}
-            className={`request-subtab ${editorTab === tab.id ? 'on' : ''}`}
-            onClick={() => selectEditorTab(tab.id)}
-          >
-            <span>{tab.label}</span>
-            {typeof tab.count === 'number' ? (
-              <span className="request-count">{tab.count}</span>
-            ) : null}
-            {tab.dot ? <span className="request-dot" aria-label={t('request.configured')} /> : null}
-            {editorTab === tab.id ? (
-              <SubtabUnderline layoutId="request-subtab-underline" />
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <TabGroup
+        className="request-subtabs"
+        ariaLabel={t('request.sections')}
+        value={editorTab}
+        onChange={(id) => selectEditorTab(id as EditorTab)}
+        items={tabs.map((tab) => ({
+          id: tab.id,
+          label: tab.label,
+          count: tab.count,
+          dot: tab.dot ? 'accent' : undefined,
+          dotLabel: tab.dot ? t('request.configured') : undefined,
+        }))}
+      />
 
       <div className="request-content" role="tabpanel">
         {editorTab === 'params' ? (

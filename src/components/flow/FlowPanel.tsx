@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -140,6 +138,11 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState('');
   const [assertOnly, setAssertOnly] = useState(false);
+  // Step reordering is a drag, the same one the sidebar tree uses: the index
+  // being dragged and the boundary the pointer is over (`after` = the line
+  // sits under that row).
+  const [dragStep, setDragStep] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<{ index: number; after: boolean } | null>(null);
   const [assertCollapsed, setAssertCollapsed] = useState(true);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -308,14 +311,96 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     });
   };
 
-  const moveStep = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= flow.steps.length) return;
+  /** `to` is an insertion slot in the pre-drag order; the drop line owns it. */
+  const moveStepTo = (from: number, to: number) => {
     const steps = [...flow.steps];
-    const [moved] = steps.splice(index, 1);
+    const [moved] = steps.splice(from, 1);
+    const target = from < to ? to - 1 : to;
+    if (target === from) return;
     steps.splice(target, 0, moved);
     void updateFlow(flow.id, { steps });
     setSelected(target);
+  };
+
+  const moveStep = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= flow.steps.length) return;
+    moveStepTo(index, delta < 0 ? index - 1 : index + 2);
+  };
+
+  const endStepDrag = () => {
+    setDragStep(null);
+    setDropAt(null);
+  };
+
+  const onStepDragOver = (event: React.DragEvent<HTMLDivElement>, index: number) => {
+    if (dragStep === null) return;
+    // A row only owns its own two edges; hovering the dragged row itself has
+    // no meaningful insertion point.
+    if (index === dragStep) {
+      setDropAt(null);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = rect.height ? (event.clientY - rect.top) / rect.height > 0.5 : false;
+    setDropAt((current) =>
+      current?.index === index && current.after === after ? current : { index, after },
+    );
+  };
+
+  const onStepDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const from = dragStep;
+    const at = dropAt;
+    endStepDrag();
+    if (from === null || !at) return;
+    moveStepTo(from, at.after ? at.index + 1 : at.index);
+  };
+
+  /**
+   * Above the first row and below the last one there is no row to hover, so
+   * the list answers for its own two edges — otherwise dragging a step to the
+   * very top or bottom loses the insertion line exactly where it matters.
+   * `null` means the pointer is inside a row, which handles itself.
+   */
+  const dropAtForListEdge = (clientY: number) => {
+    const rows = stepsRef.current?.querySelectorAll('.flow-step');
+    if (!rows?.length) return null;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    const at =
+      clientY < first.top + first.height / 2
+        ? { index: visibleRows[0].index, after: false }
+        : clientY > last.top + last.height / 2
+          ? { index: visibleRows[visibleRows.length - 1].index, after: true }
+          : null;
+    if (!at || at.index === dragStep) return null;
+    return at;
+  };
+
+  const onListDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    if (dragStep === null) return;
+    if ((event.target as HTMLElement).closest('.flow-step')) return;
+    const at = dropAtForListEdge(event.clientY);
+    if (!at) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropAt((current) =>
+      current?.index === at.index && current.after === at.after ? current : at,
+    );
+  };
+
+  const onListDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('.flow-step')) return;
+    event.preventDefault();
+    const from = dragStep;
+    const at = dropAtForListEdge(event.clientY);
+    endStepDrag();
+    if (from === null || !at) return;
+    moveStepTo(from, at.after ? at.index + 1 : at.index);
   };
 
   const startRun = (mode: FlowRunMode) => {
@@ -528,7 +613,16 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       </div>
 
       <div className="flow-body">
-        <div className="flow-steps" ref={stepsRef}>
+        <div
+          className="flow-steps"
+          ref={stepsRef}
+          onDragOver={onListDragOver}
+          onDrop={onListDrop}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDropAt(null);
+          }}
+        >
           <div className="flow-steps-top">
             <div className="flow-steps-head">
               <span>{t('flow.steps')}</span>
@@ -609,17 +703,46 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             visibleRows.map(({ step, index, request }) => {
               const stepRun = runState[index];
               const status = stepRun?.status ?? 'idle';
+              const dropEdge =
+                dragStep !== null && dropAt?.index === index
+                  ? dropAt.after
+                    ? 'is-drop-after'
+                    : 'is-drop-before'
+                  : '';
               return (
                 <div
                   key={`${step.requestId}-${index}`}
-                  className={`flow-step ${status} ${index === selected ? 'sel' : ''}`}
+                  className={`flow-step ${status} ${index === selected ? 'sel' : ''} ${
+                    dragStep === index ? 'is-dragging' : ''
+                  } ${dropEdge}`}
                   role="button"
                   tabIndex={0}
+                  // A filtered list has gaps in its indices, so a drop line
+                  // would not map to a real slot. Dragging stays off until the
+                  // list shows every step again.
+                  draggable={!filterActive}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', String(index));
+                    setDragStep(index);
+                    setDropAt(null);
+                  }}
+                  onDragOver={(event) => onStepDragOver(event, index)}
+                  onDrop={onStepDrop}
+                  onDragEnd={endStepDrag}
                   onClick={() => setSelected(index)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       setSelected(index);
+                    } else if (event.altKey && event.key === 'ArrowUp') {
+                      // The drag is the mouse gesture; this is its keyboard
+                      // equivalent, now that the arrow buttons are gone.
+                      event.preventDefault();
+                      moveStep(index, -1);
+                    } else if (event.altKey && event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      moveStep(index, 1);
                     }
                   }}
                 >
@@ -656,32 +779,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                         : ''}
                   </span>
                   <span className="flow-step-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={t('flow.moveUp')}
-                      title={t('flow.moveUp')}
-                      disabled={index === 0}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        moveStep(index, -1);
-                      }}
-                    >
-                      <ArrowUp size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={t('flow.moveDown')}
-                      title={t('flow.moveDown')}
-                      disabled={index === flow.steps.length - 1}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        moveStep(index, 1);
-                      }}
-                    >
-                      <ArrowDown size={11} />
-                    </button>
                     <button
                       type="button"
                       className="icon-btn"

@@ -409,6 +409,7 @@
 }
 
 .flow-step {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -418,6 +419,37 @@
   background: rgba(255, 255, 255, 0.024);
   box-shadow: inset 0 0 0 1px var(--line-faint);
   cursor: default;
+}
+
+/* Reordering is a drag, same language as the sidebar tree: the pointer stays
+   an ordinary arrow, the carried row fades, and the drop line sits on the edge
+   nearest the pointer. */
+.flow-step.is-dragging {
+  opacity: 0.4;
+}
+
+.flow-step.is-drop-before::after,
+.flow-step.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  box-shadow: 0 0 8px var(--accent-glow);
+  pointer-events: none;
+}
+
+/* The line sits on the row's own edge rather than in the 4px gap: the list
+   header is sticky (z-index 3), so anything painted above the first row would
+   be swallowed there — exactly where "drop at the top" needs to show. */
+.flow-step.is-drop-before::after {
+  top: 0;
+}
+
+.flow-step.is-drop-after::after {
+  bottom: 0;
 }
 
 .flow-step:hover {

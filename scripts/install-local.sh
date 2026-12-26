@@ -10,7 +10,7 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 NAME=$(node -p "require('./src-tauri/tauri.conf.json').productName")
-TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/yame-cargo-target}
+TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/cargo-target}
 APP="$TARGET_DIR/release/bundle/macos/$NAME.app"
 
 if [ ! -d node_modules ]; then

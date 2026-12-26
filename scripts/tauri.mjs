@@ -11,7 +11,7 @@ const env = {
   // An explicit CARGO_TARGET_DIR in the environment still wins.
   CARGO_TARGET_DIR:
     process.env.CARGO_TARGET_DIR ??
-    path.join(os.homedir(), '.cache', 'yame-cargo-target'),
+    path.join(os.homedir(), '.cache', 'cargo-target'),
 };
 
 const args = process.argv.slice(2);
