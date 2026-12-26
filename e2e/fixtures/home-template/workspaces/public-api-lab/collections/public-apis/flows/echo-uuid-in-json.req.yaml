@@ -40,5 +40,24 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 2 · sends flowUuid in the JSON body and extracts it back.
+assertions:
+- id: ast_demo_53
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_54
+  name: JSON 中回显 uuid
+  enabled: true
+  expression: json("$.json.uuid")
+  operator: exists
+  expected: ''
+- id: ast_demo_55
+  name: source 字段
+  enabled: true
+  expression: json("$.json.source")
+  operator: equals
+  expected: yame-flow
 order: 11
 createdAt: '2026-12-25T12:00:00Z'

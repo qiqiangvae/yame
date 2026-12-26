@@ -316,8 +316,8 @@ interface VariableInputProps {
   readOnly?: boolean;
   disabled?: boolean;
   showEye?: boolean;
-  dataKvRow?: number;
-  dataFdRow?: number;
+  dataKvRow?: string | number;
+  dataFdRow?: string | number;
 }
 
 export function VariableInput({

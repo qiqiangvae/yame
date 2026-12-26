@@ -20,7 +20,8 @@
 - **响应** — pretty / raw JSON、响应头与请求头切换、Cookie、分阶段耗时、二进制预览、复制 cURL、保存，以及可拖动调宽的详情栏。
 - **历史快照** — 每条历史都保留解析后的请求与完整响应，可以只读快照打开，也可以一键重发。
 - **钩子** — 工作区和单请求的前置 / 后置钩子：沙箱 JavaScript、调用另一个请求、用 JSON Path 或响应头提取值写回当前环境。
-- **流程** — 将多个请求按顺序串成端到端链路，以 `*.flow.yaml` 作为树中的一等节点；可在独立流程面板或 `yame-cli flow` 中运行，变量仅作用于本次运行，并展示每步的响应与钩子日志；步骤可按名称、方法或 URL 过滤，并可查看每步替换变量后的实际请求与响应；流程可在侧栏搜索和命令面板中查找。
+- **断言** — 挂在请求上的纯响应判定：内置表达式（`status`、`duration`、`size`、`contentType`、`text`、`header(...)`、`json(...)`、`length(...)`）、结构化操作符与期望值，支持组件配置和表达式模式；单请求、流程步骤和 CLI 共用，只判断结果，不写变量、不触发任何动作。
+- **流程** — 将多个请求按顺序串成端到端链路，以 `*.flow.yaml` 作为树中的一等节点；可在独立流程面板或 `yame-cli flow` 中运行，变量仅作用于本次运行，并展示每步的响应与钩子日志；面板内可切换遇错即停或不中断运行，步骤可按名称、方法或 URL 过滤，也可只看断言失败的步骤，并可查看每步替换变量后的实际请求与响应；流程可在侧栏搜索和命令面板中查找。
 - **Agent** — 设置 → Agent 安装 `yame-cli` 命令及其 skill；CLI 修改数据后应用自动重载，保存中的编辑不会被覆盖。
 - **环境** — 按工作区管理变量，机密值在界面中遮蔽，并保存在 Git 忽略的文件中。
 - **Git** — 每个工作区是独立的 Git 仓库，支持手动快照、字段级差异、恢复预览、回滚、分支切换与按工作区备份。
@@ -96,7 +97,8 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - `npm run build` — TypeScript + Vite 生产构建。
 - `cargo test --manifest-path src-tauri/Cargo.toml` — 存储、钩子、HTTP、Git、版本、文件监听和 CLI 参数的 Rust 测试。
 - `npm run test:e2e` — 23 个文件驱动的 Public API Lab 用例（存储 → HTTP → 历史 → Git）。
-- `npm run test:hooks` — 12 个钩子场景，跑在真实 worker 和钩子流水线上（脚本 → 提取 → 请求），带本地 mock 服务。
+- `npm run test:hooks` — 17 个钩子与断言场景，跑在真实 worker 和钩子流水线上（脚本 → 提取 → 请求 → 断言），带本地 mock 服务。
+- `npm run test:parity` — 用共享 golden 用例同时校验 TypeScript 与 Rust 的 jsonpath、断言、wire 和 flow 实现。
 - `npm run test:cli` — 构建 `yame-cli`，在临时 `YAME_HOME` 和本地 HTTP 服务上覆盖树、请求、环境、运行、历史、移动和删除。
 - `npm run test:cli:api` — 通过 `yame-cli run` 跑 23 个 Public API Lab 用例。
 - `cargo check` — 无警告。
@@ -119,7 +121,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
     history.yaml
 ```
 
-除 `.secrets.yaml` 外，所有内容都设计为可提交到 Git。Yame 会初始化仓库并自动提交变更。
+除 `.secrets.yaml` 外，所有内容都设计为可提交到 Git。Yame 会初始化仓库，快照由用户手动创建。
 
 ## 快捷键
 
@@ -153,6 +155,9 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - [API 导入](docs/13-import.md)
 - [CLI](docs/14-cli.md)
 - [流程](docs/16-flow.md)
+- [断言](docs/17-assertions.md)
+- [发布流程](docs/18-release.md)
+- [历史迁移与兼容逻辑](docs/19-migrations.md)
 
 ## 本地 QA API
 

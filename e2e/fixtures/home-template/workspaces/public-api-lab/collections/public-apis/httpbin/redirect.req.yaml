@@ -20,5 +20,18 @@ auth:
   value: ''
   addTo: header
 docs: Follows two redirects when Settings → Requests → Follow redirects is on.
+assertions:
+- id: ast_demo_34
+  name: 2xx/3xx 响应
+  enabled: true
+  expression: status
+  operator: gte
+  expected: '200'
+- id: ast_demo_35
+  name: 状态码小于 400
+  enabled: true
+  expression: status
+  operator: lt
+  expected: '400'
 order: 6
 createdAt: '2026-12-18T21:26:28Z'

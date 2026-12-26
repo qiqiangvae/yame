@@ -40,5 +40,24 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 2 · posts repoFullName and repoStars to httpbin and extracts the echo.
+assertions:
+- id: ast_demo_65
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_66
+  name: 回显 repo
+  enabled: true
+  expression: json("$.json.repo")
+  operator: exists
+  expected: ''
+- id: ast_demo_67
+  name: 回显 stars
+  enabled: true
+  expression: json("$.json.stars")
+  operator: exists
+  expected: ''
 order: 16
 createdAt: '2026-12-25T12:00:00Z'

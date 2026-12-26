@@ -1,12 +1,14 @@
 //! GitHub Releases based update checks and DMG installation.
 //!
 //! The app is distributed as an unsigned DMG, so instead of Tauri's signed
-//! updater this downloads the release asset next to the app data and installs
+//! updater this downloads the release asset next to the app data, verifies its
+//! Ed25519 signature against the public key baked into the app, and installs
 //! it by mounting the image and replacing the running bundle. The Tauri
 //! commands and the CLI are both thin wrappers over these functions.
 
 use serde::Serialize;
 use std::{
+    cmp::Ordering,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -15,8 +17,12 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-const LATEST_URL: &str = "https://api.github.com/repos/qiqiangvae/yame/releases/latest";
+const RELEASES_URL: &str =
+    "https://api.github.com/repos/qiqiangvae/yame/releases?per_page=100";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Release signing public key. The matching private key lives outside the
+/// repository and is used by `scripts/sign-update.mjs`.
+const UPDATE_PUBLIC_KEY: &str = "l2S93Ua+TzY8nUUcuze5ijr0hiyZjvwiNgnhiYNHscA=";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,17 +54,14 @@ fn client() -> Result<&'static reqwest::Client, String> {
     Ok(CLIENT.get_or_init(|| built))
 }
 
-/// Compares dotted numeric versions, ignoring a leading `v`.
+fn parse_version(raw: &str) -> Option<semver::Version> {
+    semver::Version::parse(raw.trim().trim_start_matches('v')).ok()
+}
+
+/// SemVer precedence, including prerelease ordering (`0.6.1-beta < 0.6.1`).
 fn is_newer(latest: &str, current: &str) -> bool {
-    let parse = |value: &str| -> Option<Vec<u64>> {
-        value
-            .trim_start_matches('v')
-            .split('.')
-            .map(|part| part.parse::<u64>().ok())
-            .collect()
-    };
-    match (parse(latest), parse(current)) {
-        (Some(latest), Some(current)) => latest > current,
+    match (parse_version(latest), parse_version(current)) {
+        (Some(latest), Some(current)) => latest.cmp_precedence(&current) == Ordering::Greater,
         _ => false,
     }
 }
@@ -101,9 +104,63 @@ fn pick_asset(assets: &[serde_json::Value]) -> Option<(String, String)> {
     universal
 }
 
+struct SelectedRelease {
+    version: semver::Version,
+    asset_name: String,
+    asset_url: String,
+}
+
+/// Picks the highest published release (stable or prerelease) that has a
+/// matching DMG and its `.sig` asset. Unsigned releases are never candidates.
+fn select_release(releases: &[serde_json::Value]) -> Option<SelectedRelease> {
+    let mut best: Option<SelectedRelease> = None;
+    for release in releases {
+        if release
+            .get("draft")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let tag = release
+            .get("tag_name")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        let Some(version) = parse_version(tag) else {
+            continue;
+        };
+        let assets = release
+            .get("assets")
+            .and_then(|value| value.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let Some((name, url)) = pick_asset(assets) else {
+            continue;
+        };
+        let signature_name = format!("{name}.sig");
+        let has_signature = assets.iter().any(|candidate| {
+            candidate.get("name").and_then(|value| value.as_str()) == Some(signature_name.as_str())
+        });
+        if !has_signature {
+            continue;
+        }
+        let replace = best.as_ref().is_none_or(|current| {
+            version.cmp_precedence(&current.version) == Ordering::Greater
+        });
+        if replace {
+            best = Some(SelectedRelease {
+                version,
+                asset_name: name,
+                asset_url: url,
+            });
+        }
+    }
+    best
+}
+
 pub async fn check(root: &Path, current_version: &str) -> Result<UpdateInfo, String> {
     let response = client()?
-        .get(LATEST_URL)
+        .get(RELEASES_URL)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .header(reqwest::header::USER_AGENT, "Yame-Update")
         .send()
@@ -111,44 +168,77 @@ pub async fn check(root: &Path, current_version: &str) -> Result<UpdateInfo, Str
         .map_err(|e| format!("Could not reach GitHub: {e}"))?;
     if !response.status().is_success() {
         return Err(format!(
-            "GitHub returned {} for the latest release",
+            "GitHub returned {} for the release list",
             response.status()
         ));
     }
-    let release: serde_json::Value = response
+    let releases: Vec<serde_json::Value> = response
         .json()
         .await
         .map_err(|e| format!("Could not read release metadata: {e}"))?;
 
-    let tag = release
-        .get("tag_name")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let latest = tag.trim_start_matches('v').to_string();
-    let assets = release
-        .get("assets")
-        .and_then(|value| value.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let asset = pick_asset(&assets);
-    let available = asset.is_some() && is_newer(&tag, current_version);
-    let downloaded_path = asset.as_ref().and_then(|(name, _)| {
+    let selected = select_release(&releases);
+    let available = selected.as_ref().is_some_and(|release| {
+        is_newer(&release.version.to_string(), current_version)
+    });
+    let downloaded_path = selected.as_ref().and_then(|release| {
         if !available {
             return None;
         }
-        let path = root.join("updates").join(&latest).join(name);
+        let path = root
+            .join("updates")
+            .join(release.version.to_string())
+            .join(&release.asset_name);
         path.is_file().then(|| path.to_string_lossy().to_string())
     });
 
     Ok(UpdateInfo {
         current_version: current_version.to_string(),
-        latest_version: Some(latest),
+        latest_version: selected.as_ref().map(|release| release.version.to_string()),
         available,
-        asset_name: asset.as_ref().map(|(name, _)| name.clone()),
-        asset_url: asset.map(|(_, url)| url),
+        asset_name: selected.as_ref().map(|release| release.asset_name.clone()),
+        asset_url: selected.map(|release| release.asset_url),
         downloaded_path,
     })
+}
+
+fn validate_asset_url(asset_url: &str) -> Result<url::Url, String> {
+    let url = url::Url::parse(asset_url).map_err(|e| format!("Invalid asset URL: {e}"))?;
+    if url.scheme() != "https" || url.host_str() != Some("github.com") {
+        return Err("Update assets must come from github.com".into());
+    }
+    Ok(url)
+}
+
+fn signature_path(dmg: &Path) -> PathBuf {
+    let name = dmg
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    dmg.with_file_name(format!("{name}.sig"))
+}
+
+fn verify_signature_with_key(key_b64: &str, data: &[u8], signature: &str) -> Result<(), String> {
+    use base64::Engine as _;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let key = engine
+        .decode(key_b64)
+        .map_err(|_| "Invalid update public key".to_string())?;
+    let signature = engine
+        .decode(signature.trim())
+        .map_err(|_| "Invalid update signature".to_string())?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+        .verify(data, &signature)
+        .map_err(|_| "Update signature verification failed".to_string())
+}
+
+fn verify_signature(data: &[u8], signature: &str) -> Result<(), String> {
+    verify_signature_with_key(UPDATE_PUBLIC_KEY, data, signature)
+}
+
+fn verify_file_signature(dmg: &Path, signature: &str) -> Result<(), String> {
+    let data = fs::read(dmg).map_err(|e| format!("Could not read update package: {e}"))?;
+    verify_signature(&data, signature)
 }
 
 pub async fn download(
@@ -160,15 +250,23 @@ pub async fn download(
     if !safe_segment(version) || !safe_segment(asset_name) {
         return Err("Invalid update target".into());
     }
-    let url = url::Url::parse(asset_url).map_err(|e| format!("Invalid asset URL: {e}"))?;
-    if url.scheme() != "https" || url.host_str() != Some("github.com") {
-        return Err("Update assets must come from github.com".into());
-    }
+    let url = validate_asset_url(asset_url)?;
+    let signature_url = {
+        let mut url = url.clone();
+        url.set_path(&format!("{}.sig", url.path()));
+        url
+    };
 
     let dir = root.join("updates").join(version);
     let path = dir.join(asset_name);
+    let sig_path = signature_path(&path);
     if path.is_file() {
-        return Ok(path.to_string_lossy().to_string());
+        let signature = fs::read_to_string(&sig_path).unwrap_or_default();
+        if verify_file_signature(&path, &signature).is_ok() {
+            return Ok(path.to_string_lossy().to_string());
+        }
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&sig_path);
     }
     tokio::fs::create_dir_all(&dir)
         .await
@@ -202,6 +300,24 @@ pub async fn download(
         .await
         .map_err(|e| format!("Could not write the update: {e}"))?;
     drop(file);
+
+    let signature = client()?
+        .get(signature_url)
+        .header(reqwest::header::USER_AGENT, "Yame-Update")
+        .send()
+        .await
+        .map_err(|e| format!("Could not download the update signature: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Could not download the update signature: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("Could not read the update signature: {e}"))?;
+    if let Err(error) = verify_file_signature(&part, &signature) {
+        let _ = fs::remove_file(&part);
+        return Err(error);
+    }
+    fs::write(&sig_path, signature)
+        .map_err(|e| format!("Could not save the update signature: {e}"))?;
     fs::rename(&part, &path).map_err(|e| format!("Could not finish the download: {e}"))?;
     Ok(path.to_string_lossy().to_string())
 }
@@ -313,12 +429,16 @@ pub fn install(root: &Path, path: &str) -> Result<InstallResult, String> {
     if !dmg.starts_with(&root) {
         return Err("Update package is outside the update folder".into());
     }
+    let signature = fs::read_to_string(signature_path(&dmg))
+        .map_err(|_| "Update signature is missing; download the update again".to_string())?;
+    verify_file_signature(&dmg, &signature)?;
     Ok(install_dmg(&dmg))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{app_bundle, is_newer};
+    use super::{app_bundle, is_newer, select_release, verify_signature_with_key};
+    use serde_json::json;
     use std::path::Path;
 
     #[test]
@@ -328,6 +448,62 @@ mod tests {
         assert!(!is_newer("v0.1.0", "0.1.0"));
         assert!(!is_newer("v0.1.0", "0.2.0"));
         assert!(!is_newer("nightly", "0.1.0"));
+    }
+
+    #[test]
+    fn version_comparison_handles_prereleases() {
+        assert!(is_newer("v0.6.1", "0.6.1-beta"));
+        assert!(is_newer("v0.6.1-beta", "0.6.0"));
+        assert!(is_newer("v0.6.1-beta.2", "0.6.1-beta.1"));
+        assert!(is_newer("v0.6.2-beta", "0.6.1"));
+        assert!(!is_newer("v0.6.1-beta", "0.6.1"));
+        assert!(!is_newer("v0.6.1-beta.1", "0.6.1-beta.2"));
+    }
+
+    #[test]
+    fn release_selection_includes_signed_prereleases_and_skips_unsigned() {
+        let dmg = |name: &str| json!({ "name": name, "browser_download_url": format!("https://github.com/qiqiangvae/yame/releases/download/v/{name}") });
+        let signed = |tag: &str, draft: bool| {
+            json!({
+                "tag_name": tag,
+                "draft": draft,
+                "assets": [
+                    dmg("Yame_universal.dmg"),
+                    dmg("Yame_universal.dmg.sig")
+                ]
+            })
+        };
+        let unsigned = json!({
+            "tag_name": "v0.6.1",
+            "draft": false,
+            "assets": [dmg("Yame_universal.dmg")]
+        });
+        let releases = vec![
+            signed("v0.6.0", false),
+            signed("v0.6.1-beta", false),
+            unsigned,
+            signed("v0.6.2-beta", true),
+            signed("nightly", false),
+        ];
+        let selected = select_release(&releases).expect("selected release");
+        assert_eq!(selected.version.to_string(), "0.6.1-beta");
+        assert!(is_newer(&selected.version.to_string(), "0.6.0"));
+        assert!(!is_newer(&selected.version.to_string(), "0.6.1-beta"));
+
+        // A signed stable release wins over its prerelease with the same core version.
+        let stable = select_release(&[signed("v0.6.1-beta", false), signed("v0.6.1", false)])
+            .expect("stable release");
+        assert_eq!(stable.version.to_string(), "0.6.1");
+        assert!(is_newer(&stable.version.to_string(), "0.6.1-beta"));
+    }
+
+    #[test]
+    fn verifies_valid_update_signature_and_rejects_tampering() {
+        let key = "nDZ/XPBRfNndMda6TqMux7wmM+RO0Sc3NvLXD+9AEK4=";
+        let signature = "q4W2xGTikK5LmBJ8US8Aw6ClQhbRy5bMywxrKgZ1sl06agmAW+zQkjekxLzsVSeRa22e0/aucI7PWfOqPg44Bg==";
+        assert!(verify_signature_with_key(key, b"yame-update-test", signature).is_ok());
+        assert!(verify_signature_with_key(key, b"tampered", signature).is_err());
+        assert!(verify_signature_with_key(key, b"yame-update-test", "not-base64").is_err());
     }
 
     #[test]

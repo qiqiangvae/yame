@@ -1,6 +1,6 @@
 ---
 name: yame-cli
-description: Operate Yame's local REST workspace (requests, collections, flows, environments, history, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables, import OpenAPI/Postman/Apifox files, or check and install Yame updates.
+description: Operate Yame's local REST workspace (requests, collections, flows, assertions, environments, history, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables, import OpenAPI/Postman/Apifox files, or check and install Yame updates.
 ---
 
 # Yame CLI
@@ -73,7 +73,41 @@ $YAME history --limit 10
 
 `run` resolves `{{variables}}`, query params and auth, sends through the real
 HTTP engine and appends a history entry. It does not execute JavaScript hooks —
-the app runs those in its renderer.
+the app runs those in its renderer. When the request has assertions, `run`
+evaluates them after the response, prints results, and exits non-zero on a
+failed assertion; `--json` adds an `assertions` array to the response fields.
+
+## Assertions (pure response predicates)
+
+Assertions live on the request (`assertions: [...]`), so the app, flow runs and
+single `run` share them. They only judge the response: they never write
+variables, send requests or run scripts. Each item has `expression`, `operator`,
+`expected`, `enabled`, `name`, `id`.
+
+Built-in expressions: `status`, `duration`, `size`, `contentType`, `text`,
+`header("Name")`, `json("$.path")` (same JSON Path subset as extract),
+`length(text|contentType|header|json)`. Operators: `exists`, `notExists`,
+`equals`, `notEquals`, `contains`, `notContains`, `matches`, `gt`, `gte`, `lt`,
+`lte`; `gt`/`lt` compare numbers or string/array lengths; `expected` supports
+`{{variables}}`.
+
+```bash
+$YAME req update "Orders/Create" --patch '{
+  "assertions": [
+    {"id":"ast_code","name":"code is 0","enabled":true,
+     "expression":"json(\"$.code\")","operator":"equals","expected":"0"},
+    {"id":"ast_items","name":"has items","enabled":true,
+     "expression":"json(\"$.data.items\")","operator":"gt","expected":"0"}
+  ]
+}'
+$YAME --json run "Orders/Create"          # includes assertions; exit 1 if any failed
+$YAME --json flow run "E2E/Checkout"      # each step includes assertions
+```
+
+In `flow run`, a failed assertion fails the step and stops the flow like a hook
+failure. Single `run` does not execute hooks, so assertions there can only
+interpolate environment variables; use `flow run` (or the app) for assertions
+that depend on post-extract variables. Full design: `docs/17-assertions.md`.
 
 ## Flows (multi-step API e2e)
 
@@ -104,8 +138,9 @@ Run semantics:
   globals. `disabledGlobalHookIds` on the request is respected.
 - A hook result of `warn` (an extraction that matched nothing) or `error`
   fails the step unless that hook has `continueOnError: true`. A transport
-  error, a missing request or a failed step stops the flow; remaining steps are
-  reported as `skipped`. Exit code is non-zero when the flow fails.
+  error, a missing request, a failed assertion or a failed step stops the flow;
+  remaining steps are reported as `skipped`. Exit code is non-zero when the
+  flow fails.
 - Hook types supported by the CLI runner: `extract` and `request`. `script`
   hooks need the app's Web Worker runtime and report an error here — design
   flows around `extract` / `request` hooks so they stay CLI-runnable, and use

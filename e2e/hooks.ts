@@ -19,6 +19,7 @@ import {
   type OrderedHook,
 } from '../src/lib/hooks';
 import { runFlow } from '../src/lib/flow';
+import { evaluateAssertions, parseExpression } from '../src/lib/assertions';
 import type {
   Environment,
   EnvironmentVariableUpdate,
@@ -147,6 +148,7 @@ function makeRequest(partial: Partial<RequestNode> & { id: string }): RequestNod
     },
     docs: '',
     hooks: [],
+    assertions: [],
     disabledGlobalHookIds: [],
     order: 1,
     createdAt: '',
@@ -331,6 +333,23 @@ async function main(): Promise<void> {
     assert.equal(result.status, 'error');
     assert.match(result.error ?? '', /boom/);
     assert.equal(context.persisted.length, 0);
+  });
+
+  await scenario('script pre · network APIs are unavailable', async () => {
+    const context = harness();
+    const hook = makeHook({
+      id: 'hook_net',
+      name: 'Network lockdown',
+      script:
+        "ym.console.log([typeof fetch, typeof WebSocket, typeof XMLHttpRequest, typeof importScripts].join(','));",
+    });
+
+    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.logs, [
+      'undefined,undefined,undefined,undefined',
+    ]);
   });
 
   await scenario('disabled hook · skipped without running the script', async () => {
@@ -631,6 +650,177 @@ async function main(): Promise<void> {
     );
     assert.ok(result.steps[1].sentRequest?.url.endsWith('/upload'));
     assert.ok(updates.length > 1, 'run reports live updates');
+  });
+
+  await scenario('assertions · pure evaluation, built-in expressions and operators', async () => {
+    const response = jsonResponse({
+      code: 0,
+      data: { status: 'PAID', items: [{ id: 1 }, { id: 2 }] },
+    });
+    const variables = new Map([['expected', 'PAID']]);
+    const make = (
+      expression: string,
+      operator: 'exists' | 'equals' | 'contains' | 'gt' | 'lt' | 'matches' | 'notExists',
+      expected = '',
+    ) => ({
+      id: 'ast_1',
+      name: 'check',
+      enabled: true,
+      expression,
+      operator,
+      expected,
+    });
+    const runs = evaluateAssertions(
+      [
+        make('status', 'equals', '200'),
+        make('duration', 'lt', '100'),
+        make('size', 'gt', '0'),
+        make('contentType', 'contains', 'json'),
+        make('text', 'contains', 'PAID'),
+        make('header("content-type")', 'contains', 'json'),
+        make('json("$.code")', 'equals', '0'),
+        make('json("$.data.status")', 'equals', '{{expected}}'),
+        make('json("$.data.status")', 'equals', 'PENDING'),
+        make('json("$.data.items[*].id")', 'contains', '2'),
+        make('length(json("$.data.items"))', 'equals', '2'),
+        make('json("$.missing")', 'notExists'),
+        { ...make('json("$.code")', 'equals', '0'), enabled: false },
+      ],
+      response,
+      variables,
+    );
+    assert.deepEqual(
+      runs.map((run) => run.status),
+      ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'failed', 'ok', 'ok', 'ok', 'skipped'],
+    );
+    assert.equal(runs[7].expression, 'json("$.data.status") equals "PAID"');
+    assert.deepEqual([...variables], [['expected', 'PAID']]);
+    assert.throws(() => parseExpression('length(status)'), /length\(\)/);
+    assert.throws(() => parseExpression('json("$.code"'), /expected|unterminated/);
+  });
+
+  await scenario('flow · assertion failure fails the step and skips the rest', async () => {
+    const first = makeRequest({
+      id: 'flow_assert',
+      url: `${base}/token`,
+      assertions: [
+        {
+          id: 'ast_ok',
+          name: 'has token',
+          enabled: true,
+          expression: 'json("$.token")',
+          operator: 'exists',
+          expected: '',
+        },
+        {
+          id: 'ast_fail',
+          name: 'status is PAID',
+          enabled: true,
+          expression: 'json("$.status")',
+          operator: 'equals',
+          expected: 'PAID',
+        },
+        {
+          id: 'ast_off',
+          name: 'disabled',
+          enabled: false,
+          expression: 'status',
+          operator: 'equals',
+          expected: '200',
+        },
+      ],
+    });
+    const second = makeRequest({ id: 'flow_after_assert', url: `${base}/echo` });
+    const environment = makeEnvironment([
+      { key: 'baseUrl', value: base, enabled: true, secret: false },
+    ]);
+    const data = {
+      workspace: { id: 'ws_flow' },
+      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      environments: [environment],
+      history: [],
+      hooks: [],
+      dataDir: '',
+    } as unknown as WorkspaceData;
+    const result = await runFlow({
+      flow: {
+        type: 'flow',
+        id: 'flow_assert_fail',
+        name: 'Assertions',
+        steps: [{ requestId: 'flow_assert' }, { requestId: 'flow_after_assert' }],
+        order: 1,
+        createdAt: '',
+        relPath: '',
+      },
+      data,
+      environment,
+      defaults: harness().runtime.defaults,
+      workspaceId: 'ws_flow',
+      onUpdate: () => {},
+    });
+    assert.equal(result.status, 'failed');
+    assert.deepEqual(result.steps.map((step) => step.status), ['failed', 'skipped']);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(
+      result.steps[0].assertions.map((run) => run.status),
+      ['ok', 'failed', 'skipped'],
+    );
+    assert.match(result.steps[0].error ?? '', /status is PAID/);
+  });
+
+  await scenario('flow · continue mode keeps running after an assertion failure', async () => {
+    const first = makeRequest({
+      id: 'flow_assert_continue',
+      url: `${base}/token`,
+      assertions: [
+        {
+          id: 'ast_fail',
+          name: 'status is PAID',
+          enabled: true,
+          expression: 'json("$.status")',
+          operator: 'equals',
+          expected: 'PAID',
+        },
+      ],
+    });
+    const second = makeRequest({ id: 'flow_after_continue', url: `${base}/echo` });
+    const environment = makeEnvironment([
+      { key: 'baseUrl', value: base, enabled: true, secret: false },
+    ]);
+    const data = {
+      workspace: { id: 'ws_flow' },
+      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      environments: [environment],
+      history: [],
+      hooks: [],
+      dataDir: '',
+    } as unknown as WorkspaceData;
+    const result = await runFlow({
+      flow: {
+        type: 'flow',
+        id: 'flow_assert_continue_run',
+        name: 'Assertions continue',
+        steps: [{ requestId: 'flow_assert_continue' }, { requestId: 'flow_after_continue' }],
+        order: 1,
+        createdAt: '',
+        relPath: '',
+      },
+      data,
+      environment,
+      defaults: harness().runtime.defaults,
+      workspaceId: 'ws_flow',
+      runMode: 'continue',
+      onUpdate: () => {},
+    });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.runMode, 'continue');
+    assert.deepEqual(result.steps.map((step) => step.status), ['failed', 'ok']);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(
+      result.steps[0].assertions.map((run) => run.status),
+      ['failed'],
+    );
+    assert.match(result.steps[0].error ?? '', /status is PAID/);
   });
 
   await scenario('flow · a missing extraction fails its step and skips the rest', async () => {

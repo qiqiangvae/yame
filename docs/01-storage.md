@@ -20,7 +20,7 @@
   workspaces/<ws-slug>/
     .git/                    # 该工作区独享的仓库
     .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、*.tmp、.DS_Store
-    workspace.yaml           # id, name, createdAt, order, activeEnvironmentId
+    workspace.yaml           # id, name, createdAt, order, color, hooks
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
     .secrets.yaml            # envId -> { variableKey: plainValue }（永不进 Git）
@@ -48,7 +48,6 @@ version: 1
 activeWorkspaceId: ws_xxx
 theme: { mode: dark, accent: aurora, glass: 72, aurora: true, motion: true }
 request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true }
-git: { autoCommit: true }   # 保留字段；自动提交已关闭，快照只能手动保存
 ui:
   sidebarWidth: 286
   split: 0.46
@@ -56,9 +55,12 @@ ui:
   lastCollectionId: null
   treeExpanded: {}
   hiddenCaseFolderIds: {}   # workspaceId -> folder ids whose requests are hidden (local view state)
+  activeEnvironmentIds: {}  # workspaceId -> envId（本机当前环境，不进 Git）
 ```
 
-读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。
+读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。`activeEnvironmentIds` 以整张表写回，删除工作区或环境时对应条目会从磁盘移除。
+
+当前环境属于本机选择：每个使用者可以不同，因此只存在 `config.yaml`，不写 `workspace.yaml`。`WorkspaceMeta.activeEnvironmentId` 由存储层从 `config.yaml` 注入，对外接口保持不变。旧版本 `workspace.yaml` 里的 `activeEnvironmentId` 仅作兼容读取，启动时迁移进 `config.yaml`，之后写 `workspace.yaml` 不再输出该字段。该迁移与其他历史迁移的移除条件见 [模块 19 · 历史迁移与兼容逻辑清单](19-migrations.md)。
 
 ### 请求文件
 
@@ -94,6 +96,10 @@ createdAt: 2026-12-19T00:00:00Z
 工作空间级钩子保存在 `workspace.yaml` 的 `hooks:`；请求级钩子保存在请求文件的 `hooks:`，
 并通过 `disabledGlobalHookIds:` 关闭指定的全局钩子。字段与执行语义见
 [模块 12 · 钩子](12-hooks.md)。
+
+### 断言
+
+响应断言保存在请求文件的 `assertions:`（`id`、`name`、`enabled`、`expression`、`operator`、`expected`），缺失时按空数组读取；归一化补齐 id、名称与默认操作符。字段、内置表达式与执行语义见 [模块 17 · 断言](17-assertions.md)。
 
 ### 环境文件与 secrets
 
@@ -176,8 +182,8 @@ clear_history(workspace_id: String) -> ()
   - 禁止把 folder 移入自身或后代；禁止 request 作为 parent；
   - 移动后重写源/目标目录的 `order`（按当前顺序，被移动项放到末尾）。
   - v1 只要求“移入目录 + 放到末尾”，前端拖拽排序在同类内由 `order` 重排；接受 index 参数但允许忽略精确序号。
-- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 workspace.yaml；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
-- `delete_environment`：删除文件与 secret；若为 active，自动选下一个；返回新的 activeEnvironmentId。
+- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 `config.yaml` 的 `ui.activeEnvironmentIds`；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
+- `delete_environment`：删除文件与 secret；若为 active，自动选下一个并写入 `config.yaml`；返回新的 activeEnvironmentId。
 - `add_history`：prepend，按 `history.limit` 截断；只写元数据，不生成快照。
 - `record_send`（供 `send_request`、CLI、e2e 调用）：写 `snapshots/<hist-id>.json`，prepend 历史并按 `history.limit` 截断，清理不再引用的快照，再按 500MB 上限淘汰最旧记录。
 - `read_history_snapshot`：按历史 id 读取快照；id 非法或文件不存在时返回 `None`。取消的请求不写历史与快照。

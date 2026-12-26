@@ -57,12 +57,6 @@ impl Default for RequestDefaults {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub struct GitConfig {
-    pub auto_commit: bool,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase", default)]
 pub struct UpdateConfig {
     pub auto_download: bool,
 }
@@ -115,6 +109,8 @@ pub struct UiConfig {
     pub hidden_workspace_ids: Vec<String>,
     /// Folder ids whose request nodes are hidden from the tree, per workspace.
     pub hidden_case_folder_ids: HashMap<String, Vec<String>>,
+    /// Active environment id per workspace; local to this machine, not synced with Git.
+    pub active_environment_ids: HashMap<String, String>,
 }
 
 impl Default for UiConfig {
@@ -129,6 +125,7 @@ impl Default for UiConfig {
             last_collection_id: None,
             hidden_workspace_ids: Vec::new(),
             hidden_case_folder_ids: HashMap::new(),
+            active_environment_ids: HashMap::new(),
         }
     }
 }
@@ -143,7 +140,6 @@ pub struct AppConfig {
     pub app_icon: String,
     pub theme: ThemeConfig,
     pub request: RequestDefaults,
-    pub git: GitConfig,
     pub updates: UpdateConfig,
     pub history: HistoryConfig,
     pub agent: AgentConfig,
@@ -163,7 +159,6 @@ impl Default for AppConfig {
             app_icon: "ivory".into(),
             theme: ThemeConfig::default(),
             request: RequestDefaults::default(),
-            git: GitConfig { auto_commit: true },
             updates: UpdateConfig::default(),
             history: HistoryConfig::default(),
             agent: AgentConfig::default(),
@@ -314,6 +309,48 @@ impl Default for Hook {
     }
 }
 
+/// A pure response predicate: it reads the response and the current variables
+/// (for `expected` interpolation) and never triggers any action.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Assertion {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// Built-in value expression, e.g. `json("$.code")` or `length(text)`.
+    pub expression: String,
+    /// `exists`, `equals`, `contains`, `matches`, `gt`, ...
+    pub operator: String,
+    pub expected: String,
+}
+
+impl Default for Assertion {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: true,
+            expression: String::new(),
+            operator: "equals".into(),
+            expected: String::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AssertionRun {
+    pub assertion_id: String,
+    pub name: String,
+    /// Full display form, e.g. `json("$.code") equals 0`.
+    pub expression: String,
+    /// `ok`, `failed` or `skipped`.
+    pub status: String,
+    pub actual: Option<String>,
+    pub expected: Option<String>,
+    pub message: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestNode {
@@ -327,6 +364,7 @@ pub struct RequestNode {
     pub auth: AuthConfig,
     pub docs: String,
     pub hooks: Vec<Hook>,
+    pub assertions: Vec<Assertion>,
     pub disabled_global_hook_ids: Vec<String>,
     pub order: i64,
     pub created_at: String,
@@ -380,6 +418,7 @@ pub struct FlowPatch {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum TreeNode {
     Collection(CollectionNode),
     Folder(FolderNode),
@@ -462,6 +501,7 @@ pub struct RequestPatch {
     pub auth: Option<AuthConfig>,
     pub docs: Option<String>,
     pub hooks: Option<Vec<Hook>>,
+    pub assertions: Option<Vec<Assertion>>,
     pub disabled_global_hook_ids: Option<Vec<String>>,
 }
 
@@ -660,6 +700,7 @@ pub struct FlowStepRun {
     pub sent_request: Option<SendRequestInput>,
     pub response: Option<HttpResponse>,
     pub hooks: Vec<FlowHookRun>,
+    pub assertions: Vec<AssertionRun>,
     pub error: Option<String>,
     pub duration_ms: u64,
 }

@@ -19,7 +19,8 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Responses** — pretty/raw JSON, response and request headers, cookies, timing, binary previews, copy as cURL, save, and a drag-resizable details sidebar.
 - **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request, and extract JSON Path or response header values into the active environment.
-- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. Inspect each step's resolved request and response, filter steps by name, method or URL, and search flows from the sidebar and command palette.
+- **Assertions** — per-request pure response predicates with built-in expressions (`status`, `duration`, `size`, `contentType`, `text`, `header(...)`, `json(...)`, `length(...)`), structured operators and expected values, configurable via components or expression mode; they judge single requests, flow steps and CLI runs without writing variables or triggering actions.
+- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. In the panel, choose stop-on-failure or continue-on-failure, filter steps by name, method or URL or show only failed assertions, inspect each step's resolved request and response, and search flows from the sidebar and command palette.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file.
 - **Command palette** — `⌘K` for requests, flows, workspaces, environments and actions, grouped into category tabs.
@@ -120,7 +121,8 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 - `npm run build` — TypeScript + Vite production build.
 - `cargo test --manifest-path src-tauri/Cargo.toml` — Rust tests for storage, hooks, HTTP, Git, version, file watching and CLI arguments.
 - `npm run test:e2e` — 23 file-driven Public API Lab cases (storage → HTTP → history → Git).
-- `npm run test:hooks` — 12 hook scenarios against the real worker and hook pipeline (script → extract → request), with a local mock server.
+- `npm run test:hooks` — 17 hook and assertion scenarios against the real worker and hook pipeline (script → extract → request → assertions), with a local mock server.
+- `npm run test:parity` — shared golden cases for the TypeScript and Rust jsonpath, assertions, wire and flow implementations.
 - `npm run test:cli` — builds `yame-cli` and drives a temp `YAME_HOME` plus a local HTTP server through tree, request, environment, run, history, move and delete.
 - `npm run test:cli:api` — runs the 23 Public API Lab cases through `yame-cli run` against the checked-in fixture.
 - `cargo check` — clean, no warnings.
@@ -183,6 +185,9 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [CLI](docs/14-cli.md)
 - [UI design](docs/15-ui-design.md)
 - [Flows](docs/16-flow.md)
+- [Assertions](docs/17-assertions.md)
+- [Release process](docs/18-release.md)
+- [Legacy migrations](docs/19-migrations.md)
 
 ## Local QA API
 

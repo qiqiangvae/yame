@@ -28,5 +28,24 @@ auth:
   value: ''
   addTo: header
 docs: application/x-www-form-urlencoded form fields.
+assertions:
+- id: ast_demo_26
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_27
+  name: name 字段回显
+  enabled: true
+  expression: json("$.form.name")
+  operator: equals
+  expected: Ada
+- id: ast_demo_28
+  name: role 字段回显
+  enabled: true
+  expression: json("$.form.role")
+  operator: equals
+  expected: engineer
 order: 3
 createdAt: '2026-12-18T21:26:28Z'

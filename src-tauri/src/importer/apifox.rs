@@ -219,6 +219,7 @@ fn case_requests(
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn case_request(
     definition: &ImportedRequest,
     api_path: &str,

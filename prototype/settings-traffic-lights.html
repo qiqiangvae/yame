@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 设置窗口左上角红绿灯</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 24px 24px 40px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d; -webkit-font-smoothing: antialiased;
+  }
+  .head { max-width: 900px; margin: 0 auto 16px; }
+  .head h1 { margin: 0 0 5px; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+
+  .switches { max-width: 900px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(20,18,50,.06); }
+  .seg button { height: 26px; padding: 0 12px; border-radius: 8px; font-size: 12px; color: #5b5b68; }
+  .seg button.on { background: #fff; color: #17171d; font-weight: 600; box-shadow: 0 1px 2px rgba(20,18,50,.12); }
+
+  .stage {
+    max-width: 900px; margin: 0 auto; padding: 44px 32px;
+    border-radius: 24px; display: grid; place-items: center;
+    transition: background .2s ease;
+  }
+  .stage.dark { background: radial-gradient(120% 120% at 0% 0%, #6d4fae 0%, #463a80 42%, #2b2a49 74%, #202234 100%); }
+  .stage.light { background: radial-gradient(120% 120% at 0% 0%, #ddd2fa 0%, #e8e2fa 40%, #f1effc 72%, #edf3fc 100%); }
+
+  /* ---- settings window mock ---- */
+  .win {
+    position: relative; width: 620px; height: 320px; border-radius: 20px; overflow: hidden;
+    display: grid; grid-template-columns: 160px minmax(0, 1fr);
+    font-size: 12px; user-select: none;
+    background: linear-gradient(180deg, rgba(34,34,54,.94), rgba(16,16,28,.96));
+    border: 1px solid rgba(255,255,255,.15);
+    box-shadow: 0 40px 90px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.18);
+    color: rgba(245,245,251,.9);
+  }
+  .stage.light .win {
+    background: linear-gradient(180deg, rgba(255,255,255,.97), rgba(245,245,252,.98));
+    border-color: rgba(255,255,255,.92);
+    box-shadow: 0 40px 100px rgba(30,30,80,.28), inset 0 1px 0 #fff;
+    color: #17171d;
+  }
+  .win.closed { display: none; }
+
+  .side { padding: 48px 12px 14px; border-right: 1px solid rgba(255,255,255,.065); background: rgba(255,255,255,.02); }
+  .stage.light .side { border-right-color: rgba(20,18,40,.06); background: rgba(20,20,50,.022); }
+  .side .search { height: 28px; border-radius: 8px; margin-bottom: 10px; background: rgba(0,0,0,.2); border: 1px solid rgba(255,255,255,.055); }
+  .stage.light .side .search { background: rgba(20,20,50,.04); border-color: rgba(20,18,40,.08); }
+  .side .row { height: 28px; border-radius: 8px; display: flex; align-items: center; padding: 0 9px; color: rgba(245,245,251,.55); }
+  .side .row.on { background: rgba(255,255,255,.08); color: rgba(245,245,251,.95); }
+  .stage.light .side .row { color: rgba(20,19,29,.55); }
+  .stage.light .side .row.on { background: rgba(20,20,50,.06); color: #17171d; }
+
+  .main { padding: 48px 26px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .main .line { height: 9px; border-radius: 5px; background: rgba(255,255,255,.08); }
+  .stage.light .main .line { background: rgba(20,20,50,.07); }
+  .main .line.w60 { width: 60%; }
+  .main .line.w80 { width: 80%; }
+  .main .line.w45 { width: 45%; }
+
+  .win-title {
+    position: absolute; top: 17px; left: 0; right: 0; text-align: center;
+    font-size: 12px; font-weight: 600; letter-spacing: .01em; pointer-events: none;
+    color: rgba(245,245,251,.6);
+  }
+  .stage.light .win-title { color: rgba(20,19,29,.6); }
+
+  .win-x {
+    position: absolute; top: 10px; right: 12px; width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; color: rgba(245,245,251,.45);
+  }
+  .stage.light .win-x { color: rgba(20,19,29,.45); }
+  .win-x:hover { background: rgba(255,255,255,.08); color: rgba(245,245,251,.95); }
+  .stage.light .win-x:hover { background: rgba(20,20,50,.07); color: #17171d; }
+  .win-x svg { width: 14px; height: 14px; }
+
+  /* ---- before: three decorative dots ---- */
+  .traffic { position: absolute; top: 17px; left: 15px; z-index: 4; display: flex; gap: 6px; }
+  .traffic .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14);
+  }
+  .dot.red { background: linear-gradient(180deg, #ff8a7d, #ff5f57); }
+  .dot.yellow { background: linear-gradient(180deg, #ffd66b, #febc2e); }
+  .dot.green { background: linear-gradient(180deg, #6ee888, #28c840); }
+
+  /* ---- after: one working close light ---- */
+  .light-close {
+    width: 12px; height: 12px; border-radius: 50%;
+    display: grid; place-items: center;
+    cursor: pointer;
+    color: rgba(66,14,10,.72);
+    background: linear-gradient(180deg, #ff8a7d, #ff5f57);
+    box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14);
+    transition: filter .12s ease;
+  }
+  .light-close:hover { filter: brightness(1.06); }
+  .light-close:active { filter: brightness(.92); }
+  .light-close:focus-visible { outline: 2px solid rgba(255,255,255,.7); outline-offset: 2px; }
+  .light-close svg { width: 8px; height: 8px; opacity: 0; transition: opacity .12s ease; }
+  .traffic:hover .light-close svg,
+  .light-close:focus-visible svg { opacity: 1; }
+
+  .stage .dead-hint {
+    margin-top: 14px; font-size: 11.5px; color: #8a8a96; text-align: center;
+  }
+  .reopen {
+    margin-top: 14px; height: 30px; padding: 0 14px; border-radius: 9px;
+    font-size: 12px; font-weight: 600; background: #fff; color: #17171d;
+    box-shadow: 0 1px 2px rgba(20,18,50,.12);
+  }
+  .log { max-width: 900px; margin: 14px auto 0; font-size: 11.5px; color: #6d6d7a; min-height: 18px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>设置窗口左上角红绿灯</h1>
+    <p>现在左上角三个点只是装饰，点了没反应。改后只保留红灯，它就是关闭设置（和右上角 ×、Esc 一样），鼠标移上去显示 × 符号。</p>
+  </div>
+
+  <div class="switches">
+    <div class="seg" id="modeSeg">
+      <button type="button" data-mode="before" class="on">改前</button>
+      <button type="button" data-mode="after">改后</button>
+    </div>
+    <div class="seg" id="themeSeg">
+      <button type="button" data-theme="dark" class="on">深色</button>
+      <button type="button" data-theme="light">浅色</button>
+    </div>
+  </div>
+
+  <div class="stage dark" id="stage">
+    <div class="win" id="win">
+      <div class="side">
+        <div class="search"></div>
+        <div class="row on">通用</div>
+        <div class="row">外观</div>
+        <div class="row">请求</div>
+        <div class="row">智能体</div>
+      </div>
+      <div class="main">
+        <div class="line w45"></div>
+        <div class="line w80"></div>
+        <div class="line w60"></div>
+        <div class="line w80"></div>
+        <div class="line w60"></div>
+      </div>
+      <div class="win-title">设置</div>
+      <button type="button" class="win-x" id="winX" aria-label="关闭设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="trafficSlot"></div>
+    </div>
+    <button type="button" class="reopen" id="reopen" hidden>重新打开设置</button>
+  </div>
+
+  <div class="log" id="log"></div>
+
+<script>
+  const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  let mode = 'before';
+  const stage = document.getElementById('stage');
+  const win = document.getElementById('win');
+  const slot = document.getElementById('trafficSlot');
+  const log = document.getElementById('log');
+  const reopen = document.getElementById('reopen');
+
+  function renderTraffic() {
+    if (mode === 'before') {
+      slot.innerHTML = `<div class="traffic" id="traffic">
+        <i class="dot red"></i><i class="dot yellow"></i><i class="dot green"></i>
+      </div>`;
+      slot.querySelector('#traffic').addEventListener('click', () => {
+        say('点了装饰红绿灯：没反应，设置还开着');
+      });
+    } else {
+      slot.innerHTML = `<div class="traffic">
+        <button type="button" class="light-close" id="lightClose" aria-label="关闭设置" title="关闭设置">${X}</button>
+      </div>`;
+      slot.querySelector('#lightClose').addEventListener('click', closeWindow);
+    }
+  }
+
+  function say(text) { log.textContent = text; }
+
+  function closeWindow() {
+    win.classList.add('closed');
+    reopen.hidden = false;
+    say(mode === 'before' ? '点了红绿灯：没反应' : '点了红灯：设置关闭了（和 Esc / 右上角 × 一致）');
+  }
+
+  function reopenWindow() {
+    win.classList.remove('closed');
+    reopen.hidden = true;
+    say('设置重新打开了');
+  }
+
+  document.getElementById('winX').addEventListener('click', closeWindow);
+  reopen.addEventListener('click', reopenWindow);
+
+  document.getElementById('modeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    mode = btn.dataset.mode;
+    for (const b of document.querySelectorAll('#modeSeg button')) b.classList.toggle('on', b === btn);
+    renderTraffic();
+    reopenWindow();
+    say(mode === 'before'
+      ? '改前：三个点都是装饰（aria-hidden），点了没有任何反应。'
+      : '改后：红灯是真正的按钮，点击关闭设置；悬停时出现 × 。');
+  });
+
+  document.getElementById('themeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-theme]');
+    if (!btn) return;
+    for (const b of document.querySelectorAll('#themeSeg button')) b.classList.toggle('on', b === btn);
+    stage.classList.toggle('dark', btn.dataset.theme === 'dark');
+    stage.classList.toggle('light', btn.dataset.theme === 'light');
+  });
+
+  renderTraffic();
+  say('改前：三个点都是装饰（aria-hidden），点了没有任何反应。');
+</script>
+</body>
+</html>

@@ -54,6 +54,8 @@ export interface UiConfig {
   hiddenWorkspaceIds: string[];
   /** Folder ids whose request nodes are hidden in the tree, per workspace. Local view state only. */
   hiddenCaseFolderIds: Record<string, string[]>;
+  /** Active environment id per workspace; local to this machine, not synced with Git. */
+  activeEnvironmentIds: Record<string, string>;
 }
 
 export interface AppConfig {
@@ -63,7 +65,6 @@ export interface AppConfig {
   appIcon: AppIcon;
   theme: ThemeConfig;
   request: RequestDefaults;
-  git: { autoCommit: boolean };
   updates: { autoDownload: boolean };
   history: { limit: number };
   agent: { skillsDir: string };
@@ -188,6 +189,43 @@ export interface Hook {
   continueOnError: boolean;
 }
 
+export type AssertionOperator =
+  | 'exists'
+  | 'notExists'
+  | 'equals'
+  | 'notEquals'
+  | 'contains'
+  | 'notContains'
+  | 'matches'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte';
+
+/** A pure response predicate. It never writes variables or triggers actions. */
+export interface Assertion {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Built-in value expression, e.g. `json("$.code")` or `length(text)`. */
+  expression: string;
+  operator: AssertionOperator;
+  expected: string;
+}
+
+export type AssertionStatus = 'ok' | 'failed' | 'skipped';
+
+export interface AssertionRun {
+  assertionId: string;
+  name: string;
+  /** Full display form, e.g. `json("$.code") equals 0`. */
+  expression: string;
+  status: AssertionStatus;
+  actual?: string | null;
+  expected?: string | null;
+  message?: string | null;
+}
+
 export type HookRunStatus = 'ok' | 'error' | 'warn' | 'skipped';
 
 export interface HookRun {
@@ -221,6 +259,7 @@ export interface RequestNode {
   auth: AuthConfig;
   docs: string;
   hooks: Hook[];
+  assertions: Assertion[];
   disabledGlobalHookIds: string[];
   order: number;
   createdAt: string;
@@ -239,6 +278,7 @@ export type RequestPatch = Partial<
     | 'auth'
     | 'docs'
     | 'hooks'
+    | 'assertions'
     | 'disabledGlobalHookIds'
   >
 >;
@@ -282,6 +322,9 @@ export type TreeNode = CollectionNode | FolderNode | RequestNode | FlowNode;
 
 export type FlowStepStatus = 'idle' | 'running' | 'ok' | 'failed' | 'skipped';
 
+/** `stop` halts on the first failed step; `continue` keeps going after assertion failures. */
+export type FlowRunMode = 'stop' | 'continue';
+
 export interface FlowStepRun {
   requestId: string;
   requestName: string;
@@ -290,12 +333,14 @@ export interface FlowStepRun {
   sentRequest?: SendRequestInput | null;
   response: HttpResponse | null;
   hooks: HookRun[];
+  assertions: AssertionRun[];
   error?: string;
   durationMs: number;
 }
 
 export interface FlowRunState {
   status: 'idle' | 'running' | 'ok' | 'failed';
+  runMode?: FlowRunMode;
   steps: FlowStepRun[];
   /** Variables as they stood at the end of the run; never persisted. */
   variables: Record<string, string>;
@@ -480,6 +525,10 @@ export interface ToastItem {
   kind: 'success' | 'error' | 'info';
   message: string;
   action?: { label: string; onClick: () => void };
+  /** True while the pointer or focus holds the toast open; its timer is frozen. */
+  paused?: boolean;
+  /** Milliseconds left on the dismiss timer. */
+  remainingMs?: number;
 }
 
 export interface ConfirmOptions {

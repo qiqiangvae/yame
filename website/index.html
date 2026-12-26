@@ -328,7 +328,7 @@
         <span>macOS 13+</span><i></i>
         <span>Apple Silicon</span><i></i>
         <span>完全离线</span><i></i>
-        <span>v0.5.0</span>
+        <span>v0.6.1</span>
       </div>
     </div>
 
@@ -373,6 +373,10 @@
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+          响应断言支持内置表达式与组件配置，失败时直接标出实际值与期望值
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
           树中右键复制请求，或按目录隐藏接口用例，让流程与请求各归其位
         </li>
         <li>
@@ -397,16 +401,16 @@
     <span class="kicker">Beyond requests</span>
     <h2>不止能发请求。</h2>
     <p class="section-lede">
-      请求之外，Yame 也照顾那些让 API 工作真正顺手的部分：流程编排、历史、环境、钩子，以及一套始终跟着你的键盘。
+      请求之外，Yame 也照顾那些让 API 工作真正顺手的部分：流程编排、历史、环境、钩子、断言，以及一套始终跟着你的键盘。
     </p>
 
     <div class="bento">
       <article class="card">
         <div class="card-media"><img src="shots/hooks.png" alt="Yame 工作区钩子设置" /></div>
         <div class="card-body">
-          <h3>流程与钩子，不必写胶水代码</h3>
-          <p>把多个请求按顺序串成端到端流程：上一步的响应变量传给下一步，运行期变量只属于本次运行；步骤可按名称、方法或 URL 过滤，并查看每步替换变量后的实际请求与响应。钩子支持沙箱 JavaScript、调用另一个请求，以及从 JSON Path 或响应头提取值。</p>
-          <div class="card-tags"><span>流程编排</span><span>请求前</span><span>响应后</span><span>JSON PATH</span></div>
+          <h3>流程、钩子与断言，不必写胶水代码</h3>
+          <p>把多个请求按顺序串成端到端流程：上一步的响应变量传给下一步，运行期变量只属于本次运行；可切换遇错即停或不中断运行，步骤可按名称、方法或 URL 过滤，也可只看断言失败的步骤，并查看每步替换变量后的实际请求与响应。钩子支持沙箱 JavaScript、调用另一个请求，以及从 JSON Path 或响应头提取值；断言用内置表达式（状态码、耗时、JSON 字段、响应头等）判断响应是否成功，只做判断，不触发动作。</p>
+          <div class="card-tags"><span>流程编排</span><span>请求前</span><span>响应后</span><span>断言</span><span>JSON PATH</span></div>
         </div>
       </article>
 
@@ -477,7 +481,7 @@
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
-          内置 Git：每个工作区独立仓库，自动提交、快照、字段级差异、回滚与分支切换
+          内置 Git：每个工作区独立仓库，快照、字段级差异、回滚与分支切换
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
@@ -585,7 +589,7 @@
         <a class="btn btn-ghost" href="https://github.com/qiqiangvae/yame" target="_blank" rel="noreferrer">查看源码</a>
       </div>
       <p class="download-hint">未公证版本首次打开可能提示「已损坏」，在终端执行一次即可：<br><code>xattr -dr com.apple.quarantine /Applications/Yame.app</code></p>
-      <div class="download-meta">v0.5.0 · macOS 13+ · Apple Silicon（arm64）· 完整玻璃效果需 macOS 26</div>
+      <div class="download-meta">v0.6.1 · macOS 13+ · Apple Silicon（arm64）· 完整玻璃效果需 macOS 26</div>
     </div>
   </section>
 

@@ -1,4 +1,5 @@
 mod agent;
+mod assertions;
 pub mod cli;
 mod commands;
 #[cfg(test)]
@@ -9,6 +10,8 @@ mod http;
 mod importer;
 mod jsonpath;
 mod models;
+#[cfg(test)]
+mod parity;
 mod state;
 mod storage;
 mod update;
@@ -305,8 +308,9 @@ pub fn run() {
             commands::storage::import_project,
             commands::http::send_request,
             commands::http::cancel_request,
-            commands::http::write_export_file,
-                        commands::version::version_changes,
+            commands::http::save_export_file,
+            commands::http::write_dev_export,
+            commands::version::version_changes,
             commands::version::version_sensitive,
             commands::version::version_commit,
             commands::version::version_snapshots,

@@ -3,8 +3,9 @@
  * Isolated JavaScript runtime for hook scripts.
  *
  * The worker only exposes the `ym` object; scripts have no filesystem, DOM or
- * network access. The host creates a fresh worker for every hook execution and
- * terminates it after the result or a timeout.
+ * network access (network globals are removed before the script runs). The
+ * host creates a fresh worker for every hook execution and terminates it after
+ * the result or a timeout.
  */
 
 import type {
@@ -15,6 +16,41 @@ import type {
 } from './hookProtocol';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+
+/** Hook scripts are untrusted code: remove every network entry point first. */
+function lockdownNetwork(): void {
+  const global = globalThis as unknown as Record<string, unknown>;
+  for (const name of [
+    'fetch',
+    'XMLHttpRequest',
+    'WebSocket',
+    'EventSource',
+    'WebTransport',
+    'importScripts',
+    'Worker',
+    'SharedWorker',
+  ]) {
+    try {
+      Object.defineProperty(global, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch {
+      global[name] = undefined;
+    }
+  }
+  try {
+    Object.defineProperty(Navigator.prototype, 'sendBeacon', {
+      value: undefined,
+      configurable: false,
+    });
+  } catch {
+    // Best effort: CSP connect-src also blocks outbound requests.
+  }
+}
+
+lockdownNetwork();
 
 function formatLog(value: unknown): string {
   if (typeof value === 'string') return value;

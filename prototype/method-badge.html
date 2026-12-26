@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Method 徽章显示方案原型</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1080px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #7b7b88; }
+  .head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; white-space: nowrap; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+  .theme-btn { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 11px; color: #55556a;
+    background: rgba(20, 20, 50, .06); }
+  .theme-btn:hover { background: rgba(20, 20, 50, .1); }
+
+  .window {
+    position: relative; width: 1080px; max-width: 100%; height: 612px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 60px 300px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, .18);
+    --accent-faint: rgba(139, 123, 255, .1);
+    --success: #7ee7a8;
+    --method-get: #7fe6ff; --method-get-bg: rgba(56, 217, 255, .11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80, 230, 150, .12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255, 200, 80, .12);
+    --method-patch: #d7a8ff; --method-patch-bg: rgba(190, 120, 255, .12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255, 105, 125, .12);
+    --method-other: #c5c8d8; --method-other-bg: rgba(200, 205, 230, .1);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --line-faint: rgba(20, 18, 40, .055);
+    --accent-soft: rgba(109, 88, 245, .12);
+    --accent-faint: rgba(109, 88, 245, .08);
+    --method-get: #067b9c; --method-get-bg: rgba(6, 140, 180, .1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12, 150, 90, .11);
+    --method-put: #9a6300; --method-put-bg: rgba(200, 140, 0, .12);
+    --method-patch: #7a3fb8; --method-patch-bg: rgba(150, 80, 220, .11);
+    --method-delete: #b02238; --method-delete-bg: rgba(200, 40, 60, .1);
+    --method-other: #4d5068; --method-other-bg: rgba(70, 75, 110, .09);
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding-top: 62px; min-height: 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .13);
+  }
+  .window[data-theme="light"] .rail,
+  .window[data-theme="light"] .sidebar {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .28));
+    border-right-color: rgba(20, 18, 40, .08);
+  }
+  .ava { position: relative; width: 30px; height: 30px; flex: none; border-radius: 9px;
+    display: grid; place-items: center; font-size: 12px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff); }
+  .bar { position: absolute; left: -15px; top: 50%; transform: translateY(-50%); width: 3px; height: 17px;
+    border-radius: 3px; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .addsq { width: 30px; height: 30px; border-radius: 9px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .6); }
+  .window[data-theme="light"] .addsq { border-color: rgba(20, 18, 40, .2); color: rgba(20, 18, 40, .5); }
+
+  .sidebar { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column;
+    padding: 0 12px; min-height: 0;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .34), rgba(43, 35, 96, .18));
+    border-right: 1px solid rgba(255, 255, 255, .1); }
+  .ws { display: flex; align-items: center; gap: 9px; padding: 18px 0 12px; }
+  .ws-ava { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #1c1740;
+    background: linear-gradient(145deg, #cdc2ff, #8f7bff); }
+  .ws-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ws-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .sidetabs { flex: none; margin-top: 10px; display: flex; height: 28px; border-bottom: 1px solid var(--line); }
+  .sidetabs button { position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 550; color: var(--text-3); }
+  .sidetabs button.on { color: var(--text); }
+  .sidetabs button.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px;
+    height: 2px; border-radius: 2px; background: var(--accent-1); }
+
+  .tree-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 4px 0 6px; margin: 0 -12px; }
+  .tree-label { display: flex; align-items: center; height: 24px; padding: 0 16px 0 20px;
+    font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+  .tree-count { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0; color: var(--text-3); }
+  .row { position: relative; display: flex; align-items: center; gap: 7px; height: 29px; flex: none;
+    padding: 0 16px 0 20px; color: var(--text-2); font-size: 12.5px; cursor: pointer;
+    transition: background .16s ease, color .16s ease; }
+  .row:hover:not(.on) { background: rgba(255, 255, 255, .045); color: var(--text); }
+  .window[data-theme="light"] .row:hover:not(.on) { background: rgba(20, 20, 50, .045); }
+  .row.on { color: var(--text);
+    background: linear-gradient(90deg, var(--accent-soft), rgba(95, 216, 255, .08) 62%, transparent 100%); }
+  .row.on::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px;
+    border-radius: 2px; background: linear-gradient(180deg, var(--accent-2), var(--accent-1)); }
+  .row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .main { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column; }
+  .tabbar { position: relative; height: 52px; flex: none; display: flex; align-items: center; gap: 6px; padding-right: 12px; }
+  .tabs { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 12px 0 12px 12px; overflow: hidden; }
+  .tab { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; max-width: 220px;
+    padding: 0 11px; border-radius: 11px; border: 1px solid transparent; color: var(--text-3); font-size: 12.5px; }
+  .tab.active { color: var(--text);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .105), rgba(255, 255, 255, .042));
+    border-color: rgba(255, 255, 255, .1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 8px 22px rgba(0, 0, 0, .22); }
+  .window[data-theme="light"] .tab.active {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .6));
+    border-color: rgba(255, 255, 255, .95); box-shadow: 0 8px 22px rgba(40, 40, 90, .1), inset 0 1px 0 #fff; }
+  .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .req-panel { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  .url-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px; flex: none; }
+  .url-method { display: flex; align-items: center; gap: 5px; height: 30px; min-width: 98px; padding: 0 10px;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    letter-spacing: .03em; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); }
+  .url-method.get { color: var(--method-get); }
+  .url-method.delete { color: var(--method-delete); }
+  .url-method.other { color: var(--method-other); }
+  .url-method .chev { margin-left: auto; color: var(--text-3); font-size: 9px; }
+  .url-field { flex: 1; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 11px;
+    border-radius: 9px; color: var(--text-2); font-size: 11.5px; font-family: var(--font-mono);
+    background: rgba(3, 3, 10, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .window[data-theme="light"] .url-field { background: rgba(255, 255, 255, .62); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .url-send { height: 30px; padding: 0 16px; border-radius: 8px; font-size: 11px; font-weight: 600;
+    color: #2a2150; background: linear-gradient(180deg, #9ff0ff, #5fd8ff); }
+
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; padding: 4px 0 0; }
+  .pane { border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07);
+    background: rgba(255, 255, 255, .025); padding: 12px 12px; overflow: hidden; }
+  .window[data-theme="light"] .pane { border-color: rgba(20, 18, 40, .07); background: rgba(255, 255, 255, .4); }
+  .pane-label { font-size: 9.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--text-4); margin: 0 4px 8px; }
+  .step { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 7px; border-radius: 8px;
+    color: var(--text-2); font-size: 11.5px; }
+  .step.on { background: rgba(255, 255, 255, .075); color: var(--text); }
+  .window[data-theme="light"] .step.on { background: rgba(20, 18, 40, .06); }
+  .step-idx { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); width: 10px; flex: none; }
+  .step-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+  .step-name { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step-sub { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .step-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--success); opacity: .85; flex: none; }
+  .hist-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 7px; border-radius: 8px;
+    color: var(--text-2); font-size: 11.5px; }
+  .hist-row:hover { background: rgba(255, 255, 255, .05); }
+  .window[data-theme="light"] .hist-row:hover { background: rgba(20, 18, 40, .045); }
+  .hist-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+  .hist-name { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-url { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-time { font-family: var(--font-mono); font-size: 9px; color: var(--text-4); flex: none; }
+
+  /* ---------------- method badge: base ---------------- */
+  .badge {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 33px; padding: 2px 3px; border-radius: 4px;
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700;
+    letter-spacing: .03em; line-height: 1.35; white-space: nowrap;
+    position: relative; cursor: default;
+  }
+  .badge.xs { width: 28px; font-size: 7.5px; padding: 1px 2px; }
+  .badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .badge.put { color: var(--method-put); background: var(--method-put-bg); }
+  .badge.patch { color: var(--method-patch); background: var(--method-patch-bg); }
+  .badge.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+  .badge.other { color: var(--method-other); background: var(--method-other-bg); }
+
+  /* 树 / 历史 / Tab 与真实样式一致：tree 32px，tab xs 28px */
+  .row .badge { width: 32px; font-size: 8.5px; padding: 2px 3px; }
+  .tab .badge.xs { width: 28px; }
+
+  /* 方案 B：按最长 method（OPTIONS）统一放宽 */
+  .window[data-scene="wide"] .badge { width: 42px; padding: 2px 4px; }
+  .window[data-scene="wide"] .badge.xs { width: 36px; padding: 1px 3px; }
+  .window[data-scene="wide"] .row .badge { width: 42px; }
+  .window[data-scene="wide"] .tab .badge.xs { width: 36px; }
+
+  /* 方案 C：颜色圆点，hover 出全称 */
+  .window[data-scene="dots"] .badge {
+    width: 18px; height: 18px; padding: 0; border-radius: 50%;
+    background: transparent; font-size: 0; letter-spacing: 0;
+  }
+  .window[data-scene="dots"] .badge::before {
+    content: ''; width: 8px; height: 8px; border-radius: 50%;
+    background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
+  }
+  .window[data-scene="dots"] .badge.xs { width: 16px; height: 16px; }
+  .window[data-scene="dots"] .badge::after,
+  .window[data-scene="abbrev"] .badge::after {
+    content: attr(data-full);
+    position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%) translateY(-2px);
+    padding: 3px 7px; border-radius: 5px;
+    font-family: var(--font-mono); font-size: 9px; font-weight: 600; letter-spacing: .02em;
+    color: #f5f5fb; background: rgba(14, 14, 24, .94);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .32), inset 0 0 0 1px rgba(255, 255, 255, .12);
+    white-space: nowrap; opacity: 0; pointer-events: none; z-index: 30;
+    transition: opacity .14s ease, transform .14s ease;
+  }
+  .window[data-scene="dots"] .badge:hover::after,
+  .window[data-scene="abbrev"] .badge:hover::after { opacity: 1; transform: translateX(-50%); }
+
+  /* 方案 D：缩写 */
+  .window[data-scene="abbrev"] .badge { letter-spacing: .02em; }
+
+  .notes { max-width: 1080px; margin: 14px auto 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .note { padding: 10px 12px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(20, 20, 50, .08);
+    font-size: 11px; line-height: 1.55; color: #66667a; opacity: .55; transition: opacity .16s ease, box-shadow .16s ease; }
+  .note.on { opacity: 1; color: #33334a; box-shadow: 0 0 0 1.5px rgba(109, 88, 245, .55), 0 4px 14px rgba(40, 40, 90, .12); }
+  .note b { display: block; margin-bottom: 2px; font-size: 11.5px; color: #17171d; }
+  .note em { font-style: normal; color: #7b7b88; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Method 徽章显示方案</h1>
+      <p>同一组列表、Tab、流程步骤和请求栏在 4 种方案下的对比。徽章可 hover 查看提示。</p>
+    </div>
+    <div class="head-right">
+      <div class="seg" id="sceneSeg" role="tablist" aria-label="方案切换">
+        <button type="button" data-scene="current" class="on" role="tab" aria-selected="true">现状</button>
+        <button type="button" data-scene="wide" role="tab" aria-selected="false">全称·统一放宽</button>
+        <button type="button" data-scene="dots" role="tab" aria-selected="false">颜色圆点</button>
+        <button type="button" data-scene="abbrev" role="tab" aria-selected="false">缩写 DEL/OPT</button>
+      </div>
+      <button type="button" class="theme-btn" id="themeBtn">浅色</button>
+    </div>
+  </div>
+
+  <div class="window" id="win" data-theme="dark" data-scene="current">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail">
+      <div class="ava"><span class="bar"></span>Y</div>
+      <div class="addsq">+</div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws">
+        <div class="ws-ava">Y</div>
+        <div>
+          <div class="ws-name">Yame</div>
+          <div class="ws-sub">本地工作区 · main</div>
+        </div>
+      </div>
+      <div class="sidetabs">
+        <button type="button" class="on">请求</button>
+        <button type="button">历史</button>
+      </div>
+      <div class="tree-scroll">
+        <div class="tree-label">订单服务 <span class="tree-count">7</span></div>
+        <div class="row on">
+          <span class="badge delete" data-full="DELETE">DELETE</span>
+          <span class="row-name">删除订单</span>
+        </div>
+        <div class="row">
+          <span class="badge other" data-full="OPTIONS">OPTIONS</span>
+          <span class="row-name">跨域预检</span>
+        </div>
+        <div class="row">
+          <span class="badge get" data-full="GET">GET</span>
+          <span class="row-name">查询订单列表</span>
+        </div>
+        <div class="row">
+          <span class="badge post" data-full="POST">POST</span>
+          <span class="row-name">创建订单</span>
+        </div>
+        <div class="row">
+          <span class="badge put" data-full="PUT">PUT</span>
+          <span class="row-name">更新订单</span>
+        </div>
+        <div class="row">
+          <span class="badge patch" data-full="PATCH">PATCH</span>
+          <span class="row-name">修改订单状态</span>
+        </div>
+        <div class="row">
+          <span class="badge other" data-full="HEAD">HEAD</span>
+          <span class="row-name">健康检查</span>
+        </div>
+
+        <div class="tree-label" style="margin-top:8px">历史 <span class="tree-count">3</span></div>
+        <div class="hist-row">
+          <span class="badge xs delete" data-full="DELETE">DELETE</span>
+          <div class="hist-main">
+            <span class="hist-name">删除订单</span>
+            <span class="hist-url">/api/orders/1024</span>
+          </div>
+          <span class="hist-time">2m</span>
+        </div>
+        <div class="hist-row">
+          <span class="badge xs other" data-full="OPTIONS">OPTIONS</span>
+          <div class="hist-main">
+            <span class="hist-name">跨域预检</span>
+            <span class="hist-url">/api/orders/1024</span>
+          </div>
+          <span class="hist-time">5m</span>
+        </div>
+        <div class="hist-row">
+          <span class="badge xs get" data-full="GET">GET</span>
+          <div class="hist-main">
+            <span class="hist-name">查询订单列表</span>
+            <span class="hist-url">/api/orders?page=1</span>
+          </div>
+          <span class="hist-time">9m</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="tabbar">
+        <div class="tabs">
+          <div class="tab active">
+            <span class="badge xs delete" data-full="DELETE">DELETE</span>
+            <span class="tab-name">删除订单</span>
+          </div>
+          <div class="tab">
+            <span class="badge xs other" data-full="OPTIONS">OPTIONS</span>
+            <span class="tab-name">跨域预检</span>
+          </div>
+          <div class="tab">
+            <span class="badge xs get" data-full="GET">GET</span>
+            <span class="tab-name">查询订单列表</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="req-panel">
+        <div class="url-row">
+          <div class="url-method delete" id="urlMethod">
+            <span id="urlMethodLabel">DELETE</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="url-field">https://api.example.com/api/orders/1024</div>
+          <button type="button" class="url-send">发送</button>
+        </div>
+
+        <div class="panes">
+          <div class="pane">
+            <div class="pane-label">流程步骤 · 删除过期订单</div>
+            <div class="step on">
+              <span class="step-idx">1</span>
+              <span class="step-ok"></span>
+              <div class="step-main">
+                <span class="step-name">查询待删除订单</span>
+                <span class="step-sub">
+                  <span class="badge xs get" data-full="GET">GET</span>
+                  <span class="step-url">/api/orders?expired=true</span>
+                </span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">2</span>
+              <span class="step-ok"></span>
+              <div class="step-main">
+                <span class="step-name">跨域预检</span>
+                <span class="step-sub">
+                  <span class="badge xs other" data-full="OPTIONS">OPTIONS</span>
+                  <span class="step-url">/api/orders/1024</span>
+                </span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">3</span>
+              <span class="step-ok"></span>
+              <div class="step-main">
+                <span class="step-name">删除订单</span>
+                <span class="step-sub">
+                  <span class="badge xs delete" data-full="DELETE">DELETE</span>
+                  <span class="step-url">/api/orders/1024</span>
+                </span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">4</span>
+              <span class="step-ok"></span>
+              <div class="step-main">
+                <span class="step-name">更新状态</span>
+                <span class="step-sub">
+                  <span class="badge xs patch" data-full="PATCH">PATCH</span>
+                  <span class="step-url">/api/orders/1024</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <div class="pane-label">请求方法下拉（MethodSelect）</div>
+            <div class="step on">
+              <span class="step-idx">1</span>
+              <div class="step-main">
+                <span class="step-name method-option" data-full="DELETE">DELETE</span>
+                <span class="step-sub"><span class="step-url">当前选中 · 列表内标准名称</span></span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">2</span>
+              <div class="step-main">
+                <span class="step-name method-option" data-full="OPTIONS">OPTIONS</span>
+                <span class="step-sub"><span class="step-url">跨域预检</span></span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">3</span>
+              <div class="step-main">
+                <span class="step-name">PATCH</span>
+                <span class="step-sub"><span class="step-url">局部更新</span></span>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-idx">4</span>
+              <div class="step-main">
+                <span class="step-name">GET</span>
+                <span class="step-sub"><span class="step-url">查询</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="notes" id="notes">
+    <div class="note on" data-note="current">
+      <b>现状：固定宽度</b>
+      <em>徽章写死 33 / 32 / 28px，DELETE、OPTIONS 文本溢出底色，文字挤到相邻标题上。</em>
+    </div>
+    <div class="note" data-note="wide">
+      <b>全称 · 统一放宽（推荐）</b>
+      <em>保持标准 HTTP 名称，按最长 OPTIONS 定宽（42 / 36px）。列对齐不变，不引入新叫法。</em>
+    </div>
+    <div class="note" data-note="dots">
+      <b>颜色圆点</b>
+      <em>最省空间，颜色区分 method；hover 出全称。列表扫读 method 的能力下降，适合极窄面板。</em>
+    </div>
+    <div class="note" data-note="abbrev">
+      <b>缩写 DEL / OPT</b>
+      <em>视觉最紧凑，但与标准名称不一致；hover 提示全称，数据、搜索、curl 仍为全称。</em>
+    </div>
+  </div>
+
+<script>
+  const win = document.getElementById('win');
+  const seg = document.getElementById('sceneSeg');
+  const urlLabel = document.getElementById('urlMethodLabel');
+
+  const LABELS = {
+    DELETE: 'DEL',
+    OPTIONS: 'OPT',
+  };
+
+  function setScene(scene) {
+    win.dataset.scene = scene;
+    seg.querySelectorAll('button').forEach((btn) => {
+      const on = btn.dataset.scene === scene;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('.note').forEach((el) => {
+      el.classList.toggle('on', el.dataset.note === scene);
+    });
+    document.querySelectorAll('.badge').forEach((el) => {
+      const full = el.dataset.full;
+      el.textContent = scene === 'abbrev' ? (LABELS[full] || full) : full;
+    });
+    document.querySelectorAll('.method-option').forEach((el) => {
+      const full = el.dataset.full;
+      el.textContent = scene === 'abbrev' ? (LABELS[full] || full) : full;
+    });
+    urlLabel.textContent = scene === 'abbrev' ? 'DEL' : 'DELETE';
+  }
+
+  seg.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-scene]');
+    if (btn) setScene(btn.dataset.scene);
+  });
+
+  document.getElementById('themeBtn').addEventListener('click', (event) => {
+    const light = win.dataset.theme !== 'light';
+    win.dataset.theme = light ? 'light' : 'dark';
+    event.currentTarget.textContent = light ? '深色' : '浅色';
+  });
+</script>
+</body>
+</html>

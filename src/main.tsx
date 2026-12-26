@@ -10,6 +10,7 @@ import './styles/request.css';
 import './styles/response.css';
 import './styles/settings.css';
 import './styles/hooks.css';
+import './styles/assertions.css';
 import './styles/flow.css';
 import './styles/overlays.css';
 import './styles/version.css';

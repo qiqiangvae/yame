@@ -1,0 +1,83 @@
+/**
+ * TypeScript side of the shared parity suite.
+ * `scripts/parity-e2e.mjs` bundles this file and the Rust `parity` test reads
+ * the same `e2e/parity/cases.json`.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { queryJsonPath, stringifyJsonValue } from '../src/lib/jsonpath';
+import { evaluateAssertions } from '../src/lib/assertions';
+import { buildWireRequest } from '../src/lib/wire';
+import { runFlow } from '../src/lib/flow';
+import type {
+  Assertion,
+  Environment,
+  FlowNode,
+  HttpResponse,
+  RequestDefaults,
+  RequestNode,
+  WorkspaceData,
+} from '../src/types';
+
+const casesPath = process.env.YAME_PARITY_CASES;
+if (!casesPath) throw new Error('YAME_PARITY_CASES is not set');
+const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8'));
+
+for (const item of cases.jsonpath) {
+  const result = queryJsonPath(item.data, item.path);
+  const actual = result.values.map(stringifyJsonValue);
+  assert.deepEqual(actual, item.expected, `jsonpath ${item.path}`);
+}
+
+const assertionResponse = cases.assertions.response as HttpResponse;
+const assertionVariables = new Map<string, string>(Object.entries(cases.assertions.variables));
+for (const item of cases.assertions.cases) {
+  const assertion: Assertion = {
+    id: 'ast_1',
+    name: 'test',
+    enabled: true,
+    expression: item.expression,
+    operator: item.operator,
+    expected: item.expected,
+  };
+  const [run] = evaluateAssertions([assertion], assertionResponse, assertionVariables);
+  assert.equal(run.status, item.status, `assertion ${item.expression} ${item.operator}`);
+}
+
+for (const item of cases.wire) {
+  const built = buildWireRequest(
+    item.request as RequestNode,
+    item.env as Environment,
+    item.defaults as RequestDefaults,
+  );
+  assert.equal(built.input.method, item.expected.method, `${item.name}: method`);
+  assert.equal(built.finalUrl, item.expected.url, `${item.name}: url`);
+  assert.deepEqual(
+    built.input.headers.filter((header) => header.enabled).map((header) => [header.key, header.value]),
+    item.expected.headers,
+    `${item.name}: headers`,
+  );
+  assert.equal(built.input.body.kind, item.expected.bodyKind, `${item.name}: body kind`);
+  assert.equal(built.input.body.raw ?? '', item.expected.bodyRaw, `${item.name}: body raw`);
+  assert.deepEqual(built.missing, item.expected.missing, `${item.name}: missing`);
+}
+
+const flowCase = cases.flow;
+const flowRun = await runFlow({
+  flow: flowCase.flow as FlowNode,
+  data: flowCase.data as WorkspaceData,
+  environment: flowCase.environment as Environment,
+  defaults: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
+  workspaceId: flowCase.data.workspace.id,
+  onUpdate: () => {},
+});
+assert.equal(flowRun.status, flowCase.expected.status, 'flow status');
+assert.deepEqual(
+  flowRun.steps.map((step) => step.status),
+  flowCase.expected.stepStatuses,
+  'flow step statuses',
+);
+
+console.log(
+  `parity ok · ${cases.jsonpath.length} jsonpath, ${cases.assertions.cases.length} assertions, ${cases.wire.length} wire, 1 flow`,
+);

@@ -34,8 +34,8 @@
   padding: 0 0 14px;
   background: linear-gradient(180deg, rgba(22, 22, 38, 0.44), rgba(12, 12, 22, 0.26));
   box-shadow: inset 1px 0 0 var(--line-faint);
-  -webkit-backdrop-filter: blur(36px) saturate(1.55);
-  backdrop-filter: blur(36px) saturate(1.55);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
 }
 
 /* Tracks the content line: first rail icon (52 + 12) = search box top
@@ -117,13 +117,20 @@
     inset 0 0 0 1px var(--line),
     0 6px 16px rgba(0, 0, 0, 0.18);
   transition:
-    transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1.2),
-    background var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
+/* Lifting the icon out of its row animated a layout-adjacent offset for no
+   gain; the scale alone reads as "picked up". */
 .rail-ws:hover {
-  transform: translateY(-1px) scale(1.04);
+  transform: scale(1.04);
+}
+
+/* Tiles carry their own gradient, so press feedback is the shared scale. */
+.rail-ws:active {
+  transform: scale(var(--press-scale));
 }
 
 .rail-ws[data-color='violet'] {
@@ -280,7 +287,6 @@
 .rail-btn:hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.08);
-  transform: translateY(-1px);
 }
 
 [data-theme='light'] .rail-btn:hover {
@@ -326,7 +332,7 @@
 }
 
 .rail-update-spin {
-  animation: rail-update-spin 1s linear infinite;
+  animation: rail-update-spin var(--dur-spin) var(--ease-linear) infinite;
 }
 
 @keyframes rail-update-spin {
@@ -379,13 +385,19 @@
   min-height: 0;
   padding: 0;
   /* The resizer sits in the gutter between the sidebar and the content cards;
-     clipping is handled by .sidebar-clip. */
+     clipping is handled by .sidebar-clip.
+     The width is explicit so the panel keeps its own box when the grid track
+     snaps to 0 — that is what lets the collapse be a transform. */
   overflow: visible;
+  width: var(--sidebar-width);
   background: linear-gradient(180deg, rgba(22, 22, 38, 0.44), rgba(12, 12, 22, 0.26));
   border-right: 1px solid var(--line);
   box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.12);
-  -webkit-backdrop-filter: blur(36px) saturate(1.55);
-  backdrop-filter: blur(36px) saturate(1.55);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  transition:
+    transform var(--dur-base) var(--ease-in-out),
+    opacity var(--dur-fast) var(--ease-linear);
 }
 
 [data-theme='light'] .sidebar {
@@ -393,8 +405,7 @@
   box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.4);
 }
 
-/* The grid column animates to 0; the inner keeps its width so the content
-   slides out instead of reflowing, and the clip hides it. */
+/* The clip hides the content while the drag resizes the panel. */
 .sidebar-clip {
   display: flex;
   flex-direction: column;
@@ -410,21 +421,19 @@
   flex-direction: column;
   min-height: 0;
   padding: 10px 16px 12px;
-  transition:
-    opacity var(--dur-fast) ease,
-    transform 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
-/* A 0px column with a transparent border still paints a 1px strip of
-   background and inset shadow, doubling up with the rail divider. */
+/* Collapse: the track snaps to 0 (one layout, not one per frame) and the panel
+   translates itself out plus the rail it has to clear. Opacity drops on the
+   faster tier so it is nearly gone by the time it passes under the rail.
+   The 0px column also means a painted border/shadow would leave a 1px strip
+   doubling up with the rail divider. */
 .app-grid.sidebar-collapsed .sidebar {
+  transform: translateX(calc(-100% - var(--rail-width, 68px)));
+  opacity: 0;
+  pointer-events: none;
   border-right-width: 0;
   box-shadow: none;
-}
-
-.app-grid.sidebar-collapsed .sidebar-inner {
-  opacity: 0;
-  transform: translateX(-10px);
 }
 
 .app-grid.sidebar-collapsed .sidebar-resizer {
@@ -457,7 +466,7 @@
   padding: 0 4px 0 0;
   border-radius: var(--radius-sm);
   text-align: left;
-  transition: background var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-ws-trigger:hover,
@@ -523,7 +532,7 @@
 .sidebar-ws-chevron {
   flex: none;
   color: var(--text-3);
-  transition: transform var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-ws-trigger[aria-expanded='true'] .sidebar-ws-chevron {
@@ -580,7 +589,7 @@
   background: var(--field-bg);
   border: 1px solid var(--line);
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.14);
-  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 [data-theme='light'] .sidebar-search {
@@ -657,7 +666,9 @@
   font-size: 11.5px;
   font-weight: 550;
   color: var(--text-3);
-  transition: color var(--dur-fast) ease;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-tabs button:hover {
@@ -666,6 +677,10 @@
 
 .sidebar-tabs button.on {
   color: var(--text);
+}
+
+.sidebar-tabs button:active {
+  background-color: var(--press-bg);
 }
 
 .sidebar-tab-underline {
@@ -802,15 +817,20 @@
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background var(--dur-fast) ease,
-    color var(--dur-fast) ease,
-    opacity var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .tree-row:hover:not(.is-active) {
   background: rgba(255, 255, 255, 0.045);
   color: var(--text);
+}
+
+/* Rows deepen on press instead of scaling. */
+.tree-row:active:not(.is-dragging) {
+  background-color: var(--press-bg);
 }
 
 [data-theme='light'] .tree-row:hover:not(.is-active) {
@@ -959,9 +979,9 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity var(--dur-fast) ease,
-    background var(--dur-fast) ease,
-    color var(--dur-fast) ease;
+    opacity var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .tree-row:hover .tree-more,
@@ -985,7 +1005,7 @@
 }
 
 .tree-row .tree-method {
-  width: 32px;
+  width: 42px;
   font-size: 8.5px;
   padding: 2px 3px;
 }
@@ -1069,10 +1089,25 @@
   bottom: -1px;
 }
 
+/* Expansion animates the grid track (0fr → 1fr) instead of the row height: the
+   inner clips, so the rows are uncovered rather than pushed. */
 .tree-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  transition: grid-template-rows var(--dur-fast) var(--ease-out);
+}
+
+.tree-children.is-open {
+  grid-template-rows: 1fr;
+}
+
+.tree-children > .tree-children-inner {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 
@@ -1178,14 +1213,19 @@
   text-align: left;
   color: var(--text-2);
   transition:
-    background var(--dur-fast) ease,
-    color var(--dur-fast) ease,
-    opacity var(--dur-fast) ease;
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .history-row:hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.045);
+}
+
+.history-row:active {
+  background-color: var(--press-bg);
 }
 
 [data-theme='light'] .history-row:hover {
@@ -1225,6 +1265,7 @@
   background: var(--accent-2-soft);
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .history-row:hover .history-open-hint {
@@ -1232,7 +1273,7 @@
 }
 
 .history-row .history-method {
-  width: 32px;
+  width: 42px;
   margin-top: 2px;
   font-size: 8.5px;
   padding: 2px 3px;
@@ -1338,7 +1379,7 @@
     0 6px 16px rgba(0, 0, 0, 0.14);
   font-size: 12px;
   color: var(--text-2);
-  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 [data-theme='light'] .env-chip {
@@ -1421,7 +1462,7 @@
   background: rgba(255, 255, 255, 0.028);
   box-shadow: inset 0 0 0 1px var(--line-faint);
   text-align: left;
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 [data-theme='light'] .git-chip {
@@ -1505,6 +1546,7 @@
   z-index: 12;
   cursor: col-resize;
   touch-action: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-resizer::after {
@@ -1523,7 +1565,7 @@
     transparent
   );
   opacity: 0;
-  transition: opacity var(--dur-fast) ease;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .sidebar-resizer:hover::after,
@@ -1543,11 +1585,8 @@ body.sidebar-resizing * {
   -webkit-user-select: none !important;
 }
 
-/* The grid transition is for collapse/expand; during a drag it makes the
-   column chase the cursor instead of following it. */
-body.sidebar-resizing .app-grid {
-  transition: none;
-}
+/* The column width is never transitioned any more (base.css snaps the track,
+   this panel slides), so a drag follows the cursor with no extra rules. */
 
 /* --------------------------------------------------------------------------
    Custom context menu + dialog fields
@@ -1601,11 +1640,19 @@ body.sidebar-resizing .app-grid {
   color: var(--text-2);
   text-align: left;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .move-row:hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.045);
+}
+
+.move-row:active {
+  background-color: var(--press-bg);
 }
 
 [data-theme='light'] .move-row:hover {

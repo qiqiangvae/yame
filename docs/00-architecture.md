@@ -15,7 +15,7 @@
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
 
 ## 2. 技术栈
 
@@ -60,12 +60,16 @@ src/
     response.css              ← 模块 07
     settings.css              ← 模块 08
     overlays.css              ← 模块 09
+    hooks.css                 ← 模块 12
+    assertions.css            ← 模块 17
+    flow.css                  ← 模块 16
   components/
     ui/                       共享原子组件（主控实现）
     shell/                    ← 模块 04（含 Ambient、TitleBar、StatusBar）
     sidebar/                  ← 模块 05（Rail、Sidebar、Tree、HistoryList）
     request/                  ← 模块 06（TabBar、RequestPanel、Body/Auth）
     response/                 ← 模块 07（ResponsePanel、Details、History? 不，历史在 sidebar）
+    assertions/               ← 模块 17（AssertionsPanel、AssertionEditor、AssertionRunList）
     settings/                 ← 模块 08（SystemSettings、WorkspaceSettings）
     palette/                  ← 模块 09（CommandPalette、ConfirmDialog? 见 ui）
 src-tauri/
@@ -96,12 +100,12 @@ interface AppConfig {
   activeWorkspaceId: string | null;
   theme: { mode: ThemeMode; accent: Accent; glass: number; aurora: boolean; motion: boolean };
   request: { timeoutMs: number; followRedirects: boolean; maxRedirects: number; verifyTls: boolean };
-  git: { autoCommit: boolean };   // 保留字段；自动提交已关闭
   ui: {
     sidebarWidth: number;          // 240–420
     split: number;                 // request 面板占比 0.3–0.7
     tabs: Record<string, { open: string[]; active: string | null }>;
     lastCollectionId: string | null;
+    activeEnvironmentIds: Record<string, string>; // 本机当前环境，不进 Git
   };
 }
 ```
@@ -180,7 +184,8 @@ interface RemoteStatus {
 | `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
 | `version_remote_status` / `version_set_remote` / `version_push` | 当前工作区远端与备份 | 03 |
 | `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
-| `write_export_file` | 保存响应到用户选择路径 | 02 |
+| `save_export_file` | Rust 侧弹保存对话框并写入响应 | 02 |
+| `write_dev_export` | QA 管道写 `YAME_EXPORT` 固定路径 | 02 |
 
 所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 

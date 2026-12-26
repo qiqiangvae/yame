@@ -39,5 +39,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 1 · extracts full_name and stargazers_count from the GitHub repository.
+assertions:
+- id: ast_demo_63
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_64
+  name: 仓库名
+  enabled: true
+  expression: json("$.full_name")
+  operator: equals
+  expected: tauri-apps/tauri
 order: 15
 createdAt: '2026-12-25T12:00:00Z'

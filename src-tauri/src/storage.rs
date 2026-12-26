@@ -26,11 +26,12 @@ use crate::models::*;
 use crate::state::AppState;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::MutexGuard;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
@@ -42,21 +43,52 @@ const MAX_SNAPSHOT_BYTES: u64 = 500 * 1024 * 1024;
 const SNAPSHOTS_DIR: &str = "snapshots";
 const DEFAULT_BASE_URL: &str = "http://localhost:8080";
 
-/// Millisecond timestamp of the last write made by this process. The file
-/// watcher uses it to ignore the app's own autosaves; CLI writes do not touch
-/// this value because they run in another process.
-static LAST_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+const SELF_WRITE_WINDOW_MS: u64 = 10_000;
 
-pub fn last_write_ms() -> u64 {
-    LAST_WRITE_MS.load(Ordering::Relaxed)
-}
+/// Paths written by this process, with the hash of the content we wrote.
+/// The watcher ignores an event only when the file still matches one of these
+/// writes; a CLI overwrite of the same path has different content and still
+/// triggers a reload.
+static SELF_WRITES: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn mark_write() {
-    let now = SystemTime::now()
+fn now_ms() -> u64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
-        .unwrap_or(0);
-    LAST_WRITE_MS.store(now, Ordering::Relaxed);
+        .unwrap_or(0)
+}
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn mark_write(path: &Path, bytes: &[u8]) {
+    let now = now_ms();
+    let Ok(mut writes) = SELF_WRITES.lock() else {
+        return;
+    };
+    writes.retain(|_, (at, _)| now.saturating_sub(*at) < SELF_WRITE_WINDOW_MS);
+    writes.insert(path.to_path_buf(), (now, content_hash(bytes)));
+}
+
+pub fn is_self_write(path: &Path) -> bool {
+    let now = now_ms();
+    let Ok(mut writes) = SELF_WRITES.lock() else {
+        return false;
+    };
+    writes.retain(|_, (at, _)| now.saturating_sub(*at) < SELF_WRITE_WINDOW_MS);
+    let Some((at, hash)) = writes.get(path) else {
+        return false;
+    };
+    if now.saturating_sub(*at) >= SELF_WRITE_WINDOW_MS {
+        return false;
+    }
+    fs::read(path)
+        .map(|bytes| content_hash(&bytes) == *hash)
+        .unwrap_or(false)
 }
 
 /* ------------------------------------------------------------------ */
@@ -91,27 +123,42 @@ fn ensure_layout(state: &AppState) -> Result<(), String> {
 pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
     ensure_layout(state)?;
 
-    let (config, records, seeded, backfilled) = {
+    let (config, records) = {
         let _guard = lock_fs(state)?;
         let mut config = load_config(&state.root)?;
         let mut records = list_workspaces(&state.root)?;
-        let mut seeded = false;
+        let mut config_dirty = false;
         if records.is_empty() {
-            create_workspace_inner(state, "Playground", true)?;
+            create_workspace_inner(state, "Playground", true, &mut config)?;
             records = list_workspaces(&state.root)?;
-            seeded = true;
+            config_dirty = true;
+        }
+
+        // Older workspaces stored the active environment in workspace.yaml;
+        // move it into the local config and drop it from the synced file.
+        for record in &mut records {
+            if config.ui.active_environment_ids.contains_key(&record.file.id) {
+                continue;
+            }
+            if let Some(legacy) = record.file.active_environment_id.clone() {
+                config
+                    .ui
+                    .active_environment_ids
+                    .insert(record.file.id.clone(), legacy);
+                record.file.active_environment_id = None;
+                write_workspace_file(&record.dir, &record.file)?;
+                config_dirty = true;
+            }
         }
 
         // Workspaces created before colours were stored get one once, fixed
         // to their current rail position.
-        let mut backfilled = false;
         for (index, record) in records.iter_mut().enumerate() {
             if !record.file.color.is_empty() {
                 continue;
             }
             record.file.color = workspace_color(index);
             write_workspace_file(&record.dir, &record.file)?;
-            backfilled = true;
         }
 
         let active_is_valid = config
@@ -121,10 +168,13 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
             .unwrap_or(false);
         if !active_is_valid {
             config.active_workspace_id = records.first().map(|record| record.file.id.clone());
+            config_dirty = true;
+        }
+        if config_dirty {
             write_config_file(&state.root, &config)?;
         }
         state.set_config(config.clone());
-        (config, records, seeded, backfilled)
+        (config, records)
     };
 
     let active_workspace = match config.active_workspace_id.as_deref() {
@@ -132,16 +182,13 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
         None => None,
     };
 
-    if seeded {
-        schedule(state, "Initialize Yame data");
-    } else if backfilled {
-        schedule(state, "Set workspace colors");
-    }
-
     Ok(Bootstrap {
         root: state.root.display().to_string(),
         config,
-        workspaces: records.iter().map(WorkspaceRecord::meta).collect(),
+        workspaces: records
+            .iter()
+            .map(|record| meta_with_config(record, &state.config()))
+            .collect(),
         active_workspace,
         platform: std::env::consts::OS.to_string(),
         git_available: crate::git::available(),
@@ -160,6 +207,12 @@ pub fn patch_config(state: &AppState, patch: serde_json::Value) -> Result<AppCon
         if let Some(current) = read_yaml_opt::<serde_json::Value>(&path)? {
             deep_merge(&mut merged, current);
         }
+        let mut patch = patch;
+        // The frontend sends whole config snapshots; active environments are
+        // owned by the environment commands, so ignore stale copies here.
+        if let Some(ui) = patch.get_mut("ui").and_then(serde_json::Value::as_object_mut) {
+            ui.remove("activeEnvironmentIds");
+        }
         deep_merge(&mut merged, patch);
         let config: AppConfig = serde_json::from_value(merged.clone())
             .map_err(|e| format!("Invalid config patch: {e}"))?;
@@ -167,7 +220,6 @@ pub fn patch_config(state: &AppState, patch: serde_json::Value) -> Result<AppCon
         state.set_config(config.clone());
         config
     };
-    schedule(state, "Update config");
     Ok(config)
 }
 
@@ -197,6 +249,13 @@ fn write_config_file(root: &Path, config: &AppConfig) -> Result<(), String> {
     let known = serde_json::to_value(config)
         .map_err(|e| format!("Failed to serialize config: {e}"))?;
     deep_merge(&mut value, known);
+    // Workspace-keyed maps must mirror the in-memory config so removed
+    // entries disappear from disk instead of surviving the deep merge.
+    if let Some(ui) = value.get_mut("ui").and_then(serde_json::Value::as_object_mut) {
+        let active = serde_json::to_value(&config.ui.active_environment_ids)
+            .map_err(|e| format!("Failed to serialize config: {e}"))?;
+        ui.insert("activeEnvironmentIds".into(), active);
+    }
     write_yaml(&path, &value)
 }
 
@@ -231,9 +290,12 @@ fn deep_merge(base: &mut serde_json::Value, patch: serde_json::Value) {
 pub fn create_workspace(state: &AppState, name: &str) -> Result<WorkspaceMeta, String> {
     let meta = {
         let _guard = lock_fs(state)?;
-        create_workspace_inner(state, name, false)?
+        let mut config = state.config();
+        let meta = create_workspace_inner(state, name, false, &mut config)?;
+        write_config_file(&state.root, &config)?;
+        state.set_config(config);
+        meta
     };
-    schedule(state, format!("Create workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -241,6 +303,7 @@ fn create_workspace_inner(
     state: &AppState,
     raw_name: &str,
     with_examples: bool,
+    config: &mut AppConfig,
 ) -> Result<WorkspaceMeta, String> {
     let name = normalize_name(raw_name, "Workspace");
     let workspaces_root = state.root.join("workspaces");
@@ -260,15 +323,19 @@ fn create_workspace_inner(
         name,
         created_at: now_iso(),
         order,
-        active_environment_id: Some(env_id),
+        active_environment_id: None,
         hooks: Vec::new(),
         color: workspace_color(records.len()),
     };
     write_workspace_file(&dir, &file)?;
+    config
+        .ui
+        .active_environment_ids
+        .insert(file.id.clone(), env_id.clone());
     if with_examples {
         seed_examples(&dir)?;
     }
-    Ok(workspace_meta(&dir, &file))
+    Ok(workspace_meta(&dir, &file, Some(env_id)))
 }
 
 pub fn rename_workspace(
@@ -297,9 +364,9 @@ pub fn rename_workspace(
         let mut file = record.file;
         file.name = new_name;
         write_workspace_file(&target, &file)?;
-        workspace_meta(&target, &file)
+        let active = active_environment_for(&state.config(), &file);
+        workspace_meta(&target, &file, active)
     };
-    schedule(state, format!("Rename workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -318,16 +385,19 @@ pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), Stri
             .map_err(|e| format!("Failed to delete workspace: {e}"))?;
 
         let mut config = state.config();
+        let mut changed = config.ui.active_environment_ids.remove(workspace_id).is_some();
         if config.active_workspace_id.as_deref() == Some(workspace_id) {
             config.active_workspace_id = records
                 .iter()
                 .find(|record| record.file.id != workspace_id)
                 .map(|record| record.file.id.clone());
+            changed = true;
+        }
+        if changed {
             write_config_file(&state.root, &config)?;
             state.set_config(config);
         }
     }
-    schedule(state, "Delete workspace");
     Ok(())
 }
 
@@ -351,7 +421,6 @@ pub fn move_workspace(state: &AppState, workspace_id: &str, index: i64) -> Resul
             write_workspace_file(&record.dir, &record.file)?;
         }
     }
-    schedule(state, "Reorder workspaces");
     Ok(())
 }
 
@@ -365,11 +434,11 @@ pub fn set_active_workspace(
             .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
         let mut config = state.config();
         config.active_workspace_id = Some(record.file.id.clone());
+        let active = active_environment_for(&config, &record.file);
         write_config_file(&state.root, &config)?;
         state.set_config(config);
-        record.meta()
+        workspace_meta(&record.dir, &record.file, active)
     };
-    schedule(state, format!("Set active workspace {}", meta.name));
     Ok(meta)
 }
 
@@ -387,18 +456,19 @@ pub fn save_workspace_hooks(
         write_yaml(&path, &file)?;
         file.hooks
     };
-    schedule(state, "Save workspace hooks");
     Ok(hooks)
 }
 
 pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceData, String> {
     let record = find_workspace(state, workspace_id)?
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let config = state.config();
     let tree = scan_collections(&record.dir)?;
     let environments = load_environments(&record.dir)?;
-    let history = read_history(&record.dir, history_limit(&state.config()))?;
+    let history = read_history(&record.dir, history_limit(&config))?;
+    let active = active_environment_for(&config, &record.file);
     Ok(WorkspaceData {
-        workspace: record.meta(),
+        workspace: workspace_meta(&record.dir, &record.file, active),
         tree,
         environments,
         history,
@@ -413,13 +483,36 @@ pub(crate) struct WorkspaceRecord {
     pub(crate) file: WorkspaceFile,
 }
 
-impl WorkspaceRecord {
-    fn meta(&self) -> WorkspaceMeta {
-        workspace_meta(&self.dir, &self.file)
-    }
+fn active_environment_for_ids(
+    config: &AppConfig,
+    workspace_id: &str,
+    legacy: Option<&str>,
+) -> Option<String> {
+    config
+        .ui
+        .active_environment_ids
+        .get(workspace_id)
+        .cloned()
+        .or_else(|| legacy.map(str::to_string))
 }
 
-fn workspace_meta(dir: &Path, file: &WorkspaceFile) -> WorkspaceMeta {
+fn active_environment_for(config: &AppConfig, file: &WorkspaceFile) -> Option<String> {
+    active_environment_for_ids(config, &file.id, file.active_environment_id.as_deref())
+}
+
+fn meta_with_config(record: &WorkspaceRecord, config: &AppConfig) -> WorkspaceMeta {
+    workspace_meta(
+        &record.dir,
+        &record.file,
+        active_environment_for(config, &record.file),
+    )
+}
+
+fn workspace_meta(
+    dir: &Path,
+    file: &WorkspaceFile,
+    active_environment_id: Option<String>,
+) -> WorkspaceMeta {
     WorkspaceMeta {
         id: file.id.clone(),
         name: file.name.clone(),
@@ -428,7 +521,7 @@ fn workspace_meta(dir: &Path, file: &WorkspaceFile) -> WorkspaceMeta {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
         created_at: file.created_at.clone(),
-        active_environment_id: file.active_environment_id.clone(),
+        active_environment_id,
         color: file.color.clone(),
     }
 }
@@ -487,12 +580,26 @@ fn write_workspace_file(dir: &Path, file: &WorkspaceFile) -> Result<(), String> 
     write_yaml(&dir.join("workspace.yaml"), file)
 }
 
-fn update_workspace_active(ws_dir: &Path, env_id: Option<&str>) -> Result<(), String> {
-    let path = ws_dir.join("workspace.yaml");
-    let mut file: WorkspaceFile = read_yaml_opt(&path)?
-        .ok_or_else(|| format!("Missing {}", path.display()))?;
-    file.active_environment_id = env_id.map(str::to_string);
-    write_yaml(&path, &file)
+fn update_workspace_active(
+    state: &AppState,
+    workspace_id: &str,
+    env_id: Option<&str>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    match env_id {
+        Some(id) => {
+            config
+                .ui
+                .active_environment_ids
+                .insert(workspace_id.to_string(), id.to_string());
+        }
+        None => {
+            config.ui.active_environment_ids.remove(workspace_id);
+        }
+    }
+    write_config_file(&state.root, &config)?;
+    state.set_config(config);
+    Ok(())
 }
 
 /* ------------------------------------------------------------------ */
@@ -557,6 +664,7 @@ fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
     Ok(nodes)
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ChildEntry {
     Folder { path: PathBuf, file: FolderFile },
     Request { path: PathBuf, file: RequestFile },
@@ -680,6 +788,7 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         auth: file.auth,
         docs: file.docs,
         hooks: file.hooks,
+        assertions: file.assertions,
         disabled_global_hook_ids: file.disabled_global_hook_ids,
         order: file.order,
         created_at: file.created_at,
@@ -789,18 +898,8 @@ fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
 /* ------------------------------------------------------------------ */
 
 pub fn create_node(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
-    let node = {
-        let _guard = lock_fs(state)?;
-        create_node_inner(state, input)?
-    };
-    let label = match node {
-        TreeNode::Collection(_) => "collection",
-        TreeNode::Folder(_) => "folder",
-        TreeNode::Request(_) => "request",
-        TreeNode::Flow(_) => "flow",
-    };
-    schedule(state, format!("Create {label} {}", node_name(&node)));
-    Ok(node)
+    let _guard = lock_fs(state)?;
+    create_node_inner(state, input)
 }
 
 fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
@@ -906,6 +1005,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     auth: default_auth(),
                     docs: String::new(),
                     hooks: Vec::new(),
+                    assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     order: parent_order + 1,
                     created_at: now.clone(),
@@ -932,7 +1032,6 @@ pub fn duplicate_request(
         let ws_dir = workspace_dir(state, workspace_id)?;
         duplicate_request_inner(&ws_dir, request_id, name)?
     };
-    schedule(state, format!("Duplicate request {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1002,7 +1101,6 @@ pub fn import_batch(
         let ws_dir = workspace_dir(state, workspace_id)?;
         import_batch_inner(&ws_dir, collection_name, nodes)?;
     }
-    schedule(state, format!("Import collection {collection_name}"));
     Ok(())
 }
 
@@ -1061,6 +1159,7 @@ fn write_import_nodes(
                     auth: request.auth.clone(),
                     docs: request.docs.clone(),
                     hooks: Vec::new(),
+                    assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     order,
                     created_at: now.to_string(),
@@ -1115,7 +1214,6 @@ pub fn update_request_with_hint(
         let ws_dir = workspace_dir(state, workspace_id)?;
         update_request_inner(&ws_dir, request_id, rel_path, patch)?
     };
-    schedule(state, format!("Update request {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1210,6 +1308,9 @@ fn update_request_inner(
     if let Some(hooks) = patch.hooks {
         file.hooks = normalize_hooks(hooks);
     }
+    if let Some(assertions) = patch.assertions {
+        file.assertions = normalize_assertions(assertions);
+    }
     if let Some(ids) = patch.disabled_global_hook_ids {
         file.disabled_global_hook_ids = ids;
     }
@@ -1254,7 +1355,6 @@ pub fn update_flow(
         let ws_dir = workspace_dir(state, workspace_id)?;
         update_flow_inner(&ws_dir, flow_id, patch)?
     };
-    schedule(state, format!("Update flow {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1305,7 +1405,6 @@ pub fn rename_node(
         let ws_dir = workspace_dir(state, workspace_id)?;
         rename_node_inner(&ws_dir, node_id, name)?
     };
-    schedule(state, format!("Rename node {}", node_name(&node)));
     Ok(node)
 }
 
@@ -1404,7 +1503,6 @@ pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Resul
             }
         }
     }
-    schedule(state, "Delete node");
     Ok(())
 }
 
@@ -1413,7 +1511,6 @@ pub fn move_node(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
         let _guard = lock_fs(state)?;
         move_node_inner(state, input)?;
     }
-    schedule(state, "Move node");
     Ok(())
 }
 
@@ -1587,14 +1684,16 @@ pub fn save_environment(
 ) -> Result<Environment, String> {
     let environment = {
         let _guard = lock_fs(state)?;
-        let ws_dir = workspace_dir(state, &input.workspace_id)?;
-        save_environment_inner(&ws_dir, input)?
+        let workspace_id = input.workspace_id.clone();
+        let ws_dir = workspace_dir(state, &workspace_id)?;
+        save_environment_inner(state, &workspace_id, &ws_dir, input)?
     };
-    schedule(state, format!("Save environment {}", environment.name));
     Ok(environment)
 }
 
 fn save_environment_inner(
+    state: &AppState,
+    workspace_id: &str,
     ws_dir: &Path,
     input: SaveEnvironmentInput,
 ) -> Result<Environment, String> {
@@ -1670,7 +1769,7 @@ fn save_environment_inner(
     }
 
     if input.env.make_active {
-        update_workspace_active(ws_dir, Some(&file.id))?;
+        update_workspace_active(state, workspace_id, Some(&file.id))?;
     }
 
     let variables = file
@@ -1706,7 +1805,6 @@ pub fn set_environment_variables(
         let ws_dir = workspace_dir(state, &input.workspace_id)?;
         set_environment_variables_inner(&ws_dir, &input.env_id, input.updates)?
     };
-    schedule(state, format!("Update environment {}", environment.name));
     Ok(environment)
 }
 
@@ -1839,19 +1937,21 @@ pub fn delete_environment(
 
         let remaining = scan_environment_files(&ws_dir)?;
         let workspace_path = ws_dir.join("workspace.yaml");
-        let mut workspace: WorkspaceFile = read_yaml_opt(&workspace_path)?
-            .ok_or_else(|| format!("Missing {}", workspace_path.display()))?;
-        if workspace.active_environment_id.as_deref() == Some(env_id) {
+        let legacy = read_yaml_opt::<WorkspaceFile>(&workspace_path)?
+            .and_then(|workspace| workspace.active_environment_id);
+        let current = active_environment_for_ids(&state.config(), workspace_id, legacy.as_deref());
+        if current.as_deref() == Some(env_id) {
             let next = remaining
                 .iter()
                 .find(|(_, file)| file.order > deleted_order)
-                .or_else(|| remaining.first());
-            workspace.active_environment_id = next.map(|(_, file)| file.id.clone());
-            write_yaml(&workspace_path, &workspace)?;
+                .or_else(|| remaining.first())
+                .map(|(_, file)| file.id.clone());
+            update_workspace_active(state, workspace_id, next.as_deref())?;
+            next
+        } else {
+            current
         }
-        workspace.active_environment_id
     };
-    schedule(state, "Delete environment");
     Ok(active)
 }
 
@@ -1871,9 +1971,8 @@ pub fn set_active_environment(
                 return Err(format!("Environment not found: {id}"));
             }
         }
-        update_workspace_active(&ws_dir, env_id.as_deref())?;
+        update_workspace_active(state, workspace_id, env_id.as_deref())?;
     }
-    schedule(state, "Set active environment");
     Ok(())
 }
 
@@ -2117,6 +2216,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         auth: default_auth(),
         docs: "Fetches the first eight posts from JSONPlaceholder.".into(),
         hooks: Vec::new(),
+        assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         order: 1,
         created_at: now.clone(),
@@ -2152,6 +2252,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         auth: default_auth(),
         docs: "Creates a post on JSONPlaceholder.".into(),
         hooks: Vec::new(),
+        assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         order: 2,
         created_at: now.clone(),
@@ -2200,7 +2301,6 @@ pub fn add_history(
         write_history(&ws_dir, &history)?;
         entry
     };
-    schedule(state, "Add history entry");
     Ok(entry)
 }
 
@@ -2255,7 +2355,6 @@ pub fn record_send(
         write_history(&ws_dir, &history)?;
         entry
     };
-    schedule(state, "Record response snapshot");
     Ok(entry)
 }
 
@@ -2279,7 +2378,6 @@ pub fn clear_history(state: &AppState, workspace_id: &str) -> Result<(), String>
         write_history(&ws_dir, &[])?;
         let _ = fs::remove_dir_all(snapshots_dir(&ws_dir));
     }
-    schedule(state, "Clear history");
     Ok(())
 }
 
@@ -2389,6 +2487,8 @@ pub(crate) struct WorkspaceFile {
     pub(crate) name: String,
     pub(crate) created_at: String,
     pub(crate) order: i64,
+    /// Legacy field from older workspace.yaml files; never written back.
+    #[serde(skip_serializing)]
     pub(crate) active_environment_id: Option<String>,
     pub(crate) hooks: Vec<Hook>,
     pub(crate) color: String,
@@ -2433,6 +2533,7 @@ struct RequestFile {
     auth: AuthConfig,
     docs: String,
     hooks: Vec<Hook>,
+    assertions: Vec<Assertion>,
     disabled_global_hook_ids: Vec<String>,
     order: i64,
     created_at: String,
@@ -2548,8 +2649,30 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
         "header".into()
     };
     file.hooks = normalize_hooks(file.hooks);
+    file.assertions = normalize_assertions(file.assertions);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
     file
+}
+
+fn normalize_assertions(assertions: Vec<Assertion>) -> Vec<Assertion> {
+    assertions
+        .into_iter()
+        .map(|mut assertion| {
+            if assertion.id.trim().is_empty() {
+                assertion.id = new_id("ast_");
+            }
+            assertion.name = assertion.name.trim().to_string();
+            if assertion.name.is_empty() {
+                assertion.name = "Untitled assertion".into();
+            }
+            assertion.expression = assertion.expression.trim().to_string();
+            assertion.operator = assertion.operator.trim().to_lowercase();
+            if assertion.operator.is_empty() {
+                assertion.operator = "equals".into();
+            }
+            assertion
+        })
+        .collect()
 }
 
 fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
@@ -2819,7 +2942,7 @@ fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to save {}: {e}", path.display()));
     }
-    mark_write();
+    mark_write(path, contents.as_bytes());
     Ok(())
 }
 
@@ -2828,11 +2951,6 @@ fn lock_fs(state: &AppState) -> Result<MutexGuard<'_, ()>, String> {
         .fs_lock
         .lock()
         .map_err(|_| "Storage is busy; please retry".to_string())
-}
-
-fn schedule(_state: &AppState, _summary: impl Into<String>) {
-    // Version history is manual: storage writes never create snapshots on
-    // their own. The user explicitly saves a snapshot from the version panel.
 }
 
 const README_CONTENT: &str = "\
@@ -2869,6 +2987,23 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn self_writes_are_tracked_by_path_and_content() {
+        let dir = temp_dir("self-write");
+        let written = dir.join("written.yaml");
+        atomic_write(&written, "from app").unwrap();
+        assert!(is_self_write(&written));
+
+        let external = dir.join("external.yaml");
+        fs::write(&external, "from cli").unwrap();
+        assert!(!is_self_write(&external));
+
+        // A CLI overwrite of the same path changes the content hash.
+        fs::write(&written, "from cli").unwrap();
+        assert!(!is_self_write(&written));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3518,6 +3653,140 @@ mod tests {
             serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
         assert_eq!(saved["agent"]["skillsDir"], json!("~/.agents/skills"));
         assert_eq!(saved["futureFeature"]["enabled"], json!(true));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn active_environment_is_stored_in_local_config() {
+        let state = test_state("active-env-config");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].id.clone();
+        let workspace_yaml_path = state.root.join("workspaces/playground/workspace.yaml");
+        let config_path = state.root.join("config.yaml");
+
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            config_raw["ui"]["activeEnvironmentIds"][ws_id.as_str()],
+            json!(default_env)
+        );
+        assert!(!fs::read_to_string(&workspace_yaml_path)
+            .unwrap()
+            .contains("activeEnvironmentId"));
+
+        let second = save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: ws_id.clone(),
+                env: EnvironmentInput {
+                    id: None,
+                    name: "Staging".into(),
+                    variables: vec![EnvironmentVariable {
+                        key: "baseUrl".into(),
+                        value: "https://staging.example.com".into(),
+                        enabled: true,
+                        secret: false,
+                    }],
+                    make_active: true,
+                },
+            },
+        )
+        .unwrap();
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(
+            reloaded.workspace.active_environment_id.as_deref(),
+            Some(second.id.as_str())
+        );
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            config_raw["ui"]["activeEnvironmentIds"][ws_id.as_str()],
+            json!(second.id)
+        );
+        let workspace_yaml = fs::read_to_string(&workspace_yaml_path).unwrap();
+        assert!(!workspace_yaml.contains("activeEnvironmentId"));
+        assert!(!workspace_yaml.contains(&second.id));
+
+        // A stale full-config patch from the frontend must not revert it.
+        let mut stale = json!({ "ui": { "activeEnvironmentIds": {} } });
+        stale["ui"]["activeEnvironmentIds"][ws_id.as_str()] = json!(default_env);
+        patch_config(&state, stale).unwrap();
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            config_raw["ui"]["activeEnvironmentIds"][ws_id.as_str()],
+            json!(second.id)
+        );
+
+        let next = delete_environment(&state, &ws_id, &second.id).unwrap();
+        assert_eq!(next.as_deref(), Some(default_env.as_str()));
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            config_raw["ui"]["activeEnvironmentIds"][ws_id.as_str()],
+            json!(default_env)
+        );
+
+        let other = create_workspace(&state, "Other").unwrap();
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert!(config_raw["ui"]["activeEnvironmentIds"][other.id.as_str()].is_string());
+        delete_workspace(&state, &other.id).unwrap();
+        let config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert!(config_raw["ui"]["activeEnvironmentIds"]
+            .get(other.id.as_str())
+            .is_none());
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn legacy_workspace_active_environment_migrates_to_config() {
+        let state = test_state("active-env-legacy");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let env_id = data.environments[0].id.clone();
+        let workspace_yaml_path = state.root.join("workspaces/playground/workspace.yaml");
+        let config_path = state.root.join("config.yaml");
+
+        let mut workspace_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&workspace_yaml_path).unwrap()).unwrap();
+        workspace_raw["activeEnvironmentId"] = json!(env_id);
+        fs::write(
+            &workspace_yaml_path,
+            serde_yaml::to_string(&workspace_raw).unwrap(),
+        )
+        .unwrap();
+        let mut config_raw: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        config_raw["ui"]
+            .as_object_mut()
+            .unwrap()
+            .remove("activeEnvironmentIds");
+        fs::write(&config_path, serde_yaml::to_string(&config_raw).unwrap()).unwrap();
+
+        let boot = bootstrap(&state).unwrap();
+        assert_eq!(
+            boot.active_workspace
+                .unwrap()
+                .workspace
+                .active_environment_id
+                .as_deref(),
+            Some(env_id.as_str())
+        );
+        let saved_workspace = fs::read_to_string(&workspace_yaml_path).unwrap();
+        assert!(!saved_workspace.contains("activeEnvironmentId"));
+        let saved_config: serde_json::Value =
+            serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(
+            saved_config["ui"]["activeEnvironmentIds"][ws_id.as_str()],
+            json!(env_id)
+        );
 
         fs::remove_dir_all(&state.root).unwrap();
     }

@@ -23,5 +23,24 @@ auth:
   value: ''
   addTo: header
 docs: Public GitHub API. Shows real rate-limit and cache headers.
+assertions:
+- id: ast_demo_42
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_43
+  name: 仓库名
+  enabled: true
+  expression: json("$.full_name")
+  operator: equals
+  expected: tauri-apps/tauri
+- id: ast_demo_44
+  name: star 数大于 0
+  enabled: true
+  expression: json("$.stargazers_count")
+  operator: gt
+  expected: '0'
 order: 1
 createdAt: '2026-12-18T21:26:28Z'

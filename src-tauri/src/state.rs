@@ -2,29 +2,20 @@ use crate::models::AppConfig;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{
-        atomic::AtomicU64,
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
 };
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct GitRuntime {
-    /// Serializes commit operations (manual + auto).
+    /// Serializes commit operations.
     pub commit_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Bumped on every mutation; auto-commit only fires for the newest generation.
-    pub generation: Arc<AtomicU64>,
-    /// Last background error, surfaced in settings.
-    pub last_error: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for GitRuntime {
     fn default() -> Self {
         Self {
             commit_lock: Arc::new(tokio::sync::Mutex::new(())),
-            generation: Arc::new(AtomicU64::new(0)),
-            last_error: Arc::new(Mutex::new(None)),
         }
     }
 }

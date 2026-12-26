@@ -1,0 +1,629 @@
+{
+  "jsonpath": [
+    {
+      "data": {
+        "data": {
+          "items": [
+            {
+              "id": "a"
+            },
+            {
+              "id": "b"
+            }
+          ]
+        }
+      },
+      "path": "$.data.items[1].id",
+      "expected": [
+        "b"
+      ]
+    },
+    {
+      "data": {
+        "data": {
+          "items": [
+            {
+              "id": "a"
+            },
+            {
+              "id": "b"
+            }
+          ]
+        }
+      },
+      "path": "$.data.items[*].id",
+      "expected": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "data": {
+        "data": {
+          "items": [
+            {
+              "id": "a"
+            },
+            {
+              "id": "b"
+            }
+          ]
+        }
+      },
+      "path": "data.items[0]['id']",
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "data": {
+        "data": {
+          "items": [
+            {
+              "id": "a"
+            },
+            {
+              "id": "b"
+            }
+          ]
+        }
+      },
+      "path": "$.data.items[-1].id",
+      "expected": [
+        "b"
+      ]
+    },
+    {
+      "data": {
+        "a": 1,
+        "nested": {
+          "b": "x"
+        }
+      },
+      "path": "$.nested[*]",
+      "expected": [
+        "x"
+      ]
+    },
+    {
+      "data": {
+        "a": 1
+      },
+      "path": "$.b",
+      "expected": []
+    },
+    {
+      "data": {
+        "a": 1
+      },
+      "path": "$..a",
+      "expected": []
+    },
+    {
+      "data": {
+        "a": 1
+      },
+      "path": "",
+      "expected": []
+    }
+  ],
+  "assertions": {
+    "response": {
+      "requestId": "req_test",
+      "ok": true,
+      "status": 200,
+      "statusText": "OK",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        [
+          "Content-Type",
+          "application/json; charset=utf-8"
+        ],
+        [
+          "X-Tag",
+          "a"
+        ],
+        [
+          "X-Tag",
+          "b"
+        ]
+      ],
+      "bodyText": "{\"code\":0,\"data\":{\"status\":\"PAID\",\"items\":[{\"id\":1},{\"id\":2}],\"empty\":[]},\"tags\":[\"ok\",\"done\"]}",
+      "bodyBase64": null,
+      "contentType": "application/json; charset=utf-8",
+      "size": 1234,
+      "timeMs": 186,
+      "headerTimeMs": 100,
+      "finalUrl": "https://api.test/orders",
+      "truncated": false,
+      "cookies": [],
+      "error": null
+    },
+    "variables": {
+      "id": "ord_1"
+    },
+    "cases": [
+      {
+        "expression": "status",
+        "operator": "equals",
+        "expected": "200",
+        "status": "ok"
+      },
+      {
+        "expression": "duration",
+        "operator": "lt",
+        "expected": "500",
+        "status": "ok"
+      },
+      {
+        "expression": "size",
+        "operator": "gte",
+        "expected": "1000",
+        "status": "ok"
+      },
+      {
+        "expression": "contentType",
+        "operator": "contains",
+        "expected": "json",
+        "status": "ok"
+      },
+      {
+        "expression": "text",
+        "operator": "contains",
+        "expected": "PAID",
+        "status": "ok"
+      },
+      {
+        "expression": "header(\"content-type\")",
+        "operator": "contains",
+        "expected": "application/json",
+        "status": "ok"
+      },
+      {
+        "expression": "header(\"x-tag\")",
+        "operator": "contains",
+        "expected": "b",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.code\")",
+        "operator": "equals",
+        "expected": "0",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.data.status\")",
+        "operator": "equals",
+        "expected": "PAID",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.data.status\")",
+        "operator": "equals",
+        "expected": "PENDING",
+        "status": "failed"
+      },
+      {
+        "expression": "json(\"$.data.items[*].id\")",
+        "operator": "equals",
+        "expected": "[1,2]",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.data.items[*].id\")",
+        "operator": "contains",
+        "expected": "2",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.data.items\")",
+        "operator": "gt",
+        "expected": "0",
+        "status": "ok"
+      },
+      {
+        "expression": "length(json(\"$.data.items\"))",
+        "operator": "equals",
+        "expected": "2",
+        "status": "ok"
+      },
+      {
+        "expression": "length(text)",
+        "operator": "gt",
+        "expected": "10",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.tags\")",
+        "operator": "contains",
+        "expected": "ok",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.data.empty\")",
+        "operator": "notExists",
+        "expected": "",
+        "status": "failed"
+      },
+      {
+        "expression": "json(\"$.missing\")",
+        "operator": "notExists",
+        "expected": "",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.missing\")",
+        "operator": "equals",
+        "expected": "0",
+        "status": "failed"
+      },
+      {
+        "expression": "json(\"$.data.status\")",
+        "operator": "matches",
+        "expected": "^P.ID$",
+        "status": "ok"
+      },
+      {
+        "expression": "json(\"$.code\")",
+        "operator": "equals",
+        "expected": "{{code}}",
+        "status": "failed"
+      },
+      {
+        "expression": "",
+        "operator": "equals",
+        "expected": "0",
+        "status": "failed"
+      },
+      {
+        "expression": "length(status)",
+        "operator": "equals",
+        "expected": "0",
+        "status": "failed"
+      }
+    ]
+  },
+  "wire": [
+    {
+      "name": "interpolates url params headers bearer and body",
+      "env": {
+        "id": "env_1",
+        "name": "Dev",
+        "order": 0,
+        "variables": [
+          {
+            "key": "baseUrl",
+            "value": "https://api.example.com/v1",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "token",
+            "value": "tok-123",
+            "enabled": true,
+            "secret": true
+          },
+          {
+            "key": "userId",
+            "value": "42",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "query",
+            "value": "search",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "disabled",
+            "value": "nope",
+            "enabled": false,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/dev.yaml"
+      },
+      "request": {
+        "type": "request",
+        "id": "req_1",
+        "name": "Get user",
+        "method": "get",
+        "url": "{{baseUrl}}/users/{{userId}}",
+        "params": [
+          {
+            "key": "q",
+            "value": "{{query}}",
+            "enabled": true,
+            "description": null
+          },
+          {
+            "key": "off",
+            "value": "x",
+            "enabled": false,
+            "description": null
+          }
+        ],
+        "headers": [
+          {
+            "key": "X-Token",
+            "value": "{{token}}",
+            "enabled": true,
+            "description": null
+          },
+          {
+            "key": "X-Off",
+            "value": "no",
+            "enabled": false,
+            "description": null
+          }
+        ],
+        "body": {
+          "type": "json",
+          "raw": "{\"id\":\"{{userId}}\"}",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "bearer",
+          "token": "{{token}}",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "req_1.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.example.com/v1/users/42?q=search",
+        "headers": [
+          [
+            "X-Token",
+            "tok-123"
+          ],
+          [
+            "Authorization",
+            "Bearer tok-123"
+          ]
+        ],
+        "bodyKind": "json",
+        "bodyRaw": "{\"id\":\"42\"}",
+        "missing": []
+      }
+    },
+    {
+      "name": "normalizes bare host and reports missing variables",
+      "env": {
+        "id": "env_1",
+        "name": "Dev",
+        "order": 0,
+        "variables": [],
+        "relPath": "environments/dev.yaml"
+      },
+      "request": {
+        "type": "request",
+        "id": "req_2",
+        "name": "Items",
+        "method": "GET",
+        "url": "example.com/items",
+        "params": [
+          {
+            "key": "q",
+            "value": "{{missing}}",
+            "enabled": true,
+            "description": null
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "apiKey",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "api_key",
+          "value": "secret",
+          "addTo": "query"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "req_2.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com/items?q=%7B%7Bmissing%7D%7D&api_key=secret",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": [
+          "missing"
+        ]
+      }
+    },
+    {
+      "name": "basic auth and form body",
+      "env": {
+        "id": "env_1",
+        "name": "Dev",
+        "order": 0,
+        "variables": [
+          {
+            "key": "name",
+            "value": "ada",
+            "enabled": true,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/dev.yaml"
+      },
+      "request": {
+        "type": "request",
+        "id": "req_3",
+        "name": "Login",
+        "method": "post",
+        "url": "https://api.test/login",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "form",
+          "raw": "",
+          "form": [
+            {
+              "key": "user",
+              "value": "{{name}}",
+              "enabled": true,
+              "type": "text",
+              "filePath": null,
+              "fileName": null
+            },
+            {
+              "key": "off",
+              "value": "x",
+              "enabled": false,
+              "type": "text",
+              "filePath": null,
+              "fileName": null
+            }
+          ],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "basic",
+          "token": "",
+          "username": "alice",
+          "password": "pass",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "req_3.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "POST",
+        "url": "https://api.test/login",
+        "headers": [
+          [
+            "Authorization",
+            "Basic YWxpY2U6cGFzcw=="
+          ]
+        ],
+        "bodyKind": "form",
+        "bodyRaw": "",
+        "missing": []
+      }
+    }
+  ],
+  "flow": {
+    "environment": {
+      "id": "env_1",
+      "name": "Dev",
+      "order": 0,
+      "variables": [
+        {
+          "key": "baseUrl",
+          "value": "https://api.test",
+          "enabled": true,
+          "secret": false
+        }
+      ],
+      "relPath": "environments/dev.yaml"
+    },
+    "data": {
+      "workspace": {
+        "id": "ws_1",
+        "name": "Demo",
+        "slug": "demo",
+        "createdAt": "",
+        "activeEnvironmentId": "env_1",
+        "color": "violet"
+      },
+      "tree": [],
+      "environments": [
+        {
+          "id": "env_1",
+          "name": "Dev",
+          "order": 0,
+          "variables": [
+            {
+              "key": "baseUrl",
+              "value": "https://api.test",
+              "enabled": true,
+              "secret": false
+            }
+          ],
+          "relPath": "environments/dev.yaml"
+        }
+      ],
+      "history": [],
+      "hooks": [],
+      "dataDir": ""
+    },
+    "flow": {
+      "type": "flow",
+      "id": "flow_1",
+      "name": "Demo flow",
+      "steps": [
+        {
+          "requestId": "missing_1"
+        },
+        {
+          "requestId": "missing_2"
+        }
+      ],
+      "order": 0,
+      "createdAt": "",
+      "relPath": "demo.flow.yaml"
+    },
+    "expected": {
+      "status": "failed",
+      "stepStatuses": [
+        "failed",
+        "skipped"
+      ]
+    }
+  }
+}

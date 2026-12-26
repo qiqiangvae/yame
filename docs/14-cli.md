@@ -100,7 +100,7 @@ yame-cli --json show "Demo/Login" | jq '.url = "{{baseUrl}}/v2/login"' > /tmp/pa
 yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 ```
 
-`RequestPatch` 支持 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`disabledGlobalHookIds`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
+`RequestPatch` 支持 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`assertions`、`disabledGlobalHookIds`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
 
 ### 5.2 run 语义
 
@@ -109,19 +109,20 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 3. 合并 enabled 的 params 与 `apiKey` query 参数；注入 Bearer / Basic / API Key 认证。
 4. 通过 `http::execute` 发送；超时取 `--timeout`，否则取 config 的 `request.timeoutMs`，限制在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置。
 5. 无论成功或失败，都写入一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）。
-6. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse`。
+6. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)）；断言 `expected` 只用环境变量插值。有失败断言时命令以非零退出码结束，文本模式在响应后打印断言摘要与每条结果；`--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组（未配置时为空数组）。
+7. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse` 字段。
 
-单请求 `run` 不执行钩子；需要串联多步或执行 `extract` / `request` 钩子时用流程（见 5.3）。
+单请求 `run` 不执行钩子；需要串联多步、执行 `extract` / `request` 钩子，或让断言引用 post extract 变量时用流程（见 5.3）。
 
 ### 5.3 流程运行
 
 流程由 `flow create` / `flow update` 维护，步骤保存为 `requestId` 列表。`flow run`（或 `run <flow>`）：
 
 1. 用 `--env` 或活动环境的已启用变量初始化本次运行的内存变量集，不写回环境，结束后丢弃。
-2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）；每步是请求自身，含请求的 `disabledGlobalHookIds`。
+2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）→ 断言评估；每步是请求自身，含请求的 `disabledGlobalHookIds`。
 3. 钩子 `script` 类型报错（无 JS 运行时）；`extract` 支持 `jsonPath` 读响应体和 `header` 读响应头，`request` 调用同工作区请求并提取。
-4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
-5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`error`、`durationMs`。
+4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
+5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`assertions`、`error`、`durationMs`。
 
 ### 5.4 环境与 secret
 
@@ -156,12 +157,12 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 ## 7. 更新
 
 - 版本源：app 用 `AppHandle::package_info().version`，CLI 用 `CARGO_PKG_VERSION`；两者来自同一 crate 版本。
-- 检查：GitHub Releases 的 `releases/latest`，按 `tag_name` 做点分数字比较（忽略前导 `v`）。
+- 检查：GitHub Releases 列表（`/releases?per_page=100`），按 SemVer 比较 `tag_name`（忽略前导 `v`，支持 `-beta` 等预发布版本）；在已发布且带匹配 DMG 与 `.dmg.sig` 的 Release 中取版本最高者，`draft` 与未签名 Release 跳过。
 - 资产选择：优先匹配当前架构（`aarch64` / `arm64`、`x86_64` / `x64` / `amd64`），否则用 `universal` 的 `.dmg`。
-- 下载：保存到 `<root>/updates/<version>/<asset>`，先写 `.part` 再 rename；已存在则直接复用。
-- 安装：校验路径位于 `<root>/updates` 下，挂载 DMG，把 app bundle 复制到同级暂存目录后替换；失败则回退为打开 DMG 手动拖拽。
+- 下载：保存到 `<root>/updates/<version>/<asset>`，同时拉取 `<asset>.sig` 并校验 Ed25519 签名，先写 `.part` 再 rename；已存在但签名无效的会重新下载。
+- 安装：校验路径位于 `<root>/updates` 下，再次校验签名，挂载 DMG，把 app bundle 复制到同级暂存目录后替换；失败则回退为打开 DMG 手动拖拽。
 - CLI 从 `.app` 内运行时与 app 一样原地替换；从 `target/debug` 等独立路径运行时只打开 DMG。
-- 安全边界：资产 URL 必须是 `https://github.com/...`；版本与资产名不能包含路径分隔符或 `..`；安装路径必须 canonicalize 后仍位于 updates 目录。
+- 安全边界：资产 URL 必须是 `https://github.com/...`；版本与资产名不能包含路径分隔符或 `..`；安装路径必须 canonicalize 后仍位于 updates 目录；内置 Ed25519 公钥校验 DMG 签名。
 
 ## 8. 文件与模块
 

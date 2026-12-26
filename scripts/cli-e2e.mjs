@@ -127,6 +127,85 @@ async function main() {
     assert.equal(response.status, 200);
     assert.match(response.bodyText, /"ok":true/);
 
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--patch',
+      JSON.stringify({
+        assertions: [
+          {
+            id: 'ast_ok',
+            name: 'ok is true',
+            enabled: true,
+            expression: 'json("$.ok")',
+            operator: 'equals',
+            expected: 'true',
+          },
+          {
+            id: 'ast_status',
+            name: 'status 200',
+            enabled: true,
+            expression: 'status',
+            operator: 'equals',
+            expected: '200',
+          },
+        ],
+      }),
+    ]);
+    const shownWithAssertions = await json([...workspace, 'show', 'Demo/Inner/Ping']);
+    assert.equal(shownWithAssertions.assertions.length, 2);
+    const asserted = await json([...workspace, 'run', 'Demo/Inner/Ping']);
+    assert.deepEqual(
+      asserted.assertions.map((item) => item.status),
+      ['ok', 'ok'],
+    );
+
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--patch',
+      JSON.stringify({
+        assertions: [
+          {
+            id: 'ast_fail',
+            name: 'ok is false',
+            enabled: true,
+            expression: 'json("$.ok")',
+            operator: 'equals',
+            expected: 'false',
+          },
+        ],
+      }),
+    ]);
+    const failedRun = await run([...workspace, 'run', 'Demo/Inner/Ping'], {
+      expectFailure: true,
+    });
+    const failedJson = JSON.parse(failedRun.stdout);
+    assert.equal(failedJson.status, 200);
+    assert.equal(failedJson.assertions[0].status, 'failed');
+    assert.match(failedRun.stderr, /Assertion/);
+
+    const flow = await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/AssertFlow',
+      '--steps',
+      'Demo/Inner/Ping',
+    ]);
+    assert.equal(flow.type, 'flow');
+    const failedFlow = await run([...workspace, 'flow', 'run', 'Demo/AssertFlow'], {
+      expectFailure: true,
+    });
+    const failedFlowJson = JSON.parse(failedFlow.stdout);
+    assert.equal(failedFlowJson.status, 'failed');
+    assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');
+    await run([...workspace, 'rm', 'Demo/AssertFlow'], { json: false });
+
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
 

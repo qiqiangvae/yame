@@ -33,7 +33,15 @@ function collectContainers(
  * Pick a destination collection/folder for a request or folder, optionally
  * creating a new folder inside the current pick before moving.
  */
-export function MoveDialog({ node, onClose }: { node: TreeNode; onClose: () => void }) {
+export function MoveDialog({
+  node,
+  open = true,
+  onClose,
+}: {
+  node: TreeNode;
+  open?: boolean;
+  onClose: () => void;
+}) {
   const t = useT();
   const data = useApp((state) => state.data);
   const moveNode = useApp((state) => state.moveNode);
@@ -85,7 +93,7 @@ export function MoveDialog({ node, onClose }: { node: TreeNode; onClose: () => v
 
   return (
     <Modal
-      open
+      open={open}
       onClose={onClose}
       title={t('tree.moveTitle')}
       subtitle={

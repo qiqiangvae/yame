@@ -59,6 +59,8 @@ hooks:
 
 被 `disabledGlobalHookIds` 关闭的全局钩子不会进入这个列表。禁用的单条钩子（`enabled: false`）会出现在执行日志里，状态为 skipped。
 
+响应后钩子执行完之后才评估请求的断言（见 [模块 17 · 断言](17-assertions.md)）；断言是纯判断，不写变量、不发请求、不执行脚本。
+
 ## 3. 钩子类型
 
 ### `script`
@@ -84,7 +86,7 @@ ym.response.timeMs
 ym.console.log/warn/error           // 写入执行日志
 ```
 
-抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限。
+抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限：Worker 启动时移除 `fetch`、`WebSocket`、`XMLHttpRequest`、`importScripts` 等网络入口，页面 CSP 的 `connect-src` 也限制外联。
 
 ### `request`
 

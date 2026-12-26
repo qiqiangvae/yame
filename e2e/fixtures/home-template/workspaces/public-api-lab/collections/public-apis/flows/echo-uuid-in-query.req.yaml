@@ -33,5 +33,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 3 · sends echoedUuid as a query argument and extracts the final echo.
+assertions:
+- id: ast_demo_56
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_57
+  name: query 中回显 uuid
+  enabled: true
+  expression: json("$.args.uuid")
+  operator: exists
+  expected: ''
 order: 12
 createdAt: '2026-12-25T12:00:00Z'

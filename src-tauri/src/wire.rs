@@ -25,7 +25,7 @@ pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
         .or_else(|| data.environments.first())
 }
 
-fn interpolate(text: &str, variables: &HashMap<String, String>, missing: &mut Vec<String>) -> String {
+pub(crate) fn interpolate(text: &str, variables: &HashMap<String, String>, missing: &mut Vec<String>) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
@@ -109,6 +109,36 @@ pub fn build_send_input(
     build_send_input_with_variables(request, &variables, config, request_id, overrides)
 }
 
+fn normalize_url(raw: &str) -> String {
+    let url = raw.trim();
+    if url.is_empty() {
+        return String::new();
+    }
+    if let Some(position) = url.find("://") {
+        let scheme = &url[..position];
+        let valid_scheme = !scheme.is_empty()
+            && scheme.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'));
+        if valid_scheme {
+            return url.to_string();
+        }
+    }
+    if url.starts_with("{{") {
+        return url.to_string();
+    }
+    let lower = url.to_ascii_lowercase();
+    for host in ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"] {
+        if let Some(rest) = lower.strip_prefix(host) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return format!("http://{url}");
+            }
+        }
+    }
+    format!("https://{url}")
+}
+
 pub fn build_send_input_with_variables(
     request: &RequestNode,
     variables: &HashMap<String, String>,
@@ -118,7 +148,7 @@ pub fn build_send_input_with_variables(
 ) -> Result<(SendRequestInput, Vec<String>), String> {
     let mut missing = Vec::new();
 
-    let mut url = interpolate(&request.url, variables, &mut missing);
+    let mut url = interpolate(&normalize_url(&request.url), variables, &mut missing);
     let mut query_pairs = Vec::new();
     for param in &request.params {
         if !param.enabled || param.key.trim().is_empty() {
@@ -198,7 +228,7 @@ pub fn build_send_input_with_variables(
 
     let input = SendRequestInput {
         request_id: request_id.to_string(),
-        method: request.method.clone(),
+        method: request.method.to_uppercase(),
         url,
         headers,
         body,

@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { save } from '@tauri-apps/plugin-dialog';
 import { api } from '../../api';
 import { useT } from '../../i18n';
 import { useApp } from '../../store';
@@ -76,12 +75,14 @@ export function useResponseSave(
     if (displayText === null && !isBase64) return;
     const contents = isBase64 ? (response.bodyBase64 ?? '') : (displayText ?? '');
     try {
-      const path = await save({
-        defaultPath: makeSaveFileName(response.status, saveExtension),
-        filters: [{ name: filterName, extensions: [saveExtension] }],
-      });
-      if (!path) return;
-      await api.writeExportFile(path, contents, isBase64);
+      const saved = await api.saveExportFile(
+        makeSaveFileName(response.status, saveExtension),
+        filterName,
+        [saveExtension],
+        contents,
+        isBase64,
+      );
+      if (!saved) return;
       toast('success', t('response.saved'));
     } catch (error) {
       toast('error', t('response.saveFailed', { error: String(error) }));

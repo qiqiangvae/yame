@@ -1,0 +1,1067 @@
+/* ============================================================
+   Assertions · request scope, editor and run results
+   ============================================================ */
+
+.pane-request:has(.assertions-panel) {
+  flex-basis: calc((100% - var(--split-gap)) * max(var(--split), 0.58));
+}
+
+.assertions-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 258px;
+  overflow: hidden;
+}
+
+.assertions-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 12px 10px;
+  overflow: hidden;
+}
+
+.assertions-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.assertions-head-title {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.assertions-head-title b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.assertions-head-title span {
+  font-size: 10px;
+  color: var(--text-4);
+}
+
+.assertions-head-actions {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assertions-presets {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.assertions-presets::-webkit-scrollbar {
+  display: none;
+}
+
+.assertions-presets > span {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--text-4);
+  margin-right: 2px;
+}
+
+.assertion-preset {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.assertion-preset:hover {
+  color: var(--text);
+  background: var(--field-bg-strong);
+}
+
+.assertions-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.assertion-card {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 6px 9px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+[data-theme='light'] .assertion-card {
+  background: rgba(20, 20, 50, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.06);
+}
+
+.assertion-card:hover {
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+[data-theme='light'] .assertion-card:hover {
+  background: rgba(20, 20, 50, 0.055);
+}
+
+.assertion-card:focus-visible {
+  outline: 2px solid var(--accent-1);
+  outline-offset: 1px;
+}
+
+.assertion-card.off {
+  opacity: 0.5;
+}
+
+.assertion-icon {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.assertion-icon.json {
+  color: #b3a7ff;
+  background: rgba(139, 123, 255, 0.15);
+}
+
+.assertion-icon.header {
+  color: #7fe6ff;
+  background: var(--info-bg);
+}
+
+.assertion-icon.time {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.assertion-icon.text {
+  color: #8ef0b0;
+  background: rgba(80, 230, 150, 0.11);
+}
+
+.assertion-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.assertion-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.assertion-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.assertion-tag {
+  flex: none;
+  padding: 1.5px 5px;
+  border-radius: var(--radius-2xs);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+[data-theme='light'] .assertion-tag {
+  background: rgba(20, 20, 50, 0.06);
+}
+
+.assertion-tag.off {
+  color: var(--text-4);
+}
+
+.assertion-summary {
+  margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.assertion-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.assertions-empty {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.assertions-empty b {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-2);
+}
+
+.assertions-aside {
+  min-height: 0;
+  overflow: auto;
+  padding: 11px 12px 10px;
+  border-left: 1px solid var(--line-faint);
+  background: rgba(5, 5, 12, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme='light'] .assertions-aside {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.assertions-aside-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.assertions-aside-count {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: var(--radius-2xs);
+}
+
+[data-theme='light'] .assertions-aside-count {
+  background: rgba(20, 20, 50, 0.06);
+}
+
+.assertions-aside-hint {
+  margin: 5px 0 8px;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--text-4);
+}
+
+.assertions-builtin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assertion-builtin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 23px;
+  padding: 2px 5px;
+  border-radius: var(--radius-xs);
+}
+
+.assertion-builtin-item code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: #b3a7ff;
+  white-space: nowrap;
+}
+
+[data-theme='light'] .assertion-builtin-item code {
+  color: #5b4bd6;
+}
+
+.assertion-builtin-item span {
+  margin-left: auto;
+  font-size: 9.5px;
+  color: var(--text-4);
+  white-space: nowrap;
+}
+
+.assertions-aside-note {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-faint);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 9.5px;
+  line-height: 1.55;
+  color: var(--text-4);
+}
+
+.assertions-aside-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-1);
+}
+
+/* ---------------- assertion editor ---------------- */
+
+.assertion-editor-modal .modal-body {
+  padding: 14px 18px 12px;
+}
+
+.assertion-editor-modal .modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assertion-editor-foot-spacer {
+  flex: 1;
+}
+
+.assertion-editor-delete {
+  color: var(--danger) !important;
+}
+
+.assertion-editor-delete:hover {
+  background: var(--danger-bg) !important;
+}
+
+.assertion-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assertion-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.assertion-editor-row-top {
+  grid-template-columns: minmax(0, 1fr) 170px;
+}
+
+.assertion-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.assertion-field > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.assertion-field-hint {
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: var(--text-4);
+}
+
+.assertion-enable-row {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.assertion-editor-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.assertion-mode-switch {
+  margin-left: auto;
+}
+
+.assertion-segmented button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 10px;
+}
+
+.assertion-length-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .assertion-length-row {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.assertion-length-row b {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.assertion-length-row small {
+  display: block;
+  margin-top: 1px;
+  font-size: 9px;
+  color: var(--text-4);
+}
+
+.assertion-expr-preview,
+.assertion-full-preview {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  min-width: 0;
+}
+
+.assertion-expr-preview code,
+.assertion-full-preview code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.assertion-preview-label {
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.assertion-chip {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-2xs);
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.assertion-chip.ok {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.assertion-chip.bad {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.assertion-expr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 252px;
+  gap: 10px;
+  align-items: start;
+}
+
+.assertion-expr-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.assertion-expression-input {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.assertion-expression-input.invalid,
+.assertion-field .project-input.invalid {
+  box-shadow: inset 0 0 0 1px var(--danger-line), 0 0 0 3px rgba(255, 105, 125, 0.08);
+}
+
+.assertion-expr-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.assertion-expr-status svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.assertion-expr-status.valid {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.assertion-expr-status.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.assertion-syntax-card {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .assertion-syntax-card {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.assertion-syntax-card h5 {
+  margin: 0 0 6px;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.assertion-syntax-card code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.65;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-syntax-card p {
+  margin: 6px 0 0;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--text-4);
+}
+
+.assertion-insert-panel {
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+
+.assertion-insert-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line-faint);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.assertion-insert-head svg {
+  color: var(--accent-1);
+}
+
+.assertion-insert-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 25px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.assertion-insert-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='light'] .assertion-insert-item:hover {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+.assertion-insert-item code {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: #b3a7ff;
+  white-space: nowrap;
+}
+
+[data-theme='light'] .assertion-insert-item code {
+  color: #5b4bd6;
+}
+
+.assertion-insert-item span {
+  margin-left: auto;
+  font-size: 8.5px;
+  color: var(--text-4);
+  white-space: nowrap;
+}
+
+.assertion-purity-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+  background: var(--accent-faint);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.14);
+}
+
+.assertion-purity-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-1);
+}
+
+/* ---------------- response assertions ---------------- */
+
+.response-assertion-pill {
+  flex: none;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.response-assertion-pill.ok {
+  color: var(--success);
+  background: var(--success-bg);
+  box-shadow: inset 0 0 0 1px var(--success-line);
+}
+
+.response-assertion-pill.bad {
+  color: var(--danger);
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.response-assertions-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px 12px;
+}
+
+.assertion-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.assertion-summary-row b {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.assertion-skip-chip {
+  padding: 2px 6px;
+  border-radius: var(--radius-2xs);
+  font-size: 9.5px;
+  color: var(--text-4);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+[data-theme='light'] .assertion-skip-chip {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+.assertion-summary-spacer {
+  flex: 1;
+}
+
+.assertion-summary-note {
+  font-size: 9.5px;
+  color: var(--text-4);
+}
+
+.assertion-run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.assertion-run-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 41px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .assertion-run-row {
+  background: rgba(255, 255, 255, 0.52);
+}
+
+.assertion-run-row.failed {
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+
+.assertion-run-row.skipped {
+  opacity: 0.56;
+}
+
+.assertion-state {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.assertion-state.ok {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.assertion-state.failed {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.assertion-state.skipped {
+  color: var(--text-4);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+[data-theme='light'] .assertion-state.skipped {
+  background: rgba(20, 20, 50, 0.07);
+}
+
+.assertion-run-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.assertion-run-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.assertion-run-name {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-run-expr {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-run-msg {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--danger);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-run-vals {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.assertion-val {
+  padding: 2px 6px;
+  border-radius: var(--radius-2xs);
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.055);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme='light'] .assertion-val {
+  background: rgba(20, 20, 50, 0.055);
+}
+
+.assertion-val b {
+  margin-right: 4px;
+  font-family: var(--font-ui);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.assertion-run-row.failed .assertion-val {
+  color: var(--danger);
+  background: rgba(255, 105, 125, 0.1);
+}
+
+.assertion-run-row.failed .assertion-val b {
+  color: rgba(255, 143, 163, 0.72);
+}
+
+[data-theme='light'] .assertion-run-row.failed .assertion-val b {
+  color: rgba(176, 34, 56, 0.7);
+}
+
+.assertion-run-arrow {
+  color: var(--text-4);
+  font-size: 10px;
+}
+
+/* ---------------- flow assertions ---------------- */
+
+.flow-assert-pane {
+  flex: none;
+  margin-top: 8px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .flow-assert-pane {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.flow-assert-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line-faint);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.flow-assert-head > svg {
+  color: var(--text-4);
+}
+
+.flow-assert-pill {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--radius-2xs);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.flow-assert-pill.ok {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.flow-assert-pill.bad {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.assertion-compact-list {
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.assertion-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 27px;
+  padding: 3px 5px;
+  border-radius: var(--radius-xs);
+  font-size: 10px;
+  min-width: 0;
+}
+
+.assertion-compact-row.failed {
+  background: var(--danger-bg);
+}
+
+.assertion-compact-row.skipped {
+  opacity: 0.5;
+}
+
+.assertion-compact-row .assertion-state {
+  width: 15px;
+  height: 15px;
+}
+
+.assertion-compact-row .assertion-state svg {
+  width: 9px;
+  height: 9px;
+}
+
+.assertion-compact-name {
+  flex: none;
+  max-width: 120px;
+  font-weight: 550;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-compact-expr {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-compact-vals {
+  flex: none;
+  max-width: 260px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assertion-compact-row.failed .assertion-compact-vals {
+  color: var(--danger);
+}
+
+@media (max-width: 1180px) {
+  .assertions-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assertions-aside {
+    display: none;
+  }
+
+  .assertion-expr-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

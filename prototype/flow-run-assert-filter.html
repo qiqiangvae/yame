@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Flow 运行模式与断言失败筛选原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52); --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085); --line-strong: rgba(255,255,255,.14); --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff; --accent-contrast: #0a0a14;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.24);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255,200,80,.12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255,105,125,.12);
+    --menu-bg: rgba(20,20,34,.96);
+    --menu-shadow: 0 18px 46px rgba(0,0,0,.52), inset 0 0 0 1px rgba(255,255,255,.1);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.22);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.1);
+    --method-put: #9a6300; --method-put-bg: rgba(200,140,0,.12);
+    --method-delete: #b02238; --method-delete-bg: rgba(200,40,60,.1);
+    --menu-bg: rgba(255,255,255,.98);
+    --menu-shadow: 0 18px 46px rgba(20,20,50,.18), inset 0 0 0 1px rgba(20,18,40,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  input { font: inherit; }
+  svg { flex: none; }
+  [hidden] { display: none !important; }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  [data-theme="light"] .proto-bar { background: rgba(255,255,255,.82); box-shadow: inset 0 0 0 1px rgba(20,18,40,.1), 0 16px 40px rgba(20,20,50,.16); }
+  [data-theme="light"] .proto-bar button { color: rgba(20,19,29,.56); }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  [data-theme="light"] .proto-bar button.on { background: rgba(20,18,40,.08); box-shadow: inset 0 0 0 1px rgba(20,18,40,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  [data-theme="light"] .proto-bar .sep { background: rgba(20,18,40,.14); }
+  .proto-note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50; font-size: 11px; color: var(--text-4);
+    padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.6); white-space: nowrap; }
+  [data-theme="light"] .proto-note { background: rgba(255,255,255,.7); }
+
+  .wrap { height: 100%; padding: 62px 14px 14px; }
+  .panel {
+    height: 100%; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px rgba(0,0,0,.38);
+  }
+  [data-theme="light"] .panel { background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(244,244,252,.9)); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 24px 60px rgba(20,20,50,.12); }
+
+  /* header */
+  .request-head { height: 45px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line-faint); }
+  .request-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .request-name-input { min-width: 60px; max-width: 340px; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font-size: 14px; font-weight: 600; }
+  .request-path { min-width: 0; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* toolbar row */
+  .request-url-row { display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px; flex: none; min-width: 0; }
+  .rail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .rail-top { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .rail-top b { font-weight: 600; color: var(--text-2); }
+  .rail-top .spacer { flex: 1; }
+  .rail-top .bad { color: var(--danger); }
+  .rail-top .time { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .rail-bar { display: flex; gap: 3px; height: 8px; overflow: hidden; }
+  .rail-col { flex: 1; min-width: 5px; display: flex; flex-direction: column; gap: 2px; }
+  .rail-seg { height: 8px; border-radius: 3px; background: rgba(255,255,255,.07); }
+  [data-theme="light"] .rail-seg { background: rgba(20,18,40,.08); }
+  .rail-seg.ok { background: linear-gradient(90deg, rgba(80,230,150,.55), rgba(126,231,168,.9)); }
+  .rail-seg.failed { background: linear-gradient(90deg, rgba(255,105,125,.55), rgba(255,143,163,.9)); }
+  .rail-seg.running { background: linear-gradient(90deg, rgba(95,216,255,.5), rgba(95,216,255,.9)); }
+  .rail-seg.skipped { background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 4px, transparent 4px 8px); }
+  [data-theme="light"] .rail-seg.skipped { background: repeating-linear-gradient(135deg, rgba(20,18,40,.1) 0 4px, transparent 4px 8px); }
+
+  /* split run button */
+  .run-split { position: relative; flex: none; display: flex; align-items: stretch; height: 38px; }
+  .send-btn { height: 38px; padding: 0 16px; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 12.5px; font-weight: 650; letter-spacing: .01em; color: var(--accent-contrast); background: var(--accent-1); white-space: nowrap; cursor: pointer;
+    transition: filter .12s ease, transform .12s ease, opacity .12s ease; }
+  .send-btn:hover:not(:disabled) { filter: brightness(1.05); }
+  .send-btn:active:not(:disabled) { transform: scale(.985); }
+  .send-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .run-split .run-main { border-radius: var(--radius-sm) 0 0 var(--radius-sm); padding: 0 14px 0 16px; }
+  .run-split .run-caret { width: 30px; padding: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; position: relative; }
+  .run-split .run-caret::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: rgba(10,10,20,.18); }
+  .run-split .run-caret:hover:not(:disabled) { filter: brightness(1.08); }
+  .run-split .run-caret.open { filter: brightness(.94); }
+  .send-btn.cancel { padding: 0 19px; border-radius: var(--radius-sm); color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .run-menu { position: absolute; top: 44px; right: 0; z-index: 20; width: 252px; padding: 5px; border-radius: 12px;
+    background: var(--menu-bg); box-shadow: var(--menu-shadow); -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4); }
+  .run-option { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 8px 9px; border-radius: 8px; text-align: left; cursor: pointer; }
+  .run-option:hover { background: rgba(255,255,255,.06); }
+  [data-theme="light"] .run-option:hover { background: rgba(20,18,40,.05); }
+  .run-option .opt-icon { flex: none; width: 16px; height: 16px; margin-top: 1px; display: grid; place-items: center; color: var(--text-3); }
+  .run-option:hover .opt-icon { color: var(--accent-1); }
+  .opt-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .opt-main b { font-size: 12px; font-weight: 600; color: var(--text); }
+  .opt-main em { font-style: normal; font-size: 10.5px; line-height: 1.4; color: var(--text-3); }
+
+  /* body */
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(0,1fr); border-top: 1px solid var(--line-faint); }
+  .steps { min-width: 0; min-height: 0; overflow: auto; padding: 12px 10px 14px 12px; border-right: 1px solid var(--line-faint); }
+  .steps-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 9px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+  .steps-head b { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 9.5px; color: var(--text-3); }
+  .steps-head b.filtered { color: var(--accent-2); }
+
+  /* filter row + assert-only button */
+  .steps-filter-row { display: flex; align-items: center; gap: 6px; margin: 0 2px 10px; }
+  .steps-filter { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 8px;
+    border-radius: var(--radius-sm); color: var(--text-3); background: var(--field); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(0,0,0,.14); transition: border-color .16s ease, box-shadow .16s ease; }
+  [data-theme="light"] .steps-filter { box-shadow: inset 0 1px 0 rgba(20,20,50,.03); }
+  .steps-filter:focus-within { border-color: var(--accent-1); box-shadow: 0 0 0 3px var(--accent-faint); }
+  .steps-filter > svg { flex: none; opacity: .9; }
+  .steps-filter input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 11.5px; outline: none; }
+  .steps-filter input::placeholder { color: var(--text-3); }
+  .steps-filter-clear { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: var(--radius-2xs); color: var(--text-3); cursor: pointer; }
+  .steps-filter-clear:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  [data-theme="light"] .steps-filter-clear:hover { background: rgba(20,20,50,.07); }
+  .steps-filter kbd { flex: none; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-4); padding: 1px 4px; border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--line); }
+
+  .assert-filter-btn { position: relative; flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-sm);
+    color: var(--text-3); background: var(--field); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(0,0,0,.14);
+    cursor: pointer; transition: color .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease; }
+  [data-theme="light"] .assert-filter-btn { box-shadow: inset 0 1px 0 rgba(20,20,50,.03); }
+  .assert-filter-btn:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  [data-theme="light"] .assert-filter-btn:hover { background: rgba(20,18,40,.05); }
+  .assert-filter-btn.on { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); box-shadow: none; }
+  .assert-filter-btn.on:hover { color: var(--danger); background: rgba(255,105,125,.18); }
+  [data-theme="light"] .assert-filter-btn.on:hover { background: rgba(200,40,60,.16); }
+
+  .steps-list { min-width: 0; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 8px; margin-bottom: 4px; border-radius: var(--radius-sm);
+    background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); cursor: pointer; }
+  [data-theme="light"] .step { background: rgba(20,18,40,.025); }
+  .step:hover { background: rgba(255,255,255,.04); }
+  [data-theme="light"] .step:hover { background: rgba(20,18,40,.045); }
+  .step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.26); }
+  .step.failed { background: rgba(255,105,125,.05); box-shadow: inset 0 0 0 1px rgba(255,105,125,.16); }
+  .step.failed.sel { box-shadow: inset 0 0 0 1px rgba(255,105,125,.34); }
+  .step.skipped { opacity: .55; }
+  .step-index { flex: none; width: 18px; text-align: right; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-state { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--text-4); background: rgba(255,255,255,.05); }
+  [data-theme="light"] .step-state { background: rgba(20,18,40,.05); }
+  .step-state.ok { color: var(--success); background: var(--success-bg); }
+  .step-state.failed { color: var(--danger); background: var(--danger-bg); }
+  .step-state.running { color: var(--accent-2); background: var(--info-bg); }
+  .step-main { flex: 1; min-width: 0; }
+  .step-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: var(--text-2); }
+  .step-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; overflow: hidden; white-space: nowrap; font-family: var(--font-mono); font-size: 9px; color: var(--text-4); }
+  .step-sub .u { overflow: hidden; text-overflow: ellipsis; }
+  .step.failed .step-sub { color: var(--danger); }
+  .step-time { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .method-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; padding: 1px 2px; border-radius: var(--radius-2xs);
+    font-family: var(--font-mono); font-size: 7.5px; font-weight: 700; letter-spacing: .03em; }
+  .method-badge.get { color: var(--method-get); background: var(--method-get-bg); }
+  .method-badge.post { color: var(--method-post); background: var(--method-post-bg); }
+  .method-badge.put { color: var(--method-put); background: var(--method-put-bg); }
+  .method-badge.delete { color: var(--method-delete); background: var(--method-delete-bg); }
+
+  .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 6px 10px; color: var(--text-4); font-size: 11px; }
+  .empty b { color: var(--text-2); font-weight: 550; font-size: 12px; }
+  .empty button { margin-top: 4px; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 11px; color: var(--text-2);
+    background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+  [data-theme="light"] .empty button { background: rgba(20,18,40,.05); }
+  .empty button:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  [data-theme="light"] .empty button:hover { background: rgba(20,18,40,.08); }
+
+  .detail { min-width: 0; min-height: 0; overflow: hidden; padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .detail-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); }
+  .detail-head b { color: var(--text); font-size: 12px; font-weight: 600; }
+  .detail-card { padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint); font-size: 11px; color: var(--text-3); line-height: 1.7; }
+  [data-theme="light"] .detail-card { background: rgba(20,18,40,.025); }
+  .detail-card .k { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); display: block; margin-bottom: 2px; }
+  .detail-card .v { color: var(--text-2); font-family: var(--font-mono); font-size: 10.5px; word-break: break-all; }
+  .detail-card .v.bad { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-scene="default" class="on">默认（遇错即停）</button>
+  <button data-scene="menu">展开模式菜单</button>
+  <button data-scene="continue">不中断运行</button>
+  <button data-scene="assertOnly">只看断言失败</button>
+  <button data-scene="combo">搜索 + 断言失败</button>
+  <button data-scene="noFail">没有断言失败</button>
+  <span class="sep"></span>
+  <button id="theme-btn">浅色</button>
+</div>
+<div class="proto-note">页面按钮切换场景 · 点运行按钮右侧箭头直接选择运行方式 · 过滤框真实可用 · 右侧按钮只看断言失败</div>
+
+<div class="wrap">
+  <div class="panel">
+    <header class="request-head">
+      <div class="request-title">
+        <input class="request-name-input" value="Policy 三步上传流程" style="width:17ch" readonly />
+        <span class="request-path">kun-统一文件服务 / policy 三步上传 / policy</span>
+      </div>
+    </header>
+
+    <div class="request-url-row">
+      <div class="rail">
+        <div class="rail-top">
+          <b id="rail-title">6 个步骤</b>
+          <span id="rail-state">尚未运行</span>
+          <span class="spacer"></span>
+          <span class="time" id="rail-time"></span>
+        </div>
+        <div class="rail-bar" id="rail-bar"></div>
+      </div>
+
+      <div class="run-split" id="run-split">
+        <button class="send-btn run-main" id="run-main">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+          <span id="run-label">运行</span>
+        </button>
+        <button class="send-btn run-caret" id="run-caret" aria-label="运行模式" title="运行模式">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="run-menu" id="run-menu" hidden>
+          <button class="run-option" data-mode="stop">
+            <span class="opt-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
+            <span class="opt-main"><b>遇错即停</b><em>断言或钩子失败时停止后续步骤</em></span>
+          </button>
+          <button class="run-option" data-mode="continue">
+            <span class="opt-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span>
+            <span class="opt-main"><b>不中断运行</b><em>断言失败也继续执行后续步骤</em></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="steps">
+        <div class="steps-head">
+          <span>步骤</span>
+          <b id="steps-count">6 步</b>
+        </div>
+        <div class="steps-filter-row">
+          <div class="steps-filter">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+            <input id="filter-input" type="text" placeholder="过滤步骤（名称 / 方法 / URL）" autocomplete="off" spellcheck="false" />
+            <span class="steps-filter-clear" id="filter-clear" hidden>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </span>
+            <kbd id="filter-esc">esc</kbd>
+          </div>
+          <button class="assert-filter-btn" id="assert-filter" aria-label="只看断言失败" title="只看断言失败">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
+          </button>
+        </div>
+        <div class="steps-list" id="steps-list"></div>
+      </div>
+
+      <div class="detail">
+        <div class="detail-head"><b id="detail-title">第 1 步</b><span id="detail-sub">申请上传凭证</span></div>
+        <div class="detail-card">
+          <span class="k">断言</span>
+          <div id="detail-assert"></div>
+        </div>
+        <div class="detail-card">
+          <span class="k">运行模式</span>
+          <div class="v" id="detail-mode">遇错即停 · 任一步骤断言或钩子失败即停止后续步骤</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const STEPS = [
+    { name: '申请上传凭证', method: 'POST', url: '/api/upload/credential', ms: 132, fail: null, assertions: [['状态码等于 200', true], ['body.uploadId 存在', true]] },
+    { name: '直传对象存储', method: 'PUT', url: 'https://oss.example.com/policy/a.json', ms: 284, fail: '断言「状态码等于 200」失败：期望 200，实际 403', assertions: [['状态码等于 200', false], ['耗时小于 2000 ms', true]] },
+    { name: '上传文件到 OSS', method: 'POST', url: '/api/upload/confirm', ms: 196, fail: '断言「body.path 存在」失败：字段为空', assertions: [['状态码等于 200', true], ['body.path 存在', false]] },
+    { name: '确认上传结果', method: 'POST', url: '/api/upload/complete', ms: 88, fail: null, assertions: [['状态码等于 200', true]] },
+    { name: '校验文件可下载', method: 'GET', url: '/api/upload/download', ms: 64, fail: null, assertions: [['状态码等于 200', true], ['耗时小于 500 ms', true]] },
+    { name: '清理临时文件', method: 'DELETE', url: '/api/upload/temp', ms: 41, fail: null, assertions: [['状态码等于 204', true]] }
+  ];
+
+  let scene = 'default';
+  let runMode = null;          // 本次运行的方式：stop | continue；未运行时为 null
+  let menuOpen = false;
+  let assertOnly = false;
+  let filter = '';
+  let selected = 0;
+
+  const $ = (id) => document.getElementById(id);
+
+  function stateForScene() {
+    if (scene === 'default') return { states: ['ok','failed','skipped','skipped','skipped','skipped'], run: true };
+    if (scene === 'menu') return { states: ['idle','idle','idle','idle','idle','idle'], run: false };
+    if (scene === 'continue' || scene === 'assertOnly' || scene === 'combo') return { states: ['ok','failed','failed','ok','ok','ok'], run: true };
+    if (scene === 'noFail') return { states: ['ok','ok','ok','ok','ok','ok'], run: true, clean: true };
+    return { states: ['idle','idle','idle','idle','idle','idle'], run: false };
+  }
+
+  function applyScene() {
+    menuOpen = scene === 'menu';
+    if (scene === 'continue') { runMode = 'continue'; assertOnly = false; filter = ''; }
+    if (scene === 'assertOnly') { runMode = 'continue'; assertOnly = true; filter = ''; }
+    if (scene === 'combo') { runMode = 'continue'; assertOnly = true; filter = 'upload'; }
+    if (scene === 'noFail') { runMode = 'continue'; assertOnly = true; filter = ''; }
+    if (scene === 'default') { runMode = 'stop'; assertOnly = false; filter = ''; }
+    if (scene === 'menu') { runMode = null; assertOnly = false; filter = ''; }
+    if (scene === 'default') selected = 1;
+    if (scene === 'continue' || scene === 'assertOnly' || scene === 'combo') selected = 1;
+    if (scene === 'noFail') selected = 0;
+    render();
+  }
+
+  function render() {
+    const s = stateForScene();
+    const clean = !!s.clean;
+    const hasRun = s.run;
+
+    // rail
+    const done = s.states.filter((x) => x === 'ok').length;
+    const failedCount = s.states.filter((x) => x === 'failed').length;
+    $('rail-bar').innerHTML = s.states.map((st) => `<span class="rail-col"><span class="rail-seg ${st}"></span></span>`).join('');
+    $('rail-title').textContent = hasRun ? `通过 ${done} / ${STEPS.length}` : `${STEPS.length} 个步骤`;
+    const stateEl = $('rail-state');
+    if (!hasRun) { stateEl.textContent = '尚未运行'; stateEl.className = ''; }
+    else if (clean) { stateEl.textContent = '全部通过'; stateEl.className = ''; }
+    else if (runMode === 'continue') { stateEl.textContent = `${failedCount} 个步骤失败 · 已继续执行完`; stateEl.className = 'bad'; }
+    else { stateEl.textContent = '第 2 步失败，流程已停止'; stateEl.className = 'bad'; }
+    $('rail-time').textContent = hasRun ? '用时 0.9 s' : '';
+
+    // run button
+    const split = $('run-split');
+    const main = $('run-main');
+    main.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>运行</span>`;
+    $('run-caret').classList.toggle('open', menuOpen);
+    $('run-menu').hidden = !menuOpen;
+
+    // filter
+    const input = $('filter-input');
+    if (input.value !== filter) input.value = filter;
+    $('filter-clear').hidden = !filter;
+    $('filter-esc').hidden = !!filter;
+    $('assert-filter').classList.toggle('on', assertOnly);
+    $('assert-filter').setAttribute('aria-pressed', String(assertOnly));
+
+    // rows
+    const tokens = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = STEPS.map((step, i) => ({ step, i, state: s.states[i] })).filter(({ step, state }) => {
+      const hay = `${step.name} ${step.method} ${step.url}`.toLowerCase();
+      if (!tokens.every((tk) => hay.includes(tk))) return false;
+      if (assertOnly && state !== 'failed') return false;
+      return true;
+    });
+    const active = tokens.length > 0 || assertOnly;
+    $('steps-count').textContent = active ? `${rows.length} / ${STEPS.length} 步` : `${STEPS.length} 步`;
+    $('steps-count').className = active ? 'filtered' : '';
+
+    if (!rows.length) {
+      const noFailures = assertOnly && clean;
+      $('steps-list').innerHTML = `<div class="empty">
+        <b>${noFailures ? '没有断言失败的步骤' : '没有匹配的步骤'}</b>
+        <span>${noFailures ? '本次运行所有步骤的断言都通过了' : `没有步骤匹配“${filter.trim()}”，试试请求名、方法或 URL`}</span>
+        <button id="empty-reset">${noFailures ? '显示全部步骤' : '清除过滤'}</button>
+      </div>`;
+      const reset = $('empty-reset');
+      if (reset) reset.onclick = () => { assertOnly = false; filter = ''; scene = 'continue'; syncBar(); render(); };
+    } else {
+      $('steps-list').innerHTML = rows.map(({ step, i, state }) => {
+        const mark = state === 'ok' ? '✓' : state === 'failed' ? '✕' : state === 'running' ? '…' : i + 1;
+        const sub = state === 'failed' ? step.fail : state === 'skipped' ? '未执行' : state === 'running' ? '运行中…' : state === 'ok' ? '200 · 412 B' : step.url;
+        return `<div class="step ${state} ${i === selected ? 'sel' : ''}" data-index="${i}">
+          ${active ? `<span class="step-index">${i + 1}</span>` : ''}
+          <span class="step-state ${state}">${mark}</span>
+          <span class="step-main"><span class="step-name">${step.name}</span>
+          <span class="step-sub"><span class="method-badge ${step.method.toLowerCase()}">${step.method}</span><span class="u">${sub}</span></span></span>
+          <span class="step-time">${state === 'ok' || state === 'failed' ? step.ms + ' ms' : ''}</span>
+        </div>`;
+      }).join('');
+      document.querySelectorAll('.step').forEach((el) => el.onclick = () => {
+        selected = Number(el.dataset.index);
+        render();
+      });
+    }
+
+    // detail
+    const step = STEPS[selected] || STEPS[0];
+    const st = s.states[selected] ?? 'idle';
+    $('detail-title').textContent = `第 ${selected + 1} 步`;
+    $('detail-sub').textContent = step.name;
+    if (st === 'idle') {
+      $('detail-assert').innerHTML = `<div class="v">尚未运行，运行后显示断言结果</div>`;
+    } else {
+      $('detail-assert').innerHTML = step.assertions.map(([name, pass]) =>
+        `<div class="v ${pass ? '' : 'bad'}">${pass ? '✓' : '✕'} ${name}</div>`).join('');
+    }
+    $('detail-mode').textContent = runMode === 'continue'
+      ? '不中断运行 · 断言失败不会中断流程，继续执行后续步骤'
+      : '遇错即停 · 任一步骤断言或钩子失败即停止后续步骤';
+  }
+
+  function syncBar() {
+    document.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === scene));
+  }
+
+  document.querySelectorAll('[data-scene]').forEach((el) => el.addEventListener('click', () => {
+    scene = el.dataset.scene;
+    syncBar();
+    applyScene();
+  }));
+
+  $('run-caret').addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuOpen = !menuOpen;
+    render();
+  });
+  function startRun(nextMode) {
+    menuOpen = false;
+    scene = nextMode === 'continue' ? 'continue' : 'default';
+    syncBar();
+    applyScene();
+  }
+  $('run-main').addEventListener('click', () => startRun('stop'));
+  document.querySelectorAll('.run-option').forEach((el) => el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    startRun(el.dataset.mode);
+  }));
+  document.addEventListener('click', () => {
+    if (menuOpen) { menuOpen = false; render(); }
+  });
+
+  $('filter-input').addEventListener('input', (e) => {
+    filter = e.target.value;
+    render();
+  });
+  $('filter-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { filter = ''; render(); e.target.blur(); }
+  });
+  $('filter-clear').addEventListener('click', () => { filter = ''; $('filter-input').focus(); render(); });
+  $('assert-filter').addEventListener('click', () => {
+    assertOnly = !assertOnly;
+    if (assertOnly && scene === 'default') scene = 'assertOnly';
+    syncBar();
+    render();
+  });
+  $('theme-btn').addEventListener('click', () => {
+    const root = document.documentElement;
+    const light = root.getAttribute('data-theme') === 'light';
+    root.setAttribute('data-theme', light ? 'dark' : 'light');
+    $('theme-btn').textContent = light ? '浅色' : '深色';
+  });
+
+  applyScene();
+</script>
+</body>
+</html>

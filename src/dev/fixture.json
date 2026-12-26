@@ -20,9 +20,6 @@
       "maxRedirects": 10,
       "verifyTls": true
     },
-    "git": {
-      "autoCommit": true
-    },
     "ui": {
       "sidebarWidth": 286,
       "split": 0.46,
@@ -38,7 +35,12 @@
         }
       },
       "lastCollectionId": "col_acme",
-      "hiddenCaseFolderIds": {}
+      "hiddenCaseFolderIds": {},
+      "activeEnvironmentIds": {
+        "ws_playground": "env_default",
+        "ws_sandbox": "env_sandbox",
+        "ws_prod": "env_prod"
+      }
     }
   },
   "workspaces": [

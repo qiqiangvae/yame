@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Ban,
@@ -16,6 +17,8 @@ import {
 import { useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { HookRunLog } from '../hooks/HookRunLog';
+import { AssertionRunList } from '../assertions/AssertionRunList';
+import { assertionStats } from '../../lib/assertions';
 import {
   formatBytes,
   formatDuration,
@@ -34,12 +37,15 @@ import {
   timingSummary,
 } from './responseUtils';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT } from '../../i18n';
+import type { Hook, HttpResponse } from '../../types';
 
-type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks';
+type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
+const NO_HOOKS: Hook[] = [];
 
 export function ResponsePanel() {
   const activeTabId = useApp((state) => state.activeTabId);
@@ -51,7 +57,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const responseState = useApp((state) =>
     tabId ? state.responses[tabId] : undefined,
   );
-  const data = useApp((state) => state.data);
+  const target = useApp(
+    useShallow((state) => {
+      const request = tabId ? findRequest(state.data?.tree ?? [], tabId) : null;
+      return {
+        hasRequest: request !== null,
+        method: request?.method ?? '',
+        url: request?.url ?? '',
+        hooks: request?.hooks ?? NO_HOOKS,
+        workspaceHooks: state.data?.hooks ?? NO_HOOKS,
+      };
+    }),
+  );
   const sending = useApp((state) =>
     tabId ? state.sending[tabId] === true : false,
   );
@@ -62,10 +79,12 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const cancelRequest = useApp((state) => state.cancelRequest);
   const clearResponse = useApp((state) => state.clearResponse);
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
+  const assertionRuns =
+    useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
+  const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
 
-  const request = data ? findRequest(data.tree, tabId) : null;
-  const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
+  const allHooks = [...target.workspaceHooks, ...target.hooks];
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const sentRequest = responseState?.sentRequest;
@@ -81,6 +100,22 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
+
+  // A new response object means a new arrival: bumping the key remounts the
+  // result stage so it can fade in over the skeleton / empty state it replaces.
+  const arrivalRef = useRef({ response: null as HttpResponse | null, generation: 0 });
+  if (arrivalRef.current.response !== response) {
+    arrivalRef.current = {
+      response,
+      generation: arrivalRef.current.generation + 1,
+    };
+  }
+  const arrival = arrivalRef.current.generation;
+
+  // The details drawer keeps its node for the exit animation, so its open
+  // state has to be readable before the idle-state early return below.
+  const detailsVisible = !windowNarrow || detailsOpen;
+  const details = useExitPresence(detailsVisible);
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
@@ -145,6 +180,19 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           )
           .join('\n')
       : null;
+  } else if (tab === 'assertions') {
+    copyLabel = t('response.tabs.assertions');
+    copyMessage = t('response.assertionsCopied');
+    copyPayload = assertionRuns.length
+      ? assertionRuns
+          .map(
+            (run) =>
+              `${run.status} · ${run.name} · ${run.expression}${
+                run.message ? ` · ${run.message}` : ''
+              }`,
+          )
+          .join('\n')
+      : null;
   }
 
   const canSave =
@@ -189,20 +237,20 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         <EmptyState
           icon={<PanelBottom size={22} />}
           title={
-            request ? t('response.empty.request') : t('response.empty.noRequest')
+            target.hasRequest ? t('response.empty.request') : t('response.empty.noRequest')
           }
           description={
-            request
+            target.hasRequest
               ? t('response.empty.description')
               : t('response.empty.noRequestDesc')
           }
           action={
-            request ? (
+            target.hasRequest ? (
               <div className="response-idle-action">
                 <div className="response-idle-target">
-                  <MethodBadge method={request.method} size="xs" />
-                  <span title={request.url || undefined}>
-                    {request.url || t('response.noUrl')}
+                  <MethodBadge method={target.method} size="xs" />
+                  <span title={target.url || undefined}>
+                    {target.url || t('response.noUrl')}
                   </span>
                 </div>
                 <div className="response-idle-hint">
@@ -249,7 +297,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       : response?.error?.kind === 'invalid'
         ? t('response.invalidTitle')
         : t('response.failedTitle');
-  const detailsVisible = !windowNarrow || detailsOpen;
 
   return (
     <section className="response-panel content-card">
@@ -267,6 +314,29 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           )}
           <span className="response-status-label">{label}</span>
         </span>
+
+        {!loading && assertionSummary.enabled > 0 ? (
+          <span
+            className={`response-assertion-pill ${
+              assertionSummary.failed ? 'bad' : 'ok'
+            }`}
+            title={t('response.assertionsSummary', {
+              enabled: assertionSummary.enabled,
+              passed: assertionSummary.passed,
+              failed: assertionSummary.failed,
+            })}
+          >
+            {assertionSummary.failed ? (
+              <AlertTriangle size={11} aria-hidden="true" />
+            ) : null}
+            {assertionSummary.failed
+              ? t('response.assertionsFailed', { count: assertionSummary.failed })
+              : t('response.assertionsPassed', {
+                  passed: assertionSummary.passed,
+                  total: assertionSummary.enabled,
+                })}
+          </span>
+        ) : null}
 
         {loading ? (
           <span className="response-meta" title={t('response.elapsed')}>
@@ -391,7 +461,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           onRetry={handleRetry}
         />
       ) : status === 'success' && response ? (
-        <>
+        <div className="response-result" key={`result-${arrival}`}>
           <div className="response-tabs">
             <div
               className="response-tablist"
@@ -444,11 +514,23 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 {t('response.tabs.hooks')}
                 <span className="response-tab-count">{hookRuns.length}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-assertions"
+                aria-selected={tab === 'assertions'}
+                aria-controls="response-panel-assertions"
+                className={`response-tab ${tab === 'assertions' ? 'on' : ''}`}
+                onClick={() => setTab('assertions')}
+              >
+                {t('response.tabs.assertions')}
+                <span className="response-tab-count">{assertionRuns.length}</span>
+              </button>
             </div>
           </div>
 
           <div
-            className="response-body"
+            className={`response-body ${details.closing ? 'is-details-closing' : ''}`}
             role="tabpanel"
             id={`response-panel-${tab}`}
             aria-labelledby={`response-tab-${tab}`}
@@ -471,13 +553,16 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       : undefined
                   }
                 />
-                {detailsVisible ? (
+                {details.mounted ? (
                   <>
                     {windowNarrow ? (
                       <button
                         type="button"
-                        className="response-details-scrim"
+                        className={`response-details-scrim ${
+                          details.closing ? 'is-closing' : ''
+                        }`}
                         aria-label={t('response.detailsClose')}
+                        tabIndex={details.closing ? -1 : undefined}
                         onClick={() => setDetailsOpen(false)}
                       />
                     ) : null}
@@ -524,8 +609,44 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 hooks={allHooks}
               />
             ) : null}
+
+            {tab === 'assertions' ? (
+              assertionRuns.length ? (
+                <div className="response-assertions-pane">
+                  <div className="assertion-summary-row">
+                    <b>{t('response.assertionsTitle')}</b>
+                    <span>
+                      {t('response.assertionsSummary', {
+                        enabled: assertionSummary.enabled,
+                        passed: assertionSummary.passed,
+                        failed: assertionSummary.failed,
+                      })}
+                    </span>
+                    {assertionSummary.skipped > 0 ? (
+                      <span className="assertion-skip-chip">
+                        {t('response.assertionsSkipped', {
+                          count: assertionSummary.skipped,
+                        })}
+                      </span>
+                    ) : null}
+                    <span className="assertion-summary-spacer" />
+                    <span className="assertion-summary-note">
+                      {t('response.assertionsNote')}
+                    </span>
+                  </div>
+                  <AssertionRunList runs={assertionRuns} />
+                </div>
+              ) : (
+                <EmptyState
+                  compact
+                  icon={<AlertTriangle size={20} />}
+                  title={t('response.assertionsEmpty')}
+                  description={t('response.assertionsEmptyDesc')}
+                />
+              )
+            ) : null}
           </div>
-        </>
+        </div>
       ) : (
         <EmptyState
           compact

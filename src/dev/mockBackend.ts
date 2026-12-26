@@ -125,6 +125,19 @@ function activeData(): WorkspaceData {
   return store.activeWorkspace;
 }
 
+/** Active environment lives in local config, like the Rust backend. */
+function setActiveEnvironment(workspaceId: string, envId: string | null) {
+  const map = { ...store.config.ui.activeEnvironmentIds };
+  if (envId) map[workspaceId] = envId;
+  else delete map[workspaceId];
+  store.config.ui.activeEnvironmentIds = map;
+  const meta = store.workspaces.find((workspace) => workspace.id === workspaceId);
+  if (meta) meta.activeEnvironmentId = envId;
+  if (store.activeWorkspace?.workspace.id === workspaceId) {
+    store.activeWorkspace.workspace.activeEnvironmentId = envId;
+  }
+}
+
 /** Fixture history predates snapshots; synthesize one so the demo can open it. */
 function snapshotForEntry(entry: HistoryEntry): HistorySnapshot {
   const requestId = entry.requestId ?? 'req_demo';
@@ -202,6 +215,7 @@ function defaultRequest(id: string, name: string): RequestNode {
     },
     docs: '',
     hooks: [],
+    assertions: [],
     disabledGlobalHookIds: [],
     order: 999,
     createdAt: now(),
@@ -680,6 +694,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     }
     case 'delete_workspace': {
       store.workspaces = store.workspaces.filter((workspace) => workspace.id !== args.workspaceId);
+      delete store.config.ui.activeEnvironmentIds[args.workspaceId];
       return null;
     }
     case 'save_workspace_hooks': {
@@ -820,7 +835,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       }
       syncSecretFlags(data, env, previousKeys);
       if (envInput.makeActive || !data.workspace.activeEnvironmentId) {
-        data.workspace.activeEnvironmentId = env.id;
+        setActiveEnvironment(data.workspace.id, env.id);
       }
       return clone(env);
     }
@@ -828,13 +843,13 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       const data = activeData();
       data.environments = data.environments.filter((env) => env.id !== args.envId);
       if (data.workspace.activeEnvironmentId === args.envId) {
-        data.workspace.activeEnvironmentId = data.environments[0]?.id ?? null;
+        setActiveEnvironment(data.workspace.id, data.environments[0]?.id ?? null);
       }
       return data.workspace.activeEnvironmentId;
     }
     case 'set_active_environment': {
       const data = activeData();
-      data.workspace.activeEnvironmentId = args.envId;
+      setActiveEnvironment(data.workspace.id, args.envId ?? null);
       return null;
     }
     case 'set_environment_variables': {
@@ -918,8 +933,10 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     }
     case 'cancel_request':
       return null;
-    case 'write_export_file':
-      return null;
+    case 'save_export_file':
+      return true;
+    case 'write_dev_export':
+      return true;
     case 'version_changes':
       return clone(mockVersionChanges());
     case 'version_sensitive':
@@ -1064,7 +1081,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
           target: mockCliInstalled
             ? '/Applications/Yame.app/Contents/Resources/resources/yame-cli'
             : null,
-          version: '0.1.0',
+          version: __APP_VERSION__,
         },
         skill: {
           installed: mockSkillInstalled,
@@ -1079,7 +1096,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         installed: true,
         path: '~/.local/bin/yame-cli',
         target: '/Applications/Yame.app/Contents/Resources/resources/yame-cli',
-        version: '0.1.0',
+        version: __APP_VERSION__,
       };
     case 'uninstall_cli':
       mockCliInstalled = false;
@@ -1087,7 +1104,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         installed: false,
         path: '~/.local/bin/yame-cli',
         target: null,
-        version: '0.1.0',
+        version: __APP_VERSION__,
       };
     case 'install_skill':
       mockSkillInstalled = true;

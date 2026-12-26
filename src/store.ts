@@ -28,6 +28,7 @@ import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
+  AssertionRun,
   ChangeEntity,
   FlowNode,
   CommitOutcome,
@@ -36,6 +37,7 @@ import type {
   EnvironmentInput,
   EnvironmentVariableUpdate,
   FlowPatch,
+  FlowRunMode,
   FlowRunState,
   HistoryEntry,
   Hook,
@@ -69,6 +71,16 @@ export type DeepPartial<T> = T extends (infer U)[]
     ? { [K in keyof T]?: DeepPartial<T[K]> }
     : T;
 
+/**
+ * Fresh installs follow the OS "reduce motion" preference. Once the user has
+ * saved a config, their own `theme.motion` value is merged over this default
+ * (see `boot`), so a manual choice is never overwritten.
+ */
+function defaultMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 const defaultConfig: AppConfig = {
   version: 1,
   activeWorkspaceId: null,
@@ -79,14 +91,13 @@ const defaultConfig: AppConfig = {
     accent: 'aurora',
     glass: 72,
     aurora: true,
-    motion: true,
+    motion: defaultMotion(),
     background: 'ambient',
     backgroundImage: null,
     backgroundScrim: 35,
     backgroundBlur: 0,
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
-  git: { autoCommit: true },
   updates: { autoDownload: false },
   history: { limit: 150 },
   agent: { skillsDir: '~/.agents/skills' },
@@ -100,6 +111,7 @@ const defaultConfig: AppConfig = {
     lastCollectionId: null,
     hiddenWorkspaceIds: [],
     hiddenCaseFolderIds: {},
+    activeEnvironmentIds: {},
   },
 };
 
@@ -176,6 +188,7 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   hookRuns: Record<string, HookRun[]>;
+  assertionRuns: Record<string, AssertionRun[]>;
   flowRuns: Record<string, FlowRunState>;
     versionOpen: boolean;
   versionTab: VersionTab;
@@ -240,7 +253,7 @@ export interface AppStoreActions {
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
-  runFlow: (id: string) => Promise<void>;
+  runFlow: (id: string, mode?: FlowRunMode) => Promise<void>;
   stopFlow: (id: string) => void;
   clearResponse: (id: string) => void;
 
@@ -299,6 +312,96 @@ export interface AppStoreActions {
 }
 
 export type AppStore = AppStoreState & AppStoreActions;
+
+/** Dismiss delay for a toast; ToastStack mirrors this for its progress bar. */
+function toastLifetime(toast: Pick<ToastItem, 'kind' | 'action'>): number {
+  if (toast.action) return 8000;
+  return toast.kind === 'error' ? 5000 : 3200;
+}
+
+interface ToastTimer {
+  handle: number | null;
+  remaining: number;
+  startedAt: number;
+}
+
+const toastTimers = new Map<string, ToastTimer>();
+let toastsHeld = false;
+let toastWatcherInstalled = false;
+
+function runToastTimer(id: string) {
+  const timer = toastTimers.get(id);
+  if (!timer || timer.handle !== null) return;
+  timer.startedAt = Date.now();
+  timer.handle = window.setTimeout(() => {
+    toastTimers.delete(id);
+    useApp.getState().dismissToast(id);
+  }, timer.remaining);
+}
+
+function startToastTimer(id: string, ms: number) {
+  toastTimers.set(id, { handle: null, remaining: ms, startedAt: Date.now() });
+  if (!toastsHeld) runToastTimer(id);
+  installToastWatcher();
+}
+
+function stopToastTimer(id: string) {
+  const timer = toastTimers.get(id);
+  if (timer?.handle != null) window.clearTimeout(timer.handle);
+  toastTimers.delete(id);
+}
+
+/**
+ * Hovering (or keyboard-focusing) the toast stack freezes every dismiss timer
+ * and releasing it resumes from the same remaining time.
+ *
+ * The listeners are delegated from `document` because ToastStack owns the
+ * markup; a toast is a plain `.toast` element inside the always-present
+ * `.toast-stack` portal, so the stack is the only stable handle.
+ */
+function installToastWatcher() {
+  if (toastWatcherInstalled || typeof document === 'undefined') return;
+  toastWatcherInstalled = true;
+  const inStack = (target: EventTarget | null): boolean =>
+    target instanceof Element && target.closest('.toast-stack') !== null;
+  const enter = (event: Event) => {
+    if (inStack(event.target)) holdToasts(true);
+  };
+  const leave = (event: Event) => {
+    const next = (event as MouseEvent).relatedTarget;
+    if (inStack(event.target) && !inStack(next)) holdToasts(false);
+  };
+  document.addEventListener('pointerover', enter);
+  document.addEventListener('pointerout', leave);
+  document.addEventListener('focusin', enter);
+  document.addEventListener('focusout', leave);
+}
+
+function holdToasts(held: boolean) {
+  if (toastsHeld === held) return;
+  toastsHeld = held;
+  const now = Date.now();
+  const remaining = new Map<string, number>();
+  for (const [id, timer] of toastTimers) {
+    if (held) {
+      if (timer.handle !== null) {
+        window.clearTimeout(timer.handle);
+        timer.handle = null;
+        timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
+      }
+    } else {
+      runToastTimer(id);
+    }
+    remaining.set(id, timer.remaining);
+  }
+  useApp.setState((state) => ({
+    toasts: state.toasts.map((toast) => ({
+      ...toast,
+      paused: held,
+      remainingMs: remaining.get(toast.id) ?? toast.remainingMs,
+    })),
+  }));
+}
 
 function queueConfigPersist(get: () => AppStore) {
   if (configTimer) clearTimeout(configTimer);
@@ -426,6 +529,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sending: {},
   responses: {},
   hookRuns: {},
+  assertionRuns: {},
   flowRuns: {},
     versionOpen: false,
   versionTab: 'changes',
@@ -487,6 +591,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        assertionRuns: {},
         flowRuns: {},
         sending: {},
         dirty: {},
@@ -571,6 +676,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        assertionRuns: {},
         flowRuns: {},
         sending: {},
         dirty: {},
@@ -663,6 +769,7 @@ export const useApp = create<AppStore>((set, get) => ({
             snapshotRequests: {},
             responses: {},
             hookRuns: {},
+            assertionRuns: {},
             flowRuns: {},
             sending: {},
           });
@@ -906,6 +1013,7 @@ export const useApp = create<AppStore>((set, get) => ({
           auth: request.auth,
           docs: request.docs,
           hooks: request.hooks ?? [],
+          assertions: request.assertions ?? [],
           disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
         },
         request.relPath,
@@ -997,12 +1105,14 @@ export const useApp = create<AppStore>((set, get) => ({
     set((current) => {
       const responses = { ...current.responses };
       const hookRuns = { ...current.hookRuns };
+      const assertionRuns = { ...current.assertionRuns };
       const sending = { ...current.sending };
       const historyTabs = { ...current.historyTabs };
       const snapshotRequests = { ...current.snapshotRequests };
       const flowRuns = { ...current.flowRuns };
       delete responses[id];
       delete hookRuns[id];
+      delete assertionRuns[id];
       delete sending[id];
       delete historyTabs[id];
       delete snapshotRequests[id];
@@ -1013,6 +1123,7 @@ export const useApp = create<AppStore>((set, get) => ({
         previewTabId: previewTabId === id ? null : previewTabId,
         responses,
         hookRuns,
+        assertionRuns,
         sending,
         historyTabs,
         snapshotRequests,
@@ -1036,6 +1147,7 @@ export const useApp = create<AppStore>((set, get) => ({
         previewTabId: previewTabId === id ? previewTabId : null,
         responses: drop(current.responses),
         hookRuns: drop(current.hookRuns),
+        assertionRuns: drop(current.assertionRuns),
         sending: drop(current.sending),
         historyTabs: drop(current.historyTabs),
         snapshotRequests: drop(current.snapshotRequests),
@@ -1053,6 +1165,7 @@ export const useApp = create<AppStore>((set, get) => ({
       previewTabId: null,
       responses: {},
       hookRuns: {},
+      assertionRuns: {},
       sending: {},
       historyTabs: {},
       snapshotRequests: {},
@@ -1110,10 +1223,12 @@ export const useApp = create<AppStore>((set, get) => ({
         [id]: { status: 'loading', startedAt: Date.now() },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
+      assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
 
     let sentInput: SendRequestInput | undefined;
     let runs: HookRun[] = [];
+    let assertionRuns: AssertionRun[] = [];
 
     const failureResponse = (message: string, finalUrl: string): HttpResponse =>
       makeFailureResponse(id, finalUrl, message);
@@ -1133,6 +1248,7 @@ export const useApp = create<AppStore>((set, get) => ({
           [id]: { status, response, sentRequest: sentInput },
         },
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
+        assertionRuns: { ...current.assertionRuns, [id]: [...assertionRuns] },
       }));
     };
 
@@ -1178,6 +1294,7 @@ export const useApp = create<AppStore>((set, get) => ({
     });
     runs = outcome.runs;
     sentInput = outcome.sentInput;
+    assertionRuns = outcome.assertions;
 
     if (outcome.cancelled && !outcome.response) {
       cancelledSends.delete(id);
@@ -1304,7 +1421,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async runFlow(id) {
+  async runFlow(id, mode = 'stop') {
     const state = get();
     const data = state.data;
     if (!data) return;
@@ -1318,6 +1435,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...current.flowRuns,
         [id]: {
           status: 'running',
+          runMode: mode,
           steps: flow.steps.map((step) => ({
             requestId: step.requestId,
             requestName: findRequest(data.tree, step.requestId)?.name ?? step.requestId,
@@ -1325,6 +1443,7 @@ export const useApp = create<AppStore>((set, get) => ({
             sentRequest: null,
             response: null,
             hooks: [],
+            assertions: [],
             durationMs: 0,
           })),
           variables: {},
@@ -1340,6 +1459,7 @@ export const useApp = create<AppStore>((set, get) => ({
         environment,
         defaults: state.config.request,
         workspaceId: data.workspace.id,
+        runMode: mode,
         onUpdate: (run) =>
           set((current) => ({
             flowRuns: { ...current.flowRuns, [id]: { ...run, startedAt } },
@@ -1385,7 +1505,9 @@ export const useApp = create<AppStore>((set, get) => ({
       delete responses[id];
       const hookRuns = { ...current.hookRuns };
       delete hookRuns[id];
-      return { responses, hookRuns };
+      const assertionRuns = { ...current.assertionRuns };
+      delete assertionRuns[id];
+      return { responses, hookRuns, assertionRuns };
     });
   },
 
@@ -1561,6 +1683,7 @@ export const useApp = create<AppStore>((set, get) => ({
       activeTabId: entry.id,
       historyTabs: { ...current.historyTabs, [entry.id]: entry },
       hookRuns: { ...current.hookRuns, [entry.id]: [] },
+      assertionRuns: { ...current.assertionRuns, [entry.id]: [] },
     }));
     get().persistTabs();
     await get().loadHistorySnapshot(entry.id);
@@ -1640,6 +1763,7 @@ export const useApp = create<AppStore>((set, get) => ({
         [id]: { status: 'loading', startedAt: Date.now() },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
+      assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
     try {
       const result = await api.sendRequest(workspaceId, entry?.requestName ?? null, {
@@ -1689,11 +1813,13 @@ export const useApp = create<AppStore>((set, get) => ({
       set((current) => {
         const responses = { ...current.responses };
         const hookRuns = { ...current.hookRuns };
+        const assertionRuns = { ...current.assertionRuns };
         const sending = { ...current.sending };
         const historyTabs = { ...current.historyTabs };
         const snapshotRequests = { ...current.snapshotRequests };
         delete responses[id];
         delete hookRuns[id];
+        delete assertionRuns[id];
         delete sending[id];
         delete historyTabs[id];
         delete snapshotRequests[id];
@@ -1708,6 +1834,7 @@ export const useApp = create<AppStore>((set, get) => ({
             [newId]: { status, response, sentRequest: input },
           },
           hookRuns: { ...hookRuns, [newId]: [] },
+          assertionRuns: { ...assertionRuns, [newId]: [] },
           sending,
           historyTabs,
           snapshotRequests,
@@ -1935,16 +2062,18 @@ export const useApp = create<AppStore>((set, get) => ({
 
   toast(kind, message, action) {
     const id = crypto.randomUUID();
+    const lifetime = toastLifetime({ kind, action });
     set((state) => ({
-      toasts: [...state.toasts, { id, kind, message, action }].slice(-3),
+      toasts: [
+        ...state.toasts,
+        { id, kind, message, action, remainingMs: lifetime, paused: toastsHeld },
+      ].slice(-3),
     }));
-    setTimeout(
-      () => get().dismissToast(id),
-      action ? 8000 : kind === 'error' ? 5000 : 3200,
-    );
+    startToastTimer(id, lifetime);
   },
 
   dismissToast(id) {
+    stopToastTimer(id);
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
   },
 

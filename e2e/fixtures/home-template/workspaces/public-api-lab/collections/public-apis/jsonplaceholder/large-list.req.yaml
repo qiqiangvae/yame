@@ -23,5 +23,30 @@ auth:
   value: ''
   addTo: header
 docs: "~1 MB JSON response. Exercises size, scrolling and truncation guard."
+assertions:
+- id: ast_demo_15
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_16
+  name: 列表数量 ≥ 100
+  enabled: true
+  expression: length(json("$"))
+  operator: gte
+  expected: '100'
+- id: ast_demo_17
+  name: 响应大于 100 KB
+  enabled: true
+  expression: size
+  operator: gt
+  expected: '100000'
+- id: ast_demo_18
+  name: 响应为 JSON
+  enabled: true
+  expression: contentType
+  operator: contains
+  expected: json
 order: 8
 createdAt: '2026-12-18T21:26:28Z'

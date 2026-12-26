@@ -8,7 +8,7 @@ use serde_json::Value;
 
 enum Token {
     Key(String),
-    Index(usize),
+    Index(i64),
     Wildcard,
 }
 
@@ -102,14 +102,14 @@ fn parse_path(raw: &str) -> Option<Vec<Token>> {
                     index += 1;
                 }
                 let raw_index = &path[start..index];
-                let value = raw_index.parse::<i64>().ok().filter(|value| *value >= 0)?;
+                let value = raw_index.parse::<i64>().ok()?;
                 while index < bytes.len() && bytes[index].is_ascii_whitespace() {
                     index += 1;
                 }
                 if bytes.get(index) != Some(&b']') {
                     return None;
                 }
-                tokens.push(Token::Index(value as usize));
+                tokens.push(Token::Index(value));
                 index += 1;
             }
             _ => return None,
@@ -133,8 +133,15 @@ pub fn query<'a>(root: &'a Value, raw: &str) -> Vec<&'a Value> {
                     }
                 }
                 Token::Index(index) => {
-                    if let Some(found) = value.get(*index) {
-                        next.push(found);
+                    let resolved = if *index < 0 {
+                        value.as_array().map(|items| items.len() as i64 + *index)
+                    } else {
+                        Some(*index)
+                    };
+                    if let Some(resolved) = resolved.filter(|resolved| *resolved >= 0) {
+                        if let Some(found) = value.get(resolved as usize) {
+                            next.push(found);
+                        }
                     }
                 }
                 Token::Wildcard => match value {

@@ -8,7 +8,7 @@
 use crate::models::*;
 use crate::state::AppState;
 use crate::wire::{self, WireOverrides};
-use crate::{flow, git, http, importer, storage, update};
+use crate::{assertions, flow, git, http, importer, storage, update};
 use serde::Serialize;
 use std::io::Read;
 use std::path::Path;
@@ -748,6 +748,15 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     }
     let snapshot_input = input.clone();
     let response = http::execute(&state, input).await;
+    let assertion_runs = if response.error.is_none() {
+        assertions::evaluate_all(
+            &request.assertions,
+            &response,
+            &wire::env_variables(env),
+        )
+    } else {
+        Vec::new()
+    };
     storage::record_send(
         &state,
         &data.workspace.id,
@@ -755,8 +764,16 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         &response,
         Some(request.name.clone()),
     )?;
+    let failed_assertion = assertion_runs.iter().find(|run| run.status == "failed");
     if globals.json {
-        return print_json(&response);
+        print_json(&RequestRunOutput {
+            response: &response,
+            assertions: &assertion_runs,
+        })?;
+        if let Some(failed) = failed_assertion {
+            return Err(assertions::failure_summary(failed));
+        }
+        return Ok(());
     }
     match &response.error {
         Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
@@ -777,7 +794,36 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             response.content_type.as_deref().unwrap_or("unknown")
         );
     }
+    if !assertion_runs.is_empty() {
+        let enabled = assertion_runs
+            .iter()
+            .filter(|run| run.status != "skipped")
+            .count();
+        let passed = assertion_runs
+            .iter()
+            .filter(|run| run.status == "ok")
+            .count();
+        println!("Assertions: {passed}/{enabled} passed");
+        for run in &assertion_runs {
+            let detail = run
+                .message
+                .clone()
+                .unwrap_or_else(|| run.expression.clone());
+            println!("  {:<7} {} · {}", run.status, run.name, detail);
+        }
+    }
+    if let Some(failed) = failed_assertion {
+        return Err(assertions::failure_summary(failed));
+    }
     Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestRunOutput<'a> {
+    #[serde(flatten)]
+    response: &'a HttpResponse,
+    assertions: &'a [AssertionRun],
 }
 
 async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
@@ -936,6 +982,16 @@ async fn print_flow_run(
                 println!(
                     "         {} [{}] {}ms  {}",
                     hook.name, hook.status, hook.duration_ms, detail
+                );
+            }
+            for assertion in &step.assertions {
+                let detail = assertion
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| assertion.expression.clone());
+                println!(
+                    "         assert {} [{}] {}",
+                    assertion.name, assertion.status, detail
                 );
             }
             if let Some(error) = &step.error {
