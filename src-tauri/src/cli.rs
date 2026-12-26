@@ -8,10 +8,11 @@
 use crate::models::*;
 use crate::state::AppState;
 use crate::wire::{self, WireOverrides};
-use crate::{assertions, flow, git, http, importer, storage, update};
+use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update};
 use serde::Serialize;
 use std::io::Read;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const HELP: &str = "\
 yame-cli — operate a Yame data directory
@@ -47,6 +48,16 @@ Environments:
   env list
   env show <name> [--show-secrets]
   env set <name> KEY=VALUE... [--secret] [--disabled]
+
+Auth (OAuth 2.0):
+  auth status <path> [--env NAME]             cached token state; never touches the network
+  auth token <path> [--env NAME]              print a valid access token (prints only the token)
+                                              authorization_code needs a token fetched in the app
+
+Cookie Jar:
+  cookies ls [--show-secrets]                 list workspace cookies; values masked by default
+  cookies rm <name> [--domain D] [--path P]   remove matching cookies
+  cookies clear [--domain D]                  remove all cookies (or one domain)
 
 Flows:
   flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
@@ -134,6 +145,8 @@ async fn run() -> Result<(), String> {
         "flow" => flow_command(&globals, &mut args).await,
         "history" => history(&globals, &mut args),
         "env" => env_command(&globals, &mut args),
+        "auth" => auth_command(&globals, &mut args).await,
+        "cookies" => cookies_command(&globals, &mut args),
         "import" => import_project(&globals, &mut args),
         "git" => git_command(&globals, &mut args).await,
         "update" => update_command(&globals, &mut args).await,
@@ -1306,6 +1319,304 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(),
         }
         other => Err(format!("Unknown update action: {other}")),
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* OAuth                                                               */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthTokenOutput {
+    access_token: String,
+    expires_at: Option<u64>,
+    grant_type: String,
+    cached: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthStatusOutput {
+    has_token: bool,
+    expires_at: Option<u64>,
+    expired: bool,
+    refreshable: bool,
+    grant_type: String,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn environment_for<'a>(
+    data: &'a WorkspaceData,
+    name: Option<&str>,
+) -> Result<Option<&'a Environment>, String> {
+    match name {
+        Some(name) => Ok(Some(
+            data.environments
+                .iter()
+                .find(|item| item.name == name || item.id == name)
+                .ok_or_else(|| format!("Environment not found: {name}"))?,
+        )),
+        None => Ok(wire::active_environment(data)),
+    }
+}
+
+/// Resolves an OAuth 2.0 request and its token-cache input.
+fn oauth_request(
+    globals: &Globals,
+    args: &mut Vec<String>,
+) -> Result<(AppState, oauth::OAuthRequestInput), String> {
+    let env_name = take_value(args, "--env")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli auth status|token <path> [--env NAME]")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    let TreeNode::Request(request) = node else {
+        return Err(format!("{path} is not a request"));
+    };
+    if request.auth.auth_type != "oauth2" {
+        return Err(format!("{path} does not use OAuth 2.0"));
+    }
+    let env = environment_for(&data, env_name.as_deref())?;
+    let input = oauth::request_input_for_auth(
+        &data.workspace.id,
+        &request.auth,
+        &wire::env_variables(env),
+    );
+    Ok((state, input))
+}
+
+async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Usage: yame-cli auth status|token <path> [--env NAME]".into());
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "status" => auth_status(globals, args),
+        "token" => auth_token(globals, args).await,
+        other => Err(format!("Unknown auth action: {other}")),
+    }
+}
+
+fn auth_status(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let (state, input) = oauth_request(globals, args)?;
+    let grant_type = input.config.grant_type.clone();
+    let token = oauth::token_status(&state, input)?;
+    let expires_at = token.as_ref().and_then(|token| token.expires_at);
+    let expired = expires_at.is_some_and(|value| value <= now_ms());
+    let has_refresh_token = token
+        .as_ref()
+        .and_then(|token| token.refresh_token.as_deref())
+        .is_some_and(|value| !value.is_empty());
+    // client_credentials and password can fetch a token without a browser, so
+    // they stay refreshable even before the first token exists.
+    let refreshable = has_refresh_token || matches!(grant_type.as_str(), "client_credentials" | "password");
+    let output = AuthStatusOutput {
+        has_token: token.is_some(),
+        expires_at,
+        expired,
+        refreshable,
+        grant_type,
+    };
+    if globals.json {
+        return print_json(&output);
+    }
+    println!("grantType:   {}", output.grant_type);
+    println!("hasToken:    {}", output.has_token);
+    println!(
+        "expiresAt:   {}",
+        output
+            .expires_at
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "-".into())
+    );
+    println!("expired:     {}", output.expired);
+    println!("refreshable: {}", output.refreshable);
+    Ok(())
+}
+
+async fn auth_token(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let (state, input) = oauth_request(globals, args)?;
+    let grant_type = input.config.grant_type.clone();
+    let cached = oauth::token_status(&state, input.clone())?;
+    let fresh = cached.as_ref().is_some_and(oauth::token_is_fresh);
+    if !fresh && grant_type == "authorization_code" {
+        let has_refresh = cached
+            .as_ref()
+            .and_then(|token| token.refresh_token.as_deref())
+            .is_some_and(|value| !value.is_empty());
+        if !has_refresh {
+            return Err(
+                "authorization_code has no cached token or refresh token. Fetch a token in the Yame app first; the CLI does not run the browser flow."
+                    .into(),
+            );
+        }
+    }
+    let token = if fresh {
+        cached.expect("checked above")
+    } else {
+        oauth::ensure_token(&state, input).await?
+    };
+    if globals.json {
+        return print_json(&AuthTokenOutput {
+            access_token: token.access_token,
+            expires_at: token.expires_at,
+            grant_type,
+            cached: fresh,
+        });
+    }
+    println!("{}", token.access_token);
+    Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/* Cookie Jar                                                          */
+/* ------------------------------------------------------------------ */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CookieListRow {
+    name: String,
+    value: String,
+    domain: String,
+    path: String,
+    expires_at: Option<String>,
+    http_only: bool,
+    secure: bool,
+    same_site: Option<String>,
+    source: String,
+}
+
+fn masked_cookie_value(value: &str, show_secrets: bool) -> String {
+    if show_secrets || value.chars().count() < 3 {
+        value.to_string()
+    } else {
+        "••••••".into()
+    }
+}
+
+fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    if args.is_empty() {
+        return Err(
+            "Usage: yame-cli cookies ls|rm|clear [args] (see yame-cli --help)".into(),
+        );
+    }
+    let action = args.remove(0);
+    match action.as_str() {
+        "ls" => cookies_list(globals, args),
+        "rm" => cookies_remove(globals, args),
+        "clear" => cookies_clear(globals, args),
+        other => Err(format!("Unknown cookies action: {other}")),
+    }
+}
+
+fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let show_secrets = take_switch(args, "--show-secrets");
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let records = cookies::list_records(&state, &data.workspace.id)?;
+    if globals.json {
+        let rows: Vec<CookieListRow> = records
+            .iter()
+            .map(|record| CookieListRow {
+                name: record.name.clone(),
+                value: masked_cookie_value(&record.value, show_secrets),
+                domain: record.domain.clone(),
+                path: record.path.clone(),
+                expires_at: record.expires_at.clone(),
+                http_only: record.http_only,
+                secure: record.secure,
+                same_site: record.same_site.clone(),
+                source: record.source.clone(),
+            })
+            .collect();
+        return print_json(&rows);
+    }
+    if records.is_empty() {
+        println!("No cookies in this workspace.");
+        return Ok(());
+    }
+    println!(
+        "{:<20} {:<24} {:<24} {:<18} {:<20} {:<8} {:<6} {:<8} {}",
+        "NAME", "VALUE", "DOMAIN", "PATH", "EXPIRES", "HTTPONLY", "SECURE", "SAMESITE", "SOURCE"
+    );
+    for record in records {
+        println!(
+            "{:<20} {:<24} {:<24} {:<18} {:<20} {:<8} {:<6} {:<8} {}",
+            record.name,
+            masked_cookie_value(&record.value, show_secrets),
+            record.domain,
+            record.path,
+            record.expires_at.as_deref().unwrap_or("session"),
+            record.http_only,
+            record.secure,
+            record.same_site.as_deref().unwrap_or("-"),
+            record.source
+        );
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CookieCountOutput {
+    removed: u32,
+}
+
+fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let domain = take_value(args, "--domain")?;
+    let path = take_value(args, "--path")?;
+    let rest = positionals(std::mem::take(args))?;
+    let name = rest
+        .first()
+        .ok_or("Usage: yame-cli cookies rm <name> [--domain D] [--path P]")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let keys: Vec<cookies::CookieKey> = cookies::list_records(&state, &data.workspace.id)?
+        .into_iter()
+        .filter(|record| &record.name == name)
+        .filter(|record| domain.as_ref().is_none_or(|value| &record.domain == value))
+        .filter(|record| path.as_ref().is_none_or(|value| &record.path == value))
+        .map(|record| record.key())
+        .collect();
+    if keys.is_empty() {
+        return Err(format!("No cookie named {name}"));
+    }
+    let removed = keys.len() as u32;
+    cookies::delete_records(&state, &data.workspace.id, &keys)?;
+    if globals.json {
+        return print_json(&CookieCountOutput { removed });
+    }
+    println!("Removed {removed} cookie(s).");
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CookieClearOutput {
+    cleared: u32,
+}
+
+fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+    let domain = take_value(args, "--domain")?;
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let cleared = cookies::clear_records(&state, &data.workspace.id, domain.as_deref())?;
+    if globals.json {
+        return print_json(&CookieClearOutput { cleared });
+    }
+    println!("Cleared {cleared} cookie(s).");
+    Ok(())
 }
 
 /* ------------------------------------------------------------------ */

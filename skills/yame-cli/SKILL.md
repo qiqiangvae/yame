@@ -166,6 +166,71 @@ step 3 posts the extracted header value. Any step whose URL depends on the
 previous response should be written with `{{var}}` placeholders rather than
 hard-coded values.
 
+## OAuth (OAuth 2.0 auth)
+
+`run` and `flow run` already obtain a valid OAuth token for requests whose auth
+type is `oauth2`. The `auth` commands expose that same cache for scripting and
+for debugging:
+
+```bash
+$YAME --json auth status "Orders/Create" --env Staging   # cache only, no network
+$YAME auth token "Orders/Create"                          # prints only the access token
+TOKEN=$($YAME auth token "Orders/Create" --env Staging)
+$YAME --json auth token "Orders/Create"                   # {accessToken, expiresAt, grantType, cached}
+```
+
+- `auth status <path>` is read-only: it never sends a network request and prints
+  `{hasToken, expiresAt, expired, refreshable, grantType}` (or the same fields as
+  lines). `expiresAt` is epoch **milliseconds**; `expired` is `true` once the
+  token is past `expiresAt`; `refreshable` means either a refresh token is
+  cached or the grant can fetch a token without a browser
+  (`client_credentials` / `password`).
+- `auth token <path>` ensures a valid token: a fresh cached token is reused
+  (`cached: true`); an expired one is refreshed when a refresh token exists;
+  otherwise the grant is used to fetch one. Without `--json` the command prints
+  **only** the access token (no labels), so it is safe in `$(...)` and headers.
+- Grant boundaries in the CLI:
+  - `client_credentials` and `password` work fully offline from the app — the
+    CLI can fetch a token directly from the token URL.
+  - `authorization_code` needs the browser redirect, which only the Yame app
+    runs. Either fetch a token once in the app (it is cached per workspace and
+    reused by the CLI), or have a refresh token cached so the CLI can refresh
+    it. With neither, `auth token` fails with an explicit message instead of
+    starting a browser flow.
+- The client secret and refresh token are never printed; only the access token
+  is written to stdout. `--env NAME` selects the environment used to
+  interpolate the OAuth fields, same as `run`.
+
+## Cookie Jar
+
+The workspace keeps a Cookie Jar (`<workspace>/.cookies.yaml`, never in Git).
+`run`, `flow run` and hook `request` sub-requests capture `Set-Cookie`
+automatically (including redirect hops) and send matching cookies on the next
+request. Pass `--no-cookie-jar` to `run` or `flow run` to neither send nor
+record cookies for that execution.
+
+```bash
+$YAME --json cookies ls                    # name, value, domain, path, expiresAt, ...
+$YAME cookies ls --show-secrets            # reveal real values
+$YAME cookies rm sessionid                 # remove by name (all matching paths/domains)
+$YAME cookies rm sid --domain api.example.com --path /v1
+$YAME cookies clear --domain api.example.com
+$YAME cookies clear                        # empty the jar for this workspace
+$YAME --json run "Auth/Login"              # cookieJar in the result (--json)
+$YAME run "Profile/Me" --no-cookie-jar     # bypass the jar for one run
+```
+
+- `cookies ls` hides cookie values by default: values of 3+ characters print as
+  `••••••`, shorter values stay visible; `--show-secrets` reveals them in the
+  table or `--json`.
+- `cookies rm` and `cookies clear` write through the same storage layer as the
+  app, so the jar file (`.cookies.yaml`) is updated atomically immediately.
+- The jar is per workspace (`--workspace` selects it, default is the active
+  workspace). Cookies are matched by RFC 6265 domain/path/secure/expiry rules;
+  `Secure` cookies are sent over HTTPS and over `http://localhost` /
+  `http://127.0.0.1`. A manual `Cookie` header on the request disables the jar
+  for that request.
+
 ## Workspaces, import, Git, updates
 
 ```bash

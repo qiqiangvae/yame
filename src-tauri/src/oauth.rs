@@ -559,15 +559,13 @@ pub async fn refresh(state: &AppState, input: OAuthRequestInput) -> Result<OAuth
 
 /// Resolves an auth config's OAuth fields with the same variables as the wire
 /// builder and returns a valid access token, refreshing it when needed.
-pub async fn ensure_token_for_auth(
-    state: &AppState,
+/// Resolves an auth config's OAuth fields and credentials with the same
+/// variables the wire builder uses.
+pub fn request_input_for_auth(
     workspace_id: &str,
     auth: &AuthConfig,
     variables: &HashMap<String, String>,
-) -> Result<Option<String>, String> {
-    if auth.auth_type != "oauth2" {
-        return Ok(None);
-    }
+) -> OAuthRequestInput {
     let mut missing = Vec::new();
     let oauth = &auth.oauth2;
     let config = OAuth2Config {
@@ -586,13 +584,30 @@ pub async fn ensure_token_for_auth(
         client_auth: oauth.client_auth.clone(),
     }
     .normalized();
-    let input = OAuthRequestInput {
+    OAuthRequestInput {
         workspace_id: workspace_id.to_string(),
         config,
         username: crate::wire::interpolate(&auth.username, variables, &mut missing),
         password: crate::wire::interpolate(&auth.password, variables, &mut missing),
         ..Default::default()
-    };
+    }
+}
+
+/// True when the cached token can be used as-is (same skew as `ensure_token`).
+pub fn token_is_fresh(token: &OAuthToken) -> bool {
+    !needs_refresh(token, now_ms())
+}
+
+pub async fn ensure_token_for_auth(
+    state: &AppState,
+    workspace_id: &str,
+    auth: &AuthConfig,
+    variables: &HashMap<String, String>,
+) -> Result<Option<String>, String> {
+    if auth.auth_type != "oauth2" {
+        return Ok(None);
+    }
+    let input = request_input_for_auth(workspace_id, auth, variables);
     let token = ensure_token(state, input).await?;
     Ok(Some(token.access_token))
 }
