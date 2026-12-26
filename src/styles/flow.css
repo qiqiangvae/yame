@@ -91,8 +91,11 @@
   color: var(--text-4);
 }
 
+/* One hue only: the rail carries the run's fill, and red is the single signal
+   that something failed. Tinting success as well made the bar a colour legend
+   nobody could read. */
 .flow-rail-seg.ok {
-  background: linear-gradient(90deg, rgba(80, 230, 150, 0.55), rgba(126, 231, 168, 0.9));
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .flow-rail-seg.failed {
@@ -100,7 +103,7 @@
 }
 
 .flow-rail-seg.running {
-  background: linear-gradient(90deg, rgba(95, 216, 255, 0.5), rgba(95, 216, 255, 0.9));
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .flow-rail-seg.skipped {
@@ -118,15 +121,15 @@
 }
 
 [data-theme='light'] .flow-rail-seg.ok {
-  background: linear-gradient(90deg, rgba(12, 150, 90, 0.5), rgba(12, 150, 90, 0.9));
+  background: rgba(20, 18, 40, 0.3);
 }
 
 [data-theme='light'] .flow-rail-seg.failed {
-  background: linear-gradient(90deg, rgba(200, 40, 60, 0.5), rgba(190, 35, 58, 0.9));
+  background: linear-gradient(90deg, rgba(200, 40, 60, 0.55), rgba(178, 34, 56, 0.9));
 }
 
 [data-theme='light'] .flow-rail-seg.running {
-  background: linear-gradient(90deg, rgba(20, 150, 190, 0.5), rgba(20, 170, 210, 0.92));
+  background: rgba(20, 18, 40, 0.16);
 }
 
 [data-theme='light'] .flow-rail-seg.skipped {
