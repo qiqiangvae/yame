@@ -1,5 +1,7 @@
 # 模块 21 · 界面能力与 yame-cli 覆盖度审计
 
+> **这是一份快照，不是活文档。** 记录的是截至 2026-12-26 的能力差距与当时定下的三批修复顺序；它**不再随实现更新**，以免变成第二份会腐坏的命令清单。当前命令面与用法以 `skills/yame-cli/` 为准，设计语义以 [模块 14 · yame-cli](14-cli.md) 为准。
+
 本文件回答一个问题：**界面上人类能做的事，agent 通过 `yame-cli` 能不能做；不能的那些，卡在哪。**
 
 它不是功能规划，而是差距台账：后续每次给 CLI 补能力，先来这里划掉一行。`skills/yame-cli/SKILL.md` 的事实来源也应该是本文件加上 §7 的偏差表。
@@ -85,7 +87,7 @@
 
 **A1 断言没有任何独立命令**
 
-现状：`req update --patch '{"assertions":[…]}` 整份覆盖。agent 必须自己拼表达式（`status | duration | size | contentType | text | header("N") | json("$.p") | length(...)`）和 operator（11 种），并处理 JSON 引号转义；写入零校验，`bogus()` 与 `wat` 都能存进去，exit 0。
+现状：`req update --patch '{"assertions":[…]}` 整份覆盖。agent 必须自己拼表达式字符串和 operator（11 种），并处理 JSON 引号转义；写入零校验，`bogus()` 与 `wat` 都能存进去，exit 0。
 
 代价：agent 写断言时无法自证正确，唯一反馈回路是"发一次请求看它红不红"；要改一条断言就得重写整个数组，并发写入时会互相覆盖。
 

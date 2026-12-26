@@ -14,7 +14,7 @@ steps:
   - requestId: req_upload
   - requestId: req_exchange
 order: 3
-createdAt: 2026-12-24T08:00:00Z
+createdAt: 2025-12-24T08:00:00Z
 ```
 
 - 步骤只引用 `requestId`，请求被修改或删除后流程立即反映；被删除的请求在运行时报“请求不存在”。
@@ -23,11 +23,12 @@ createdAt: 2026-12-24T08:00:00Z
 
 ## 2. 运行语义
 
-- 按步骤顺序执行。默认遇错即停：任一步失败即停止，后续步骤标记为 `skipped`。应用内可选择“不中断运行”：断言失败的步骤记为 `failed` 后继续执行后续步骤；请求不存在、钩子失败、传输错误和手动停止仍会中断。
+- 按步骤顺序执行。默认遇错即停：任一步失败即停止，后续步骤标记为 `skipped`。应用内可选择“不中断运行”：断言失败的步骤记为 `failed` 后继续执行后续步骤；请求不存在、钩子失败、传输错误和手动停止仍会中断。不中断模式只在应用内可选（CLI 侧对应 `--continue-on-error`，语义相同，见 §4）。
 - 每个步骤以请求本身运行：`pre` 阶段先全局钩子再请求钩子，`post` 阶段先请求钩子再全局钩子；请求的 `disabledGlobalHookIds` 生效。响应后钩子之后评估请求的断言（见 [模块 17 · 断言](17-assertions.md)）。
-- 钩子结果 `error` 或 `warn`（提取未命中）都会让步骤失败，除非该钩子 `continueOnError: true`；传输错误同样失败；任一启用断言 `failed` 也会让步骤失败（断言本身不触发动作）。
-- 流程变量与运行作用域：运行开始时用当前环境（`--env` 或活动环境）的已启用变量作为基线，钩子写入只落在本次运行的内存 Map 中，**不写回环境**；运行结束后丢弃，结果里带一份最终变量快照。
-- 流程运行不写入历史记录；单条 `run` 仍写历史。
+- 钩子结果 `error` 或 `warn`（提取未命中）都会让步骤失败，除非该钩子 `continueOnError: true`；传输错误同样失败；任一启用断言 `failed` 也会让步骤失败（断言本身不触发动作）。步骤的失败原因按既有优先级取：传输错误 → 钩子错误 → 第一条失败断言。
+- 流程变量与运行作用域：运行开始时用当前环境（`--env` 或活动环境）的已启用变量作为基线，钩子写入只落在本次运行的内存 Map 中，**不写回环境**；运行结束后丢弃，结果里带一份最终变量快照。所以同一条流程连跑两次，第二次仍从环境的原值出发。
+- 零步骤的流程不是错误：应用内直接结束，CLI 打印提示后以 0 退出，`status` 仍是 `ok`、`steps` 为空数组。
+- 流程运行不写入历史记录；单条 `run` 仍写历史。这是刻意的：一次流程运行动辄十几个子请求，把每步都塞进历史会让历史面板失去“我刚发了什么”的意义。要回看某一步，在应用里单独运行该请求。
 
 ## 3. 面板
 
@@ -44,19 +45,13 @@ createdAt: 2026-12-24T08:00:00Z
 | 应用内运行 | `src/lib/flow.ts` + `src/lib/hooks.ts` | `script` / `extract` / `request` | 脚本在 Worker 里执行；面板实时刷新步骤和钩子日志 |
 | `yame-cli flow run`（`run <flow>` 同样可用） | `src-tauri/src/flow.rs` | `extract` / `request` | 无 JS 运行时，`script` 钩子报错；输出文本或 `--json` 结果 |
 
-两个执行器共享同一套语义：变量作用域、钩子顺序、断言评估、`warn`/`error` 与断言失败使步骤失败、失败即停（“不中断运行”只是应用内的运行方式，CLI 固定遇错即停）。单请求发送（`store.ts` 的 `sendRequest`）与流程步骤共用 `runRequestWithHooks`，避免两边行为漂移。
+两个执行器共享同一套语义：变量作用域、钩子顺序、断言评估、`warn`/`error` 与断言失败使步骤失败。单请求发送（`store.ts` 的 `sendRequest`）与流程步骤共用 `runRequestWithHooks`，避免两边行为漂移。
 
-## 5. CLI
+两者之间唯一的语义差异是运行模式：应用内可以选“不中断运行”，CLI 用 `--continue-on-error` 表达同一件事 —— 断言失败后继续跑完剩余步骤，但传输失败、钩子失败、请求缺失仍然中断（后续步骤可能依赖它们本该写入的变量）。任何一种模式下只要有步骤失败，整体状态就是 `failed`、退出码非零，`steps` 里各步状态如实反映。
 
-```bash
-yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create,Orders/Pay"
-yame-cli flow update "E2E/Checkout" --patch '{"steps":[{"requestId":"req_..."}]}'
-yame-cli flow run "E2E/Checkout" --env Staging --json
-```
+CLI 侧的完整命令形态（`flow create` / `flow update` / `flow step add|rm|mv` / `flow run` 的参数、输出字段、退出码、失败摘要行）见 `skills/yame-cli/references/flows.md`。
 
-`--steps` 接受请求 id 或显示名路径（逗号分隔）。流程失败时命令以非零退出码结束，`--json` 输出每个步骤的状态、实际请求（`sentRequest`）、响应、钩子记录、断言结果（`assertions`）、错误和最终变量。
-
-## 6. 限制
+## 5. 限制
 
 - `script` 钩子只能在应用内运行；CLI 侧需要把这些步骤改成 `extract` / `request` 钩子。
 - 需要响应头里的值（例如上传后的 `ETag`）时，用 `extract` 提取项的 `header` 字段而不是脚本。

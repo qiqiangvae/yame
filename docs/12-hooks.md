@@ -7,6 +7,8 @@
 - 发送前用 OAuth 2.0 钩子取 token 写入环境变量，请求头里引用 `{{token}}`；
 - 响应后从主请求响应提取字段写入环境变量。
 
+钩子的**字段清单、默认值、按类型的必填项与 timing 归一化规则**属于「怎么发一条 `hook add`」的用法事实，定义在 `skills/yame-cli/references/hooks.md`；本文只描述存储位置、执行语义与失败语义。字段形状本身由 Rust 侧的 `Hook` 结构与 `storage::normalize_hooks` 定义，那份 reference 是它的镜像。
+
 ## 1. 作用域
 
 | 作用域 | 存储位置 | 说明 |
@@ -14,42 +16,16 @@
 | 全局 | `workspace.yaml` 的 `hooks:` | 对该工作空间的所有请求生效 |
 | 请求 | `*.req.yaml` 的 `hooks:` | 只对该请求生效 |
 
-请求还可以通过 `disabledGlobalHookIds:` 关闭指定的全局钩子：
+两套作用域是两个不同的文件、两份独立的列表，没有继承或覆盖关系：全局钩子对该工作空间内所有请求生效，请求级钩子只叠加在它自己的请求上。
+
+请求可以通过 `disabledGlobalHookIds:`（请求节点上的一个字段，不是钩子字段）从自己的执行链里剔除指定的全局钩子：
 
 ```yaml
-hooks:
-  - id: hook_sign
-    name: Sign request
-    enabled: true
-    timing: pre
-    type: script
-    script: |
-      const trace = crypto.randomUUID();
-      ym.request.headers.set("X-Trace", trace);
-    requestId: null
-    extractions: []
-    continueOnError: false
 disabledGlobalHookIds:
   - hook_global_rate
 ```
 
-全局钩子示例：
-
-```yaml
-hooks:
-  - id: hook_global_rate
-    name: Capture rate limit
-    enabled: true
-    timing: post
-    type: extract
-    script: ""
-    requestId: null
-    extractions:
-      - jsonPath: $.rateLimit
-        variable: rateLimit
-        secret: false
-    continueOnError: true
-```
+被剔除的全局钩子仍然存在于 `workspace.yaml`，其他请求照常执行它；这是「某个请求不吃这条全局规则」的唯一表达方式，而不是去改全局钩子的 `enabled`。
 
 ## 2. 执行顺序
 
@@ -58,36 +34,19 @@ hooks:
 - `pre`：全局钩子（按声明顺序）→ 请求钩子（按声明顺序）
 - `post`：请求钩子（按声明顺序）→ 全局钩子（按声明顺序）
 
-被 `disabledGlobalHookIds` 关闭的全局钩子不会进入这个列表。禁用的单条钩子（`enabled: false`）会出现在执行日志里，状态为 skipped。
+`pre` 由外向内、`post` 由内向外，是一个栈式配对：全局钩子先于请求拿到控制权，也最后收回。因此全局钩子写入的变量对请求钩子和主请求都可见，而请求钩子在 `post` 阶段先于全局钩子看到响应。被 `disabledGlobalHookIds` 关闭的全局钩子不会进入这个列表。禁用的单条钩子（`enabled: false`）会出现在执行日志里，状态为 skipped。
 
 响应后钩子执行完之后才评估请求的断言（见 [模块 17 · 断言](17-assertions.md)）；断言是纯判断，不写变量、不发请求、不执行脚本。
 
 ## 3. 钩子类型
 
+四种类型的**必填项、允许的 timing 与默认值**见 `skills/yame-cli/references/hooks.md`；下面只写各自的执行语义。
+
 ### `script`
 
-在独立的 Web Worker 中执行 JavaScript，超时 5 秒。脚本可以：
+在独立的 Web Worker 中执行 JavaScript，超时 5 秒。脚本通过一个受限的 `ym` 对象读写环境变量与请求：读 `ym.env.get`、写 `ym.env.set` / `ym.env.unset`，读写 `ym.request.method` / `url` / `body` / `headers`，响应后读 `ym.response.status` / `headers` / `bodyText` / `json()` / `timeMs`，用 `ym.console.*` 写执行日志。完整接口见 `skills/yame-cli/references/hooks.md`。
 
-```js
-ym.env.get(name)                    // 读取当前环境变量
-ym.env.set(name, value, { secret }) // 写入当前环境；默认沿用变量原有的 secret 标记
-ym.env.unset(name)
-
-ym.request.method                   // 可读写
-ym.request.url                      // 可读写
-ym.request.body                     // 可读写（raw body）
-ym.request.headers.get/set/delete   // 可读写
-
-ym.response.status                  // 仅响应后
-ym.response.headers                 // 仅响应后
-ym.response.bodyText
-ym.response.json()
-ym.response.timeMs
-
-ym.console.log/warn/error           // 写入执行日志
-```
-
-抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限：Worker 启动时移除 `fetch`、`WebSocket`、`XMLHttpRequest`、`importScripts` 等网络入口，页面 CSP 的 `connect-src` 也限制外联。
+抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限：Worker 启动时移除 `fetch`、`WebSocket`、`XMLHttpRequest`、`importScripts` 等网络入口，页面 CSP 的 `connect-src` 也限制外联。这也是它只能在应用内跑的原因 —— CLI 没有 JS 运行时。
 
 ### `request`
 
@@ -99,7 +58,7 @@ ym.console.log/warn/error           // 写入执行日志
 
 ### `oauth`
 
-仅允许 `pre`。用一条 OAuth 2.0 配置确保当前工作空间有一枚有效 access token，并写入指定环境变量：
+仅允许 `pre`。用一条 OAuth 2.0 配置确保当前工作空间有一枚有效 access token，并写入 `variable` 指定的环境变量：
 
 ```yaml
 hooks:
@@ -125,10 +84,9 @@ hooks:
 - 取 token 的规则与请求认证页相同：缓存未过期直接复用；过期且有 refresh token 就刷新；否则按 grant 请求。`authorization_code` 需要先在 Yame app 里取过一次（或已有 refresh token），钩子不会打开浏览器。
 - `variable` 为空或钩子时机不是 `pre` 时视为错误；存储层会把 `oauth` 钩子的时机规范化成 `pre`。
 - 写入的变量 `secret: true`：会进入 `.secrets.yaml`，执行日志与 UI 里只显示遮罩。
-- 响应字段映射（4 个路径）与请求认证页共用同一套解析：路径留空读标准顶层键；非空按 JSON Path 取第一个命中值；`expires_in` 同时接受数字与字符串数字。
+- 响应字段映射（`accessTokenPath` / `refreshTokenPath` / `tokenTypePath` / `expiresInPath`）与请求认证页共用同一套解析：路径留空读标准顶层键；非空按 JSON Path 取第一个命中值；`expires_in` 同时接受数字与字符串数字。
 - `password` / `refresh_token` 这两种 grant 需要用户名密码或手工 refresh token，钩子里没有这些字段，因此钩子编辑器只提供 `authorization_code` / `client_credentials` / `refresh_token`；需要在请求认证页配置的 token 请直接用请求级 OAuth 2.0。
 - 与其他钩子的关系：`oauth` 钩子是普通的前置钩子，按 §2 的顺序参与执行；写出的变量立即对后续前置钩子和主请求的 `{{name}}` 生效。它只负责“拿到 token 写变量”，不会自动加 `Authorization` 头——头仍由请求自己写 `Bearer {{accessToken}}`。
-- CLI：`yame-cli run` 只执行 oauth 前置钩子（其他类型的钩子仍由 `flow run` 或 app 执行）；`flow run` 与 app 走完整钩子链。
 
 ### `extract`
 
@@ -136,7 +94,7 @@ hooks:
 
 ## 4. JSON Path
 
-支持 `$`、`.key`、`['key']`、`[0]`、`[*]`。不支持递归下降和过滤表达式。
+支持 `$`、`.key`、`['key']`、`[0]`、`[*]`。不支持递归下降和过滤表达式。同一套子集也用于 `json()` 断言左值与 OAuth 2.0 的响应字段映射。
 
 - 单个匹配：按字符串写入（对象/数组会序列化为 JSON）；
 - 多个匹配：以 JSON 数组字符串写入；
@@ -152,12 +110,16 @@ hooks:
 - 前置钩子写入的变量会立即用于后续钩子和主请求的 `{{name}}` 解析；
 - `oauth` 钩子写入的 access token 固定按 `secret: true` 处理（即便界面没有显式开关）。
 
+**覆盖规则**：同名 key 反复写入以最后一次为准，没有“只在未设置时写入”的语义；已存在的变量保留其 `secret` 标记，除非钩子显式给了 `secret`。流程运行里的写入落在本次运行的内存变量集而不是环境，见 [模块 16 · 流程](16-flow.md)。
+
 ## 6. 失败语义
 
 每条钩子有 `continueOnError`：
 
 - `false`：前置钩子失败时中止主请求；后置钩子失败时停止后续后置钩子，但不会改变已收到的响应状态；
 - `true`：记录错误后继续。
+
+`extract` 未命中（`warn`）与执行出错（`error`）是两个等级：`warn` 也记为一次不成功的提取，在流程步骤里同样会让该步失败，除非该钩子 `continueOnError: true`。
 
 取消请求会终止后续钩子执行；已经写入的环境变量会保留。
 
