@@ -27,12 +27,22 @@ $YAME import ./openapi.json      # Apifox, Postman v2.1, OpenAPI 3, Swagger 2.0
 ## History
 
 ```bash
-$YAME --json history --limit 10
+$YAME --json history --limit 10          # list: newest first, default limit 20
+$YAME --json history show hist_0ec99dba  # the request that was sent + its response
+$YAME history clear --yes                # empty the history of this workspace
 ```
 
-Newest first, default limit 20, no per-request filter. `run` appends an entry;
-`flow run` does not. There is no command to read a history snapshot's body or to
-clear history.
+`run` appends an entry; `flow run` does not. There is no per-request filter.
+
+`history show <id>` reads the snapshot behind one entry: `{request, response}`,
+where `request` is the wire request **after** variable substitution (so the
+Authorization header holds the resolved secret, not `{{token}}`). Take the `id`
+from the list; an entry whose `hasSnapshot` is `false` has nothing to read, and
+an unknown id exits 3.
+
+`history clear` deletes every entry **and** every response snapshot. It has no
+undo, so it refuses with exit 3 unless you pass `--yes`, and the refusal names
+how many entries would go. `--json` prints `{"cleared": <count>}`.
 
 ## Git
 

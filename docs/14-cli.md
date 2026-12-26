@@ -90,6 +90,8 @@ Collection/Folder/Request
 | `flow step mv <flow-path> <from> <to>` | ✓ | 移动步骤位置 |
 | `flow run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar] [--continue-on-error]` | ✓ | 顺序执行流程步骤，默认遇错即停 |
 | `history [--limit N]` | ✓ | 最近的请求历史（默认 20） |
+| `history show <id>` | ✓ | 读历史快照：实际发出的请求 + 响应 |
+| `history clear --yes` | ✓ | 清空该工作区全部历史与响应快照；不带 `--yes` 退出码 3 |
 | `env list [--show-secrets]` | ✓ | 环境列表；secret 默认掩码 |
 | `env show <name> [--show-secrets]` | ✓ | 环境变量；secret 默认显示 `********` |
 | `env set <name> KEY=VALUE... [--secret] [--disabled]` | ✓ | 按 key 更新变量 |
@@ -311,6 +313,17 @@ skills/yame-cli/references/*.md 按模块拆分的 agent 参考，SKILL.md 按�
 - secret 值除非显式 `--show-secrets`，不会出现在任何输出中：`env show`、`env list`、`cookies ls` 都遵守。
 - `cookies ls` 的掩码规则与 env 不同：3 个字符以上的值显示 `••••••`，更短的值原样显示。
 - OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 会写 stdout。
+- **`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已经替换成真实值，所以 Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把它的输出贴进公开记录。`history` 列表与 `version diff` 仍然掩码。
+
+## 9.5 破坏性命令
+
+删除类命令在无人可问的 CLI 里不做交互式确认，必须显式带 `--yes`：
+
+| 命令 | 不带 `--yes` | 带 `--yes` |
+| --- | --- | --- |
+| `history clear` | 退出码 3，说明会删掉多少条历史与全部响应快照 | 清空 `history.yaml` 与 `snapshots/` |
+
+`rm <path>`（删节点）与 `rm` 系列不在其中：它们本来就是明确的单节点删除，与第 1、2 批保持一致。`version restore` 用 `--force` 而不是 `--yes`，因为它的拦截条件是「有敏感值待提交」，语义与界面弹窗的第二个按钮一致，见 §5.5。
 
 ### 9.4 Cookie Jar
 

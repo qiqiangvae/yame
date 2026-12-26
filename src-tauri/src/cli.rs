@@ -1855,6 +1855,21 @@ fn shell_quote(value: &str) -> String {
 }
 
 fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    // `history [--limit N]` keeps the list shape it has always had; `show` and
+    // `clear` are peers of the list, not flags on it.
+    if let Some(action) = args.first().filter(|arg| !arg.starts_with('-')).cloned() {
+        match action.as_str() {
+            "show" => {
+                args.remove(0);
+                return history_show(globals, args);
+            }
+            "clear" => {
+                args.remove(0);
+                return history_clear(globals, args);
+            }
+            other => return Err(CliError::usage(format!("Unknown history action: {other}"))),
+        }
+    }
     let limit = take_value(args, "--limit")?
         .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
         .transpose()?
@@ -1876,6 +1891,78 @@ fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             entry.time_ms.map(|ms| format!("{ms}ms")).unwrap_or_default()
         );
     }
+    Ok(())
+}
+
+/// The wire request that was actually sent plus the response it got — the
+/// history list only keeps the summary, the body lives in the snapshot file.
+fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [id] = rest.as_slice() else {
+        return Err("Usage: yame-cli history show <id>".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let snapshot = storage::read_history_snapshot(&state, &data.workspace.id, id)?.ok_or_else(
+        || {
+            CliError::usage(format!(
+                "No history snapshot for {id}; `yame-cli --json history` lists ids and hasSnapshot"
+            ))
+        },
+    )?;
+    if globals.json {
+        return print_json(&snapshot);
+    }
+    print!("{}", serde_yaml::to_string(&snapshot).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryClearedOutput {
+    cleared: usize,
+}
+
+/// Destructive commands never prompt — a CLI has no one to ask — and never run
+/// without `--yes`. The refusal says what would be lost, so one more call with
+/// the flag is enough to proceed.
+fn confirm_destructive(yes: bool, refusal: impl FnOnce() -> String) -> CliResult<()> {
+    if yes {
+        Ok(())
+    } else {
+        Err(CliError::usage(refusal()))
+    }
+}
+
+fn history_clear_refusal(count: usize, workspace: &str) -> String {
+    let entries = if count == 1 {
+        format!("{count} history entry")
+    } else {
+        format!("{count} history entries")
+    };
+    format!(
+        "Refusing to clear history in workspace \"{workspace}\": this deletes {entries} and every \
+         response snapshot; re-run with --yes to confirm"
+    )
+}
+
+fn history_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    positionals(std::mem::take(args))?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let count = data.history.len();
+    confirm_destructive(yes, || {
+        history_clear_refusal(count, &data.workspace.name)
+    })?;
+    storage::clear_history(&state, &data.workspace.id)?;
+    if globals.json {
+        return print_json(&HistoryClearedOutput { cleared: count });
+    }
+    println!(
+        "Cleared {count} history {}",
+        if count == 1 { "entry" } else { "entries" }
+    );
     Ok(())
 }
 
@@ -2765,9 +2852,9 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_assertion, change_line, diff_row_line, flow_failure_code, parse, restore_sentence,
-        select_assertion, sensitive_block_message, shell_quote, split_parent, step_index,
-        take_switch, take_value, CliError, Parsed,
+        build_assertion, change_line, confirm_destructive, diff_row_line, flow_failure_code,
+        history_clear_refusal, parse, restore_sentence, select_assertion, sensitive_block_message,
+        shell_quote, split_parent, step_index, take_switch, take_value, CliError, Parsed,
     };
     use crate::models::{
         Assertion, ChangeEntity, DiffRow, RestoreOutcome, SensitiveFinding,
@@ -3157,5 +3244,23 @@ mod tests {
             sensitive: true,
         };
         assert_eq!(diff_row_line(&text), "+ Authorization: ••••");
+    }
+
+    #[test]
+    fn a_destructive_command_without_yes_refuses_with_exit_three() {
+        let refused = confirm_destructive(false, || "no".to_string()).unwrap_err();
+        assert_eq!(refused.code, 3);
+        assert_eq!(refused.message, "no");
+        assert!(confirm_destructive(true, || "no".to_string()).is_ok());
+    }
+
+    #[test]
+    fn clearing_history_states_how_many_entries_would_go() {
+        let one = history_clear_refusal(1, "Sandbox");
+        assert!(one.contains("1 history entry"), "{one}");
+        assert!(one.contains("Sandbox"), "{one}");
+        assert!(one.contains("--yes"), "{one}");
+        let many = history_clear_refusal(42, "Sandbox");
+        assert!(many.contains("42 history entries"), "{many}");
     }
 }
