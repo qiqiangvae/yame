@@ -84,7 +84,26 @@ function isRevealed(ctx: VariableRenderContext, key: string): boolean {
   return Boolean(ctx.revealed[`${ctx.envId}:${key}`]);
 }
 
-function setSecretGroupRevealed(
+/** Secret keys a template refers to, e.g. the ones an auth field must reveal
+ *  together with the field itself. */
+export function secretKeysInTemplate(
+  raw: string,
+  ctx: VariableRenderContext,
+): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const regex = new RegExp(VAR_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(raw))) {
+    const name = match[1];
+    if (!ctx.variables.has(name) || !ctx.secretKeys.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    keys.push(name);
+  }
+  return keys;
+}
+
+export function setSecretGroupRevealed(
   ctx: VariableRenderContext,
   keys: string[],
   revealed: boolean,

@@ -2,7 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, Info, ShieldOff } from 'lucide-react';
 import type { AuthConfig, AuthType, Environment } from '../../types';
 import { Dropdown, EmptyState, Segmented } from '../ui';
-import { VariableInput } from './VarRender';
+import {
+  VariableInput,
+  secretKeysInTemplate,
+  setSecretGroupRevealed,
+  useVariableContext,
+} from './VarRender';
 import { t, useT, type MessageKey } from '../../i18n';
 
 const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
@@ -23,7 +28,16 @@ interface SecretFieldProps {
 
 function SecretField({ id, label, value, placeholder, env, onChange }: SecretFieldProps) {
   const t = useT();
+  const ctx = useVariableContext(env);
   const [visible, setVisible] = useState(false);
+
+  // The field has one eye: revealing it also reveals the secret variables it
+  // references, so a token is never left half-hidden behind a second button.
+  const toggleVisible = () => {
+    const next = !visible;
+    setVisible(next);
+    setSecretGroupRevealed(ctx, secretKeysInTemplate(value, ctx), next);
+  };
 
   return (
     <div className="auth-field">
@@ -37,6 +51,7 @@ function SecretField({ id, label, value, placeholder, env, onChange }: SecretFie
             env={env}
             onChange={onChange}
             ariaLabel={label}
+            showEye={false}
           />
         ) : (
           <input
@@ -61,7 +76,7 @@ function SecretField({ id, label, value, placeholder, env, onChange }: SecretFie
           }
           title={visible ? t('auth.hideValue') : t('auth.showValue')}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setVisible((current) => !current)}
+          onClick={toggleVisible}
         >
           {visible ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>
