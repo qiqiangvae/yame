@@ -150,6 +150,7 @@ struct RequestDoc {
     auth: AuthConfig,
     docs: String,
     hooks: Vec<Hook>,
+    assertions: Vec<Assertion>,
     disabled_global_hook_ids: Vec<String>,
     order: i64,
 }
@@ -1415,6 +1416,67 @@ fn hook_diff(old: &[Hook], new: &[Hook]) -> Vec<DiffRow> {
     rows
 }
 
+fn assertion_diff(old: &[Assertion], new: &[Assertion]) -> Vec<DiffRow> {
+    let mut rows = Vec::new();
+    let mut used = vec![false; new.len()];
+    for assertion in old {
+        let matched = new.iter().enumerate().position(|(index, candidate)| {
+            !used[index]
+                && if assertion.id.is_empty() {
+                    candidate.name == assertion.name && candidate.expression == assertion.expression
+                } else {
+                    candidate.id == assertion.id
+                }
+        });
+        let label = if assertion.name.trim().is_empty() {
+            assertion.expression.clone()
+        } else {
+            assertion.name.clone()
+        };
+        match matched {
+            Some(index) => {
+                used[index] = true;
+                let next = &new[index];
+                for (field, before, after) in [
+                    ("名称", assertion.name.as_str(), next.name.as_str()),
+                    ("表达式", assertion.expression.as_str(), next.expression.as_str()),
+                    ("操作符", assertion.operator.as_str(), next.operator.as_str()),
+                    ("期望值", assertion.expected.as_str(), next.expected.as_str()),
+                ] {
+                    if let Some(row) =
+                        changed_row(&format!("{label} · {field}"), before, after, false)
+                    {
+                        rows.push(row);
+                    }
+                }
+                if assertion.enabled != next.enabled {
+                    rows.push(DiffRow {
+                        kind: "chg".into(),
+                        key: Some(format!("{label} · 启用")),
+                        old: Some(if assertion.enabled { "是" } else { "否" }.into()),
+                        new: Some(if next.enabled { "是" } else { "否" }.into()),
+                        text: None,
+                        sensitive: false,
+                    });
+                }
+            }
+            None => rows.push(text_row("del", format!("断言: {label}"), false)),
+        }
+    }
+    for (index, assertion) in new.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let label = if assertion.name.trim().is_empty() {
+            assertion.expression.clone()
+        } else {
+            assertion.name.clone()
+        };
+        rows.push(text_row("add", format!("断言: {label}"), false));
+    }
+    rows
+}
+
 fn request_diff(old: &RequestDoc, new: &RequestDoc) -> Vec<DiffSection> {
     let mut sections = Vec::new();
     let mut basic = Vec::new();
@@ -1487,6 +1549,7 @@ fn request_diff(old: &RequestDoc, new: &RequestDoc) -> Vec<DiffSection> {
         });
     }
     push_section(&mut sections, "Hooks", hooks);
+    push_section(&mut sections, "断言", assertion_diff(&old.assertions, &new.assertions));
 
     sections
 }

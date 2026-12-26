@@ -27,6 +27,8 @@ import {
 import { buildCurlCommand, copyToClipboard } from '../response/responseUtils';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { RequestPicker } from '../hooks/RequestPicker';
+import { AssertionRunList } from '../assertions/AssertionRunList';
+import { assertionStats } from '../../lib/assertions';
 import { CodeSurface, IconButton, MethodBadge, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type {
@@ -260,6 +262,8 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     ? findRequest(data?.tree ?? [], configuredStep.requestId)
     : null;
   const selectedRuns = selectedStep?.hooks ?? [];
+  const selectedAssertions = selectedStep?.assertions ?? [];
+  const selectedAssertionStats = assertionStats(selectedAssertions);
   const stepStates = flow.steps.map((_, index) => runState[index]?.status ?? 'idle');
   const okCount = stepStates.filter((status) => status === 'ok').length;
   const total = flow.steps.length;
@@ -617,6 +621,40 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                     <div className="flow-error">
                       <TriangleAlert size={13} />
                       <span>{selectedStep.error}</span>
+                    </div>
+                  ) : null}
+
+                  {selectedAssertions.length ? (
+                    <div className="flow-assert-pane">
+                      <div className="flow-assert-head">
+                        <ChevronDown size={12} />
+                        <span>{t('flow.assertions')}</span>
+                        <span className="flow-pane-count">{selectedAssertions.length}</span>
+                        <span className="flow-head-spacer" />
+                        <span
+                          className={`flow-assert-pill ${
+                            selectedAssertionStats.failed ? 'bad' : 'ok'
+                          }`}
+                        >
+                          {selectedAssertionStats.failed
+                            ? t('flow.assertionsSummary', {
+                                enabled: selectedAssertionStats.enabled,
+                                passed: selectedAssertionStats.passed,
+                                failed: selectedAssertionStats.failed,
+                              })
+                            : selectedAssertionStats.enabled > 0
+                              ? t('flow.assertionsAllPassed', {
+                                  passed: selectedAssertionStats.passed,
+                                  total: selectedAssertionStats.enabled,
+                                })
+                              : t('flow.assertionsSummary', {
+                                  enabled: selectedAssertionStats.enabled,
+                                  passed: selectedAssertionStats.passed,
+                                  failed: selectedAssertionStats.failed,
+                                })}
+                        </span>
+                      </div>
+                      <AssertionRunList runs={selectedAssertions} compact />
                     </div>
                   ) : null}
                 </>

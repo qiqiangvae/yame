@@ -29,14 +29,16 @@
   - 成功：绿色状态 pill `201 Created`（圆点 + 文本，非仅颜色）。
   - 4xx/5xx：红色 pill；3xx：琥珀；1xx/其它：中性。
   - 元信息 pill：`<182> ms`、`<1.34> KB`、`HTTP/2`；hover title 显示精确字节 / 毫秒。
+  - 断言 pill（请求配置了启用的断言时）：全部通过显示通过数，否则显示失败条数；hover title 显示启用 / 通过 / 失败汇总。
   - 右侧：Pretty / Raw segmented、Copy、Copy cURL、Save、Clear（带 title/aria-label）。Copy cURL 在所有结果 tab、错误、取消与历史快照状态可用，取本次实际发送的 URL、headers、auth、body（含默认 Content-Type）；加载中沿用仅 Cancel，不显示 Copy cURL。
-- Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
+- Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count) / Assertions (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
   - 当前激活 tab 使用共享下划线。
 - 内容区：
   - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（默认 360px，可在 220–640px 间拖动调整，双击拖拽条恢复默认）显示 Headers + Timing（沿用原型）。
   - Cookies 模式：表格 name / value / domain / path / expires / httpOnly / secure；Set-Cookie 原始行可复制。
   - Timing 模式：完整执行时间线（钩子 + 主请求）+ 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
   - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
+  - Assertions 模式：断言结果摘要（启用 / 通过 / 失败 / 禁用）与列表（名称、完整表达式、实际值 / 期望值、失败原因、禁用项）；结果来自响应后钩子之后的纯判断，不改变响应状态或历史。
 - 空白：请求未发送时显示 EmptyState（玻璃 orb + “Send a request to see the response” + `⌘↵` 提示）。
 - 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。
 - 错误/取消：错误卡片显示 kind + message + 重试按钮；普通标签调用 `store.sendRequest(activeTabId)`，历史快照标签调用 `store.resendHistory`（快照文件缺失时改为重新读取）。取消显示中性提示 + 重新发送。

@@ -20,5 +20,12 @@ auth:
   value: ''
   addTo: header
 docs: A deliberate HTTP error status with a response body.
+assertions:
+- id: ast_demo_40
+  name: 状态码 418
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '418'
 order: 9
 createdAt: '2026-12-18T21:26:28Z'

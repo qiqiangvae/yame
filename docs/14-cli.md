@@ -100,7 +100,7 @@ yame-cli --json show "Demo/Login" | jq '.url = "{{baseUrl}}/v2/login"' > /tmp/pa
 yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 ```
 
-`RequestPatch` 支持 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`disabledGlobalHookIds`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
+`RequestPatch` 支持 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`assertions`、`disabledGlobalHookIds`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
 
 ### 5.2 run 语义
 
@@ -109,19 +109,20 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 3. 合并 enabled 的 params 与 `apiKey` query 参数；注入 Bearer / Basic / API Key 认证。
 4. 通过 `http::execute` 发送；超时取 `--timeout`，否则取 config 的 `request.timeoutMs`，限制在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置。
 5. 无论成功或失败，都写入一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）。
-6. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse`。
+6. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)）；断言 `expected` 只用环境变量插值。有失败断言时命令以非零退出码结束，文本模式在响应后打印断言摘要与每条结果；`--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组（未配置时为空数组）。
+7. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse` 字段。
 
-单请求 `run` 不执行钩子；需要串联多步或执行 `extract` / `request` 钩子时用流程（见 5.3）。
+单请求 `run` 不执行钩子；需要串联多步、执行 `extract` / `request` 钩子，或让断言引用 post extract 变量时用流程（见 5.3）。
 
 ### 5.3 流程运行
 
 流程由 `flow create` / `flow update` 维护，步骤保存为 `requestId` 列表。`flow run`（或 `run <flow>`）：
 
 1. 用 `--env` 或活动环境的已启用变量初始化本次运行的内存变量集，不写回环境，结束后丢弃。
-2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）；每步是请求自身，含请求的 `disabledGlobalHookIds`。
+2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）→ 断言评估；每步是请求自身，含请求的 `disabledGlobalHookIds`。
 3. 钩子 `script` 类型报错（无 JS 运行时）；`extract` 支持 `jsonPath` 读响应体和 `header` 读响应头，`request` 调用同工作区请求并提取。
-4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
-5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`error`、`durationMs`。
+4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
+5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`assertions`、`error`、`durationMs`。
 
 ### 5.4 环境与 secret
 

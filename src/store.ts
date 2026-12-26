@@ -28,6 +28,7 @@ import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
+  AssertionRun,
   ChangeEntity,
   FlowNode,
   CommitOutcome,
@@ -176,6 +177,7 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   hookRuns: Record<string, HookRun[]>;
+  assertionRuns: Record<string, AssertionRun[]>;
   flowRuns: Record<string, FlowRunState>;
     versionOpen: boolean;
   versionTab: VersionTab;
@@ -426,6 +428,7 @@ export const useApp = create<AppStore>((set, get) => ({
   sending: {},
   responses: {},
   hookRuns: {},
+  assertionRuns: {},
   flowRuns: {},
     versionOpen: false,
   versionTab: 'changes',
@@ -487,6 +490,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        assertionRuns: {},
         flowRuns: {},
         sending: {},
         dirty: {},
@@ -571,6 +575,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         responses: {},
         hookRuns: {},
+        assertionRuns: {},
         flowRuns: {},
         sending: {},
         dirty: {},
@@ -663,6 +668,7 @@ export const useApp = create<AppStore>((set, get) => ({
             snapshotRequests: {},
             responses: {},
             hookRuns: {},
+            assertionRuns: {},
             flowRuns: {},
             sending: {},
           });
@@ -906,6 +912,7 @@ export const useApp = create<AppStore>((set, get) => ({
           auth: request.auth,
           docs: request.docs,
           hooks: request.hooks ?? [],
+          assertions: request.assertions ?? [],
           disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
         },
         request.relPath,
@@ -997,12 +1004,14 @@ export const useApp = create<AppStore>((set, get) => ({
     set((current) => {
       const responses = { ...current.responses };
       const hookRuns = { ...current.hookRuns };
+      const assertionRuns = { ...current.assertionRuns };
       const sending = { ...current.sending };
       const historyTabs = { ...current.historyTabs };
       const snapshotRequests = { ...current.snapshotRequests };
       const flowRuns = { ...current.flowRuns };
       delete responses[id];
       delete hookRuns[id];
+      delete assertionRuns[id];
       delete sending[id];
       delete historyTabs[id];
       delete snapshotRequests[id];
@@ -1013,6 +1022,7 @@ export const useApp = create<AppStore>((set, get) => ({
         previewTabId: previewTabId === id ? null : previewTabId,
         responses,
         hookRuns,
+        assertionRuns,
         sending,
         historyTabs,
         snapshotRequests,
@@ -1036,6 +1046,7 @@ export const useApp = create<AppStore>((set, get) => ({
         previewTabId: previewTabId === id ? previewTabId : null,
         responses: drop(current.responses),
         hookRuns: drop(current.hookRuns),
+        assertionRuns: drop(current.assertionRuns),
         sending: drop(current.sending),
         historyTabs: drop(current.historyTabs),
         snapshotRequests: drop(current.snapshotRequests),
@@ -1053,6 +1064,7 @@ export const useApp = create<AppStore>((set, get) => ({
       previewTabId: null,
       responses: {},
       hookRuns: {},
+      assertionRuns: {},
       sending: {},
       historyTabs: {},
       snapshotRequests: {},
@@ -1110,10 +1122,12 @@ export const useApp = create<AppStore>((set, get) => ({
         [id]: { status: 'loading', startedAt: Date.now() },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
+      assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
 
     let sentInput: SendRequestInput | undefined;
     let runs: HookRun[] = [];
+    let assertionRuns: AssertionRun[] = [];
 
     const failureResponse = (message: string, finalUrl: string): HttpResponse =>
       makeFailureResponse(id, finalUrl, message);
@@ -1133,6 +1147,7 @@ export const useApp = create<AppStore>((set, get) => ({
           [id]: { status, response, sentRequest: sentInput },
         },
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
+        assertionRuns: { ...current.assertionRuns, [id]: [...assertionRuns] },
       }));
     };
 
@@ -1178,6 +1193,7 @@ export const useApp = create<AppStore>((set, get) => ({
     });
     runs = outcome.runs;
     sentInput = outcome.sentInput;
+    assertionRuns = outcome.assertions;
 
     if (outcome.cancelled && !outcome.response) {
       cancelledSends.delete(id);
@@ -1325,6 +1341,7 @@ export const useApp = create<AppStore>((set, get) => ({
             sentRequest: null,
             response: null,
             hooks: [],
+            assertions: [],
             durationMs: 0,
           })),
           variables: {},
@@ -1384,7 +1401,9 @@ export const useApp = create<AppStore>((set, get) => ({
       delete responses[id];
       const hookRuns = { ...current.hookRuns };
       delete hookRuns[id];
-      return { responses, hookRuns };
+      const assertionRuns = { ...current.assertionRuns };
+      delete assertionRuns[id];
+      return { responses, hookRuns, assertionRuns };
     });
   },
 
@@ -1560,6 +1579,7 @@ export const useApp = create<AppStore>((set, get) => ({
       activeTabId: entry.id,
       historyTabs: { ...current.historyTabs, [entry.id]: entry },
       hookRuns: { ...current.hookRuns, [entry.id]: [] },
+      assertionRuns: { ...current.assertionRuns, [entry.id]: [] },
     }));
     get().persistTabs();
     await get().loadHistorySnapshot(entry.id);
@@ -1639,6 +1659,7 @@ export const useApp = create<AppStore>((set, get) => ({
         [id]: { status: 'loading', startedAt: Date.now() },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
+      assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
     try {
       const result = await api.sendRequest(workspaceId, entry?.requestName ?? null, {
@@ -1688,11 +1709,13 @@ export const useApp = create<AppStore>((set, get) => ({
       set((current) => {
         const responses = { ...current.responses };
         const hookRuns = { ...current.hookRuns };
+        const assertionRuns = { ...current.assertionRuns };
         const sending = { ...current.sending };
         const historyTabs = { ...current.historyTabs };
         const snapshotRequests = { ...current.snapshotRequests };
         delete responses[id];
         delete hookRuns[id];
+        delete assertionRuns[id];
         delete sending[id];
         delete historyTabs[id];
         delete snapshotRequests[id];
@@ -1707,6 +1730,7 @@ export const useApp = create<AppStore>((set, get) => ({
             [newId]: { status, response, sentRequest: input },
           },
           hookRuns: { ...hookRuns, [newId]: [] },
+          assertionRuns: { ...assertionRuns, [newId]: [] },
           sending,
           historyTabs,
           snapshotRequests,

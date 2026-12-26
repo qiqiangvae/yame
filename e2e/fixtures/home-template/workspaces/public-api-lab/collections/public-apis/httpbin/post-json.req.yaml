@@ -27,5 +27,24 @@ auth:
   value: ''
   addTo: header
 docs: Echoes the JSON body.
+assertions:
+- id: ast_demo_23
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_24
+  name: hello 字段回显
+  enabled: true
+  expression: json("$.json.hello")
+  operator: equals
+  expected: yame
+- id: ast_demo_25
+  name: case 字段回显
+  enabled: true
+  expression: json("$.json.case")
+  operator: equals
+  expected: post-json
 order: 2
 createdAt: '2026-12-18T21:26:28Z'

@@ -1,6 +1,7 @@
 import { api } from '../api';
 import { t } from '../i18n';
 import type {
+  AssertionRun,
   Environment,
   FlowNode,
   FlowRunState,
@@ -13,6 +14,7 @@ import type {
   SendRequestInput,
   WorkspaceData,
 } from '../types';
+import { evaluateAssertions } from './assertions';
 import {
   environmentForWire,
   environmentVariables,
@@ -38,6 +40,7 @@ export function cloneRequestDraft(request: RequestNode): RequestNode {
       ...hook,
       extractions: (hook.extractions ?? []).map((item) => ({ ...item })),
     })),
+    assertions: (request.assertions ?? []).map((assertion) => ({ ...assertion })),
     disabledGlobalHookIds: [...(request.disabledGlobalHookIds ?? [])],
   };
 }
@@ -86,6 +89,7 @@ export interface RunRequestOptions {
 export interface RunRequestOutcome {
   draft: RequestNode;
   runs: HookRun[];
+  assertions: AssertionRun[];
   response: HttpResponse | null;
   sentInput?: SendRequestInput;
   history?: import('../types').HistoryEntry | null;
@@ -125,6 +129,7 @@ export async function runRequestWithHooks(
   const outcome: RunRequestOutcome = {
     draft,
     runs,
+    assertions: [],
     response: null,
     finalUrl: draft.url,
     missing: [],
@@ -225,6 +230,13 @@ export async function runRequestWithHooks(
       break;
     }
   }
+  if (!response.error) {
+    outcome.assertions = evaluateAssertions(
+      request.assertions ?? [],
+      response,
+      runtime.variables,
+    );
+  }
   return outcome;
 }
 
@@ -264,6 +276,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     sentRequest: null,
     response: null,
     hooks: [],
+    assertions: [],
     durationMs: 0,
   }));
 
@@ -314,6 +327,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     step.sentRequest = outcome.sentInput ?? null;
     step.response = outcome.response;
     step.hooks = outcome.runs;
+    step.assertions = outcome.assertions;
 
     if (outcome.cancelled) {
       step.status = 'skipped';
@@ -340,7 +354,17 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
       step.error = outcome.response.error.message;
       failed = true;
     } else {
-      step.status = 'ok';
+      const failedAssertion = step.assertions.find((run) => run.status === 'failed');
+      if (failedAssertion) {
+        step.status = 'failed';
+        step.error = t('flow.assertionFailed', {
+          name: failedAssertion.name,
+          error: failedAssertion.message ?? failedAssertion.expression,
+        });
+        failed = true;
+      } else {
+        step.status = 'ok';
+      }
     }
     onUpdate(snapshot('running'));
   }

@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 断言原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb;
+    --text-2:rgba(238,238,250,.74);
+    --text-3:rgba(238,238,250,.52);
+    --text-4:rgba(238,238,250,.36);
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.14);
+    --line-faint:rgba(255,255,255,.05);
+    --surface:rgba(18,18,30,.62);
+    --surface-2:rgba(16,16,28,.68);
+    --surface-3:rgba(22,22,38,.78);
+    --field:rgba(4,4,10,.32);
+    --hover:rgba(255,255,255,.045);
+    --code-bg:rgba(4,4,10,.38);
+    --modal-bg:rgba(20,20,34,.94);
+    --scrim:rgba(4,4,10,.56);
+    --app-bg:#08080f;
+    --accent-a:#8b7bff;
+    --accent-b:#5fd8ff;
+    --accent-soft:rgba(139,123,255,.16);
+    --green:#7ee7a8;
+    --green-bg:rgba(80,230,150,.11);
+    --green-line:rgba(80,230,150,.22);
+    --red:#ff8fa3;
+    --red-bg:rgba(255,105,125,.12);
+    --red-line:rgba(255,105,125,.26);
+    --amber:#ffd47e;
+    --amber-bg:rgba(255,200,80,.12);
+    --amber-line:rgba(255,200,80,.22);
+    --cyan:#7fe6ff;
+    --cyan-bg:rgba(56,217,255,.11);
+    --purple:#b3a7ff;
+    --purple-bg:rgba(139,123,255,.15);
+    --syn-key:#a8b8ff;
+    --syn-str:#a8f0c8;
+    --syn-num:#ffd28f;
+    --syn-bool:#ffa8d4;
+    --syn-punc:#8686a3;
+  }
+  html[data-theme="light"]{
+    --text:#14131e;
+    --text-2:rgba(20,19,29,.72);
+    --text-3:rgba(20,19,29,.54);
+    --text-4:rgba(20,19,29,.38);
+    --line:rgba(20,18,40,.1);
+    --line-strong:rgba(20,18,40,.16);
+    --line-faint:rgba(20,18,40,.055);
+    --surface:rgba(255,255,255,.72);
+    --surface-2:rgba(255,255,255,.82);
+    --surface-3:rgba(255,255,255,.92);
+    --field:rgba(255,255,255,.66);
+    --hover:rgba(20,18,40,.045);
+    --code-bg:rgba(255,255,255,.58);
+    --modal-bg:rgba(255,255,255,.96);
+    --scrim:rgba(30,30,60,.22);
+    --app-bg:#f2f3f8;
+    --accent-soft:rgba(139,123,255,.14);
+    --green:#0c7f4e;
+    --green-bg:rgba(12,150,90,.11);
+    --green-line:rgba(12,150,90,.22);
+    --red:#b02238;
+    --red-bg:rgba(200,40,60,.1);
+    --red-line:rgba(200,40,60,.24);
+    --amber:#9a6300;
+    --amber-bg:rgba(200,140,0,.12);
+    --amber-line:rgba(200,140,0,.24);
+    --cyan:#067b9c;
+    --cyan-bg:rgba(6,140,180,.1);
+    --purple:#5b4bd6;
+    --purple-bg:rgba(100,80,230,.11);
+    --syn-key:#4f5fd6;
+    --syn-str:#0a7a52;
+    --syn-num:#9a5a00;
+    --syn-bool:#a63a7c;
+    --syn-punc:#7b7b95;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#05050a;color:var(--text)}
+  html[data-theme="light"] body{background:#e9ebf2}
+  body{font-family:var(--font-ui);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  ::selection{background:rgba(139,123,255,.32)}
+  .i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  [hidden]{display:none !important}
+
+  /* ---------- stage ---------- */
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:
+    radial-gradient(1200px 800px at 18% 10%,#191932,transparent 60%),
+    radial-gradient(1000px 700px at 84% 90%,#1a1230,transparent 60%),
+    linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d)}
+  html[data-theme="light"] .stage{background:
+    radial-gradient(1200px 800px at 18% 10%,#e4e6ff,transparent 60%),
+    radial-gradient(1000px 700px at 84% 90%,#e9e4ff,transparent 60%),
+    linear-gradient(150deg,#eef0f6,#f6f7fb 55%,#eceef6)}
+  .desktop{width:1440px;height:900px;flex:none;position:relative;transform-origin:center center}
+
+  .app{
+    position:relative;width:1440px;height:900px;border-radius:26px;overflow:hidden;
+    display:grid;grid-template-columns:68px 272px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    color:var(--text);background:var(--app-bg);
+    box-shadow:0 60px 140px rgba(0,0,0,.72),0 24px 60px rgba(0,0,0,.5),
+      0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.16)}
+  html[data-theme="light"] .app{box-shadow:0 50px 120px rgba(40,40,90,.28),0 0 0 1px rgba(20,20,50,.08),inset 0 1px 0 rgba(255,255,255,.9)}
+  .ambient{position:absolute;inset:0;z-index:0;overflow:hidden;background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(120,88,255,.4),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(45,205,255,.2),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,96,190,.18),transparent 62%),
+    linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%)}
+  html[data-theme="light"] .ambient{background:
+    radial-gradient(1000px 700px at 8% 0%,rgba(150,130,255,.22),transparent 62%),
+    radial-gradient(900px 640px at 96% 10%,rgba(70,200,255,.16),transparent 62%),
+    radial-gradient(820px 720px at 64% 108%,rgba(255,120,200,.12),transparent 62%),
+    linear-gradient(158deg,#f4f5fb 0%,#eef0f7 46%,#f2f0fa 100%)}
+  .traffic-lights{position:absolute;top:17px;left:15px;display:flex;gap:8px;z-index:6}
+  .traffic-lights i{width:12px;height:12px;border-radius:50%}
+  .traffic-lights .r{background:#ff5f57}.traffic-lights .y{background:#febc2e}.traffic-lights .g{background:#28c840}
+
+  /* rail */
+  .rail{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;padding:52px 0 14px;gap:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.028));
+    border-right:1px solid var(--line);box-shadow:inset -1px 0 0 rgba(0,0,0,.16)}
+  html[data-theme="light"] .rail{background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(255,255,255,.5))}
+  .ws{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:14px;font-weight:650;
+    background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.18);color:rgba(255,255,255,.86)}
+  html[data-theme="light"] .ws{background:rgba(20,20,50,.05);color:rgba(20,20,50,.65);box-shadow:inset 0 0 0 1px rgba(20,20,50,.07)}
+  .ws.violet{background:linear-gradient(145deg,rgba(139,123,255,.9),rgba(99,72,220,.75));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(110,80,255,.3),0 0 0 1.5px rgba(255,255,255,.22);color:#fff}
+  .ws.mint{background:linear-gradient(145deg,rgba(62,230,176,.75),rgba(20,160,150,.6));color:#fff}
+  .ws.amber{background:linear-gradient(145deg,rgba(255,196,110,.8),rgba(210,120,50,.6));color:#fff}
+  .ws.add{color:var(--text-3);font-size:20px;font-weight:300}
+  .rail .sp{flex:1}
+  .rail .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:#171428;
+    background:linear-gradient(145deg,rgba(255,255,255,.85),rgba(210,210,235,.65));box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+
+  /* sidebar */
+  .sidebar{position:relative;z-index:3;display:flex;flex-direction:column;min-height:0;
+    background:rgba(14,14,26,.54);backdrop-filter:blur(26px) saturate(1.4);
+    border-right:1px solid var(--line)}
+  html[data-theme="light"] .sidebar{background:rgba(255,255,255,.62)}
+  .ws-head{display:flex;align-items:center;gap:10px;padding:46px 14px 10px}
+  .ws-mark{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;
+    background:linear-gradient(145deg,rgba(139,123,255,.92),rgba(99,72,220,.78));box-shadow:0 6px 14px rgba(110,80,255,.28)}
+  .ws-name{min-width:0;flex:1}
+  .ws-name b{display:block;font-size:12.5px;font-weight:600;letter-spacing:.01em}
+  .ws-name span{display:block;margin-top:2px;font-size:9.5px;color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .search{margin:0 12px 8px;height:32px;border-radius:10px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    font-size:11px;color:var(--text-4);background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+  .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text-3)}
+  .sec-label{padding:10px 16px 5px;font-size:9px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--text-4)}
+  .tree{display:flex;flex-direction:column;gap:1px;padding:0 8px}
+  .tree-row{height:28px;border-radius:8px;display:flex;align-items:center;gap:7px;padding:0 8px;font-size:11.5px;color:var(--text-2);cursor:default}
+  .tree-row.folder{padding-left:7px;color:var(--text-3);font-weight:550}
+  .tree-row.req{padding-left:24px}
+  .tree-row.flow{padding-left:10px}
+  .tree-row.active{background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px rgba(139,123,255,.16)}
+  html[data-theme="light"] .tree-row.active{background:rgba(139,123,255,.12)}
+  .m{font-family:var(--font-mono);font-size:8px;font-weight:700;letter-spacing:.02em;padding:2px 4px;border-radius:4px;flex:none}
+  .m.get{color:var(--cyan);background:var(--cyan-bg)}
+  .m.post{color:var(--green);background:var(--green-bg)}
+  .m.put{color:var(--amber);background:var(--amber-bg)}
+  .m.del{color:var(--red);background:var(--red-bg)}
+  .flow-ico{width:17px;height:17px;border-radius:5px;display:grid;place-items:center;flex:none;color:var(--purple);background:var(--purple-bg)}
+  .flow-ico .i{width:11px;height:11px}
+  .tree-row .count{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .tree-sep{display:flex;align-items:center;gap:8px;padding:12px 8px 5px;font-size:9px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--text-4)}
+  .tree-sep::after{content:"";height:1px;flex:1;background:var(--line-faint)}
+  .side-foot{margin-top:auto;padding:11px 14px;border-top:1px solid var(--line-faint);display:flex;align-items:center;gap:7px;font-size:10px;color:var(--text-4)}
+
+  /* main */
+  .main{position:relative;z-index:3;min-width:0;min-height:0;display:flex;flex-direction:column}
+  .tabbar{height:44px;flex:none;display:flex;align-items:flex-end;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);
+    background:rgba(10,10,18,.28)}
+  html[data-theme="light"] .tabbar{background:rgba(255,255,255,.32)}
+  .tab{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px 10px 0 0;font-size:11.5px;color:var(--text-3);position:relative;cursor:default}
+  .tab.active{color:var(--text);background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px var(--line)}
+  html[data-theme="light"] .tab.active{background:rgba(255,255,255,.72)}
+  .tab .x{color:var(--text-4);display:grid;place-items:center;margin-left:2px}
+  .tab-add{width:28px;height:28px;margin-bottom:4px;border-radius:8px;display:grid;place-items:center;color:var(--text-4)}
+  .tabbar .right{margin-left:auto;display:flex;align-items:center;gap:8px;padding-bottom:8px}
+  .quick{font-size:10px;color:var(--text-4);padding:4px 8px;border-radius:7px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .content{flex:1;min-height:0;padding:10px;display:flex;flex-direction:column}
+  .view{flex:1;min-height:0;display:none;flex-direction:column;gap:8px}
+  .view.on{display:flex}
+
+  .glass{border-radius:18px;background:var(--surface-2);backdrop-filter:blur(26px) saturate(1.35);
+    box-shadow:inset 0 0 0 1px var(--line),0 18px 44px rgba(0,0,0,.24)}
+  html[data-theme="light"] .glass{box-shadow:inset 0 0 0 1px var(--line),0 14px 36px rgba(40,40,90,.08)}
+
+  /* request panel */
+  .req-panel{flex:1.06;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .req-head{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .req-title{display:flex;align-items:baseline;gap:10px;min-width:0}
+  .req-title b{font-size:13.5px;font-weight:600;letter-spacing:.01em}
+  .req-title .path{font-size:10px;color:var(--text-4)}
+  .req-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .saved{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--text-4)}
+  .saved .dot{width:5px;height:5px;border-radius:50%;background:var(--green)}
+  .icon-btn{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+  .icon-btn:hover{background:var(--hover);color:var(--text)}
+  .url-row{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .method-pill{height:32px;display:flex;align-items:center;gap:5px;padding:0 10px;border-radius:9px;font-family:var(--font-mono);font-size:10.5px;font-weight:700;
+    color:var(--green);background:var(--green-bg);box-shadow:inset 0 0 0 1px var(--green-line)}
+  .url-field{flex:1;height:32px;border-radius:9px;display:flex;align-items:center;padding:0 11px;font-family:var(--font-mono);font-size:11px;color:var(--text-2);
+    background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+  .url-field .var{color:var(--purple)}
+  .btn{height:30px;padding:0 11px;border-radius:9px;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:550;color:var(--text-2);
+    background:rgba(255,255,255,.055);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+  html[data-theme="light"] .btn{background:rgba(255,255,255,.65)}
+  .btn:hover{background:var(--hover);color:var(--text)}
+  .btn.sm{height:26px;padding:0 9px;border-radius:8px;font-size:10.5px}
+  .btn.primary{color:#fff;background:linear-gradient(135deg,rgba(139,123,255,.92),rgba(95,216,255,.82));box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 6px 16px rgba(110,80,255,.24)}
+  html[data-theme="light"] .btn.primary{color:#fff;background:linear-gradient(135deg,rgba(139,123,255,.92),rgba(95,216,255,.82))}
+  .btn.danger{color:var(--red);background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .btn.ghost{background:none;box-shadow:none}
+  .btn.disabled{opacity:.42;pointer-events:none}
+  .subtabs{height:34px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .stab{height:34px;display:flex;align-items:center;gap:5px;padding:0 9px;font-size:11px;color:var(--text-3);position:relative;cursor:default}
+  .stab.on{color:var(--text)}
+  .stab.on::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent-a),var(--accent-b))}
+  .stab .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  html[data-theme="light"] .stab .cnt{background:rgba(20,20,50,.06)}
+  .stab .dot{width:5px;height:5px;border-radius:50%;background:var(--accent-a)}
+  .subtabs .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .subtabs-hint{font-size:9.5px;color:var(--text-4)}
+
+  .assertions-pane{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 270px}
+  .assertions-main{min-height:0;padding:10px 14px 12px;display:flex;flex-direction:column;gap:7px;overflow:hidden}
+  .ass-head{display:flex;align-items:center;gap:10px;flex:none}
+  .ass-head b{font-size:12px;font-weight:600}
+  .ass-head .ass-count{margin-left:7px;font-size:10px;color:var(--text-4)}
+  .ass-head .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .preset-row{display:flex;align-items:center;gap:5px;flex:none;min-height:24px}
+  .preset-label{font-size:9.5px;color:var(--text-4);margin-right:2px}
+  .preset{height:22px;padding:0 8px;border-radius:7px;font-size:9.5px;color:var(--text-3);background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint);white-space:nowrap}
+  .preset:hover{color:var(--text);background:var(--hover)}
+  .preset .plus{color:var(--text-4);margin-right:3px}
+  .ass-list{flex:1;min-height:0;display:flex;flex-direction:column;gap:5px;overflow:auto}
+  .ass-card{display:flex;align-items:center;gap:9px;min-height:40px;padding:6px 9px;border-radius:11px;
+    background:rgba(255,255,255,.028);box-shadow:inset 0 0 0 1px var(--line-faint);cursor:pointer}
+  html[data-theme="light"] .ass-card{background:rgba(255,255,255,.55)}
+  .ass-card:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line)}
+  .ass-card.off{opacity:.55}
+  .ass-ico{width:27px;height:27px;border-radius:8px;display:grid;place-items:center;font-family:var(--font-mono);font-size:8px;font-weight:700;flex:none;letter-spacing:.01em}
+  .ass-ico.json{color:var(--purple);background:var(--purple-bg)}
+  .ass-ico.header{color:var(--cyan);background:var(--cyan-bg)}
+  .ass-ico.time{color:var(--amber);background:var(--amber-bg)}
+  .ass-ico.text{color:var(--green);background:var(--green-bg)}
+  .ass-body{min-width:0;flex:1}
+  .ass-line{display:flex;align-items:center;gap:6px;min-width:0}
+  .ass-name{font-size:11.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag{font-size:8px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;padding:1.5px 5px;border-radius:4px;color:var(--text-3);background:rgba(255,255,255,.055);flex:none}
+  html[data-theme="light"] .tag{background:rgba(20,20,50,.06)}
+  .tag.json{color:var(--purple);background:var(--purple-bg)}
+  .tag.header{color:var(--cyan);background:var(--cyan-bg)}
+  .tag.time{color:var(--amber);background:var(--amber-bg)}
+  .tag.text{color:var(--green);background:var(--green-bg)}
+  .tag.off{color:var(--text-4)}
+  .ass-expr{margin-top:3px;font-family:var(--font-mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fn{color:var(--purple)}
+  .str{color:var(--syn-str)}
+  .num{color:var(--syn-num)}
+  .op{color:var(--text-4);padding:0 2px}
+  .ass-meta{display:flex;align-items:center;gap:5px;flex:none}
+  .sw{position:relative;width:30px;height:18px;border-radius:10px;background:rgba(255,255,255,.12);flex:none;transition:.18s;cursor:pointer}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;opacity:.8;transition:.18s}
+  .sw.on{background:linear-gradient(135deg,var(--accent-a),var(--accent-b))}
+  .sw.on::after{left:14px;opacity:1}
+  html[data-theme="light"] .sw{background:rgba(20,20,50,.14)}
+  html[data-theme="light"] .sw.on{background:linear-gradient(135deg,var(--accent-a),var(--accent-b))}
+
+  .assertions-aside{border-left:1px solid var(--line-faint);padding:11px 12px 10px;display:flex;flex-direction:column;min-height:0;overflow:auto;
+    background:rgba(5,5,12,.16)}
+  html[data-theme="light"] .assertions-aside{background:rgba(255,255,255,.28)}
+  .aside-head{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600}
+  .aside-head .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  .aside-hint{margin:5px 0 8px;font-size:9.5px;line-height:1.5;color:var(--text-4)}
+  .builtin-list{display:flex;flex-direction:column;gap:2px}
+  .builtin-item{display:flex;align-items:center;gap:8px;min-height:23px;padding:2px 5px;border-radius:6px}
+  .builtin-item code{font-family:var(--font-mono);font-size:9.5px;color:var(--purple);white-space:nowrap}
+  .builtin-item span{font-size:9.5px;color:var(--text-4);margin-left:auto;white-space:nowrap}
+  .aside-note{margin-top:auto;padding-top:8px;border-top:1px solid var(--line-faint);font-size:9.5px;line-height:1.55;color:var(--text-4);display:flex;gap:6px}
+  .aside-note .i{width:12px;height:12px;margin-top:1px;color:var(--accent-a)}
+
+  /* response panel */
+  .resp-panel{flex:.94;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .resp-head{height:42px;flex:none;display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .status-pill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:650;padding:3px 8px;border-radius:7px;white-space:nowrap}
+  .status-pill.ok{color:var(--green);background:var(--green-bg);box-shadow:inset 0 0 0 1px var(--green-line)}
+  .status-pill.bad{color:var(--red);background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .status-pill .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .assert-pill{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;padding:3px 8px;border-radius:7px;white-space:nowrap}
+  .assert-pill.ok{color:var(--green);background:var(--green-bg);box-shadow:inset 0 0 0 1px var(--green-line)}
+  .assert-pill.bad{color:var(--red);background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .assert-pill .i{width:11px;height:11px}
+  .rmeta{display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-3)}
+  .hook-chip{font-family:var(--font-ui);font-size:9px;color:var(--purple);background:var(--purple-bg);padding:2px 6px;border-radius:5px}
+  .resp-head .right{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .resp-tabs{height:34px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid var(--line-faint)}
+  .resp-tabs .stab{height:34px}
+  .resp-tabs .right{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--text-4)}
+  .resp-body{flex:1;min-height:0;overflow:auto;padding:10px 14px}
+
+  .code-view{font-family:var(--font-mono);font-size:10.5px;line-height:1.55;background:var(--code-bg);border-radius:11px;
+    box-shadow:inset 0 0 0 1px var(--line-faint);padding:8px 0;overflow:hidden}
+  .code-line{display:flex;padding:0 12px 0 0;min-height:16px}
+  .ln{width:30px;flex:none;text-align:right;padding-right:10px;color:var(--text-4);user-select:none;font-size:9px;line-height:1.8}
+  .code-line.hl{background:rgba(139,123,255,.07)}
+  .k{color:var(--syn-key)}.s{color:var(--syn-str)}.n{color:var(--syn-num)}.b{color:var(--syn-bool)}.p{color:var(--syn-punc)}
+
+  .ar-summary{display:flex;align-items:center;gap:8px;padding:0 2px 8px;flex-wrap:wrap}
+  .ar-summary b{font-size:11.5px;font-weight:600}
+  .ar-count{font-size:10px;color:var(--text-3)}
+  .ar-skip{font-size:9.5px;color:var(--text-4);padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.045)}
+  html[data-theme="light"] .ar-skip{background:rgba(20,20,50,.05)}
+  .ar-summary .spacer{flex:1}
+  .ar-note{font-size:9.5px;color:var(--text-4)}
+  .ar-list{display:flex;flex-direction:column;gap:5px}
+  .ar-row{display:flex;align-items:center;gap:9px;min-height:41px;padding:6px 10px;border-radius:10px;
+    background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  html[data-theme="light"] .ar-row{background:rgba(255,255,255,.52)}
+  .ar-row.failed{background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .ar-row.skipped{opacity:.56}
+  .ar-state{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none}
+  .ar-state.ok{color:var(--green);background:var(--green-bg)}
+  .ar-state.failed{color:var(--red);background:var(--red-bg)}
+  .ar-state.skipped{color:var(--text-4);background:rgba(255,255,255,.07)}
+  .ar-state .i{width:11px;height:11px;stroke-width:2.6}
+  .ar-main{min-width:0;flex:1}
+  .ar-top{display:flex;align-items:center;gap:7px;min-width:0}
+  .ar-name{font-size:11.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ar-expr{font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ar-msg{margin-top:2px;font-family:var(--font-mono);font-size:9.5px;color:var(--red);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ar-vals{display:flex;align-items:center;gap:6px;flex:none;font-family:var(--font-mono);font-size:9.5px}
+  .ar-val{padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.055);color:var(--text-2);white-space:nowrap}
+  html[data-theme="light"] .ar-val{background:rgba(20,20,50,.055)}
+  .ar-val b{font-weight:600;color:var(--text-4);margin-right:4px;font-family:var(--font-ui);font-size:8.5px;text-transform:uppercase;letter-spacing:.04em}
+  .ar-row.failed .ar-val{background:rgba(255,105,125,.1);color:var(--red)}
+  .ar-row.failed .ar-val b{color:rgba(255,143,163,.72)}
+  html[data-theme="light"] .ar-row.failed .ar-val b{color:rgba(176,34,56,.7)}
+  .ar-arrow{color:var(--text-4);font-size:10px}
+
+  /* flow view */
+  .flow-panel{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .flow-head{height:54px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line-faint)}
+  .flow-title{display:flex;align-items:center;gap:9px;min-width:0}
+  .flow-badge{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--purple);background:var(--purple-bg)}
+  .flow-title b{display:block;font-size:13px;font-weight:600}
+  .flow-title span{display:block;margin-top:1px;font-size:9.5px;color:var(--text-4)}
+  .flow-summary{display:flex;align-items:center;gap:5px;margin-left:8px}
+  .pill{font-size:9.5px;font-weight:550;padding:3px 7px;border-radius:6px}
+  .pill.ok{color:var(--green);background:var(--green-bg)}
+  .pill.bad{color:var(--red);background:var(--red-bg)}
+  .pill.skip{color:var(--text-3);background:rgba(255,255,255,.055)}
+  html[data-theme="light"] .pill.skip{background:rgba(20,20,50,.055)}
+  .flow-head .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .flow-toolbar{flex:none;padding:10px 14px 9px;border-bottom:1px solid var(--line-faint)}
+  .flow-rail-top{display:flex;align-items:center;gap:8px;font-size:10.5px}
+  .flow-rail-top b{font-weight:600}
+  .flow-rail-top .bad{color:var(--red)}
+  .flow-rail-top .spacer{flex:1}
+  .flow-rail-top .time{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .flow-rail-bar{display:flex;gap:4px;margin-top:7px}
+  .flow-rail-bar .seg{height:4px;border-radius:3px;flex:1}
+  .flow-rail-bar .seg.ok{background:linear-gradient(90deg,rgba(126,231,168,.9),rgba(126,231,168,.55))}
+  .flow-rail-bar .seg.failed{background:linear-gradient(90deg,rgba(255,143,163,.95),rgba(255,143,163,.55))}
+  .flow-rail-bar .seg.skipped{background:rgba(255,255,255,.1)}
+  html[data-theme="light"] .flow-rail-bar .seg.skipped{background:rgba(20,20,50,.12)}
+  .flow-body{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr)}
+  .flow-steps{min-height:0;padding:10px 8px;border-right:1px solid var(--line-faint);display:flex;flex-direction:column;gap:3px;overflow:auto;background:rgba(5,5,12,.12)}
+  html[data-theme="light"] .flow-steps{background:rgba(255,255,255,.22)}
+  .steps-head{display:flex;align-items:center;gap:6px;padding:2px 7px 6px;font-size:9.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--text-4)}
+  .steps-head b{font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--text-3)}
+  .fstep{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:10px;cursor:default}
+  .fstep.sel{background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(139,123,255,.18)}
+  .fstate{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:1px}
+  .fstate.ok{color:var(--green);background:var(--green-bg)}
+  .fstate.failed{color:var(--red);background:var(--red-bg)}
+  .fstate.skipped{color:var(--text-4);background:rgba(255,255,255,.06)}
+  .fstate .i{width:10px;height:10px;stroke-width:2.8}
+  .fstep-main{min-width:0;flex:1}
+  .fstep-name{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fstep-sub{margin-top:3px;font-size:9.5px;color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fstep-sub.bad{color:var(--red)}
+  .fstep-time{font-family:var(--font-mono);font-size:9px;color:var(--text-4);padding-top:2px;flex:none}
+  .flow-add{margin-top:5px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;color:var(--text-4);
+    box-shadow:inset 0 0 0 1px var(--line-faint);border-style:dashed}
+  .flow-detail{min-width:0;min-height:0;padding:10px 12px;display:flex;flex-direction:column;gap:7px;overflow:auto}
+  .fd-head{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--text-3)}
+  .fd-head b{font-size:12px;font-weight:600;color:var(--text)}
+  .fd-resp{display:flex;align-items:center;gap:8px;min-height:30px;padding:5px 9px;border-radius:9px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .fd-resp .m{padding:2px 5px}
+  .fd-url{font-family:var(--font-mono);font-size:10px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fd-resp .spacer{flex:1}
+  .fd-meta{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+  .fd-error{display:flex;align-items:flex-start;gap:7px;padding:7px 9px;border-radius:9px;font-size:10.5px;line-height:1.45;
+    color:var(--red);background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .fd-error .i{width:13px;height:13px;margin-top:1px}
+  .fd-error code{font-family:var(--font-mono);font-size:10px}
+  .assert-pane{border-radius:11px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--line-faint);overflow:hidden}
+  html[data-theme="light"] .assert-pane{background:rgba(255,255,255,.5)}
+  .assert-pane-head{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-bottom:1px solid var(--line-faint);font-size:11px}
+  .assert-pane-head b{font-weight:600}
+  .assert-pane-head .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  html[data-theme="light"] .assert-pane-head .cnt{background:rgba(20,20,50,.06)}
+  .assert-pane-head .spacer{flex:1}
+  .ar-pill{font-size:9.5px;font-weight:600;padding:2px 7px;border-radius:6px}
+  .ar-pill.ok{color:var(--green);background:var(--green-bg)}
+  .ar-pill.bad{color:var(--red);background:var(--red-bg)}
+  .compact-list{padding:5px 7px;display:flex;flex-direction:column;gap:3px}
+  .compact-row{display:flex;align-items:center;gap:7px;min-height:27px;padding:3px 5px;border-radius:7px;font-size:10px}
+  .compact-row.failed{background:var(--red-bg)}
+  .compact-row.skipped{opacity:.5}
+  .compact-row .state{width:15px;height:15px;border-radius:50%;display:grid;place-items:center;flex:none}
+  .compact-row .state.ok{color:var(--green);background:var(--green-bg)}
+  .compact-row .state.failed{color:var(--red);background:var(--red-bg)}
+  .compact-row .state.skipped{color:var(--text-4);background:rgba(255,255,255,.06)}
+  .compact-row .state .i{width:9px;height:9px;stroke-width:2.8}
+  .compact-row .cname{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;flex:none}
+  .compact-row .cexpr{font-family:var(--font-mono);font-size:9px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .compact-row .cvals{font-family:var(--font-mono);font-size:9px;color:var(--text-4);white-space:nowrap;flex:none}
+  .compact-row.failed .cvals{color:var(--red)}
+  .hooks-bar{display:flex;align-items:center;gap:6px;min-height:31px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--line-faint);font-size:10.5px;color:var(--text-3)}
+  html[data-theme="light"] .hooks-bar{background:rgba(255,255,255,.5)}
+  .hooks-bar b{color:var(--text);font-weight:600}
+  .hooks-bar .cnt{font-family:var(--font-mono);font-size:9px;color:var(--text-3);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+  .hooks-bar .spacer{flex:1}
+  .hooks-bar .issue{color:var(--amber);font-size:9.5px;display:flex;align-items:center;gap:4px}
+  .fd-split{flex:1;min-height:120px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:8px}
+  .fd-pane{min-height:0;border-radius:11px;background:var(--code-bg);box-shadow:inset 0 0 0 1px var(--line-faint);overflow:hidden;display:flex;flex-direction:column}
+  .pane-label{height:28px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line-faint);font-size:10px;font-weight:600;color:var(--text-2)}
+  .pane-label span{font-size:9px;font-weight:400;color:var(--text-4);margin-left:auto}
+  .mini-code{margin:0;padding:8px 10px;font-family:var(--font-mono);font-size:9.5px;line-height:1.55;color:var(--text-2);overflow:auto;flex:1}
+  .var-grid{padding:7px 8px;display:flex;flex-direction:column;gap:4px;overflow:auto;flex:1}
+  .var-row{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:6px;background:rgba(255,255,255,.03);font-family:var(--font-mono);font-size:9px}
+  .var-row .vk{color:var(--purple)}
+  .var-row .vv{color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .var-row .vs{margin-left:auto;font-family:var(--font-ui);font-size:8.5px;color:var(--text-4);flex:none}
+
+  /* modal */
+  .overlay{position:absolute;inset:0;z-index:30;display:none;place-items:center;background:var(--scrim);backdrop-filter:blur(7px) saturate(1.1)}
+  .overlay.on{display:grid}
+  .modal{width:760px;max-height:790px;border-radius:20px;display:flex;flex-direction:column;overflow:hidden;
+    background:var(--modal-bg);box-shadow:inset 0 0 0 1px var(--line-strong),0 40px 100px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.2)}
+  html[data-theme="light"] .modal{box-shadow:inset 0 0 0 1px var(--line-strong),0 36px 90px rgba(40,40,90,.22)}
+  .modal-head{height:58px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line-faint)}
+  .modal-title{min-width:0}
+  .modal-title b{display:block;font-size:13px;font-weight:600}
+  .modal-title span{display:block;margin-top:2px;font-size:9.5px;color:var(--text-4)}
+  .modal-tabs{margin-left:auto}
+  .seg{display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .seg button{height:26px;padding:0 11px;border-radius:8px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .seg button.on{color:var(--text);background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px var(--line)}
+  html[data-theme="light"] .seg button.on{background:rgba(255,255,255,.86)}
+  .modal-close{flex:none}
+  .modal-body{flex:1;min-height:0;overflow:auto;padding:14px 18px 12px;display:flex;flex-direction:column;gap:11px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .form-grid.top{grid-template-columns:1fr 150px}
+  .field{min-width:0}
+  .field label,.section-label{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:9px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--text-4)}
+  .section-label{margin-bottom:0}
+  .section-label .hint{font-weight:400;letter-spacing:0;text-transform:none;color:var(--text-4);font-size:9.5px;margin-left:4px}
+  .input,.select{height:34px;border-radius:9px;display:flex;align-items:center;padding:0 10px;font-size:11.5px;color:var(--text);
+    background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+  .input.mono{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+  .select{justify-content:space-between;color:var(--text-2)}
+  .select .i{width:12px;height:12px;color:var(--text-4)}
+  .field-hint{display:block;margin-top:4px;font-size:9px;line-height:1.4;color:var(--text-4)}
+  .switch-row{height:34px;display:flex;align-items:center;gap:8px;font-size:10px;color:var(--text-3)}
+  .length-row{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  html[data-theme="light"] .length-row{background:rgba(255,255,255,.5)}
+  .length-row b{display:block;font-size:10.5px;font-weight:550}
+  .length-row small{display:block;margin-top:1px;font-size:9px;color:var(--text-4)}
+  .expr-preview{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 10px;border-radius:9px;background:var(--code-bg);box-shadow:inset 0 0 0 1px var(--line-faint);font-family:var(--font-mono);font-size:10.5px}
+  .preview-label{font-family:var(--font-ui);font-size:9px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--text-4);flex:none}
+  .ok-chip{display:inline-flex;align-items:center;gap:4px;margin-left:auto;font-family:var(--font-ui);font-size:9px;font-weight:600;color:var(--green);background:var(--green-bg);padding:2px 6px;border-radius:5px;white-space:nowrap;flex:none}
+  .ok-chip .i{width:10px;height:10px;stroke-width:2.6}
+  .ok-chip.bad{color:var(--red);background:var(--red-bg)}
+
+  .expr-row{display:grid;grid-template-columns:minmax(0,1fr) 252px;gap:10px;align-items:start}
+  .expr-main{min-width:0;display:flex;flex-direction:column;gap:7px}
+  .expr-input{min-height:38px;border-radius:9px;display:flex;align-items:center;padding:0 11px;font-family:var(--font-mono);font-size:11px;
+    background:var(--field);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap;overflow:hidden}
+  .expr-input.error{box-shadow:inset 0 0 0 1px var(--red-line),0 0 0 3px rgba(255,105,125,.08)}
+  .expr-input .caret{display:inline-block;width:1px;height:14px;background:var(--accent-b);margin-left:2px;animation:blink 1.1s step-end infinite}
+  @keyframes blink{50%{opacity:0}}
+  .expr-status{display:flex;align-items:flex-start;gap:6px;font-size:9.5px;line-height:1.45;padding:6px 8px;border-radius:8px}
+  .expr-status.valid{color:var(--green);background:var(--green-bg)}
+  .expr-status.error{color:var(--red);background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red-line)}
+  .expr-status .i{width:12px;height:12px;margin-top:1px;flex:none}
+  .expr-status code{font-family:var(--font-mono);font-size:9.5px}
+  .syntax-card{margin-top:2px;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.025);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  html[data-theme="light"] .syntax-card{background:rgba(255,255,255,.5)}
+  .syntax-card h5{margin:0 0 6px;font-size:8.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--text-4)}
+  .syntax-card code{display:block;font-family:var(--font-mono);font-size:9px;line-height:1.65;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .syntax-card code b{font-weight:500;color:var(--purple)}
+  .syntax-card p{margin:6px 0 0;font-size:9px;line-height:1.5;color:var(--text-4)}
+  .insert-panel{border-radius:11px;background:var(--code-bg);box-shadow:inset 0 0 0 1px var(--line-faint);overflow:hidden}
+  .insert-head{display:flex;align-items:center;gap:6px;height:29px;padding:0 9px;border-bottom:1px solid var(--line-faint);font-size:9.5px;font-weight:600;color:var(--text-2)}
+  .insert-head .i{width:12px;height:12px;color:var(--purple)}
+  .insert-list{padding:4px;display:flex;flex-direction:column;gap:1px}
+  .insert-item{display:flex;align-items:center;gap:7px;min-height:25px;padding:2px 6px;border-radius:6px;cursor:pointer}
+  .insert-item:hover{background:var(--hover)}
+  .insert-item code{font-family:var(--font-mono);font-size:9px;color:var(--purple);white-space:nowrap}
+  .insert-item span{margin-left:auto;font-size:8.5px;color:var(--text-4);white-space:nowrap}
+
+  .full-preview{display:flex;align-items:center;gap:9px;min-height:38px;padding:0 11px;border-radius:10px;background:var(--code-bg);box-shadow:inset 0 0 0 1px var(--line-faint);font-family:var(--font-mono);font-size:10.5px}
+  .full-preview .preview-label{font-family:var(--font-ui)}
+  .modal-hint{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;border-radius:9px;background:rgba(139,123,255,.08);box-shadow:inset 0 0 0 1px rgba(139,123,255,.14);font-size:9.5px;line-height:1.5;color:var(--text-3)}
+  .modal-hint .i{width:13px;height:13px;color:var(--accent-a);margin-top:1px}
+  .modal-foot{height:54px;flex:none;display:flex;align-items:center;gap:6px;padding:0 18px;border-top:1px solid var(--line-faint);background:rgba(255,255,255,.015)}
+  .modal-foot .spacer{flex:1}
+
+  /* switcher */
+  .switcher{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:2px;padding:4px;
+    border-radius:13px;background:rgba(18,18,30,.82);backdrop-filter:blur(24px) saturate(1.4);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 16px 40px rgba(0,0,0,.45)}
+  html[data-theme="light"] .switcher{background:rgba(255,255,255,.86);box-shadow:0 18px 44px rgba(40,40,90,.18),inset 0 0 0 1px rgba(255,255,255,.9)}
+  .switcher button{height:28px;padding:0 11px;border-radius:8px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .switcher button:hover{color:var(--text-2);background:rgba(255,255,255,.05)}
+  html[data-theme="light"] .switcher button:hover{background:rgba(20,20,50,.05)}
+  .switcher button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  html[data-theme="light"] .switcher button.on{background:rgba(20,20,50,.08);color:#191a29}
+  .switcher .sep{width:1px;height:16px;background:var(--line-strong);margin:0 3px}
+  .switcher .theme{width:28px;padding:0;display:grid;place-items:center;font-size:13px}
+  .proto-note{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);z-index:99;font-size:10px;color:var(--text-4);
+    padding:4px 10px;border-radius:8px;background:rgba(10,10,18,.62);white-space:nowrap}
+  html[data-theme="light"] .proto-note{background:rgba(255,255,255,.72);color:rgba(20,20,50,.48)}
+
+  @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.6 18-4-8.4L2 8.6 21 3Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><path d="M5 4h5v5H5zM14 15h5v5h-5z"/><path d="M7.5 9v3.5a2 2 0 0 0 2 2H14"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></symbol>
+  <symbol id="i-fn" viewBox="0 0 24 24"><path d="M10 4c-2 0-3 1.2-3 3v10c0 1.8-1 3-3 3M5 12h7M14 9l5 6M19 9l-5 6"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop" id="desktop">
+    <div class="app" id="app">
+      <div class="ambient"></div>
+      <div class="traffic-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+      <!-- rail -->
+      <div class="rail">
+        <div class="ws violet">A</div>
+        <div class="ws mint">P</div>
+        <div class="ws amber">S</div>
+        <div class="ws add">+</div>
+        <div class="sp"></div>
+        <div class="avatar">Q</div>
+      </div>
+
+      <!-- sidebar -->
+      <aside class="sidebar">
+        <div class="ws-head">
+          <div class="ws-mark">A</div>
+          <div class="ws-name"><b>Acme Pay</b><span>Local · ~/.yame/acme-pay</span></div>
+          <svg class="i" style="width:13px;height:13px;color:var(--text-4)"><use href="#i-chev"/></svg>
+        </div>
+        <div class="search">
+          <svg class="i" style="width:13px;height:13px"><use href="#i-search"/></svg>
+          搜索请求与流程
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="sec-label">Collections</div>
+        <div class="tree">
+          <div class="tree-row folder"><svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg>Auth</div>
+          <div class="tree-row req"><span class="m post">POST</span>Login</div>
+          <div class="tree-row req"><span class="m post">POST</span>Refresh token</div>
+          <div class="tree-row folder"><svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg>Orders</div>
+          <div class="tree-row req active" data-node="request"><span class="m post">POST</span>Create order</div>
+          <div class="tree-row req"><span class="m get">GET</span>Order detail</div>
+          <div class="tree-row req"><span class="m post">POST</span>Pay order</div>
+          <div class="tree-row req"><span class="m get">GET</span>Order list</div>
+          <div class="tree-sep">Flows</div>
+          <div class="tree-row flow" data-node="flow">
+            <span class="flow-ico"><svg class="i"><use href="#i-flow"/></svg></span>
+            下单主链路 <span class="count">3</span>
+          </div>
+          <div class="tree-row flow">
+            <span class="flow-ico"><svg class="i"><use href="#i-flow"/></svg></span>
+            退款流程 <span class="count">4</span>
+          </div>
+        </div>
+        <div class="side-foot">
+          <svg class="i" style="width:13px;height:13px"><use href="#i-code"/></svg>
+          3 个全局钩子 · 断言只读响应
+        </div>
+      </aside>
+
+      <!-- main -->
+      <main class="main">
+        <div class="tabbar">
+          <div class="tab active" data-tab="request">
+            <span class="m post">POST</span> Create order
+            <span class="x"><svg class="i" style="width:10px;height:10px"><use href="#i-x"/></svg></span>
+          </div>
+          <div class="tab">
+            <span class="m get">GET</span> Order detail
+            <span class="x"><svg class="i" style="width:10px;height:10px"><use href="#i-x"/></svg></span>
+          </div>
+          <div class="tab" data-tab="flow">
+            <span class="flow-ico" style="width:16px;height:16px"><svg class="i"><use href="#i-flow"/></svg></span>
+            下单主链路
+            <span class="x"><svg class="i" style="width:10px;height:10px"><use href="#i-x"/></svg></span>
+          </div>
+          <button class="tab-add"><svg class="i" style="width:13px;height:13px"><use href="#i-plus"/></svg></button>
+          <div class="right"><div class="quick">⌘K Quick open</div></div>
+        </div>
+
+        <div class="content">
+          <!-- ================= REQUEST VIEW ================= -->
+          <div class="view on" id="requestView">
+            <section class="req-panel glass">
+              <div class="req-head">
+                <div class="req-title"><b>Create order</b><span class="path">Orders / Create order</span></div>
+                <div class="right">
+                  <span class="saved"><span class="dot"></span>已保存</span>
+                  <button class="icon-btn"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+                </div>
+              </div>
+              <div class="url-row">
+                <div class="method-pill">POST <svg class="i" style="width:11px;height:11px"><use href="#i-chev"/></svg></div>
+                <div class="url-field"><span class="var">{{baseUrl}}</span>/v1/orders</div>
+                <button class="btn"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>保存</button>
+                <button class="btn primary"><svg class="i" style="width:12px;height:12px"><use href="#i-send"/></svg>发送</button>
+              </div>
+              <div class="subtabs">
+                <div class="stab">参数 <span class="cnt">0</span></div>
+                <div class="stab">请求头 <span class="cnt">3</span></div>
+                <div class="stab">请求体 <span class="dot"></span></div>
+                <div class="stab">认证</div>
+                <div class="stab">文档</div>
+                <div class="stab">钩子 <span class="cnt">2</span></div>
+                <div class="stab on">断言 <span class="cnt">5</span></div>
+                <div class="right"><span class="subtabs-hint">只判断本次响应，不触发任何动作</span></div>
+              </div>
+              <div class="assertions-pane">
+                <div class="assertions-main">
+                  <div class="ass-head">
+                    <div><b>响应断言</b><span class="ass-count">4 条启用 · 1 条禁用 · 按顺序全部评估</span></div>
+                    <div class="right">
+                      <button class="btn sm"><svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg>预设</button>
+                      <button class="btn primary sm"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>添加断言</button>
+                    </div>
+                  </div>
+                  <div class="preset-row">
+                    <span class="preset-label">快速预设</span>
+                    <button class="preset"><span class="plus">+</span>状态码 2xx</button>
+                    <button class="preset"><span class="plus">+</span>JSON 字段等于</button>
+                    <button class="preset"><span class="plus">+</span>数组非空</button>
+                    <button class="preset"><span class="plus">+</span>响应头包含</button>
+                    <button class="preset"><span class="plus">+</span>耗时小于</button>
+                  </div>
+                  <div class="ass-list">
+                    <article class="ass-card">
+                      <span class="ass-ico json">JSON</span>
+                      <div class="ass-body">
+                        <div class="ass-line"><span class="ass-name">业务码为 0</span><span class="tag json">JSON</span></div>
+                        <div class="ass-expr"><span class="fn">json</span>(<span class="str">"$.code"</span>) <span class="op">equals</span> <span class="num">0</span></div>
+                      </div>
+                      <div class="ass-meta">
+                        <span class="sw on"></span>
+                        <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-arrow"/></svg></button>
+                      </div>
+                    </article>
+                    <article class="ass-card">
+                      <span class="ass-ico json">JSON</span>
+                      <div class="ass-body">
+                        <div class="ass-line"><span class="ass-name">订单状态为 PAID</span><span class="tag json">JSON</span></div>
+                        <div class="ass-expr"><span class="fn">json</span>(<span class="str">"$.data.status"</span>) <span class="op">equals</span> <span class="str">"PAID"</span></div>
+                      </div>
+                      <div class="ass-meta">
+                        <span class="sw on"></span>
+                        <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-arrow"/></svg></button>
+                      </div>
+                    </article>
+                    <article class="ass-card">
+                      <span class="ass-ico json">LEN</span>
+                      <div class="ass-body">
+                        <div class="ass-line"><span class="ass-name">返回 3 个商品</span><span class="tag json">JSON</span></div>
+                        <div class="ass-expr"><span class="fn">length</span>(<span class="fn">json</span>(<span class="str">"$.data.items"</span>)) <span class="op">equals</span> <span class="num">3</span></div>
+                      </div>
+                      <div class="ass-meta">
+                        <span class="sw on"></span>
+                        <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-arrow"/></svg></button>
+                      </div>
+                    </article>
+                    <article class="ass-card">
+                      <span class="ass-ico header">HDR</span>
+                      <div class="ass-body">
+                        <div class="ass-line"><span class="ass-name">响应头是 JSON</span><span class="tag header">Header</span></div>
+                        <div class="ass-expr"><span class="fn">header</span>(<span class="str">"Content-Type"</span>) <span class="op">contains</span> <span class="str">"json"</span></div>
+                      </div>
+                      <div class="ass-meta">
+                        <span class="sw on"></span>
+                        <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-arrow"/></svg></button>
+                      </div>
+                    </article>
+                    <article class="ass-card off">
+                      <span class="ass-ico time">TIME</span>
+                      <div class="ass-body">
+                        <div class="ass-line"><span class="ass-name">耗时小于 500ms</span><span class="tag time">Time</span><span class="tag off">已禁用</span></div>
+                        <div class="ass-expr"><span class="fn">duration</span> <span class="op">lt</span> <span class="num">500</span></div>
+                      </div>
+                      <div class="ass-meta">
+                        <span class="sw"></span>
+                        <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-arrow"/></svg></button>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                <aside class="assertions-aside">
+                  <div class="aside-head">内置表达式 <span class="cnt">8</span></div>
+                  <p class="aside-hint">左侧表达式只读取本次响应；操作符与期望值单独配置。</p>
+                  <div class="builtin-list">
+                    <div class="builtin-item"><code>status</code><span>HTTP 状态码</span></div>
+                    <div class="builtin-item"><code>duration</code><span>耗时 ms</span></div>
+                    <div class="builtin-item"><code>size</code><span>响应大小 bytes</span></div>
+                    <div class="builtin-item"><code>contentType</code><span>Content-Type</span></div>
+                    <div class="builtin-item"><code>text</code><span>原始响应文本</span></div>
+                    <div class="builtin-item"><code>header("Name")</code><span>响应头</span></div>
+                    <div class="builtin-item"><code>json("$.path")</code><span>JSON 字段</span></div>
+                    <div class="builtin-item"><code>length(expr)</code><span>长度</span></div>
+                  </div>
+                  <div class="aside-note">
+                    <svg class="i"><use href="#i-info"/></svg>
+                    <span>断言在响应后钩子之后评估。只产出通过 / 失败结果，不写变量、不发请求、不执行脚本。</span>
+                  </div>
+                </aside>
+              </div>
+            </section>
+
+            <section class="resp-panel glass">
+              <div class="resp-head">
+                <span class="status-pill ok"><span class="dot"></span>200 OK</span>
+                <span class="assert-pill bad"><svg class="i"><use href="#i-warn"/></svg>断言 1 失败</span>
+                <div class="rmeta">
+                  <span>186 ms total</span>
+                  <span class="hook-chip">+3 ms hooks</span>
+                  <span>1.2 KB</span>
+                  <span>HTTP/2</span>
+                </div>
+                <div class="right">
+                  <button class="btn ghost sm">复制</button>
+                  <button class="btn ghost sm">复制 cURL</button>
+                  <button class="btn ghost sm">保存</button>
+                  <button class="icon-btn"><svg class="i" style="width:13px;height:13px"><use href="#i-more"/></svg></button>
+                </div>
+              </div>
+              <div class="resp-tabs">
+                <div class="stab on" id="respTabBody">正文</div>
+                <div class="stab">Cookie <span class="cnt">0</span></div>
+                <div class="stab">耗时</div>
+                <div class="stab">钩子 <span class="cnt">2</span></div>
+                <div class="stab" id="respTabAssert">断言 <span class="cnt">5</span></div>
+                <div class="right" id="respBodyTools"><span>Pretty</span><span>Raw</span></div>
+              </div>
+              <div class="resp-body">
+                <div id="respBodyPane">
+                  <div class="code-view">
+                    <div class="code-line"><span class="ln">1</span><span class="p">{</span></div>
+                    <div class="code-line"><span class="ln">2</span><span>  <span class="k">"code"</span><span class="p">:</span> <span class="n">0</span><span class="p">,</span></span></div>
+                    <div class="code-line"><span class="ln">3</span><span>  <span class="k">"message"</span><span class="p">:</span> <span class="s">"success"</span><span class="p">,</span></span></div>
+                    <div class="code-line"><span class="ln">4</span><span>  <span class="k">"data"</span><span class="p">:</span> <span class="p">{</span></span></div>
+                    <div class="code-line"><span class="ln">5</span><span>    <span class="k">"orderId"</span><span class="p">:</span> <span class="s">"ord_9f31c2"</span><span class="p">,</span></span></div>
+                    <div class="code-line hl"><span class="ln">6</span><span>    <span class="k">"status"</span><span class="p">:</span> <span class="s">"PENDING"</span><span class="p">,</span></span></div>
+                    <div class="code-line"><span class="ln">7</span><span>    <span class="k">"items"</span><span class="p">:</span> <span class="p">[</span></span></div>
+                    <div class="code-line"><span class="ln">8</span><span>      <span class="p">{</span> <span class="k">"sku"</span><span class="p">:</span> <span class="s">"A-100"</span><span class="p">,</span> <span class="k">"qty"</span><span class="p">:</span> <span class="n">1</span> <span class="p">},</span></span></div>
+                    <div class="code-line"><span class="ln">9</span><span>      <span class="p">{</span> <span class="k">"sku"</span><span class="p">:</span> <span class="s">"B-220"</span><span class="p">,</span> <span class="k">"qty"</span><span class="p">:</span> <span class="n">2</span> <span class="p">},</span></span></div>
+                    <div class="code-line"><span class="ln">10</span><span>      <span class="p">{</span> <span class="k">"sku"</span><span class="p">:</span> <span class="s">"C-310"</span><span class="p">,</span> <span class="k">"qty"</span><span class="p">:</span> <span class="n">1</span> <span class="p">}</span></span></div>
+                    <div class="code-line"><span class="ln">11</span><span>    <span class="p">],</span></span></div>
+                    <div class="code-line"><span class="ln">12</span><span>    <span class="k">"total"</span><span class="p">:</span> <span class="n">49900</span></span></div>
+                    <div class="code-line"><span class="ln">13</span><span>  <span class="p">}</span></span></div>
+                    <div class="code-line"><span class="ln">14</span><span><span class="p">}</span></span></div>
+                  </div>
+                </div>
+                <div id="respAssertPane" hidden>
+                  <div class="ar-summary">
+                    <b>断言结果</b>
+                    <span class="ar-count">4 条启用 · 3 通过 · 1 失败</span>
+                    <span class="ar-skip">1 条禁用</span>
+                    <span class="spacer"></span>
+                    <span class="ar-note">响应后钩子之后评估 · 只判断，不触发动作</span>
+                  </div>
+                  <div class="ar-list">
+                    <div class="ar-row">
+                      <span class="ar-state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                      <div class="ar-main">
+                        <div class="ar-top"><span class="ar-name">业务码为 0</span><span class="ar-expr">json("$.code") equals 0</span></div>
+                      </div>
+                      <div class="ar-vals"><span class="ar-val"><b>实际</b>0</span><span class="ar-arrow">=</span><span class="ar-val"><b>期望</b>0</span></div>
+                    </div>
+                    <div class="ar-row failed">
+                      <span class="ar-state failed"><svg class="i"><use href="#i-x"/></svg></span>
+                      <div class="ar-main">
+                        <div class="ar-top"><span class="ar-name">订单状态为 PAID</span><span class="ar-expr">json("$.data.status") equals "PAID"</span></div>
+                        <div class="ar-msg">expected "PAID", got "PENDING"</div>
+                      </div>
+                      <div class="ar-vals"><span class="ar-val"><b>实际</b>"PENDING"</span><span class="ar-arrow">≠</span><span class="ar-val"><b>期望</b>"PAID"</span></div>
+                    </div>
+                    <div class="ar-row">
+                      <span class="ar-state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                      <div class="ar-main">
+                        <div class="ar-top"><span class="ar-name">返回 3 个商品</span><span class="ar-expr">length(json("$.data.items")) equals 3</span></div>
+                      </div>
+                      <div class="ar-vals"><span class="ar-val"><b>实际</b>3</span><span class="ar-arrow">=</span><span class="ar-val"><b>期望</b>3</span></div>
+                    </div>
+                    <div class="ar-row">
+                      <span class="ar-state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                      <div class="ar-main">
+                        <div class="ar-top"><span class="ar-name">响应头是 JSON</span><span class="ar-expr">header("Content-Type") contains "json"</span></div>
+                      </div>
+                      <div class="ar-vals"><span class="ar-val"><b>实际</b>"application/json; charset=utf-8"</span></div>
+                    </div>
+                    <div class="ar-row skipped">
+                      <span class="ar-state skipped"><svg class="i"><use href="#i-x"/></svg></span>
+                      <div class="ar-main">
+                        <div class="ar-top"><span class="ar-name">耗时小于 500ms</span><span class="ar-expr">duration lt 500</span></div>
+                      </div>
+                      <div class="ar-vals"><span class="ar-val">已禁用 · 未评估</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ================= FLOW VIEW ================= -->
+          <div class="view" id="flowView">
+            <section class="flow-panel glass">
+              <div class="flow-head">
+                <div class="flow-title">
+                  <span class="flow-badge"><svg class="i" style="width:15px;height:15px"><use href="#i-flow"/></svg></span>
+                  <div><b>下单主链路</b><span>Orders / Flows · 3 步</span></div>
+                </div>
+                <div class="flow-summary">
+                  <span class="pill ok">通过 1</span>
+                  <span class="pill bad">失败 1</span>
+                  <span class="pill skip">跳过 1</span>
+                </div>
+                <div class="right">
+                  <button class="btn sm"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>上次 1.2 s</button>
+                  <button class="btn primary sm"><svg class="i" style="width:12px;height:12px"><use href="#i-play"/></svg>运行</button>
+                </div>
+              </div>
+              <div class="flow-toolbar">
+                <div class="flow-rail-top">
+                  <b>通过 1 / 3</b>
+                  <span class="bad">失败 · 第 2 步</span>
+                  <span class="spacer"></span>
+                  <span class="time">1.2 s</span>
+                </div>
+                <div class="flow-rail-bar">
+                  <span class="seg ok"></span>
+                  <span class="seg failed"></span>
+                  <span class="seg skipped"></span>
+                </div>
+              </div>
+              <div class="flow-body">
+                <div class="flow-steps">
+                  <div class="steps-head">步骤 <b>3</b></div>
+                  <div class="fstep">
+                    <span class="fstate ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="fstep-main">
+                      <div class="fstep-name"><span class="m post">POST</span>Login</div>
+                      <div class="fstep-sub">200 · 132 ms</div>
+                    </div>
+                    <span class="fstep-time">132 ms</span>
+                  </div>
+                  <div class="fstep sel">
+                    <span class="fstate failed"><svg class="i"><use href="#i-x"/></svg></span>
+                    <div class="fstep-main">
+                      <div class="fstep-name"><span class="m post">POST</span>Create order</div>
+                      <div class="fstep-sub bad">断言失败 · 200 OK</div>
+                    </div>
+                    <span class="fstep-time">186 ms</span>
+                  </div>
+                  <div class="fstep" style="opacity:.55">
+                    <span class="fstate skipped"><svg class="i"><use href="#i-x"/></svg></span>
+                    <div class="fstep-main">
+                      <div class="fstep-name"><span class="m post">POST</span>Pay order</div>
+                      <div class="fstep-sub">未执行 · 前一步失败</div>
+                    </div>
+                    <span class="fstep-time">—</span>
+                  </div>
+                  <div class="flow-add"><svg class="i" style="width:11px;height:11px"><use href="#i-plus"/></svg>添加步骤</div>
+                </div>
+
+                <div class="flow-detail">
+                  <div class="fd-head"><span>第 2 步</span><b>Create order</b><span class="m post">POST</span></div>
+                  <div class="fd-resp">
+                    <span class="m post">POST</span>
+                    <span class="fd-url">{{baseUrl}}/v1/orders</span>
+                    <span class="spacer"></span>
+                    <span class="status-pill ok"><span class="dot"></span>200 OK</span>
+                    <span class="fd-meta">186 ms</span>
+                  </div>
+                  <div class="fd-error">
+                    <svg class="i"><use href="#i-warn"/></svg>
+                    <span>断言「订单状态为 PAID」失败：<code>json("$.data.status") expected "PAID", got "PENDING"</code></span>
+                  </div>
+                  <div class="assert-pane">
+                    <div class="assert-pane-head">
+                      <svg class="i" style="width:12px;height:12px;color:var(--text-4)"><use href="#i-chev"/></svg>
+                      <b>断言</b>
+                      <span class="cnt">5</span>
+                      <span class="spacer"></span>
+                      <span class="ar-pill bad">4 条启用 · 3 通过 · 1 失败</span>
+                    </div>
+                    <div class="compact-list">
+                      <div class="compact-row">
+                        <span class="state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                        <span class="cname">业务码为 0</span>
+                        <span class="cexpr">json("$.code") equals 0</span>
+                        <span class="cvals">0 = 0</span>
+                      </div>
+                      <div class="compact-row failed">
+                        <span class="state failed"><svg class="i"><use href="#i-x"/></svg></span>
+                        <span class="cname">订单状态为 PAID</span>
+                        <span class="cexpr">json("$.data.status") equals "PAID"</span>
+                        <span class="cvals">"PENDING" ≠ "PAID"</span>
+                      </div>
+                      <div class="compact-row">
+                        <span class="state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                        <span class="cname">返回 3 个商品</span>
+                        <span class="cexpr">length(json("$.data.items")) equals 3</span>
+                        <span class="cvals">3 = 3</span>
+                      </div>
+                      <div class="compact-row">
+                        <span class="state ok"><svg class="i"><use href="#i-check"/></svg></span>
+                        <span class="cname">响应头是 JSON</span>
+                        <span class="cexpr">header("Content-Type") contains "json"</span>
+                        <span class="cvals">"application/json…"</span>
+                      </div>
+                      <div class="compact-row skipped">
+                        <span class="state skipped"><svg class="i"><use href="#i-x"/></svg></span>
+                        <span class="cname">耗时小于 500ms</span>
+                        <span class="cexpr">duration lt 500</span>
+                        <span class="cvals">已禁用</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="hooks-bar">
+                    <svg class="i" style="width:12px;height:12px"><use href="#i-chev-r"/></svg>
+                    <b>钩子</b>
+                    <span class="cnt">2</span>
+                    <span class="spacer"></span>
+                    <span class="issue"><svg class="i" style="width:11px;height:11px"><use href="#i-warn"/></svg>1 warning</span>
+                  </div>
+                  <div class="fd-split">
+                    <div class="fd-pane">
+                      <div class="pane-label">响应 <span>JSON</span></div>
+                      <pre class="mini-code">{
+  <span class="k">"code"</span><span class="p">:</span> <span class="n">0</span>,
+  <span class="k">"data"</span><span class="p">:</span> {
+    <span class="k">"orderId"</span><span class="p">:</span> <span class="s">"ord_9f31c2"</span>,
+    <span class="k">"status"</span><span class="p">:</span> <span class="s">"PENDING"</span>,
+    <span class="k">"items"</span><span class="p">:</span> [<span class="p">{</span>…<span class="p">},</span> <span class="p">{</span>…<span class="p">},</span> <span class="p">{</span>…<span class="p">}]</span>
+  }
+}</pre>
+                    </div>
+                    <div class="fd-pane">
+                      <div class="pane-label">变量快照 <span>本次运行，结束后丢弃</span></div>
+                      <div class="var-grid">
+                        <div class="var-row"><span class="vk">baseUrl</span><span class="vv">https://api.shop.test</span><span class="vs">环境</span></div>
+                        <div class="var-row"><span class="vk">token</span><span class="vv">••••••••</span><span class="vs">flow</span></div>
+                        <div class="var-row"><span class="vk">orderId</span><span class="vv">ord_9f31c2</span><span class="vs">flow</span></div>
+                        <div class="var-row"><span class="vk">traceId</span><span class="vv">9f2c8be1a17</span><span class="vs">flow</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <!-- ================= MODAL ================= -->
+      <div class="overlay" id="modalOverlay">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="编辑断言">
+          <div class="modal-head">
+            <div class="modal-title">
+              <b>编辑断言</b>
+              <span>Create order · 保存后从下次运行开始生效</span>
+            </div>
+            <div class="seg modal-tabs" id="modalMode">
+              <button data-mode="component">组件配置</button>
+              <button data-mode="expression">表达式</button>
+            </div>
+            <button class="icon-btn modal-close" id="modalClose" aria-label="关闭">
+              <svg class="i" style="width:14px;height:14px"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            <div class="form-grid top">
+              <div class="field">
+                <label>名称</label>
+                <div class="input" id="modalName">返回 3 个商品</div>
+              </div>
+              <div class="field">
+                <label>启用</label>
+                <div class="switch-row"><span class="sw on"></span><span>保存后生效</span></div>
+              </div>
+            </div>
+
+            <!-- component mode -->
+            <div id="modeComponent">
+              <div class="section-label">取值表达式</div>
+              <div class="form-grid" style="margin-top:6px">
+                <div class="field">
+                  <label>取值类型</label>
+                  <div class="select">JSON 字段 <svg class="i"><use href="#i-chev"/></svg></div>
+                </div>
+                <div class="field">
+                  <label>JSON Path</label>
+                  <div class="input mono">$.data.items</div>
+                </div>
+              </div>
+              <div class="length-row" style="margin-top:8px">
+                <span class="sw on"></span>
+                <div><b>取长度</b><small>生成 length(...)，仅支持文本、Content-Type、响应头、JSON 值</small></div>
+              </div>
+              <div class="expr-preview" style="margin-top:8px">
+                <span class="preview-label">表达式</span>
+                <span><span class="fn">length</span>(<span class="fn">json</span>(<span class="str">"$.data.items"</span>))</span>
+                <span class="ok-chip"><svg class="i"><use href="#i-check"/></svg>语法有效</span>
+              </div>
+            </div>
+
+            <!-- expression mode -->
+            <div id="modeExpression" hidden>
+              <div class="section-label">取值表达式 <span class="hint">只编辑左值；操作符与期望值在下方配置</span></div>
+              <div class="expr-row" style="margin-top:6px">
+                <div class="expr-main">
+                  <div class="expr-input" id="exprInput"></div>
+                  <div class="expr-status valid" id="exprValid">
+                    <svg class="i"><use href="#i-check"/></svg>
+                    <span>语法有效 · 解析为：JSON 字段 <code>$.data.items</code> 的长度</span>
+                  </div>
+                  <div class="expr-status error" id="exprError" hidden>
+                    <svg class="i"><use href="#i-warn"/></svg>
+                    <span>表达式无效：<code>length()</code> 只接受 <code>text</code> / <code>contentType</code> / <code>header</code> / <code>json</code>，不能对 <code>status</code> 取长度</span>
+                  </div>
+                  <div class="syntax-card">
+                    <h5>表达式语法</h5>
+                    <code>expr := <b>value</b> | <b>length</b>(value)</code>
+                    <code>value := status | duration | size | contentType</code>
+                    <code>       | text | header("Name") | json("$.path")</code>
+                    <p>不支持变量写入、发请求、脚本或布尔运算；操作符与期望值在下方配置。</p>
+                  </div>
+                </div>
+                <div class="insert-panel">
+                  <div class="insert-head"><svg class="i"><use href="#i-fn"/></svg>插入内置表达式</div>
+                  <div class="insert-list">
+                    <div class="insert-item"><code>status</code><span>状态码</span></div>
+                    <div class="insert-item"><code>duration</code><span>耗时 ms</span></div>
+                    <div class="insert-item"><code>size</code><span>大小</span></div>
+                    <div class="insert-item"><code>contentType</code><span>响应类型</span></div>
+                    <div class="insert-item"><code>text</code><span>原始文本</span></div>
+                    <div class="insert-item"><code>header("")</code><span>响应头</span></div>
+                    <div class="insert-item"><code>json("$.")</code><span>JSON 字段</span></div>
+                    <div class="insert-item"><code>length()</code><span>长度</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-label">判断条件</div>
+            <div class="form-grid">
+              <div class="field">
+                <label>操作符</label>
+                <div class="select">等于 equals <svg class="i"><use href="#i-chev"/></svg></div>
+              </div>
+              <div class="field">
+                <label>期望值</label>
+                <div class="input" id="modalExpected">3</div>
+                <span class="field-hint">支持 {{变量}}；数字/布尔按文本比较，对象/数组按 JSON 深比较</span>
+              </div>
+            </div>
+            <div class="full-preview">
+              <span class="preview-label">完整断言</span>
+              <span id="fullExpr"></span>
+              <span class="ok-chip" id="fullChip"><svg class="i"><use href="#i-check"/></svg>只判断本次响应</span>
+            </div>
+            <div class="modal-hint">
+              <svg class="i"><use href="#i-info"/></svg>
+              <span>断言只读取本次响应和期望值里的变量，不写环境变量、不发请求、不执行脚本。失败只产出结果；流程是否停止由流程执行器决定。</span>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn danger sm"><svg class="i" style="width:12px;height:12px"><use href="#i-trash"/></svg>删除</button>
+            <span class="spacer"></span>
+            <button class="btn sm" id="modalCancel">取消</button>
+            <button class="btn primary sm" id="saveBtn">保存断言</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="proto-note" id="protoNote">请求配置 · 断言列表、快速预设与内置表达式参考</div>
+<div class="switcher">
+  <button data-scene="request" class="on">请求配置</button>
+  <button data-scene="response">响应结果</button>
+  <button data-scene="component">组件编辑</button>
+  <button data-scene="expression">表达式编辑</button>
+  <button data-scene="expression-error">表达式错误</button>
+  <button data-scene="flow">流程步骤</button>
+  <span class="sep"></span>
+  <button class="theme" id="themeBtn" title="切换深浅色" aria-label="切换深浅色">◐</button>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const app = document.getElementById('app');
+  const requestView = document.getElementById('requestView');
+  const flowView = document.getElementById('flowView');
+  const modalOverlay = document.getElementById('modalOverlay');
+  const respBodyPane = document.getElementById('respBodyPane');
+  const respAssertPane = document.getElementById('respAssertPane');
+  const respTabBody = document.getElementById('respTabBody');
+  const respTabAssert = document.getElementById('respTabAssert');
+  const respBodyTools = document.getElementById('respBodyTools');
+  const modeComponent = document.getElementById('modeComponent');
+  const modeExpression = document.getElementById('modeExpression');
+  const exprInput = document.getElementById('exprInput');
+  const exprValid = document.getElementById('exprValid');
+  const exprError = document.getElementById('exprError');
+  const modalName = document.getElementById('modalName');
+  const modalExpected = document.getElementById('modalExpected');
+  const fullExpr = document.getElementById('fullExpr');
+  const fullChip = document.getElementById('fullChip');
+  const saveBtn = document.getElementById('saveBtn');
+  const modalMode = document.getElementById('modalMode');
+  const note = document.getElementById('protoNote');
+  const sceneButtons = [...document.querySelectorAll('.switcher [data-scene]')];
+
+  const NOTES = {
+    request: '请求配置 · 断言列表、快速预设与内置表达式参考',
+    response: '响应结果 · 响应后钩子之后评估，失败只展示结果，不改变响应状态',
+    component: '组件编辑 · 默认模式，选择取值类型并填参数，实时生成表达式',
+    expression: '表达式编辑 · 高级模式，只编辑左值；可插入内置表达式并实时校验',
+    'expression-error': '表达式错误 · 非法表达式阻止保存；YAML 手改错误在运行时只让该条断言失败',
+    flow: '流程步骤 · 断言失败使步骤失败并停止后续步骤；断言本身不触发动作'
+  };
+
+  function setScene(scene) {
+    const isFlow = scene === 'flow';
+    const modal = scene === 'component' || scene === 'expression' || scene === 'expression-error';
+    requestView.classList.toggle('on', !isFlow);
+    flowView.classList.toggle('on', isFlow);
+    modalOverlay.classList.toggle('on', modal);
+    sceneButtons.forEach((button) => button.classList.toggle('on', button.dataset.scene === scene));
+    note.textContent = NOTES[scene];
+
+    document.querySelectorAll('.tree-row[data-node]').forEach((row) => {
+      row.classList.toggle('active', row.dataset.node === (isFlow ? 'flow' : 'request'));
+    });
+    document.querySelectorAll('.tabbar .tab[data-tab]').forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.tab === (isFlow ? 'flow' : 'request'));
+    });
+
+    if (isFlow) return;
+
+    const showAssertions = scene === 'response';
+    respBodyPane.hidden = showAssertions;
+    respAssertPane.hidden = !showAssertions;
+    respTabBody.classList.toggle('on', !showAssertions);
+    respTabAssert.classList.toggle('on', showAssertions);
+    respBodyTools.hidden = showAssertions;
+
+    if (!modal) return;
+
+    const expressionMode = scene !== 'component';
+    modalMode.querySelectorAll('button').forEach((button) => {
+      button.classList.toggle('on', (button.dataset.mode === 'expression') === expressionMode);
+    });
+    modeComponent.hidden = expressionMode;
+    modeExpression.hidden = !expressionMode;
+    modalName.textContent = scene === 'expression-error' ? '状态码长度' : '返回 3 个商品';
+    modalExpected.textContent = '3';
+    saveBtn.classList.toggle('disabled', scene === 'expression-error');
+    saveBtn.disabled = scene === 'expression-error';
+
+    if (scene === 'component') {
+      fullExpr.innerHTML = '<span class="fn">length</span>(<span class="fn">json</span>(<span class="str">"$.data.items"</span>)) <span class="op">equals</span> <span class="num">3</span>';
+      fullChip.className = 'ok-chip';
+      fullChip.innerHTML = '<svg class="i"><use href="#i-check"/></svg>只判断本次响应';
+    } else if (scene === 'expression') {
+      exprInput.innerHTML = '<span class="fn">length</span>(<span class="fn">json</span>(<span class="str">"$.data.items"</span>))<span class="caret"></span>';
+      exprInput.classList.remove('error');
+      exprValid.hidden = false;
+      exprError.hidden = true;
+      fullExpr.innerHTML = '<span class="fn">length</span>(<span class="fn">json</span>(<span class="str">"$.data.items"</span>)) <span class="op">equals</span> <span class="num">3</span>';
+      fullChip.className = 'ok-chip';
+      fullChip.innerHTML = '<svg class="i"><use href="#i-check"/></svg>只判断本次响应';
+    } else {
+      exprInput.innerHTML = '<span class="fn">length</span>(<span class="fn">status</span>)<span class="caret"></span>';
+      exprInput.classList.add('error');
+      exprValid.hidden = true;
+      exprError.hidden = false;
+      fullExpr.innerHTML = '<span class="fn">length</span>(<span class="fn">status</span>) <span class="op">equals</span> <span class="num">3</span>';
+      fullChip.className = 'ok-chip bad';
+      fullChip.innerHTML = '<svg class="i"><use href="#i-warn"/></svg>表达式无效';
+    }
+  }
+
+  sceneButtons.forEach((button) => {
+    button.addEventListener('click', () => setScene(button.dataset.scene));
+  });
+
+  modalMode.querySelectorAll('button').forEach((button) => {
+    button.addEventListener('click', () => {
+      setScene(button.dataset.mode === 'component' ? 'component' : 'expression');
+    });
+  });
+  document.getElementById('modalClose').addEventListener('click', () => setScene('request'));
+  document.getElementById('modalCancel').addEventListener('click', () => setScene('request'));
+
+  document.querySelectorAll('.sw').forEach((sw) => {
+    sw.addEventListener('click', (event) => {
+      event.stopPropagation();
+      sw.classList.toggle('on');
+    });
+  });
+
+  document.getElementById('themeBtn').addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+  });
+
+  function fit() {
+    const desktop = document.getElementById('desktop');
+    const scale = Math.min(1, (window.innerWidth - 24) / 1440, (window.innerHeight - 78) / 900);
+    desktop.style.transform = 'scale(' + Math.max(0.5, scale) + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  setScene('request');
+</script>
+</body>
+</html>

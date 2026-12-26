@@ -20,5 +20,18 @@ auth:
   value: ''
   addTo: header
 docs: The engine decompresses gzip and deflate automatically.
+assertions:
+- id: ast_demo_36
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_37
+  name: 响应已 gzip 解压
+  enabled: true
+  expression: json("$.gzipped")
+  operator: equals
+  expected: 'true'
 order: 7
 createdAt: '2026-12-18T21:26:28Z'

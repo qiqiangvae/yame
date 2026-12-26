@@ -25,7 +25,7 @@ pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
         .or_else(|| data.environments.first())
 }
 
-fn interpolate(text: &str, variables: &HashMap<String, String>, missing: &mut Vec<String>) -> String {
+pub(crate) fn interpolate(text: &str, variables: &HashMap<String, String>, missing: &mut Vec<String>) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("{{") {

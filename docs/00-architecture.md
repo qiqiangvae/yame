@@ -15,7 +15,7 @@
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、脚本与断言、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
 
 ## 2. 技术栈
 
@@ -60,12 +60,16 @@ src/
     response.css              ← 模块 07
     settings.css              ← 模块 08
     overlays.css              ← 模块 09
+    hooks.css                 ← 模块 12
+    assertions.css            ← 模块 17
+    flow.css                  ← 模块 16
   components/
     ui/                       共享原子组件（主控实现）
     shell/                    ← 模块 04（含 Ambient、TitleBar、StatusBar）
     sidebar/                  ← 模块 05（Rail、Sidebar、Tree、HistoryList）
     request/                  ← 模块 06（TabBar、RequestPanel、Body/Auth）
     response/                 ← 模块 07（ResponsePanel、Details、History? 不，历史在 sidebar）
+    assertions/               ← 模块 17（AssertionsPanel、AssertionEditor、AssertionRunList）
     settings/                 ← 模块 08（SystemSettings、WorkspaceSettings）
     palette/                  ← 模块 09（CommandPalette、ConfirmDialog? 见 ui）
 src-tauri/

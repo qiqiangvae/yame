@@ -31,5 +31,30 @@ auth:
   value: ''
   addTo: header
 docs: Expected 201. JSON request body.
+assertions:
+- id: ast_demo_05
+  name: 状态码 201
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '201'
+- id: ast_demo_06
+  name: 标题已写入
+  enabled: true
+  expression: json("$.title")
+  operator: equals
+  expected: Yame QA
+- id: ast_demo_07
+  name: 用户为 1
+  enabled: true
+  expression: json("$.userId")
+  operator: equals
+  expected: '1'
+- id: ast_demo_08
+  name: 返回新 id
+  enabled: true
+  expression: json("$.id")
+  operator: exists
+  expected: ''
 order: 3
 createdAt: '2026-12-18T21:26:28Z'

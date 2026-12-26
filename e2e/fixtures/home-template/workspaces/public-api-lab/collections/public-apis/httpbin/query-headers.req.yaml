@@ -26,5 +26,30 @@ auth:
   value: ''
   addTo: header
 docs: Echoes query args and the custom X-Yame-Test header.
+assertions:
+- id: ast_demo_19
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_20
+  name: search 参数
+  enabled: true
+  expression: json("$.args.search")
+  operator: equals
+  expected: yame
+- id: ast_demo_21
+  name: limit 参数
+  enabled: true
+  expression: json("$.args.limit")
+  operator: equals
+  expected: '5'
+- id: ast_demo_22
+  name: 自定义头回显
+  enabled: true
+  expression: json("$.headers.X-Yame-Test")
+  operator: equals
+  expected: qa-matrix
 order: 1
 createdAt: '2026-12-18T21:26:28Z'

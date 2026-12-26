@@ -26,5 +26,18 @@ auth:
   value: ''
   addTo: header
 docs: Expected 200.
+assertions:
+- id: ast_demo_11
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_12
+  name: 标题已补丁
+  enabled: true
+  expression: json("$.title")
+  operator: equals
+  expected: Patched by Yame
 order: 5
 createdAt: '2026-12-18T21:26:28Z'

@@ -36,5 +36,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 2 · lists posts for flowUserId and extracts the first post id into flowPostId.
+assertions:
+- id: ast_demo_70
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_71
+  name: 返回非空帖子列表
+  enabled: true
+  expression: length(json("$"))
+  operator: gt
+  expected: '0'
 order: 18
 createdAt: '2026-12-25T12:00:00Z'

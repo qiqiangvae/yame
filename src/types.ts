@@ -188,6 +188,43 @@ export interface Hook {
   continueOnError: boolean;
 }
 
+export type AssertionOperator =
+  | 'exists'
+  | 'notExists'
+  | 'equals'
+  | 'notEquals'
+  | 'contains'
+  | 'notContains'
+  | 'matches'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte';
+
+/** A pure response predicate. It never writes variables or triggers actions. */
+export interface Assertion {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Built-in value expression, e.g. `json("$.code")` or `length(text)`. */
+  expression: string;
+  operator: AssertionOperator;
+  expected: string;
+}
+
+export type AssertionStatus = 'ok' | 'failed' | 'skipped';
+
+export interface AssertionRun {
+  assertionId: string;
+  name: string;
+  /** Full display form, e.g. `json("$.code") equals 0`. */
+  expression: string;
+  status: AssertionStatus;
+  actual?: string | null;
+  expected?: string | null;
+  message?: string | null;
+}
+
 export type HookRunStatus = 'ok' | 'error' | 'warn' | 'skipped';
 
 export interface HookRun {
@@ -221,6 +258,7 @@ export interface RequestNode {
   auth: AuthConfig;
   docs: string;
   hooks: Hook[];
+  assertions: Assertion[];
   disabledGlobalHookIds: string[];
   order: number;
   createdAt: string;
@@ -239,6 +277,7 @@ export type RequestPatch = Partial<
     | 'auth'
     | 'docs'
     | 'hooks'
+    | 'assertions'
     | 'disabledGlobalHookIds'
   >
 >;
@@ -290,6 +329,7 @@ export interface FlowStepRun {
   sentRequest?: SendRequestInput | null;
   response: HttpResponse | null;
   hooks: HookRun[];
+  assertions: AssertionRun[];
   error?: string;
   durationMs: number;
 }

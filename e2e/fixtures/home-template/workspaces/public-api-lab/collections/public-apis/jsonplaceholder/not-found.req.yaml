@@ -20,5 +20,12 @@ auth:
   value: ''
   addTo: header
 docs: Expected 404. Transport succeeds; the status is an HTTP error.
+assertions:
+- id: ast_demo_14
+  name: 状态码 404
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '404'
 order: 7
 createdAt: '2026-12-18T21:26:28Z'

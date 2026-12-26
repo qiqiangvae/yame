@@ -36,5 +36,18 @@ hooks:
     secret: false
   continueOnError: false
 docs: Step 1 · extracts the user id into flowUserId.
+assertions:
+- id: ast_demo_68
+  name: 状态码 200
+  enabled: true
+  expression: status
+  operator: equals
+  expected: '200'
+- id: ast_demo_69
+  name: 用户 id 为 1
+  enabled: true
+  expression: json("$.id")
+  operator: equals
+  expected: '1'
 order: 17
 createdAt: '2026-12-25T12:00:00Z'

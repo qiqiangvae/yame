@@ -62,6 +62,7 @@ async function main() {
         paths.set(node.id, node.path);
         return;
       }
+      if (node.type === 'flow') return;
       for (const child of json(['ls', node.path])) {
         await collect(child);
       }

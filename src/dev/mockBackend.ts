@@ -202,6 +202,7 @@ function defaultRequest(id: string, name: string): RequestNode {
     },
     docs: '',
     hooks: [],
+    assertions: [],
     disabledGlobalHookIds: [],
     order: 999,
     createdAt: now(),
