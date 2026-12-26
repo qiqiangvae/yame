@@ -37,6 +37,47 @@ function json(args) {
   return JSON.parse(result.stdout);
 }
 
+// A case whose assertions are meant to fail: the CLI prints the JSON payload and
+// then exits non-zero with the failure summary on stderr.
+function jsonAllowFailure(args) {
+  const result = run(['--home', home, '--workspace', workspace, '--json', ...args]);
+  assert.notEqual(
+    result.status,
+    0,
+    `${args.join(' ')} should exit non-zero for a failed assertion`,
+  );
+  assert.match(
+    result.stderr,
+    /Assertion/,
+    `${args.join(' ')} stderr should summarise the failed assertion`,
+  );
+  return JSON.parse(result.stdout);
+}
+
+function assertionIssues(item, assertions) {
+  const issues = [];
+  const expected = item.expectAssertionFailure;
+  let matched;
+  if (expected) {
+    matched = assertions.find((run) => run.assertionId === expected);
+    if (!matched) {
+      issues.push(`expected failing assertion ${expected} not found`);
+    } else if (matched.status !== 'failed') {
+      issues.push(`assertion ${expected} status ${matched.status} != failed`);
+    }
+  }
+  for (const run of assertions) {
+    if (run.status === 'skipped') continue;
+    if (matched && run.assertionId === matched.assertionId) continue;
+    if (run.status !== 'ok') {
+      issues.push(
+        `assertion ${run.assertionId} ${run.status}: ${run.message ?? run.expression}`,
+      );
+    }
+  }
+  return issues;
+}
+
 async function main() {
   try {
     const built = spawnSync(
@@ -87,7 +128,9 @@ async function main() {
       const args = ['run', requestPath];
       if (item.timeoutMs) args.push('--timeout', String(item.timeoutMs));
       if (item.followRedirects === false) args.push('--no-follow-redirects');
-      const response = json(args);
+      const response = item.expectAssertionFailure
+        ? jsonAllowFailure(args)
+        : json(args);
       const issues = [];
       if (item.expectStatus !== undefined && response.status !== item.expectStatus) {
         issues.push(`status ${response.status} != ${item.expectStatus}`);
@@ -112,6 +155,7 @@ async function main() {
       if (item.minSize !== undefined && response.size < item.minSize) {
         issues.push(`size ${response.size} < ${item.minSize}`);
       }
+      issues.push(...assertionIssues(item, response.assertions ?? []));
       const note = response.error
         ? `${response.error.kind}: ${response.error.message}`
         : issues.join('; ');

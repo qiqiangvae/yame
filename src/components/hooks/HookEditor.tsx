@@ -9,6 +9,7 @@ import type {
 } from '../../types';
 import { walkRequests } from '../../lib/tree';
 import { CodeArea, Modal, Switch } from '../ui';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT, type MessageKey } from '../../i18n';
 import { RequestPicker } from './RequestPicker';
 
@@ -70,6 +71,9 @@ export function HookEditor({
 }: HookEditorProps) {
   const t = useT();
   const [draft, setDraft] = useState<Hook | null>(hook);
+  // Keeps the editor mounted (with its draft) for the length of Modal's exit
+  // animation instead of unmounting it in the same commit as `open`.
+  const presence = useExitPresence(open && Boolean(draft));
   const requests = useMemo(
     () => walkRequests(tree).map((item) => item.request),
     [tree],
@@ -84,7 +88,7 @@ export function HookEditor({
     [draft?.timing],
   );
 
-  if (!open || !draft) return null;
+  if (!presence.mounted || !draft) return null;
 
   // Shortcut: a blank-name hook is a fresh one, so its pristine default script is dropped on type switch. Give new hooks a real submit handler if blank names ever become allowed.
   const pristineScript = isNew && !hook?.name.trim();

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, File, FileText, FolderOpen, Plus, X } from 'lucide-react';
-import type { FormField } from '../../types';
+import type { Environment, FormField } from '../../types';
 import { useApp } from '../../store';
+import { VariableInput } from './VarRender';
 import { pickFile } from './filePicker';
 import { useT } from '../../i18n';
 
@@ -9,9 +10,11 @@ interface FormDataTableProps {
   rows: FormField[];
   onChange: (rows: FormField[]) => void;
   addVersion?: number;
+  env?: Environment | null;
 }
 
-export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableProps) {
+export function FormDataTable({ rows, onChange, addVersion = 0, env }: FormDataTableProps) {
+  const variableAware = env !== undefined;
   const t = useT();
   const toast = useApp((state) => state.toast);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -117,18 +120,32 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
           >
             {row.enabled ? <Check size={10} strokeWidth={3} /> : null}
           </button>
-          <input
-            className="kv-input fd-key"
-            data-fd-row={index}
-            value={row.key}
-            placeholder={t('kv.key')}
-            onChange={(event) => updateRow(index, { key: event.target.value })}
-            onKeyDown={handleKeyDown}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            aria-label={t('kv.fieldKeyAria', { index: index + 1 })}
-          />
+          {variableAware ? (
+            <VariableInput
+              className="kv"
+              inputClassName="fd-key"
+              dataFdRow={index}
+              value={row.key}
+              env={env}
+              onChange={(key) => updateRow(index, { key })}
+              onKeyDown={handleKeyDown}
+              placeholder={t('kv.key')}
+              ariaLabel={t('kv.fieldKeyAria', { index: index + 1 })}
+            />
+          ) : (
+            <input
+              className="kv-input fd-key"
+              data-fd-row={index}
+              value={row.key}
+              placeholder={t('kv.key')}
+              onChange={(event) => updateRow(index, { key: event.target.value })}
+              onKeyDown={handleKeyDown}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              aria-label={t('kv.fieldKeyAria', { index: index + 1 })}
+            />
+          )}
           <button
             type="button"
             className={`fd-type-btn ${row.type}`}
@@ -168,6 +185,17 @@ export function FormDataTable({ rows, onChange, addVersion = 0 }: FormDataTableP
                 </button>
               ) : null}
             </div>
+          ) : variableAware ? (
+            <VariableInput
+              className="kv"
+              inputClassName="fd-value"
+              value={row.value}
+              env={env}
+              onChange={(value) => updateRow(index, { value })}
+              onKeyDown={handleKeyDown}
+              placeholder={t('kv.value')}
+              ariaLabel={t('kv.fieldValueAria', { index: index + 1 })}
+            />
           ) : (
             <input
               className="kv-input fd-value"

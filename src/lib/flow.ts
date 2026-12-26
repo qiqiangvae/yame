@@ -283,12 +283,26 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     durationMs: 0,
   }));
 
-  const snapshot = (status: FlowRunState['status']): FlowRunState => ({
-    status,
-    runMode: options.runMode ?? 'stop',
-    steps: steps.map((step) => ({ ...step })),
-    variables: Object.fromEntries(runtime.variables),
-  });
+  // Secret values are remembered across the whole run: a hook may replace a
+  // token, and earlier steps still display the old value in resolved URLs.
+  const secretValues = new Set<string>();
+  const rememberSecrets = () => {
+    for (const key of runtime.secretKeys) {
+      const value = runtime.variables.get(key);
+      if (value) secretValues.add(value);
+    }
+  };
+  const snapshot = (status: FlowRunState['status']): FlowRunState => {
+    rememberSecrets();
+    return {
+      status,
+      runMode: options.runMode ?? 'stop',
+      steps: steps.map((step) => ({ ...step })),
+      variables: Object.fromEntries(runtime.variables),
+      secretKeys: [...runtime.secretKeys],
+      secretValues: [...secretValues],
+    };
+  };
 
   onUpdate(snapshot('running'));
   let failed = false;

@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, Info, ShieldOff } from 'lucide-react';
-import type { AuthConfig, AuthType } from '../../types';
+import type { AuthConfig, AuthType, Environment } from '../../types';
 import { Dropdown, EmptyState, Segmented } from '../ui';
+import {
+  VariableInput,
+  secretKeysInTemplate,
+  setSecretGroupRevealed,
+  useVariableContext,
+} from './VarRender';
 import { t, useT, type MessageKey } from '../../i18n';
 
 const AUTH_TYPES: { id: AuthType; labelKey: MessageKey }[] = [
@@ -16,27 +22,50 @@ interface SecretFieldProps {
   label: string;
   value: string;
   placeholder: string;
+  env: Environment | null;
   onChange: (value: string) => void;
 }
 
-function SecretField({ id, label, value, placeholder, onChange }: SecretFieldProps) {
+function SecretField({ id, label, value, placeholder, env, onChange }: SecretFieldProps) {
   const t = useT();
+  const ctx = useVariableContext(env);
   const [visible, setVisible] = useState(false);
+
+  // The field has one eye: revealing it also reveals the secret variables it
+  // references, so a token is never left half-hidden behind a second button.
+  const toggleVisible = () => {
+    const next = !visible;
+    setVisible(next);
+    setSecretGroupRevealed(ctx, secretKeysInTemplate(value, ctx), next);
+  };
+
   return (
     <div className="auth-field">
       <label htmlFor={id}>{label}</label>
       <div className="auth-secret">
-        <input
-          id={id}
-          className="auth-input"
-          type={visible ? 'text' : 'password'}
-          value={value}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-        />
+        {visible ? (
+          <VariableInput
+            className="auth"
+            inputId={id}
+            value={value}
+            env={env}
+            onChange={onChange}
+            ariaLabel={label}
+            showEye={false}
+          />
+        ) : (
+          <input
+            id={id}
+            className="auth-input"
+            type="password"
+            value={value}
+            placeholder={placeholder}
+            onChange={(event) => onChange(event.target.value)}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+          />
+        )}
         <button
           type="button"
           className="auth-eye"
@@ -46,7 +75,8 @@ function SecretField({ id, label, value, placeholder, onChange }: SecretFieldPro
               : t('auth.show', { label: label.toLowerCase() })
           }
           title={visible ? t('auth.hideValue') : t('auth.showValue')}
-          onClick={() => setVisible((current) => !current)}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleVisible}
         >
           {visible ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>
@@ -69,10 +99,11 @@ function authNote(auth: AuthConfig): ReactNode {
 
 interface AuthEditorProps {
   auth: AuthConfig;
+  env: Environment | null;
   update: (patch: Partial<AuthConfig>) => void;
 }
 
-export function AuthEditor({ auth, update }: AuthEditorProps) {
+export function AuthEditor({ auth, env, update }: AuthEditorProps) {
   const t = useT();
 
   return (
@@ -99,6 +130,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
               label={t('auth.token')}
               value={auth.token}
               placeholder="{{token}}"
+              env={env}
               onChange={(token) => update({ token })}
             />
           ) : null}
@@ -107,15 +139,14 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
             <>
               <div className="auth-field">
                 <label htmlFor="auth-basic-username">{t('auth.username')}</label>
-                <input
-                  id="auth-basic-username"
-                  className="auth-input"
+                <VariableInput
+                  className="auth"
+                  inputId="auth-basic-username"
                   value={auth.username}
+                  env={env}
+                  onChange={(username) => update({ username })}
                   placeholder="username"
-                  onChange={(event) => update({ username: event.target.value })}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
+                  ariaLabel={t('auth.username')}
                 />
               </div>
               <SecretField
@@ -123,6 +154,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
                 label={t('auth.password')}
                 value={auth.password}
                 placeholder="{{password}}"
+                env={env}
                 onChange={(password) => update({ password })}
               />
             </>
@@ -132,15 +164,14 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
             <>
               <div className="auth-field">
                 <label htmlFor="auth-api-key">{t('auth.key')}</label>
-                <input
-                  id="auth-api-key"
-                  className="auth-input"
+                <VariableInput
+                  className="auth"
+                  inputId="auth-api-key"
                   value={auth.key}
+                  env={env}
+                  onChange={(key) => update({ key })}
                   placeholder="X-API-Key"
-                  onChange={(event) => update({ key: event.target.value })}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
+                  ariaLabel={t('auth.key')}
                 />
               </div>
               <div className="auth-field-row">
@@ -149,6 +180,7 @@ export function AuthEditor({ auth, update }: AuthEditorProps) {
                   label={t('auth.value')}
                   value={auth.value}
                   placeholder="{{apiKey}}"
+                  env={env}
                   onChange={(value) => update({ value })}
                 />
                 <div className="auth-field auth-addto-field">

@@ -344,6 +344,11 @@ export interface FlowRunState {
   steps: FlowStepRun[];
   /** Variables as they stood at the end of the run; never persisted. */
   variables: Record<string, string>;
+  /** Variable keys marked secret by the environment or by hooks during the run. */
+  secretKeys: string[];
+  /** Secret values used at any point during the run, including ones that were
+   *  later overwritten; display code masks these in resolved text. */
+  secretValues: string[];
   startedAt?: number;
   finishedAt?: number;
 }
@@ -549,6 +554,10 @@ export interface ToastItem {
   kind: 'success' | 'error' | 'info';
   message: string;
   action?: { label: string; onClick: () => void };
+  /** True while the pointer or focus holds the toast open; its timer is frozen. */
+  paused?: boolean;
+  /** Milliseconds left on the dismiss timer. */
+  remainingMs?: number;
 }
 
 export interface ConfirmOptions {

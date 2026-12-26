@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../store';
 import { Modal } from './Modal';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT } from '../../i18n';
 
 export function ConfirmDialog() {
@@ -8,18 +9,24 @@ export function ConfirmDialog() {
   const confirmState = useApp((state) => state.confirmState);
   const resolveConfirm = useApp((state) => state.resolveConfirm);
   const [text, setText] = useState('');
+  const open = Boolean(confirmState);
+  // The dialog stays mounted (with its last options) while Modal plays the
+  // exit animation; resolving clears the store immediately.
+  const { mounted } = useExitPresence(open);
+  const lastOptions = useRef(confirmState?.options ?? null);
+  if (confirmState) lastOptions.current = confirmState.options;
 
   useEffect(() => {
-    setText('');
+    if (confirmState) setText('');
   }, [confirmState]);
 
-  if (!confirmState) return null;
-  const { options } = confirmState;
+  const options = lastOptions.current;
+  if (!mounted || !options) return null;
   const canConfirm = !options.requireText || text.trim() === options.requireText;
 
   return (
     <Modal
-      open
+      open={open}
       onClose={() => resolveConfirm(false)}
       title={options.title}
       width={440}

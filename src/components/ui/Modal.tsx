@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
+import { useExitPresence } from '../../hooks/useExitPresence';
 import { useT } from '../../i18n';
 
 interface ModalProps {
@@ -30,6 +31,7 @@ export function Modal({
   const previousFocus = useRef<Element | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const { mounted, closing } = useExitPresence(open);
 
   useEffect(() => {
     if (!open) return;
@@ -70,18 +72,18 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return createPortal(
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop ${closing ? 'is-closing' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={panelRef}
-        className={`modal ${className}`}
+        className={`modal ${className} ${closing ? 'is-closing' : ''}`}
         style={{ width }}
         role="dialog"
         aria-modal="true"

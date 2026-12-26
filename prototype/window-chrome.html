@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 浮层面板统一窗口风格</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 24px 24px 48px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d; -webkit-font-smoothing: antialiased;
+  }
+  .head { max-width: 1000px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 5px; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+
+  .switches { max-width: 1000px; margin: 0 auto 16px; display: flex; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(20,18,50,.06); }
+  .seg button { height: 26px; padding: 0 12px; border-radius: 8px; font-size: 12px; color: #5b5b68; }
+  .seg button.on { background: #fff; color: #17171d; font-weight: 600; box-shadow: 0 1px 2px rgba(20,18,50,.12); }
+
+  .stage {
+    max-width: 1000px; margin: 0 auto; padding: 26px 22px 30px;
+    border-radius: 24px; display: flex; flex-direction: column; align-items: center; gap: 26px;
+  }
+  .stage.dark { background: radial-gradient(120% 120% at 0% 0%, #6d4fae 0%, #463a80 42%, #2b2a49 74%, #202234 100%); }
+  .stage.light { background: radial-gradient(120% 120% at 0% 0%, #ddd2fa 0%, #e8e2fa 40%, #f1effc 72%, #edf3fc 100%); }
+
+  .cap { align-self: flex-start; font-size: 11px; letter-spacing: .04em; color: rgba(255,255,255,.72); margin-bottom: -14px; }
+  .stage.light .cap { color: rgba(20,19,29,.55); }
+
+  /* ---- shared window look ---- */
+  .win {
+    position: relative; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(34,34,54,.94), rgba(16,16,28,.96));
+    border: 1px solid rgba(255,255,255,.15);
+    box-shadow: 0 30px 70px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.18);
+    color: rgba(245,245,251,.92);
+  }
+  .stage.light .win {
+    background: linear-gradient(180deg, rgba(255,255,255,.97), rgba(245,245,252,.98));
+    border-color: rgba(255,255,255,.92);
+    box-shadow: 0 30px 80px rgba(30,30,80,.26), inset 0 1px 0 #fff;
+    color: #17171d;
+  }
+
+  .win-title-old {
+    position: absolute; top: 17px; left: 0; right: 0; text-align: center;
+    font-size: 12px; font-weight: 600; letter-spacing: .01em; pointer-events: none;
+    color: rgba(245,245,251,.6);
+  }
+  .stage.light .win-title-old { color: rgba(20,19,29,.6); }
+
+  .bar {
+    position: relative; height: 44px; flex: none; display: flex; align-items: center;
+    padding: 0 12px 0 15px;
+  }
+  .bar .light {
+    position: relative;
+    width: 12px; height: 12px; border-radius: 50%; display: grid; place-items: center;
+    color: rgba(66,14,10,.72);
+    background: linear-gradient(180deg, #ff8a7d, #ff5f57);
+    box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14);
+    transition: filter .12s ease;
+  }
+  .bar .light:hover { filter: brightness(1.06); }
+  .bar .light:active { filter: brightness(.92); }
+  .bar .light::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+  .bar .light svg { width: 8px; height: 8px; opacity: 0; transition: opacity .12s ease; }
+  .bar:hover .light svg { opacity: 1; }
+  .bar-title {
+    position: absolute; left: 0; right: 0; text-align: center; pointer-events: none;
+    font-size: 12px; font-weight: 600; letter-spacing: .01em;
+    color: rgba(245,245,251,.62);
+  }
+  .stage.light .bar-title { color: rgba(20,19,29,.62); }
+  .bar .win-x { margin-left: auto; }
+  .win-x {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    color: rgba(245,245,251,.45);
+  }
+  .stage.light .win-x { color: rgba(20,19,29,.45); }
+  .win-x:hover { background: rgba(255,255,255,.08); color: rgba(245,245,251,.95); }
+  .stage.light .win-x:hover { background: rgba(20,20,50,.07); color: #17171d; }
+  .win-x svg { width: 14px; height: 14px; }
+
+  .traffic-old { position: absolute; top: 17px; left: 15px; z-index: 4; display: flex; gap: 6px; }
+  .traffic-old i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14); }
+  .traffic-old .red { background: linear-gradient(180deg, #ff8a7d, #ff5f57); }
+  .traffic-old .yellow { background: linear-gradient(180deg, #ffd66b, #febc2e); }
+  .traffic-old .green { background: linear-gradient(180deg, #6ee888, #28c840); }
+
+  /* ---- settings mock ---- */
+  .win.settings { width: 680px; height: 300px; }
+  .win.settings .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); }
+  .s-side { padding: 12px; border-right: 1px solid rgba(255,255,255,.065); background: rgba(255,255,255,.02); }
+  .stage.light .s-side { border-right-color: rgba(20,18,40,.06); background: rgba(20,20,50,.022); }
+  .s-side.old { padding-top: 56px; }
+  .s-search { height: 28px; border-radius: 8px; margin-bottom: 10px; background: rgba(0,0,0,.2); border: 1px solid rgba(255,255,255,.055); }
+  .stage.light .s-search { background: rgba(20,20,50,.04); border-color: rgba(20,18,40,.08); }
+  .s-row { height: 26px; border-radius: 8px; display: flex; align-items: center; padding: 0 9px; font-size: 12px; color: rgba(245,245,251,.55); }
+  .s-row.on { background: rgba(255,255,255,.08); color: rgba(245,245,251,.95); }
+  .stage.light .s-row { color: rgba(20,19,29,.55); }
+  .stage.light .s-row.on { background: rgba(20,20,50,.06); color: #17171d; }
+  .s-main { padding: 20px 26px; }
+  .s-main.old { padding-top: 50px; }
+  .s-main h2 { margin: 0 0 12px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .line { height: 9px; border-radius: 5px; background: rgba(255,255,255,.08); margin-bottom: 10px; }
+  .stage.light .line { background: rgba(20,20,50,.07); }
+  .line.w70 { width: 70%; } .line.w50 { width: 50%; } .line.w85 { width: 85%; }
+
+  /* ---- workspace settings mock ---- */
+  .win.workspace { width: 680px; height: 260px; }
+  .ws-head { height: 66px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 18px; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .ws-head.old { height: 72px; padding: 0 18px 0 20px; }
+  .stage.light .ws-head { border-bottom-color: rgba(20,18,40,.06); }
+  .ws-avatar { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center; font-size: 14px; font-weight: 650; color: #15122a;
+    background: linear-gradient(145deg, #d4c9ff, #9de9ff); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 6px 16px rgba(80,60,220,.22); }
+  .ws-text { flex: 1; min-width: 0; }
+  .ws-text h2 { margin: 0; font-size: 15px; font-weight: 620; }
+  .ws-text p { margin: 2px 0 0; font-size: 10px; color: rgba(245,245,251,.4); }
+  .stage.light .ws-text p { color: rgba(20,19,29,.42); }
+  .ws-pill { height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 6px; font-size: 9.5px; color: #6fe7a8; background: rgba(70,220,160,.14); box-shadow: inset 0 0 0 1px rgba(70,220,160,.22); flex: none; }
+  .ws-pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .ws-body { flex: 1; display: grid; grid-template-columns: 168px minmax(0, 1fr); min-height: 0; }
+  .ws-nav { padding: 12px; border-right: 1px solid rgba(255,255,255,.065); }
+  .stage.light .ws-nav { border-right-color: rgba(20,18,40,.06); }
+  .ws-main { padding: 18px 24px; }
+
+  /* ---- version mock ---- */
+  .win.version { width: 820px; height: 280px; }
+  .ver-head { height: 50px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.015); }
+  .ver-head.old { height: 58px; gap: 11px; }
+  .stage.light .ver-head { border-bottom-color: rgba(20,18,40,.07); }
+  .ver-icon { width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center; color: #d9d2ff;
+    background: linear-gradient(145deg, rgba(139,123,255,.3), rgba(95,216,255,.12)); box-shadow: inset 0 0 0 1px rgba(139,123,255,.28); }
+  .ver-icon svg { width: 15px; height: 15px; }
+  .ver-text { flex: 1; min-width: 0; line-height: 1.2; }
+  .ver-text b { display: block; font-size: 13px; font-weight: 650; }
+  .ver-text span { display: block; margin-top: 2px; font-size: 10px; color: rgba(245,245,251,.42); }
+  .stage.light .ver-text span { color: rgba(20,19,29,.45); }
+  .ver-pill { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 8px; border-radius: 999px; font-size: 10px; font-weight: 550; color: #6fe7a8; background: rgba(70,220,160,.14); border: 1px solid rgba(70,220,160,.22); white-space: nowrap; flex: none; }
+  .ver-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); font-size: 10.5px; color: rgba(245,245,251,.7); white-space: nowrap; flex: none; }
+  .stage.light .ver-btn { border-color: rgba(20,18,40,.12); background: rgba(20,20,50,.03); color: rgba(20,19,29,.7); }
+  .ver-commit { height: 42px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .stage.light .ver-commit { border-bottom-color: rgba(20,18,40,.07); }
+  .ver-commit .input { flex: 1; height: 28px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); }
+  .stage.light .ver-commit .input { background: rgba(255,255,255,.7); border-color: rgba(20,18,40,.1); }
+  .ver-commit .btn { height: 28px; padding: 0 14px; border-radius: 8px; font-size: 11px; font-weight: 600; color: #0a0a14; background: linear-gradient(135deg, #8b7bff, #5fd8ff); }
+  .ver-cols { flex: 1; display: grid; grid-template-columns: 190px 240px minmax(0, 1fr); min-height: 0; }
+  .ver-col { border-right: 1px solid rgba(255,255,255,.06); padding: 12px; }
+  .stage.light .ver-col { border-right-color: rgba(20,18,40,.06); }
+  .ver-col:last-child { border-right: 0; }
+
+  .note { max-width: 1000px; margin: 16px auto 0; font-size: 11.5px; line-height: 1.7; color: #6d6d7a; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>浮层面板统一成窗口风格</h1>
+    <p>「设置」「工作区设置」「版本历史」三个大面板统一：顶部 44px 标题栏，左边一个红灯（点了关闭，悬停显示 ×），标题居中，右上角不再放 ×；面板自己的信息放到下一行的副标题栏里。</p>
+  </div>
+
+  <div class="switches">
+    <div class="seg" id="modeSeg">
+      <button type="button" data-mode="after" class="on">改后</button>
+      <button type="button" data-mode="before">现状</button>
+    </div>
+    <div class="seg" id="themeSeg">
+      <button type="button" data-theme="dark" class="on">深色</button>
+      <button type="button" data-theme="light">浅色</button>
+    </div>
+  </div>
+
+  <div class="stage dark" id="stage">
+    <div class="cap">设置</div>
+    <div class="win settings" id="winSettings"></div>
+    <div class="cap">工作区设置</div>
+    <div class="win workspace" id="winWorkspace"></div>
+    <div class="cap">版本历史</div>
+    <div class="win version" id="winVersion"></div>
+  </div>
+
+  <p class="note">三个窗口共用同一个标题栏组件：红灯 12px（四周多留一圈透明点击区，实际热区 24px）、居中标题 12px/600。点红灯、按 Esc、点遮罩都能关闭。</p>
+
+<script>
+  const X8 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const X14 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const HISTORY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>';
+  const BRANCH = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10a6 6 0 0 1-6 6H6"/></svg>';
+  const CLOUD = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.3-8.8A6 6 0 0 0 4.6 12 4 4 0 0 0 6 19z"/></svg>';
+
+  let mode = 'after';
+
+  const bar = (title) => `<div class="bar">
+    <button type="button" class="light" title="关闭" aria-label="关闭">${X8}</button>
+    <div class="bar-title">${title}</div>
+  </div>`;
+
+  const settingsLines = '<h2>通用</h2><div class="line w70"></div><div class="line w85"></div><div class="line w50"></div><div class="line w70"></div>';
+  const settingsSide = (cls) => `<aside class="s-side ${cls}"><div class="s-search"></div><div class="s-row on">通用</div><div class="s-row">外观</div><div class="s-row">请求</div><div class="s-row">智能体</div></aside>`;
+
+  function renderSettings() {
+    const el = document.getElementById('winSettings');
+    if (mode === 'before') {
+      el.innerHTML = `
+        <div class="traffic-old"><i class="red"></i><i class="yellow"></i><i class="green"></i></div>
+        <div class="win-title-old">Yame 设置</div>
+        <button type="button" class="win-x" style="position:absolute;top:10px;right:12px">${X14}</button>
+        <div class="cols">${settingsSide('old')}<section class="s-main old">${settingsLines}</section></div>`;
+    } else {
+      el.innerHTML = `${bar('Yame 设置')}<div class="cols">${settingsSide('')}<section class="s-main">${settingsLines}</section></div>`;
+    }
+  }
+
+  function renderWorkspace() {
+    const el = document.getElementById('winWorkspace');
+    const head = (cls, withX) => `<header class="ws-head ${cls}">
+      <div class="ws-avatar">P</div>
+      <div class="ws-text"><h2>public-api-lab</h2><p>工作区设置 · ~/.yame/workspaces/public-api-lab</p></div>
+      <div class="ws-pill"><i></i>本地</div>
+      ${withX ? `<button type="button" class="win-x" title="关闭工作区设置" aria-label="关闭工作区设置">${X14}</button>` : ''}
+    </header>`;
+    const body = `<div class="ws-body"><aside class="ws-nav"><div class="s-row on">通用</div><div class="s-row">环境</div><div class="s-row">导入</div><div class="s-row">版本控制</div><div class="s-row">危险区域</div></aside><section class="ws-main"><div class="line w50"></div><div class="line w85"></div><div class="line w70"></div></section></div>`;
+    el.innerHTML = mode === 'before' ? head('old', true) + body : bar('工作区设置') + head('', false) + body;
+  }
+
+  function renderVersion() {
+    const el = document.getElementById('winVersion');
+    const pills = `<span class="ver-pill">✓ 无未保存更改</span><button type="button" class="ver-btn">${BRANCH} main</button><button type="button" class="ver-btn">${CLOUD} 已同步</button>`;
+    const cols = `<div class="ver-cols">
+      <aside class="ver-col"><div class="s-search"></div><div class="s-row on">当前更改</div><div class="s-row">发布 v0.6.1</div><div class="s-row">修复设置面板</div></aside>
+      <aside class="ver-col"><div class="line w70"></div><div class="line w85"></div><div class="line w50"></div></aside>
+      <section class="ver-col"><div class="line w85"></div><div class="line w70"></div><div class="line w50"></div></section>
+    </div>`;
+    const commit = `<div class="ver-commit"><span class="s-row" style="padding:0">无未保存更改</span><div class="input"></div><button type="button" class="btn">保存版本</button></div>`;
+    if (mode === 'before') {
+      el.innerHTML = `<header class="ver-head old">
+          <div class="ver-icon">${HISTORY}</div>
+          <div class="ver-text"><b>版本历史</b><span>public-api-lab · 正在读取磁盘</span></div>
+          ${pills}
+          <button type="button" class="win-x" title="关闭" aria-label="关闭">${X14}</button>
+        </header>${commit}${cols}`;
+    } else {
+      el.innerHTML = `${bar('版本历史')}
+        <header class="ver-head">
+          <div class="ver-icon">${HISTORY}</div>
+          <div class="ver-text"><span style="margin-top:0">public-api-lab · 正在读取磁盘</span></div>
+          ${pills}
+        </header>${commit}${cols}`;
+    }
+  }
+
+  function renderAll() {
+    renderSettings();
+    renderWorkspace();
+    renderVersion();
+  }
+
+  document.getElementById('modeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    mode = btn.dataset.mode;
+    for (const b of document.querySelectorAll('#modeSeg button')) b.classList.toggle('on', b === btn);
+    renderAll();
+  });
+
+  document.getElementById('themeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-theme]');
+    if (!btn) return;
+    for (const b of document.querySelectorAll('#themeSeg button')) b.classList.toggle('on', b === btn);
+    const stage = document.getElementById('stage');
+    stage.classList.toggle('dark', btn.dataset.theme === 'dark');
+    stage.classList.toggle('light', btn.dataset.theme === 'light');
+  });
+
+  renderAll();
+</script>
+</body>
+</html>

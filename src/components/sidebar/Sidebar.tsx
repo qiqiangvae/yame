@@ -22,12 +22,30 @@ import { Dropdown, IconButton, type DropdownItem } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT } from '../../i18n';
 
 const DEFAULT_SIDEBAR_WIDTH = 286;
 const MIN_SIDEBAR_WIDTH = 240;
 const MAX_SIDEBAR_WIDTH = 420;
 const NO_ENVIRONMENTS: never[] = [];
+const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
+
+/**
+ * The underline slides between the two view tabs. With reduced motion it is a
+ * plain element, so the bar lands on the new tab in the same frame instead of
+ * waiting out a projection.
+ */
+function SidebarTabUnderline({ layoutId }: { layoutId: string }) {
+  if (!motionAllowed()) return <span className="sidebar-tab-underline" />;
+  return (
+    <motion.span
+      layoutId={layoutId}
+      className="sidebar-tab-underline"
+      transition={{ duration: motionSec(0.22), ease: EASE_OUT }}
+    />
+  );
+}
 
 function SidebarFooter() {
   const t = useT();
@@ -403,11 +421,7 @@ export function Sidebar() {
               >
                 <span>{t('sidebar.collections')}</span>
                 {sidebarMode === 'collections' ? (
-                  <motion.span
-                    layoutId="sidebar-tab-underline"
-                    className="sidebar-tab-underline"
-                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                  />
+                  <SidebarTabUnderline layoutId="sidebar-tab-underline" />
                 ) : null}
               </button>
               <button
@@ -418,11 +432,7 @@ export function Sidebar() {
               >
                 <span>{t('sidebar.history')}</span>
                 {sidebarMode === 'history' ? (
-                  <motion.span
-                    layoutId="sidebar-tab-underline"
-                    className="sidebar-tab-underline"
-                    transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                  />
+                  <SidebarTabUnderline layoutId="sidebar-tab-underline" />
                 ) : null}
               </button>
             </div>

@@ -10,6 +10,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import {
   ChevronDown,
@@ -45,7 +46,58 @@ import type { CollectionNode, FlowNode, FolderNode, RequestNode, TreeNode } from
 import { EmptyState, MethodBadge, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { MoveDialog } from './MoveDialog';
+import { useExitPresence } from '../../hooks/useExitPresence';
+import { motionMs } from '../../lib/motion';
 import { useT } from '../../i18n';
+
+/** Matches `--dur-fast`, the length of the tree-children track transition. */
+const TREE_GROUP_MS = 150;
+
+/**
+ * A container's children stay in the tree for the length of the collapse, so
+ * the 0fr → 1fr track transition has rows to clip; they mount on the first
+ * expand and are dropped again once the fold is finished (a closed subtree
+ * costs nothing).
+ */
+function useTreeGroupRows(open: boolean, hasRows: boolean): boolean {
+  const [render, setRender] = useState(open && hasRows);
+  useEffect(() => {
+    if (open) {
+      if (hasRows) setRender(true);
+      return;
+    }
+    if (!render) return;
+    const ms = motionMs(TREE_GROUP_MS);
+    if (ms <= 0) {
+      setRender(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setRender(false), ms);
+    return () => window.clearTimeout(timer);
+  }, [open, hasRows, render]);
+  return open ? render || hasRows : render;
+}
+
+function TreeGroup({
+  open,
+  hasRows,
+  children,
+}: {
+  open: boolean;
+  hasRows: boolean;
+  children: ReactNode;
+}) {
+  const render = useTreeGroupRows(open, hasRows);
+  return (
+    <div
+      className={`tree-children ${open ? 'is-open' : ''}`}
+      role="group"
+      inert={open ? undefined : true}
+    >
+      {render ? <div className="tree-children-inner">{children}</div> : null}
+    </div>
+  );
+}
 
 type ContainerNode = CollectionNode | FolderNode;
 
@@ -457,9 +509,12 @@ const ContainerRow = memo(function ContainerRow({
         ) : null}
         <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
       </div>
-      {open ? (
-        visibleChildren.length || hiddenDirect > 0 ? (
-          <div className="tree-children" role="group">
+      <TreeGroup
+        open={open}
+        hasRows={visibleChildren.length > 0 || hiddenDirect > 0}
+      >
+        {visibleChildren.length || hiddenDirect > 0 ? (
+          <>
             {visibleChildren.map((child) =>
               child.type === 'request' ? (
                 <RequestRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
@@ -494,7 +549,7 @@ const ContainerRow = memo(function ContainerRow({
                 </button>
               </div>
             ) : null}
-          </div>
+          </>
         ) : (
           <div
             className="tree-hint"
@@ -502,8 +557,8 @@ const ContainerRow = memo(function ContainerRow({
           >
             {t('tree.noRequests')}
           </div>
-        )
-      ) : null}
+        )}
+      </TreeGroup>
     </Fragment>
   );
 });
@@ -717,6 +772,11 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
+  // Clearing `movingNode` closes the dialog; the last node (and the mount
+  // itself) is kept around for the length of Modal's exit animation.
+  const movePresence = useExitPresence(movingNode !== null);
+  const movingNodeShown = useRef<TreeNode | null>(null);
+  if (movingNode) movingNodeShown.current = movingNode;
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
@@ -1456,8 +1516,12 @@ const startMove = useCallback((node: TreeNode) => {
         )}
       </div>
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-      {movingNode ? (
-        <MoveDialog node={movingNode} onClose={() => setMovingNode(null)} />
+      {movePresence.mounted && movingNodeShown.current ? (
+        <MoveDialog
+          node={movingNodeShown.current}
+          open={movingNode !== null}
+          onClose={() => setMovingNode(null)}
+        />
       ) : null}
       {collectionDialog}
     </>

@@ -75,6 +75,16 @@ export type DeepPartial<T> = T extends (infer U)[]
     ? { [K in keyof T]?: DeepPartial<T[K]> }
     : T;
 
+/**
+ * Fresh installs follow the OS "reduce motion" preference. Once the user has
+ * saved a config, their own `theme.motion` value is merged over this default
+ * (see `boot`), so a manual choice is never overwritten.
+ */
+function defaultMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 const defaultConfig: AppConfig = {
   version: 1,
   activeWorkspaceId: null,
@@ -85,7 +95,7 @@ const defaultConfig: AppConfig = {
     accent: 'aurora',
     glass: 72,
     aurora: true,
-    motion: true,
+    motion: defaultMotion(),
     background: 'ambient',
     backgroundImage: null,
     backgroundScrim: 35,
@@ -316,6 +326,96 @@ export interface AppStoreActions {
 }
 
 export type AppStore = AppStoreState & AppStoreActions;
+
+/** Dismiss delay for a toast; ToastStack mirrors this for its progress bar. */
+function toastLifetime(toast: Pick<ToastItem, 'kind' | 'action'>): number {
+  if (toast.action) return 8000;
+  return toast.kind === 'error' ? 5000 : 3200;
+}
+
+interface ToastTimer {
+  handle: number | null;
+  remaining: number;
+  startedAt: number;
+}
+
+const toastTimers = new Map<string, ToastTimer>();
+let toastsHeld = false;
+let toastWatcherInstalled = false;
+
+function runToastTimer(id: string) {
+  const timer = toastTimers.get(id);
+  if (!timer || timer.handle !== null) return;
+  timer.startedAt = Date.now();
+  timer.handle = window.setTimeout(() => {
+    toastTimers.delete(id);
+    useApp.getState().dismissToast(id);
+  }, timer.remaining);
+}
+
+function startToastTimer(id: string, ms: number) {
+  toastTimers.set(id, { handle: null, remaining: ms, startedAt: Date.now() });
+  if (!toastsHeld) runToastTimer(id);
+  installToastWatcher();
+}
+
+function stopToastTimer(id: string) {
+  const timer = toastTimers.get(id);
+  if (timer?.handle != null) window.clearTimeout(timer.handle);
+  toastTimers.delete(id);
+}
+
+/**
+ * Hovering (or keyboard-focusing) the toast stack freezes every dismiss timer
+ * and releasing it resumes from the same remaining time.
+ *
+ * The listeners are delegated from `document` because ToastStack owns the
+ * markup; a toast is a plain `.toast` element inside the always-present
+ * `.toast-stack` portal, so the stack is the only stable handle.
+ */
+function installToastWatcher() {
+  if (toastWatcherInstalled || typeof document === 'undefined') return;
+  toastWatcherInstalled = true;
+  const inStack = (target: EventTarget | null): boolean =>
+    target instanceof Element && target.closest('.toast-stack') !== null;
+  const enter = (event: Event) => {
+    if (inStack(event.target)) holdToasts(true);
+  };
+  const leave = (event: Event) => {
+    const next = (event as MouseEvent).relatedTarget;
+    if (inStack(event.target) && !inStack(next)) holdToasts(false);
+  };
+  document.addEventListener('pointerover', enter);
+  document.addEventListener('pointerout', leave);
+  document.addEventListener('focusin', enter);
+  document.addEventListener('focusout', leave);
+}
+
+function holdToasts(held: boolean) {
+  if (toastsHeld === held) return;
+  toastsHeld = held;
+  const now = Date.now();
+  const remaining = new Map<string, number>();
+  for (const [id, timer] of toastTimers) {
+    if (held) {
+      if (timer.handle !== null) {
+        window.clearTimeout(timer.handle);
+        timer.handle = null;
+        timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
+      }
+    } else {
+      runToastTimer(id);
+    }
+    remaining.set(id, timer.remaining);
+  }
+  useApp.setState((state) => ({
+    toasts: state.toasts.map((toast) => ({
+      ...toast,
+      paused: held,
+      remainingMs: remaining.get(toast.id) ?? toast.remainingMs,
+    })),
+  }));
+}
 
 function queueConfigPersist(get: () => AppStore) {
   if (configTimer) clearTimeout(configTimer);
@@ -1366,6 +1466,8 @@ export const useApp = create<AppStore>((set, get) => ({
             durationMs: 0,
           })),
           variables: {},
+          secretKeys: [],
+          secretValues: [],
           startedAt,
         },
       },
@@ -2174,16 +2276,18 @@ export const useApp = create<AppStore>((set, get) => ({
 
   toast(kind, message, action) {
     const id = crypto.randomUUID();
+    const lifetime = toastLifetime({ kind, action });
     set((state) => ({
-      toasts: [...state.toasts, { id, kind, message, action }].slice(-3),
+      toasts: [
+        ...state.toasts,
+        { id, kind, message, action, remainingMs: lifetime, paused: toastsHeld },
+      ].slice(-3),
     }));
-    setTimeout(
-      () => get().dismissToast(id),
-      action ? 8000 : kind === 'error' ? 5000 : 3200,
-    );
+    startToastTimer(id, lifetime);
   },
 
   dismissToast(id) {
+    stopToastTimer(id);
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
   },
 

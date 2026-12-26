@@ -22,7 +22,7 @@
   opacity: 0.95;
   mix-blend-mode: screen;
   transform: translate3d(-50%, 0, 0) scale(1);
-  animation: aurora-sweep-drift 36s ease-in-out infinite alternate;
+  animation: aurora-sweep-drift 36s var(--ease-in-out) infinite alternate;
   will-change: transform;
 }
 
@@ -80,7 +80,7 @@
   height: 100%;
   object-fit: cover;
   transform-origin: center;
-  animation: background-in 0.25s ease both;
+  animation: background-in var(--dur-base) var(--ease-out) both;
 }
 
 .custom-background-scrim {
@@ -98,16 +98,17 @@
   display: none;
 }
 
+/* The ambient drift and the breathing status dot are decoration, not progress:
+   reduced motion freezes them. (.status-pulse is a progress indicator, so
+   base.css keeps it alive with an opacity breath.) */
 [data-motion='reduced'] .ambient .aurora-sweep,
-[data-motion='reduced'] .statusbar .status-dot,
-[data-motion='reduced'] .statusbar .status-pulse {
+[data-motion='reduced'] .statusbar .status-dot {
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ambient .aurora-sweep,
-  .statusbar .status-dot,
-  .statusbar .status-pulse {
+  .statusbar .status-dot {
     animation: none;
   }
 }
@@ -177,7 +178,7 @@
   border-radius: 50%;
   background: var(--success);
   box-shadow: 0 0 7px var(--success-line);
-  animation: status-dot-breathe 4.4s ease-in-out infinite;
+  animation: status-dot-breathe var(--dur-breath) var(--ease-in-out) infinite;
 }
 
 @keyframes status-dot-breathe {
@@ -269,7 +270,7 @@
   border-radius: 50%;
   background: var(--accent-2);
   box-shadow: 0 0 7px var(--accent-2-soft);
-  animation: status-pulse 1.15s ease-in-out infinite;
+  animation: status-pulse var(--dur-pulse) var(--ease-in-out) infinite;
 }
 
 @keyframes status-pulse {

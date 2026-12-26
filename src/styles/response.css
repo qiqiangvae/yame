@@ -191,18 +191,25 @@
   gap: 6px;
   font-size: 11.5px;
   color: var(--text-3);
-  transition: color var(--dur-fast) ease;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .response-tab:hover {
   color: var(--text-2);
 }
 
+.response-tab:active {
+  background-color: var(--press-bg);
+}
+
 .response-tab.on {
   color: var(--text);
 }
 
-.response-tab.on::after {
+/* Always in the tree so the marker can fade instead of popping. */
+.response-tab::after {
   content: '';
   position: absolute;
   left: 9px;
@@ -211,6 +218,16 @@
   height: 2px;
   border-radius: 2px;
   background: var(--accent-1);
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.response-tab.on::after {
+  opacity: 1;
+  transform: none;
 }
 
 .response-tab-count {
@@ -238,6 +255,28 @@
 }
 
 /* ---------------- body shell ---------------- */
+
+/* Wraps tabs + body so a fresh response can fade its whole stage in over the
+   skeleton or the empty state it replaces (see ResponsePanel's arrival key). */
+.response-result {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  animation: response-result-in var(--dur-exit) var(--ease-out);
+}
+
+@keyframes response-result-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 
 .response-body {
   flex: 1 1 auto;
@@ -317,7 +356,7 @@
     transparent
   );
   opacity: 0;
-  transition: opacity var(--dur-fast) ease;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .response-details-resizer:hover::after,
@@ -365,17 +404,37 @@ body.response-details-resizing * {
     inset 1px 0 0 var(--glass-highlight);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  animation: response-details-in 0.2s cubic-bezier(0.2, 0.9, 0.25, 1.1);
+  animation: response-details-in var(--dur-base) var(--ease-out);
+}
+
+/* useExitPresence keeps the drawer mounted for the length of this animation.
+   ResponseDetails does not take a className, so the closing flag rides on the
+   body it lives in. */
+.response-details.is-overlay.is-closing,
+.response-body.is-details-closing .response-details.is-overlay {
+  animation: response-details-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
 }
 
 @keyframes response-details-in {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(var(--move-md));
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes response-details-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(var(--move-md));
   }
 }
 
@@ -386,7 +445,21 @@ body.response-details-resizing * {
   border: 0;
   background: rgba(4, 4, 10, 0.28);
   cursor: default;
-  animation: response-fade-in var(--dur-fast) ease;
+  animation: response-fade-in var(--dur-fast) var(--ease-out);
+}
+
+.response-details-scrim.is-closing {
+  animation: response-fade-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+@keyframes response-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 [data-theme='light'] .response-details-scrim {
@@ -456,7 +529,7 @@ body.response-details-resizing * {
   font-size: 10px;
   font-weight: 600;
   color: var(--text-3);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .details-switch button:hover {
@@ -507,7 +580,7 @@ body.response-details-resizing * {
   padding: 5px 7px;
   border-radius: var(--radius-xs);
   text-align: left;
-  transition: background var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
 .response-header-row:hover {
@@ -723,35 +796,42 @@ body.response-details-resizing * {
   padding-top: 4px;
 }
 
+/* The sweep is a transform on an inner highlight strip: same look as a
+   background-position shimmer, but it stays on the compositor. Under reduced
+   motion the strip's animation collapses and the bar itself breathes
+   (base.css), so the skeleton still reads as busy. */
 .response-skeleton span {
+  position: relative;
   height: 9px;
   border-radius: var(--radius-2xs);
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.045),
-    rgba(255, 255, 255, 0.1),
-    rgba(255, 255, 255, 0.045)
-  );
-  background-size: 220% 100%;
-  animation: response-shimmer 1.4s ease-in-out infinite;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 [data-theme='light'] .response-skeleton span {
+  background: rgba(20, 20, 50, 0.06);
+}
+
+.response-skeleton span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
-    90deg,
-    rgba(20, 20, 50, 0.045),
-    rgba(20, 20, 50, 0.09),
-    rgba(20, 20, 50, 0.045)
+    100deg,
+    transparent 22%,
+    var(--sk-hi, rgba(255, 255, 255, 0.16)) 50%,
+    transparent 78%
   );
-  background-size: 220% 100%;
+  transform: translateX(-100%);
+  animation: response-shimmer var(--dur-shimmer) var(--ease-linear) infinite;
 }
 
 @keyframes response-shimmer {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: -100% 0;
+    transform: translateX(100%);
   }
 }
 
@@ -961,8 +1041,8 @@ body.response-details-resizing * {
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
   background: var(--card-bg-top);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft));
+  backdrop-filter: blur(var(--glass-blur-soft));
   font-size: 8.5px;
   font-weight: 600;
   letter-spacing: 0.09em;
@@ -1308,21 +1388,7 @@ body.response-details-resizing * {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .response-skeleton span {
-    animation: none;
-  }
-  .response-details.is-overlay,
-  .response-details-scrim {
-    animation: none;
-  }
-}
-
-[data-motion='reduced'] .response-skeleton span {
-  animation: none;
-}
-
-[data-motion='reduced'] .response-details.is-overlay,
-[data-motion='reduced'] .response-details-scrim {
-  animation: none;
-}
+/* Reduced motion is owned by base.css: it collapses every animation, then
+   revives the progress indicators (spinner, status pulse, skeleton) with an
+   opacity breath. Local `animation: none` overrides here lost to those
+   !important rules, so they are gone. */

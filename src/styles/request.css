@@ -85,8 +85,10 @@
   font-size: 12.5px;
   cursor: default;
   user-select: none;
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease,
-    border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .tabbar .tab:hover {
@@ -94,13 +96,45 @@
   color: var(--text);
 }
 
+/* Rows deepen on press instead of scaling. */
+.tabbar .tab:active {
+  background-color: var(--press-bg);
+}
+
+/* A gradient cannot interpolate, so the selected surface lives on its own
+   layer and fades: same look, one opacity transition instead of a hard cut. */
+.tabbar .tab-bg {
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.105), rgba(255, 255, 255, 0.042));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 8px 22px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+[data-theme='light'] .tabbar .tab-bg {
+  border-color: rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.6));
+  box-shadow: 0 8px 22px rgba(40, 40, 90, 0.1), inset 0 1px 0 #fff;
+}
+
+/* Sits above the layer without needing a z-index on every child. */
+.tabbar .tab > *:not(.tab-bg) {
+  position: relative;
+}
+
 .tabbar .tab.active {
   color: var(--text);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.105), rgba(255, 255, 255, 0.042));
-  border-color: rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.tabbar .tab.active .tab-bg {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
 }
 
 .tabbar .tab.dragging {
@@ -183,7 +217,7 @@
   place-items: center;
   color: var(--text-3);
   opacity: 0;
-  transition: opacity var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .tabbar .tab:hover .tab-close,
@@ -205,7 +239,7 @@
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .tabbar .tab-add:hover {
@@ -226,7 +260,7 @@
   font-size: 11px;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.055);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .tabbar .quick-open:hover {
@@ -240,12 +274,6 @@
 
 [data-theme='light'] .tabbar .tab:hover {
   background: rgba(20, 20, 50, 0.045);
-}
-
-[data-theme='light'] .tabbar .tab.active {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.6));
-  border-color: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 8px 22px rgba(40, 40, 90, 0.1), inset 0 1px 0 #fff;
 }
 
 [data-theme='light'] .tabbar .tab-close:hover {
@@ -504,7 +532,7 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.04));
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 5px 14px rgba(0, 0, 0, 0.16);
-  transition: filter var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: filter var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .method-select:hover {
@@ -587,7 +615,7 @@
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .url-field:focus-within {
@@ -738,7 +766,10 @@
   color: var(--accent-contrast);
   background: var(--accent-1);
   white-space: nowrap;
-  transition: filter var(--dur-fast) ease, transform var(--dur-fast) ease, opacity var(--dur-fast) ease;
+  transition:
+    filter var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .send-btn:hover:not(:disabled) {
@@ -746,7 +777,28 @@
 }
 
 .send-btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(var(--press-scale));
+}
+
+/* Send ⇄ Cancel: the icon and label swap, so they fade in instead of
+   snapping over each other. */
+.send-btn-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  animation: send-btn-swap var(--dur-instant) var(--ease-out);
+}
+
+@keyframes send-btn-swap {
+  from {
+    opacity: 0;
+    transform: translateY(1px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .send-btn:disabled {
@@ -821,11 +873,17 @@
   font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
-  transition: color var(--dur-fast) ease;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 
 .request-subtab:hover {
   color: var(--text-2);
+}
+
+.request-subtab:active {
+  background-color: var(--press-bg);
 }
 
 .request-subtab.on {
@@ -908,7 +966,7 @@
   letter-spacing: 0.04em;
   color: var(--text-2);
   white-space: nowrap;
-  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 
 .request-type-btn:hover {
@@ -977,7 +1035,40 @@
   min-height: 32px;
   padding: 1px 4px;
   border-radius: var(--radius-xs);
-  transition: background var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+/* Added rows slide in, removed rows fade out before they are dropped from the
+   list, so the remaining rows never jump under the cursor. */
+.kv-row.is-entering {
+  animation: kv-row-in var(--dur-fast) var(--ease-out);
+}
+
+.kv-row.is-closing {
+  animation: kv-row-out var(--dur-exit) var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes kv-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--move-sm) * -1));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes kv-row-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--move-sm) * -0.5));
+  }
 }
 
 .kv-row:hover,
@@ -1009,7 +1100,7 @@
   color: transparent;
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .kv-check:hover {
@@ -1038,7 +1129,7 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   letter-spacing: 0.005em;
-  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .kv-input::placeholder {
@@ -1073,7 +1164,7 @@
   place-items: center;
   color: var(--text-3);
   opacity: 0;
-  transition: opacity var(--dur-fast) ease, background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .kv-row:hover .kv-delete,
@@ -1108,7 +1199,7 @@
   border-radius: var(--radius-xs);
   font-size: 11px;
   color: var(--text-3);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .kv-add:hover {
@@ -1143,7 +1234,7 @@
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px var(--line-faint);
-  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 
 .fd-type-btn:hover {
@@ -1179,7 +1270,7 @@
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.045);
   box-shadow: inset 0 0 0 1px var(--line);
-  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .file-select-btn:hover {
@@ -1442,7 +1533,7 @@
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 11.5px;
-  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .auth-input::placeholder {
@@ -1474,7 +1565,7 @@
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 
 .auth-eye:hover {
@@ -1539,4 +1630,169 @@
   .request-path {
     display: none;
   }
+}
+/* ---------------- variable rendering ---------------- */
+
+.secret-eye-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-2xs);
+  color: var(--text-3);
+  flex: none;
+  position: relative;
+  z-index: 4;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.secret-eye-btn:hover {
+  background: var(--accent-faint);
+  color: var(--text);
+}
+
+.secret-eye-btn.on {
+  color: var(--accent-1);
+}
+
+.var-field > .secret-eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.var-field.has-secret .var-field-hl,
+.var-field.has-secret .var-field-input {
+  padding-right: 30px;
+}
+
+.url-field > .secret-eye-btn {
+  margin-left: 2px;
+}
+
+.url-var-resolved.secret-mask {
+  color: var(--text-3);
+  background: rgba(128, 128, 160, 0.14);
+  box-shadow: 0 0 0 2px rgba(128, 128, 160, 0.14);
+  letter-spacing: 0.06em;
+}
+
+[data-theme='light'] .url-var-resolved.secret-mask {
+  color: var(--text-3);
+  background: rgba(20, 20, 50, 0.07);
+  box-shadow: 0 0 0 2px rgba(20, 20, 50, 0.07);
+}
+
+.var-field {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+}
+
+.var-field.kv {
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.var-field.kv:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+[data-theme='light'] .var-field.kv:hover {
+  background: rgba(20, 20, 50, 0.025);
+}
+
+.var-field.kv:focus-within {
+  background: var(--field-bg);
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 2px var(--accent-faint);
+}
+
+.var-field-hl {
+  position: absolute;
+  inset: 0;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.005em;
+  color: var(--text);
+}
+
+.var-field-hl .hl-inner {
+  display: inline-flex;
+  align-items: center;
+  white-space: pre;
+}
+
+.var-field-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--accent-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.005em;
+  outline: none;
+}
+
+.var-field-input::placeholder {
+  color: var(--text-4);
+  -webkit-text-fill-color: var(--text-4);
+  opacity: 1;
+}
+
+.kv-row.disabled .var-field-hl,
+.fd-row.disabled .var-field-hl {
+  color: var(--text-4);
+}
+
+.var-field.auth {
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+.var-field.auth:focus-within {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 3px var(--accent-faint);
+}
+
+.var-field.auth .var-field-hl,
+.var-field.auth .var-field-input {
+  padding: 0 10px;
+}
+
+.auth-secret .var-field .var-field-hl,
+.auth-secret .var-field .var-field-input {
+  padding-right: 36px;
+}
+
+.auth-eye {
+  z-index: 3;
+}
+
+.var-field.auth.has-secret .var-field-hl,
+.var-field.auth.has-secret .var-field-input {
+  padding-right: 30px;
 }

@@ -13,13 +13,23 @@
   pointer-events: none;
 }
 
+.version-layer.is-closing {
+  pointer-events: none;
+}
+
 .version-scrim {
   position: absolute;
   inset: 0;
   pointer-events: auto;
   background: rgba(4, 4, 10, 0.42);
-  -webkit-backdrop-filter: blur(8px) saturate(0.95);
-  backdrop-filter: blur(8px) saturate(0.95);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
+  animation: version-scrim-in var(--dur-slow) var(--ease-out);
+}
+
+.version-scrim.is-closing {
+  animation: version-scrim-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
 }
 
 .version-window {
@@ -28,7 +38,7 @@
   width: min(1250px, 100%);
   height: min(748px, 100%);
   display: grid;
-  grid-template-rows: 58px auto minmax(0, 1fr);
+  grid-template-rows: 44px 50px auto minmax(0, 1fr);
   border-radius: 20px;
   overflow: hidden;
   pointer-events: auto;
@@ -38,32 +48,71 @@
   box-shadow:
     0 50px 120px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  -webkit-backdrop-filter: blur(44px) saturate(1.4);
-  backdrop-filter: blur(44px) saturate(1.4);
-  animation: version-window-in 0.26s cubic-bezier(0.2, 0.9, 0.28, 1.05);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  animation: version-window-in var(--dur-slow) var(--ease-out);
+}
+
+.version-window.is-closing {
+  animation: version-window-out var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+@keyframes version-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes version-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes version-window-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.986);
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes version-window-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(var(--enter-scale));
   }
 }
 
 .version-head {
-  grid-row: 1;
+  grid-row: 2;
+  height: 50px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   padding: 0 14px 0 18px;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.015);
 }
 
 .version-head-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: #d9d2ff;
@@ -78,15 +127,8 @@
   line-height: 1.2;
 }
 
-.version-head-text b {
-  display: block;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
 .version-head-text span {
   display: block;
-  margin-top: 3px;
   font-size: 10px;
   color: var(--text-3);
   white-space: nowrap;
@@ -223,6 +265,7 @@
   border-radius: 8px;
   text-align: left;
   color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .version-branch-item:hover {
@@ -329,7 +372,7 @@
 /* ---------------- commit bar ---------------- */
 
 .version-commitbar {
-  grid-row: 2;
+  grid-row: 3;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -402,7 +445,7 @@
 /* ---------------- columns ---------------- */
 
 .version-cols {
-  grid-row: 3;
+  grid-row: 4;
   display: grid;
   grid-template-columns: 266px 336px minmax(0, 1fr);
   min-height: 0;
@@ -482,6 +525,7 @@
   border-radius: 9px;
   text-align: left;
   color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .version-timeline-item:hover {
@@ -692,6 +736,8 @@
   border-radius: 8px;
   text-align: left;
   color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .version-entity:hover {
@@ -1191,8 +1237,8 @@
 .version-popover {
   position: absolute;
   z-index: 25;
-  top: 64px;
-  right: 52px;
+  top: 100px;
+  right: 14px;
   width: 328px;
   padding: 14px;
   border-radius: 13px;
@@ -1204,7 +1250,7 @@
 }
 
 .version-popover.below-commit {
-  top: 112px;
+  top: 148px;
 }
 
 .version-popover-head {
@@ -1518,6 +1564,7 @@
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--line);
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
 .version-choice:hover {
@@ -1682,5 +1729,36 @@
 @media (max-height: 700px) {
   .version-layer {
     padding: 8px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Press feedback                                                      */
+/* Row-level buttons darken instead of scaling.                         */
+/* ------------------------------------------------------------------ */
+
+.version-timeline-item:active,
+.version-entity:active,
+.version-branch-item:active,
+.version-branch-new:active,
+.version-choice:active,
+.version-diff-nav button:active,
+.version-timeline-foot button:active,
+.version-popover-foot button:active {
+  background-color: var(--press-bg);
+  transition-duration: var(--dur-instant);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduce transparency                                                 */
+/* theme.ts writes --glass-blur inline on <html>, which beats the       */
+/* `:root` override in base.css, so opt the panel out directly.         */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-transparency: reduce) {
+  .version-scrim,
+  .version-window {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { Hook, HookRun } from '../../types';
 import { hookTimingSummary } from '../../lib/hooks';
+import { maskSecretText, type VariableRenderContext } from '../request/VarRender';
 import { useT, type MessageKey } from '../../i18n';
 
 export const HOOK_TYPE_LABEL: Record<Hook['type'], MessageKey> = {
@@ -31,12 +32,16 @@ export function HookRunLog({
   runs,
   requestTimeMs,
   hooks,
+  ctx,
 }: {
   runs: HookRun[];
   requestTimeMs: number;
   hooks: Hook[];
+  ctx?: VariableRenderContext;
 }) {
   const t = useT();
+  const mask = (value: string | null | undefined): string =>
+    value ? (ctx ? maskSecretText(value, ctx) : value) : '';
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const summary = useMemo(() => hookTimingSummary(runs), [runs]);
@@ -84,7 +89,7 @@ export function HookRunLog({
         <span className="hook-log-msg">
           {run.status === 'skipped'
             ? t('hooks.log.disabled')
-            : run.error ?? run.message ?? '—'}
+            : mask(run.error ?? run.message) || '—'}
         </span>
       </span>
       <span className="hook-log-times">
@@ -170,7 +175,7 @@ export function HookRunLog({
               {selected.error ? (
                 <div className="hook-log-error">
                   <AlertTriangle size={13} />
-                  <span>{selected.error}</span>
+                  <span>{mask(selected.error)}</span>
                 </div>
               ) : null}
 
@@ -180,7 +185,7 @@ export function HookRunLog({
                   {selected.writes.map((write) => (
                     <div className="hook-log-kv" key={write.key}>
                       <span>{write.key}</span>
-                      <b>{write.value || '—'}</b>
+                      <b>{mask(write.value) || '—'}</b>
                     </div>
                   ))}
                 </div>
@@ -189,7 +194,7 @@ export function HookRunLog({
               {selected.logs?.length ? (
                 <div className="hook-log-section">
                   <h5>{t('hooks.log.console')}</h5>
-                  <pre className="hook-log-console">{selected.logs.join('\n')}</pre>
+                  <pre className="hook-log-console">{mask(selected.logs.join('\n'))}</pre>
                 </div>
               ) : null}
 
@@ -204,7 +209,9 @@ export function HookRunLog({
               !selected.writes?.length &&
               !selected.logs?.length &&
               selectedHook?.type !== 'script' ? (
-                <p className="hook-log-note">{selected.message ?? t('hooks.log.detailHint')}</p>
+                <p className="hook-log-note">
+                  {selected.message ? mask(selected.message) : t('hooks.log.detailHint')}
+                </p>
               ) : null}
             </>
           ) : (
