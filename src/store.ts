@@ -27,6 +27,11 @@ import {
   type HookRuntime,
 } from './lib/hooks';
 import { runFlow as executeFlow, runRequestWithHooks } from './lib/flow';
+import {
+  isResponseStale,
+  requestSignatureOf,
+  signatureOfWireInput,
+} from './lib/responseStaleness';
 import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -524,6 +529,23 @@ export function responseViewModeOf(
 /** True once a tab has received a response, which is what unlocks `empty`. */
 export function isResponseGranted(tabId: string): boolean {
   return grantedTabs.has(tabId);
+}
+
+/**
+ * True when the request was edited after the response in this tab arrived, so
+ * the visible body no longer describes what the editor would send (F6).
+ *
+ * Reads the request from the tree rather than taking it as an argument, so the
+ * response head, the folded bar and the idle panel all agree on one answer.
+ * History tabs have no editable request and never go stale.
+ */
+export function isResponseStaleIn(state: AppStoreState, tabId: string | null): boolean {
+  if (!tabId || state.historyTabs[tabId]) return false;
+  const response = state.responses[tabId];
+  if (!response?.sentSignature) return false;
+  const request = state.data ? findRequest(state.data.tree, tabId) : null;
+  if (!request) return false;
+  return isResponseStale(response.sentSignature, requestSignatureOf(request));
 }
 
 function resolveWorkspaceTabs(data: WorkspaceData, saved: TabState | undefined) {
@@ -1321,11 +1343,15 @@ export const useApp = create<AppStore>((set, get) => ({
     // cycle, and it lands on the same frame the loading state appears.
     collapsedTabs.delete(id);
 
+    // Captured before the hooks run: this is the request exactly as the user
+    // left it, which is what the staleness marker measures against (F6).
+    const sentSignature = requestSignatureOf(request);
+
     set((current) => ({
       sending: { ...current.sending, [id]: true },
       responses: {
         ...current.responses,
-        [id]: { status: 'loading', startedAt: Date.now() },
+        [id]: { status: 'loading', startedAt: Date.now(), sentSignature },
       },
       responseCollapsed: { ...collapseMap(current.responseCollapsed, id, false) },
       hookRuns: { ...current.hookRuns, [id]: [] },
@@ -1356,7 +1382,7 @@ export const useApp = create<AppStore>((set, get) => ({
         sending: { ...current.sending, [id]: false },
         responses: {
           ...current.responses,
-          [id]: { status, response, sentRequest: sentInput },
+          [id]: { status, response, sentRequest: sentInput, sentSignature },
         },
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
         assertionRuns: { ...current.assertionRuns, [id]: [...assertionRuns] },
@@ -2050,6 +2076,7 @@ export const useApp = create<AppStore>((set, get) => ({
             status: snapshot.response.error ? 'error' : 'success',
             response: snapshot.response,
             sentRequest: snapshot.request,
+            sentSignature: signatureOfWireInput(snapshot.request),
           },
         },
       }));
@@ -2079,11 +2106,15 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data || !input || state.sending[id]) return;
     const workspaceId = data.workspace.id;
     const previous = state.responses[id];
+    // A snapshot replay never edits the request, so the signature is the one
+    // its resolved wire input describes. History tabs have no editor, but the
+    // marker must stay truthful if one ever reappears.
+    const sentSignature = signatureOfWireInput(input);
     set((current) => ({
       sending: { ...current.sending, [id]: true },
       responses: {
         ...current.responses,
-        [id]: { status: 'loading', startedAt: Date.now() },
+        [id]: { status: 'loading', startedAt: Date.now(), sentSignature },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
       assertionRuns: { ...current.assertionRuns, [id]: [] },
@@ -2126,7 +2157,7 @@ export const useApp = create<AppStore>((set, get) => ({
             [id]:
               status === 'cancelled' && previous
                 ? previous
-                : { status, response, sentRequest: input },
+                : { status, response, sentRequest: input, sentSignature },
           },
         }));
         return;
@@ -2154,7 +2185,7 @@ export const useApp = create<AppStore>((set, get) => ({
           previewTabId: current.previewTabId === id ? newId : current.previewTabId,
           responses: {
             ...responses,
-            [newId]: { status, response, sentRequest: input },
+            [newId]: { status, response, sentRequest: input, sentSignature },
           },
           hookRuns: { ...hookRuns, [newId]: [] },
           assertionRuns: { ...assertionRuns, [newId]: [] },
@@ -2186,6 +2217,7 @@ export const useApp = create<AppStore>((set, get) => ({
               status: 'error',
               response: makeFailureResponse(id, input.url, String(error)),
               sentRequest: input,
+              sentSignature,
             },
         },
       }));

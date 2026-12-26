@@ -16,7 +16,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { activeEnvironmentOf, isResponseGranted, responseViewModeOf, useApp } from '../../store';
+import {
+  activeEnvironmentOf,
+  isResponseGranted,
+  isResponseStaleIn,
+  responseViewModeOf,
+  useApp,
+} from '../../store';
 import { findRequest } from '../../lib/tree';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
@@ -88,6 +94,9 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   // Subscribed so the grant flips the panel out of the bar in the same commit
   // the response lands; `isResponseGranted` itself reads the memory set.
   const responseCollapsedMap = useApp((state) => state.responseCollapsed);
+  // Recomputed from the tree on every edit; the selector returns a boolean so
+  // typing in the request pane re-renders this view only when the answer flips.
+  const stale = useApp((state) => isResponseStaleIn(state, tabId));
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
   const assertionRuns =
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
@@ -316,8 +325,12 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         hint={target.hasRequest}
         tone={barTone}
         canExpand={granted && Boolean(tabId)}
+        stale={stale}
+        method={target.method}
+        target={target.hasRequest ? target.url : undefined}
         onExpand={handleExpand}
         onSend={handleBarSend}
+        onResend={handleRetry}
       />
     );
   }
@@ -396,6 +409,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           )}
           <span className="response-status-label">{label}</span>
         </span>
+
+        {stale && !loading ? (
+          <button
+            type="button"
+            className="response-stale"
+            title={`${t('response.staleHint')} · ${t('response.staleResend')}`}
+            onClick={handleRetry}
+          >
+            {t('response.stale')}
+          </button>
+        ) : null}
 
         {!loading && assertionSummary.enabled > 0 ? (
           <span
@@ -951,16 +975,25 @@ function ResponseBar({
   hint,
   tone,
   canExpand,
+  stale,
+  method,
+  target,
   onExpand,
   onSend,
+  onResend,
 }: {
   label: string;
+  method?: string;
+  target?: string;
   meta: string[];
   hint: boolean;
   tone: 'success' | 'info' | 'warn' | 'danger' | 'neutral';
   canExpand: boolean;
+  /** F6: the request changed after the summarised response arrived. */
+  stale: boolean;
   onExpand: () => void;
   onSend: () => void;
+  onResend: () => void;
 }) {
   const t = useT();
   // Narrow windows drop the numbers before the pill: the pill is the only
@@ -979,7 +1012,17 @@ function ResponseBar({
   const title = [label, ...meta].join(' · ');
 
   return (
-    <section className="response-panel content-card response-panel-bar">
+    <section className={`response-panel content-card response-panel-bar ${stale ? 'is-stale' : ''}`}>
+      {stale ? (
+        <button
+          type="button"
+          className="response-stale response-bar-stale"
+          title={`${t('response.staleHint')} · ${t('response.staleResend')}`}
+          onClick={onResend}
+        >
+          {t('response.stale')}
+        </button>
+      ) : null}
       <button
         type="button"
         className="response-bar"
@@ -1003,6 +1046,19 @@ function ResponseBar({
               </span>
             ))}
           </span>
+        ) : null}
+        {!canExpand && target ? (
+          // F7: the idle bar names what it would send. It is its own button so
+          // the ghost capsule and the fold affordance never overlap.
+          <button
+            type="button"
+            className="response-bar-target"
+            title={`${method ?? ''} ${target} · ${t('response.toSend')}`}
+            onClick={onSend}
+          >
+            <span className="response-bar-target-method">{method}</span>
+            <span className="response-bar-target-url">{target}</span>
+          </button>
         ) : null}
         <span className="response-bar-right">
           {hint ? (
