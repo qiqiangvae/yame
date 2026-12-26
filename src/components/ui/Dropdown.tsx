@@ -292,6 +292,21 @@ export function Dropdown({
               role="menu"
               tabIndex={-1}
             >
+              {search ? (
+                <label className="dd-search">
+                  <Search size={12} aria-hidden="true" />
+                  <input
+                    ref={searchRef}
+                    value={search.value}
+                    onChange={(event) => search.onChange(event.target.value)}
+                    placeholder={search.placeholder}
+                    aria-label={search.label}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+              ) : null}
+
               {groupNav && sections ? (
                 <div className="dd-nav">
                   <button
@@ -326,21 +341,6 @@ export function Dropdown({
                     </div>
                   ) : null}
                 </div>
-              ) : null}
-
-              {search ? (
-                <label className="dd-search">
-                  <Search size={12} aria-hidden="true" />
-                  <input
-                    ref={searchRef}
-                    value={search.value}
-                    onChange={(event) => search.onChange(event.target.value)}
-                    placeholder={search.placeholder}
-                    aria-label={search.label}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                </label>
               ) : null}
 
               <div
