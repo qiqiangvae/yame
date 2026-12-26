@@ -226,6 +226,115 @@ async function main() {
     const textList = (await run([...workspace, 'env', 'list'], { json: false })).stdout;
     assert.ok(!textList.includes(secretValue), 'env list text leaked a secret');
 
+    // The flags are tri-state: a rewrite without --secret keeps an existing
+    // variable secret, and --no-secret is what clears it.
+    await json([...workspace, 'env', 'set', 'Default', 'token=rewritten']);
+    const rewritten = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
+    const rewrittenToken = rewritten.variables.find((item) => item.key === 'token');
+    assert.equal(rewrittenToken.secret, true, 'a plain rewrite un-secreted the variable');
+    assert.equal(rewrittenToken.value, 'rewritten');
+    await json([...workspace, 'env', 'set', 'Default', 'token=plain', '--no-secret']);
+    const unsecreted = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
+    assert.equal(unsecreted.variables.find((item) => item.key === 'token').secret, false);
+    // Put the secret back for the cookie/oauth cases below.
+    await json([...workspace, 'env', 'set', 'Default', `token=${secretValue}`, '--secret']);
+    await run([...workspace, 'env', 'set', 'Default', 'x=1', '--secret', '--no-secret'], {
+      expectCode: 3,
+    });
+
+    // env create/use/unset/rm: a whole environment lifecycle from the CLI.
+    const staging = await json([...workspace, 'env', 'create', 'Staging', '--use']);
+    assert.equal(staging.name, 'Staging');
+    assert.equal(staging.variables.length, 0);
+    await run([...workspace, 'env', 'create', 'Staging'], { expectCode: 3 });
+    const activeAfterCreate = (await json([...workspace, 'env', 'list'])).find(
+      (item) => item.id === staging.id,
+    );
+    assert.equal(
+      (await json([...workspace, 'ws', 'current'])).activeEnvironmentId,
+      staging.id,
+      'env create --use did not make the environment active',
+    );
+    assert.ok(activeAfterCreate);
+    await json([...workspace, 'env', 'set', 'Staging', 'token=one', '--secret']);
+    await json([...workspace, 'env', 'set', 'Staging', 'other=two']);
+    const unset = await json([...workspace, 'env', 'unset', 'Staging', 'token', 'ghost']);
+    assert.deepEqual(unset.removed, ['token']);
+    assert.deepEqual(unset.missing, ['ghost']);
+    assert.deepEqual(
+      unset.environment.variables.map((item) => item.key),
+      ['other'],
+    );
+    // A missing key is reported, not fatal: running it twice still exits 0.
+    const again = await json([...workspace, 'env', 'unset', 'Staging', 'ghost']);
+    assert.deepEqual(again.removed, []);
+    assert.deepEqual(again.missing, ['ghost']);
+    await run([...workspace, 'env', 'rm', 'Staging'], { expectCode: 3 });
+    const removedEnv = await json([...workspace, 'env', 'rm', 'Staging', '--yes']);
+    assert.equal(removedEnv.deleted, true);
+    assert.ok(
+      !(await json([...workspace, 'env', 'list'])).some((item) => item.name === 'Staging'),
+    );
+    const clearedActive = await json([...workspace, 'env', 'use', 'null']);
+    assert.equal(clearedActive.activeEnvironmentId, null);
+    await json([...workspace, 'env', 'use', 'Default']);
+
+    // Hooks: request scope by path, workspace scope by --scope.
+    const requestId = (await json([...workspace, 'show', 'Demo/Inner/Ping'])).id;
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']), []);
+    await run(
+      [...workspace, 'hook', 'add', 'Demo/Inner/Ping', '--json', '{"name":"x","type":"http"}'],
+      { expectCode: 4 },
+    );
+    await run(
+      [...workspace, 'hook', 'add', 'Demo/Inner/Ping', '--json', '{"name":"x","type":"request"}'],
+      { expectCode: 4 },
+    );
+    await run(
+      ['hook', 'add', 'Demo/Inner/Ping', 'Hello', '--scope', 'workspace', '--json', '{"name":"x","type":"script"}'],
+      { expectCode: 3 },
+    );
+    const addedHook = await json([
+      ...workspace,
+      'hook',
+      'add',
+      'Demo/Inner/Ping',
+      '--json',
+      JSON.stringify({ name: 'call ping', type: 'request', requestId }),
+    ]);
+    assert.equal(addedHook.length, 1);
+    assert.equal(addedHook[0].type, 'request');
+    assert.equal(addedHook[0].enabled, true);
+    const toggledOff = await json([
+      ...workspace,
+      'hook',
+      'toggle',
+      'call ping',
+      'Demo/Inner/Ping',
+      '--disable',
+    ]);
+    assert.equal(toggledOff.enabled, false);
+    assert.equal((await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']))[0].enabled, false);
+    const removedHook = await json([...workspace, 'hook', 'rm', '1', 'Demo/Inner/Ping']);
+    assert.equal(removedHook.removed, true);
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', 'Demo/Inner/Ping']), []);
+
+    const globalHooks = await json([
+      ...workspace,
+      'hook',
+      'add',
+      '--scope',
+      'workspace',
+      '--json',
+      JSON.stringify({ name: 'global token', type: 'oauth', variable: 'token' }),
+    ]);
+    assert.equal(globalHooks.length, 1);
+    assert.equal(globalHooks[0].timing, 'pre');
+    assert.equal((await json([...workspace, 'hook', 'ls', '--scope', 'workspace'])).length, 1);
+    assert.equal((await json([...workspace, 'hook', 'rm', 'global token', '--scope', 'workspace'])).removed, true);
+    assert.deepEqual(await json([...workspace, 'hook', 'ls', '--scope', 'workspace']), []);
+    await run([...workspace, 'hook', 'ls'], { expectCode: 3 });
+
     const response = await json([...workspace, 'run', 'Demo/Inner/Ping']);
     assert.equal(response.status, 200);
     assert.match(response.bodyText, /"ok":true/);
@@ -661,7 +770,7 @@ async function main() {
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
 
-    console.log('\nCLI e2e passed: workspace, tree, request, env, auth, cookies, run, history, move, remove.');
+    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove.');
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
