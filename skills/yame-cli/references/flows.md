@@ -9,25 +9,44 @@ beside requests. It holds an ordered list of `requestId`s.
 ## Build
 
 ```bash
-$YAME flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create,Orders/Pay"
-$YAME --json show "E2E/Checkout"
-$YAME flow update "E2E/Checkout" --patch '{"steps":[{"requestId":"req_abc"}]}'
+yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create,Orders/Pay"
+yame-cli --json show "E2E/Checkout"
 ```
 
-`--steps` takes request ids or display paths, comma separated. `FlowPatch` has
-exactly two fields, `name` and `steps`; unknown fields fail with exit 4.
-`steps` is replaced as a whole — there is no `flow step add/rm/mv`, so read the
-list, edit it, write it back.
+`--steps` takes request ids or display paths, comma separated. Steps are
+parsed **before** the node is created, so a typo leaves no empty flow behind to
+collide with your retry.
 
-`flow create --steps` creates the node first and then writes the steps: if the
-steps fail to parse, an empty flow node is left behind.
+## Single-step edits
+
+Do not read the whole step list, edit it and write it back — that is how a
+flow gets corrupted. Use `flow step`, which is 1-based:
+
+```bash
+yame-cli flow step add "E2E/Checkout" "Orders/Notify"          # append
+yame-cli flow step add "E2E/Checkout" req_abc --index 1        # insert first
+yame-cli flow step mv  "E2E/Checkout" 3 1                      # move 3rd to front
+yame-cli flow step rm  "E2E/Checkout" 2                        # drop the 2nd
+```
+
+- `<request>` accepts a request id or a display path, resolved exactly like
+  `flow create --steps`.
+- Omitting `--index` on `add` appends.
+- An out-of-range index is a usage error (exit 3) that prints the current step
+  count: `step 9 is out of range: the flow has 2 step(s) (1-based)`.
+- `--json` prints the updated flow node, same shape as `flow update`.
+
+The whole-list escape hatch still exists: `flow update --patch`, whose
+`FlowPatch` has exactly `name` and `steps`; unknown fields fail with exit 4.
+Keep it for bulk rewrites only.
 
 ## Run
 
 ```bash
-$YAME --json flow run "E2E/Checkout" --env Staging
-$YAME run "E2E/Checkout"                    # `run` accepts a flow path too
-$YAME flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
+yame-cli --json flow run "E2E/Checkout" --env Staging
+yame-cli run "E2E/Checkout"                    # `run` accepts a flow path too
+yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
+yame-cli flow run "E2E/Checkout" --continue-on-error
 ```
 
 Semantics:
@@ -39,14 +58,27 @@ Semantics:
 - Each step runs the request with its own hooks plus the workspace globals:
   `pre` = globals then request hooks, `post` = request hooks then globals.
   `disabledGlobalHookIds` is respected.
-- A hook that reports `warn` (an extraction that matched nothing) or `error`
-  fails the step unless that hook has `continueOnError: true`. A transport
-  error, a missing request or a failed assertion also fails the step. The flow
-  stops, later steps are reported `skipped`, and the exit code is non-zero.
 - Only `oauth`, `extract` and `request` hooks run here; `script` hooks need the
   app's Web Worker. Design flows around the runnable three.
 - `flow run` does not append history entries; single `run` does.
 - A flow with 0 steps prints `Flow <name> has 0 steps` and exits 0.
+
+### Two run modes
+
+| Flag | On a failed assertion | On a transport/hook/missing-request failure |
+| --- | --- | --- |
+| *(none)* — `stop` | stop, later steps `skipped` | stop, later steps `skipped` |
+| `--continue-on-error` (alias `--continue`) — `continue` | **keep going**, run the rest | stop, later steps `skipped` |
+
+`--continue-on-error` is the CLI equivalent of the app's "run flows (continue
+on error)". It exists for assertion failures because that is the case a
+regression sweep wants to survey in one pass. A dead host or a failing hook is
+different: later steps may depend on variables it would have written, so the
+run stops either way.
+
+In both modes, if any step failed the run reports `status: "failed"` and exits
+non-zero; `steps[]` shows each step's real status (`ok` / `failed` /
+`skipped`).
 
 ## Exit codes and the failure line
 
@@ -55,6 +87,6 @@ Semantics:
 - the stderr line names the step:
   `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
 
-`--json` gives `{flowId, flowName, status, steps[], variables}`; each step has
-`requestId`, `requestName`, `status`, `sentRequest`, `response`, `hooks`,
-`assertions`, `error`, `durationMs`.
+`--json` gives `{flowId, flowName, status, mode, steps[], variables}`; `mode` is
+`stop` or `continue`. Each step has `requestId`, `requestName`, `status`,
+`sentRequest`, `response`, `hooks`, `assertions`, `error`, `durationMs`.

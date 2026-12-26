@@ -78,9 +78,17 @@ Collection/Folder/Request
 | `mv <path> <parent-path>` | ✓ | 移动文件夹、请求或流程到目标容器末尾（集合固定在根） |
 | `rm <path>` | ✓ | 删除节点；集合/文件夹递归删除 |
 | `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]` | ✓ | 解析并发送请求，写历史；`<path>` 是流程时等价于 `flow run` |
-| `flow create <parent>/<name> [--steps id,id]` | ✓ | 在容器下创建流程；步骤接受请求 id 或显示名路径 |
+| `assert list <path>` | ✓ | 列出请求的断言；文本模式带 1-based 序号 |
+| `assert add <path> --expr E --op OP [--expected V] [--name N]` | ✓ | **追加**一条断言；写入前校验表达式、operator、expected |
+| `assert rm <path> <selector>` | ✓ | 按 id / 名称 / 序号删除一条断言 |
+| `assert toggle <path> <selector> [--enable\|--disable]` | ✓ | 翻转（或强制指定）断言的启用状态 |
+| `assert suggest <path> [--env NAME] [--depth N] [--limit N]` | ✓ | 发一次请求（不写历史），输出候选断言；只读不写 |
+| `flow create <parent>/<name> [--steps id,id]` | ✓ | 在容器下创建流程；步骤接受请求 id 或显示名路径（先解析后建节点） |
 | `flow update <path> --patch <json\|@file\|->` | ✓ | 按 `FlowPatch` 更新名称与步骤 |
-| `flow run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]` | ✓ | 顺序执行流程步骤，遇错即停 |
+| `flow step add <flow-path> <request> [--index N]` | ✓ | 插入一步（1-based，省略 `--index` 追加到末尾） |
+| `flow step rm <flow-path> <index>` | ✓ | 删除一处步骤 |
+| `flow step mv <flow-path> <from> <to>` | ✓ | 移动步骤位置 |
+| `flow run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar] [--continue-on-error]` | ✓ | 顺序执行流程步骤，默认遇错即停 |
 | `history [--limit N]` | ✓ | 最近的请求历史（默认 20） |
 | `env list [--show-secrets]` | ✓ | 环境列表；secret 默认掩码 |
 | `env show <name> [--show-secrets]` | ✓ | 环境变量；secret 默认显示 `********` |
@@ -113,6 +121,28 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 
 `flow update --patch` 同理，`FlowPatch` 只有 `name` 与 `steps`。
 
+### 5.1.1 断言
+
+以前的唯一入口是 `req update --patch`（整份覆盖 `assertions`，零校验）。现在有了按条操作的命令：
+
+```bash
+yame-cli assert suggest "Orders/Create"            # 先看候选
+yame-cli assert add "Orders/Create" --expr 'json("$.code")' --op equals --expected 0 --name "code is 0"
+yame-cli assert list "Orders/Create"               # 1. [on] code is 0 · json("$.code") equals "0"
+yame-cli assert toggle "Orders/Create" "code is 0" --disable
+yame-cli assert rm "Orders/Create" 1
+```
+
+- **selector 消歧顺序**：断言 `id` → `name` 精确匹配 → 纯数字时的 1-based 序号。三者都不中时报退出码 3，并打印当前断言清单（序号、名称、表达式、启用状态），直接照着挑一个即可。序号匹配是**最后**才试的，所以一条名叫 `2` 的断言不会被当成第二条。
+- `assert add` 是追加。实现上读请求、push、只把 `assertions` 写回（`RequestPatch` 里只有 `assertions` 的那一份），其他字段不经过 CLI。
+- 写入前的三道校验，全部 exit 4：表达式用 `assertions.rs` 的解析器解析（错误原样带出语法位置）；`--op` 必须是 11 个 operator 之一（错误里列全合法值，大小写不敏感）；除 `exists` / `notExists` 外的 operator 必须给 `--expected`。给 `exists` 传 `--expected` 会被丢弃而不是存下一个永不读取的值。
+- `--name` 省略时回退成 `表达式 operator 期望值`，比 storage 的 `Untitled assertion` 更有用，因为随后可以用名字选中它。
+- `assert suggest` **只发一次请求、不写历史**，遍历响应 JSON 输出候选：`{path, type, sample, length?, sampled?, suggest[{op, expected?, expression}]}`。默认上限 `--limit 200` 节点 / `--depth 6` 层，超限时最外层加 `"truncated": true`。数组不用 `[*]`（那是"任一元素"），只给 `length(...) gt 0`；数组元素只取 `[0]` 作样本并标 `sampled: true`。响应非 JSON 或传输失败分别 exit 4 / exit 2，且不输出 candidates。
+- 候选按**响应体的原始顺序**遍历：本 crate 的 serde_json 没开 `preserve_order`，`Value` 对象的键是字母序，所以 `suggest` 用 `suggestions.rs` 里的小解析器读到有序对象，候选顺序与用户看到的 body 一致。
+- `assert suggest` 不会自己写断言，写是 `assert add` 的事。
+
+**为什么不继续用 `req update --patch` 手写 assertions**：那要自己拼 `json("$.data.items")` 这类表达式（还要处理 JSON 引号转义）、自己选 operator、把整个数组重写回去，且零校验 —— `bogus()` 与 `wat` 都能存进去并 exit 0，错误要等 `run` 才暴露。并发写还会互相覆盖。`assert` 命令只动 `assertions` 一个字段，并在落盘前挡住绝大多数错误。
+
 ### 5.2 run 语义
 
 1. 选择环境：`--env` 按名称或 ID 匹配，否则用 active environment，再退回第一个环境。
@@ -131,13 +161,28 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 
 ### 5.3 流程运行
 
-流程由 `flow create` / `flow update` 维护，步骤保存为 `requestId` 列表。`flow run`（或 `run <flow>`）：
+流程由 `flow create` / `flow update` / `flow step` 维护，步骤保存为 `requestId` 列表。
+
+`flow step` 是 `flow update --patch '{"steps":[...]}'` 之外的单步入口：
+
+```bash
+yame-cli flow step add "E2E/Checkout" "Orders/Pay"            # 追加到末尾
+yame-cli flow step add "E2E/Checkout" req_abc --index 1       # 插到最前
+yame-cli flow step mv  "E2E/Checkout" 3 1                     # 把第 3 步移到最前
+yame-cli flow step rm  "E2E/Checkout" 2                       # 删掉第 2 步
+```
+
+索引 1-based；`--index` 省略表示追加。索引越界报退出码 3 并给出当前步数。`<request>` 接受请求 id 或显示名路径，与 `flow create --steps` 用同一套解析。三个命令内部都是"读 steps → 改 → 整份写回"，但对外是单步语义，不需要你读回全部 `requestId`。`--json` 输出更新后的流程节点，与 `flow update` 一致。整份替换仍保留为后门：`flow update --patch`。
+
+`flow create --steps` 先解析步骤、全部成功后才建节点，所以写错 `--steps` 不会留下一个空流程。
+
+`flow run`（或 `run <flow>`）：
 
 1. 用 `--env` 或活动环境的已启用变量初始化本次运行的内存变量集，不写回环境，结束后丢弃。
 2. 逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）→ 断言评估；每步是请求自身，含请求的 `disabledGlobalHookIds`。
 3. 钩子 `script` 类型报错（无 JS 运行时）；`extract` 支持 `jsonPath` 读响应体和 `header` 读响应头，`request` 调用同工作区请求并提取。
-4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
-5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`assertions`、`error`、`durationMs`。
+4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败。默认（`--mode stop` 语义，即不给 flag）流程停止，后续步骤记为 `skipped`；`--continue-on-error`（别名 `--continue`）对应界面批量运行的「不中断」模式，**断言失败后继续执行后续步骤**，但传输失败、钩子失败、请求缺失仍然停止 —— 后几种情况下后续步骤缺少可依赖的变量。无论哪种模式，只要有任何步骤失败，最终 `status` 仍是 `failed`、退出码仍非零，`steps` 里各步状态如实反映。
+5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, mode, steps[], variables}`，`mode` 是 `stop` 或 `continue`；每个步骤带 `requestId`、`status`、`response`、`hooks`、`assertions`、`error`、`durationMs`。
 6. 失败时 stderr 给出一行可定位的摘要，含步骤序号、步骤名与原因：
    `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
 7. 退出码：断言失败 1，传输失败 2；两者同时存在时以 2 优先（传输失败意味着断言没有可判断的响应）。
