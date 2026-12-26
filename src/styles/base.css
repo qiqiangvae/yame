@@ -196,6 +196,13 @@ code,
   transition: none;
 }
 
+/* While the handle is held, `--split` changes every frame. Running it through
+   the 300ms eased transition made the panes chase the cursor and feel stuck. */
+.panes.is-splitting .pane-request,
+.panes.is-splitting .pane-response {
+  transition: none;
+}
+
 .pane-request > *,
 .pane-response > * {
   flex: 1;

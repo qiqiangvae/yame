@@ -56,6 +56,9 @@ function PaneSplitter({
     if (!panes) return;
     const rect = panes.getBoundingClientRect();
     setDragging(true);
+    // The fold transition on `flex-basis` must not fight the live drag: each
+    // pointer move would restart a 300ms eased catch-up and read as lag.
+    panes.classList.add('is-splitting');
     // Update the CSS variable directly while dragging so the whole shell is
     // not re-rendered on every pointer move; persist once on release.
     let latest = split;
@@ -66,6 +69,7 @@ function PaneSplitter({
     };
     const onUp = () => {
       setDragging(false);
+      panes.classList.remove('is-splitting');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
