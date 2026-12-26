@@ -535,18 +535,19 @@ const ContainerRow = memo(function ContainerRow({
                 className="tree-hidden-hint"
                 style={{ '--depth': depth + 1 } as CSSProperties}
               >
-                <EyeOff size={11} aria-hidden="true" />
-                <span>{t('tree.hiddenCasesHint', { count: hiddenDirect })}</span>
                 <button
                   type="button"
-                  className="tree-hidden-show"
+                  className="tree-hidden-eye"
+                  title={t('tree.showHiddenCases')}
+                  aria-label={t('tree.showHiddenCases')}
                   onClick={(event) => {
                     event.stopPropagation();
                     ctx.callbacks.showHiddenCases(node.id);
                   }}
                 >
-                  {t('tree.showHiddenCases')}
+                  <EyeOff size={11} aria-hidden="true" />
                 </button>
+                <span>{t('tree.hiddenCasesHint', { count: hiddenDirect })}</span>
               </div>
             ) : null}
           </>

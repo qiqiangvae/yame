@@ -386,7 +386,7 @@ export const en = {
   'tree.showCases': 'Show requests',
   'tree.hiddenCasesCount': '{count} requests hidden',
   'tree.hiddenCasesHint': '{count} requests hidden',
-  'tree.showHiddenCases': 'Show',
+  'tree.showHiddenCases': 'Show hidden requests',
   'tree.empty.noWorkspace': 'No workspace open',
   'tree.empty.noWorkspaceDesc': 'Create a workspace in the rail to start building requests.',
   'tree.empty.newWorkspace': 'New workspace',

@@ -366,7 +366,7 @@ export const zh: Record<MessageKey, string> = {
   'tree.showCases': '显示接口用例',
   'tree.hiddenCasesCount': '已隐藏 {count} 个接口用例',
   'tree.hiddenCasesHint': '已隐藏 {count} 个接口用例',
-  'tree.showHiddenCases': '显示',
+  'tree.showHiddenCases': '显示隐藏的用例',
   'tree.empty.noWorkspace': '未打开工作区',
   'tree.empty.noWorkspaceDesc': '在侧边轨道中创建工作区，开始构建请求。',
   'tree.empty.newWorkspace': '新建工作区',
