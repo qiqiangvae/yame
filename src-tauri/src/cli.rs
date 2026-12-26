@@ -740,7 +740,7 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if matches!(node, TreeNode::Collection(_)) {
         return Err("Collections stay at the workspace root".into());
     }
-    let (_, parent_node) = resolve(&data, parent)?;
+    let (resolved_parent, parent_node) = resolve(&data, parent)?;
     storage::move_node(
         &state,
         MoveNodeInput {
@@ -750,8 +750,32 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             index: None,
         },
     )?;
+    if globals.json {
+        return print_json(&MoveNodeOutput {
+            moved: true,
+            path: path.to_string(),
+            parent: resolved_parent,
+        });
+    }
     println!("Moved {path} into {parent}");
     Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveNodeOutput {
+    moved: bool,
+    path: String,
+    parent: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteNodeOutput {
+    deleted: bool,
+    path: String,
+    #[serde(rename = "type")]
+    node_type: String,
 }
 
 fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
@@ -760,7 +784,15 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
+    let node_type = node_kind(node).to_string();
     storage::delete_node(&state, &data.workspace.id, node_id(node))?;
+    if globals.json {
+        return print_json(&DeleteNodeOutput {
+            deleted: true,
+            path: path.to_string(),
+            node_type,
+        });
+    }
     println!("Deleted {path}");
     Ok(())
 }
@@ -1396,6 +1428,24 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadOutput {
+    downloaded_path: String,
+}
+
+fn print_downloaded(globals: &Globals, path: String) -> CliResult<()> {
+    if globals.json {
+        return print_json(&DownloadOutput {
+            downloaded_path: std::fs::canonicalize(&path)
+                .map(|absolute| absolute.display().to_string())
+                .unwrap_or(path),
+        });
+    }
+    println!("{path}");
+    Ok(())
+}
+
 async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli update check|download|install".into());
@@ -1427,8 +1477,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<
                 [] => {
                     let info = update::check(&state.root, env!("CARGO_PKG_VERSION")).await?;
                     if let Some(path) = info.downloaded_path {
-                        println!("{path}");
-                        return Ok(());
+                        return print_downloaded(globals, path);
                     }
                     if !info.available {
                         return Err("No update available".into());
@@ -1450,8 +1499,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<
                     )
                 }
             };
-            println!("{path}");
-            Ok(())
+            print_downloaded(globals, path)
         }
         "install" => {
             let rest = positionals(std::mem::take(args))?;

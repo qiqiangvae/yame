@@ -595,12 +595,27 @@ async function main() {
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
 
-    await run([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo'], { json: false });
+    // mv and rm report their result in --json too.
+    assert.deepEqual(await json([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo']), {
+      moved: true,
+      path: 'Demo/Inner/Ping',
+      parent: 'Demo',
+    });
     const listed = await json([...workspace, 'ls', 'Demo']);
     assert.ok(listed.some((node) => node.path === 'Demo/Ping'));
 
-    await run([...workspace, 'rm', 'Demo/Ping'], { json: false });
-    await run([...workspace, 'show', 'Demo/Ping'], { expectFailure: true });
+    assert.deepEqual(await json([...workspace, 'rm', 'Demo/Ping']), {
+      deleted: true,
+      path: 'Demo/Ping',
+      type: 'request',
+    });
+    await run([...workspace, 'show', 'Demo/Ping'], { expectCode: 3 });
+    await run([...workspace, 'mv', 'Demo/Inner', 'Demo'], { json: false });
+    assert.deepEqual(await json([...workspace, 'rm', 'Demo/Inner']), {
+      deleted: true,
+      path: 'Demo/Inner',
+      type: 'folder',
+    });
 
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
