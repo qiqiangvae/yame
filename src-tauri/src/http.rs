@@ -9,9 +9,12 @@ use crate::state::AppState;
 use base64::Engine as _;
 use encoding_rs::Encoding;
 use reqwest::{
-    header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE, USER_AGENT},
+    header::{
+        HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE,
+        HOST, LOCATION, TRANSFER_ENCODING, USER_AGENT,
+    },
     redirect::Policy,
-    Method, Url, Version,
+    Method, StatusCode, Url, Version,
 };
 use std::{
     collections::HashMap,
@@ -45,6 +48,9 @@ struct PreparedRequest {
     url: Url,
     headers: HeaderMap,
     body: PreparedBody,
+    /// Kept so a 307/308 hop can rebuild a body that cannot be cloned
+    /// (multipart forms own a generator that is consumed by `send`).
+    wire_body: WireBody,
     timeout: Duration,
     timeout_ms: u64,
     follow_redirects: bool,
@@ -70,6 +76,7 @@ fn prepare(input: &SendRequestInput) -> Result<PreparedRequest, HttpError> {
         url,
         headers,
         body,
+        wire_body: input.body.clone(),
         timeout: Duration::from_millis(timeout_ms),
         timeout_ms,
         follow_redirects: input.follow_redirects,
@@ -325,8 +332,6 @@ async fn run_request(
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct ClientKey {
-    follow_redirects: bool,
-    max_redirects: u32,
     verify_tls: bool,
 }
 
@@ -344,14 +349,10 @@ fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
         return Ok(client.clone());
     }
 
-    let redirect_policy = if key.follow_redirects {
-        Policy::limited(key.max_redirects as usize)
-    } else {
-        Policy::none()
-    };
+    // Redirects are followed by `send` so every hop's Set-Cookie stays visible.
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(!key.verify_tls)
-        .redirect(redirect_policy)
+        .redirect(Policy::none())
         .build()
         .map_err(|error| HttpError {
             kind: "network".into(),
@@ -361,12 +362,27 @@ fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
     Ok(client)
 }
 
+fn is_followable_redirect(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
+}
+
+/// RFC 9110 §15.4 method rewriting: 301/302 turn POST into GET, 303 turns
+/// anything but GET/HEAD into GET, 307/308 keep the method and body.
+fn redirected_method(status: StatusCode, method: Method) -> (Method, bool) {
+    match status.as_u16() {
+        301 | 302 if method == Method::POST => (Method::GET, true),
+        303 if method != Method::GET && method != Method::HEAD => (Method::GET, true),
+        _ => (method, false),
+    }
+}
+
 async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
     let PreparedRequest {
         method,
         url,
         headers,
         body,
+        wire_body,
         timeout,
         timeout_ms,
         follow_redirects,
@@ -374,28 +390,115 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         verify_tls,
     } = prepared;
 
-    let client = client_for(ClientKey {
-        follow_redirects,
-        max_redirects,
-        verify_tls,
-    })?;
+    let client = client_for(ClientKey { verify_tls })?;
 
     let started = Instant::now();
+    let mut method = method;
+    let mut url = url;
+    let mut headers = headers;
+    let mut body = Some(body);
+    let mut keep_body = true;
+    let mut hops: u32 = 0;
+    let mut first_header_ms: Option<u64> = None;
 
-    let mut builder = client.request(method, url).headers(headers).timeout(timeout);
-    builder = match body {
-        PreparedBody::None => builder,
-        PreparedBody::Bytes(bytes) => builder.body(bytes),
-        PreparedBody::Multipart(form) => builder.multipart(form),
-    };
+    loop {
+        // One budget for the whole chain: a slow chain of hops still fails at
+        // the timeout the user configured instead of resetting per hop.
+        let remaining = timeout.checked_sub(started.elapsed()).unwrap_or_default();
+        if remaining.is_zero() {
+            return Err(timeout_error(timeout_ms));
+        }
 
-    let mut response = builder
-        .send()
-        .await
-        .map_err(|error| map_reqwest_error(&error, timeout_ms))?;
+        let hop_body = if keep_body {
+            match body.take() {
+                Some(body) => body,
+                None => build_body(&wire_body)?.0,
+            }
+        } else {
+            PreparedBody::None
+        };
+        let mut builder = client
+            .request(method.clone(), url.clone())
+            .headers(headers.clone())
+            .timeout(remaining);
+        builder = match hop_body {
+            PreparedBody::None => builder,
+            PreparedBody::Bytes(bytes) => builder.body(bytes),
+            PreparedBody::Multipart(form) => builder.multipart(form),
+        };
 
-    let header_time_ms = elapsed_ms(started);
+        let response = builder
+            .send()
+            .await
+            .map_err(|error| map_reqwest_error(&error, timeout_ms))?;
+        if first_header_ms.is_none() {
+            first_header_ms = Some(elapsed_ms(started));
+        }
 
+        let status = response.status();
+        if !follow_redirects || !is_followable_redirect(status) {
+            return read_response(
+                response,
+                started,
+                first_header_ms.unwrap_or_default(),
+                url,
+                timeout_ms,
+            )
+            .await;
+        }
+        let next = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| url.join(location.trim()).ok());
+        let Some(next) = next else {
+            // No usable Location: report the 3xx as the final response.
+            return read_response(
+                response,
+                started,
+                first_header_ms.unwrap_or_default(),
+                url,
+                timeout_ms,
+            )
+            .await;
+        };
+        if hops >= max_redirects {
+            return Err(HttpError {
+                kind: "network".into(),
+                message: too_many_redirects(max_redirects),
+            });
+        }
+        hops += 1;
+        drop(response);
+
+        let (next_method, dropped_body) = redirected_method(status, method);
+        method = next_method;
+        if dropped_body {
+            keep_body = false;
+            headers.remove(CONTENT_TYPE);
+            headers.remove(CONTENT_LENGTH);
+            headers.remove(TRANSFER_ENCODING);
+        }
+        // Credentials are scoped to the origin that received them.
+        if url.origin() != next.origin() {
+            headers.remove(AUTHORIZATION);
+            headers.remove(COOKIE);
+            headers.remove(HOST);
+            headers.remove(CONTENT_LENGTH);
+            headers.remove("proxy-authorization");
+            headers.remove("www-authenticate");
+        }
+        url = next;
+    }
+}
+
+async fn read_response(
+    mut response: reqwest::Response,
+    started: Instant,
+    header_time_ms: u64,
+    final_url: Url,
+    timeout_ms: u64,
+) -> Result<RawResponse, HttpError> {
     let status = response.status().as_u16();
     let status_text = response
         .status()
@@ -403,7 +506,6 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         .unwrap_or("")
         .to_string();
     let http_version = version_label(response.version());
-    let final_url = response.url().to_string();
 
     let mut headers_out = Vec::with_capacity(response.headers().len());
     let mut cookies = Vec::new();
@@ -461,7 +563,7 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         body: body_bytes,
         size,
         truncated,
-        final_url,
+        final_url: final_url.to_string(),
         header_time_ms,
         time_ms,
     })
@@ -613,12 +715,20 @@ fn format_seconds(ms: u64) -> String {
     }
 }
 
+fn timeout_error(timeout_ms: u64) -> HttpError {
+    HttpError {
+        kind: "timeout".into(),
+        message: format!("Request timed out ({})", format_seconds(timeout_ms)),
+    }
+}
+
+fn too_many_redirects(max_redirects: u32) -> String {
+    format!("重定向次数超过上限（{max_redirects}）")
+}
+
 fn map_reqwest_error(error: &reqwest::Error, timeout_ms: u64) -> HttpError {
     if error.is_timeout() {
-        HttpError {
-            kind: "timeout".into(),
-            message: format!("Request timed out ({})", format_seconds(timeout_ms)),
-        }
+        timeout_error(timeout_ms)
     } else if error.is_connect() {
         HttpError {
             kind: "network".into(),
@@ -1091,6 +1201,37 @@ mod tests {
         assert!(write_export_file("", "x", false).is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn redirects_rewrite_methods_per_rfc_9110() {
+        let get = || Method::GET;
+        let post = || Method::POST;
+        let put = || Method::PUT;
+        let head = || Method::HEAD;
+        let code = |value: u16| StatusCode::from_u16(value).unwrap();
+
+        assert_eq!(redirected_method(code(301), post()), (Method::GET, true));
+        assert_eq!(redirected_method(code(302), post()), (Method::GET, true));
+        // Only POST is rewritten on 301/302.
+        assert_eq!(redirected_method(code(301), put()), (Method::PUT, false));
+        assert_eq!(redirected_method(code(302), get()), (Method::GET, false));
+        assert_eq!(redirected_method(code(303), put()), (Method::GET, true));
+        assert_eq!(redirected_method(code(303), get()), (Method::GET, false));
+        assert_eq!(redirected_method(code(303), head()), (Method::HEAD, false));
+        // 307/308 keep method and body.
+        assert_eq!(redirected_method(code(307), post()), (Method::POST, false));
+        assert_eq!(redirected_method(code(308), put()), (Method::PUT, false));
+    }
+
+    #[test]
+    fn only_standard_redirect_codes_are_followed() {
+        for code in [301u16, 302, 303, 307, 308] {
+            assert!(is_followable_redirect(StatusCode::from_u16(code).unwrap()));
+        }
+        for code in [200u16, 204, 300, 304, 400, 500] {
+            assert!(!is_followable_redirect(StatusCode::from_u16(code).unwrap()));
+        }
     }
 
     #[test]
