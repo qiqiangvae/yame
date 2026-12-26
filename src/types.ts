@@ -179,6 +179,11 @@ export interface OAuth2Config {
   redirectUri: string;
   redirectPort: number;
   clientAuth: OAuthClientAuth;
+  /** Empty means the standard top-level response key. */
+  accessTokenPath: string;
+  refreshTokenPath: string;
+  tokenTypePath: string;
+  expiresInPath: string;
 }
 
 export interface AuthConfig {
@@ -212,7 +217,7 @@ export interface OAuthToken {
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
 export type HookTiming = 'pre' | 'post';
-export type HookType = 'script' | 'request' | 'extract';
+export type HookType = 'script' | 'request' | 'extract' | 'oauth';
 
 export interface HookExtraction {
   jsonPath: string;
@@ -232,6 +237,10 @@ export interface Hook {
   requestId: string | null;
   extractions: HookExtraction[];
   continueOnError: boolean;
+  /** Present for `oauth` hooks; omitted from YAML when default. */
+  oauth2?: OAuth2Config;
+  /** Variable an `oauth` hook writes the access token to. */
+  variable?: string;
 }
 
 export type AssertionOperator =

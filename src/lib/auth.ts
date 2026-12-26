@@ -32,6 +32,10 @@ export function defaultOAuth2Config(port = DEFAULT_OAUTH_REDIRECT_PORT): OAuth2C
     redirectUri: defaultOAuthRedirectUri(port),
     redirectPort: port,
     clientAuth: 'client_secret_post',
+    accessTokenPath: '',
+    refreshTokenPath: '',
+    tokenTypePath: '',
+    expiresInPath: '',
   };
 }
 
@@ -64,6 +68,10 @@ export function normalizeOAuth2Config(input: Partial<OAuth2Config> | undefined):
     redirectUri,
     redirectPort,
     clientAuth,
+    accessTokenPath: input?.accessTokenPath ?? '',
+    refreshTokenPath: input?.refreshTokenPath ?? '',
+    tokenTypePath: input?.tokenTypePath ?? '',
+    expiresInPath: input?.expiresInPath ?? '',
   };
 }
 

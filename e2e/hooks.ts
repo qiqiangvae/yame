@@ -29,7 +29,7 @@ import type {
   RequestNode,
   WorkspaceData,
 } from '../src/types';
-import { resetSent, sent } from './support/hooks-api';
+import { oauthStub, resetOAuth, resetSent, sent } from './support/hooks-api';
 
 /** Browser Worker shim: runs the real hook worker bundled by the test script. */
 class ScriptWorker {
@@ -106,6 +106,7 @@ const results: { name: string; error: unknown }[] = [];
 
 async function scenario(name: string, run: () => Promise<void>): Promise<void> {
   resetSent();
+  resetOAuth();
   try {
     await run();
     console.log(`  ok    ${name}`);
@@ -565,6 +566,91 @@ async function main(): Promise<void> {
     const missingResult = await run(missing, context, makeRequest({ id: 'req_main' }));
     assert.equal(missingResult.status, 'error');
     assert.equal(missingResult.error, 'hooks.noRequestSelected');
+  });
+
+  await scenario('oauth hook · writes a masked secret variable', async () => {
+    const h = harness();
+    const hook = makeHook({
+      id: 'h_oauth',
+      name: 'Shop OAuth token',
+      type: 'oauth',
+      variable: 'accessToken',
+      oauth2: {
+        grantType: 'client_credentials',
+        tokenUrl: 'https://id.example.com/oauth2/token',
+        authorizationUrl: '',
+        clientId: 'client',
+        clientSecret: 'secret',
+        scope: 'read',
+        redirectUri: 'http://127.0.0.1:53682/callback',
+        redirectPort: 53682,
+        clientAuth: 'client_secret_post',
+        accessTokenPath: '$.data.accessToken',
+        refreshTokenPath: '',
+        tokenTypePath: '',
+        expiresInPath: '',
+      },
+    });
+    const result = await run(hook, h, makeRequest({ id: 'oauth_req' }));
+    assert.equal(result.status, 'ok');
+    assert.equal(h.runtime.variables.get('accessToken'), oauthStub.token);
+    assert.ok(h.runtime.secretKeys.has('accessToken'));
+    assert.deepEqual(result.writes, [{ key: 'accessToken', value: '••••', secret: true }]);
+    assert.ok(!JSON.stringify(result).includes(oauthStub.token));
+    assert.equal(
+      h.persisted.find((update) => update.key === 'accessToken')?.secret,
+      true,
+    );
+    assert.equal(oauthStub.calls.length, 1);
+    assert.equal(oauthStub.calls[0].config.accessTokenPath, '$.data.accessToken');
+    assert.equal(oauthStub.calls[0].config.grantType, 'client_credentials');
+  });
+
+  await scenario('oauth hook · authorization_code failure names the app', async () => {
+    oauthStub.error = 'OAuth token is missing or expired';
+    const h = harness();
+    const hook = makeHook({
+      id: 'h_oauth_code',
+      name: 'Code token',
+      type: 'oauth',
+      variable: 'accessToken',
+      oauth2: {
+        grantType: 'authorization_code',
+        tokenUrl: 'https://id.example.com/oauth2/token',
+        authorizationUrl: 'https://id.example.com/oauth2/authorize',
+        clientId: 'client',
+        clientSecret: 'secret',
+        scope: 'read',
+        redirectUri: 'http://127.0.0.1:53682/callback',
+        redirectPort: 53682,
+        clientAuth: 'client_secret_post',
+        accessTokenPath: '',
+        refreshTokenPath: '',
+        tokenTypePath: '',
+        expiresInPath: '',
+      },
+    });
+    const result = await run(hook, h, makeRequest({ id: 'oauth_code' }));
+    assert.equal(result.status, 'error');
+    assert.match(result.error ?? '', /hooks\.oauthAuthCodeHint/);
+    assert.equal(h.runtime.variables.has('accessToken'), false);
+  });
+
+  await scenario('oauth hook · post timing and missing variable fail', async () => {
+    const h = harness();
+    const late = makeHook({
+      id: 'h_late',
+      name: 'Late',
+      type: 'oauth',
+      timing: 'post',
+      variable: 'accessToken',
+    });
+    const lateResult = await run(late, h, makeRequest({ id: 'oauth_late' }));
+    assert.equal(lateResult.status, 'error');
+    const missing = makeHook({ id: 'h_novar', name: 'No var', type: 'oauth' });
+    const missingResult = await run(missing, h, makeRequest({ id: 'oauth_novar' }));
+    assert.equal(missingResult.status, 'error');
+    assert.equal(oauthStub.calls.length, 0);
   });
 
   await scenario('flow · chains steps, extracts body and header, keeps variables run-scoped', async () => {

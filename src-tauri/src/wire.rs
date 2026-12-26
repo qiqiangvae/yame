@@ -101,17 +101,6 @@ pub fn env_variables(env: Option<&Environment>) -> HashMap<String, String> {
     variables
 }
 
-pub fn build_send_input(
-    request: &RequestNode,
-    env: Option<&Environment>,
-    config: &AppConfig,
-    request_id: &str,
-    overrides: WireOverrides,
-) -> Result<(SendRequestInput, Vec<String>), String> {
-    let variables = env_variables(env);
-    build_send_input_with_variables(request, &variables, config, request_id, overrides)
-}
-
 fn normalize_url(raw: &str) -> String {
     let url = raw.trim();
     if url.is_empty() {

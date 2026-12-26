@@ -11,7 +11,13 @@ import type {
   RequestDefaults,
   RequestNode,
 } from '../types';
-import { buildWireRequest, resolveOAuthAuthInput, secretVariableKeys } from './wire';
+import {
+  buildWireRequest,
+  resolveOAuthAuthInput,
+  resolveOAuthConfigInput,
+  secretVariableKeys,
+} from './wire';
+import { normalizeOAuth2Config } from './auth';
 import { queryJsonPath, stringifyJsonValue } from './jsonpath';
 import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
 
@@ -309,6 +315,34 @@ export async function executeHook({
   });
 
   try {
+    if (hook.type === 'oauth') {
+      if (timing !== 'pre') throw new Error(t('hooks.oauthPreOnly'));
+      const variable = (hook.variable ?? '').trim();
+      if (!variable) throw new Error(t('hooks.oauthMissingVariable'));
+      const config = normalizeOAuth2Config(hook.oauth2);
+      const input = resolveOAuthConfigInput(config, runtime.workspaceId, runtime.variables);
+      let token;
+      try {
+        token = await api.oauthEnsureToken(input);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          config.grantType === 'authorization_code'
+            ? `${message} ${t('hooks.oauthAuthCodeHint')}`
+            : message,
+        );
+      }
+      await applyWrites(runtime, [
+        { key: variable, value: token.accessToken, secret: true },
+      ]);
+      return finish({
+        ...base,
+        status: 'ok',
+        writes: [{ key: variable, value: '••••', secret: true }],
+        message: t('hooks.oauthToken', { name: `{{${variable}}}` }),
+      });
+    }
+
     if (hook.type === 'script') {
       const before = requestForScript(draft);
       const output = await runScript({

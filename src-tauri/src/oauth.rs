@@ -245,6 +245,7 @@ fn form_encode(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 
+#[derive(Debug)]
 struct TokenPayload {
     access_token: String,
     refresh_token: Option<String>,
@@ -258,6 +259,35 @@ fn json_u64(value: &serde_json::Value) -> Option<u64> {
         .as_u64()
         .or_else(|| value.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64))
         .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+}
+
+/// Response field lookup: an empty configured path means the standard
+/// top-level key, otherwise a JSON Path into the response.
+fn path_value<'a>(
+    value: &'a serde_json::Value,
+    path: &str,
+    default_key: &str,
+) -> Option<&'a serde_json::Value> {
+    if path.trim().is_empty() {
+        value.get(default_key)
+    } else {
+        crate::jsonpath::query(value, path.trim()).into_iter().next()
+    }
+}
+
+fn string_field(value: &serde_json::Value, path: &str, default_key: &str) -> Option<String> {
+    path_value(value, path, default_key)
+        .map(crate::jsonpath::stringify)
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+fn field_label(path: &str, default_key: &str) -> String {
+    if path.trim().is_empty() {
+        default_key.to_string()
+    } else {
+        path.trim().to_string()
+    }
 }
 
 fn truncate(text: &str, limit: usize) -> String {
@@ -374,33 +404,26 @@ async fn request_token(
         ));
     }
 
-    let access_token = value
-        .get("access_token")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
+    parse_token_payload(&value, config, status.as_u16(), label)
+}
+
+fn parse_token_payload(
+    value: &serde_json::Value,
+    config: &OAuth2Config,
+    status: u16,
+    label: &str,
+) -> Result<TokenPayload, String> {
+    let access_token = string_field(value, &config.access_token_path, "access_token")
         .ok_or_else(|| {
             format!(
-                "OAuth {label} response did not include an access_token (HTTP {})",
-                status.as_u16()
+                "OAuth {label} response did not include {} (HTTP {status})",
+                field_label(&config.access_token_path, "access_token")
             )
-        })?
-        .to_string();
-    let refresh_token = value
-        .get("refresh_token")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .map(str::to_string);
-    let token_type = value
-        .get("token_type")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|token_type| !token_type.is_empty())
-        .unwrap_or("Bearer")
-        .to_string();
-    let expires_at = value
-        .get("expires_in")
+        })?;
+    let refresh_token = string_field(value, &config.refresh_token_path, "refresh_token");
+    let token_type = string_field(value, &config.token_type_path, "token_type")
+        .unwrap_or_else(|| "Bearer".into());
+    let expires_at = path_value(value, &config.expires_in_path, "expires_in")
         .and_then(json_u64)
         .map(|seconds| now_ms().saturating_add(seconds.saturating_mul(1000)));
     let scope = value
@@ -561,14 +584,12 @@ pub async fn refresh(state: &AppState, input: OAuthRequestInput) -> Result<OAuth
 /// builder and returns a valid access token, refreshing it when needed.
 /// Resolves an auth config's OAuth fields and credentials with the same
 /// variables the wire builder uses.
-pub fn request_input_for_auth(
-    workspace_id: &str,
-    auth: &AuthConfig,
+fn interpolate_config(
+    oauth: &OAuth2Config,
     variables: &HashMap<String, String>,
-) -> OAuthRequestInput {
+) -> OAuth2Config {
     let mut missing = Vec::new();
-    let oauth = &auth.oauth2;
-    let config = OAuth2Config {
+    OAuth2Config {
         grant_type: oauth.grant_type.clone(),
         token_url: crate::wire::interpolate(&oauth.token_url, variables, &mut missing),
         authorization_url: crate::wire::interpolate(
@@ -582,13 +603,38 @@ pub fn request_input_for_auth(
         redirect_uri: crate::wire::interpolate(&oauth.redirect_uri, variables, &mut missing),
         redirect_port: oauth.redirect_port,
         client_auth: oauth.client_auth.clone(),
+        access_token_path: oauth.access_token_path.clone(),
+        refresh_token_path: oauth.refresh_token_path.clone(),
+        token_type_path: oauth.token_type_path.clone(),
+        expires_in_path: oauth.expires_in_path.clone(),
     }
-    .normalized();
+    .normalized()
+}
+
+pub fn request_input_for_auth(
+    workspace_id: &str,
+    auth: &AuthConfig,
+    variables: &HashMap<String, String>,
+) -> OAuthRequestInput {
+    let mut missing = Vec::new();
     OAuthRequestInput {
         workspace_id: workspace_id.to_string(),
-        config,
+        config: interpolate_config(&auth.oauth2, variables),
         username: crate::wire::interpolate(&auth.username, variables, &mut missing),
         password: crate::wire::interpolate(&auth.password, variables, &mut missing),
+        ..Default::default()
+    }
+}
+
+/// Input for an `oauth` hook, which owns an OAuth2Config but no credentials.
+pub fn request_input_for_hook(
+    workspace_id: &str,
+    oauth: &OAuth2Config,
+    variables: &HashMap<String, String>,
+) -> OAuthRequestInput {
+    OAuthRequestInput {
+        workspace_id: workspace_id.to_string(),
+        config: interpolate_config(oauth, variables),
         ..Default::default()
     }
 }
@@ -1084,6 +1130,71 @@ mod tests {
         storage::create_workspace(state, "OAuth Test")
             .expect("create workspace")
             .id
+    }
+
+    #[test]
+    fn token_payload_uses_standard_fields_by_default() {
+        let config = base_config("http://unused");
+        let value = serde_json::json!({
+            "access_token": "tok",
+            "refresh_token": "refresh",
+            "token_type": "bearer",
+            "expires_in": 3600,
+        });
+        let payload = parse_token_payload(&value, &config, 200, "test").expect("payload");
+        assert_eq!(payload.access_token, "tok");
+        assert_eq!(payload.refresh_token.as_deref(), Some("refresh"));
+        assert_eq!(payload.token_type, "bearer");
+        assert!(payload.expires_at.expect("expiry") > now_ms() + 3_000_000);
+    }
+
+    #[test]
+    fn token_payload_honours_configured_paths_and_string_expiry() {
+        let mut config = base_config("http://unused");
+        config.access_token_path = "$.data.accessToken".into();
+        config.refresh_token_path = "$.data.tokens.refreshToken".into();
+        config.token_type_path = "$.data.tokenType".into();
+        config.expires_in_path = "$.data.expiresIn".into();
+        let value = serde_json::json!({
+            "code": 0,
+            "data": {
+                "accessToken": "nested-token",
+                "tokens": { "refreshToken": "nested-refresh" },
+                "tokenType": "Bearer",
+                "expiresIn": "7200",
+            },
+        });
+        let payload = parse_token_payload(&value, &config, 200, "test").expect("payload");
+        assert_eq!(payload.access_token, "nested-token");
+        assert_eq!(payload.refresh_token.as_deref(), Some("nested-refresh"));
+        assert_eq!(payload.token_type, "Bearer");
+        let expires = payload.expires_at.expect("expiry");
+        assert!(expires > now_ms() + 7_000_000, "expires too soon: {expires}");
+        assert!(expires <= now_ms() + 7_300_000, "expires too far: {expires}");
+    }
+
+    #[test]
+    fn token_payload_defaults_missing_optional_fields() {
+        let config = base_config("http://unused");
+        let value = serde_json::json!({ "access_token": "only-token" });
+        let payload = parse_token_payload(&value, &config, 200, "test").expect("payload");
+        assert_eq!(payload.token_type, "Bearer");
+        assert!(payload.refresh_token.is_none());
+        assert!(payload.expires_at.is_none());
+    }
+
+    #[test]
+    fn token_payload_errors_name_the_configured_path() {
+        let mut config = base_config("http://unused");
+        config.access_token_path = "$.data.accessToken".into();
+        let error = parse_token_payload(
+            &serde_json::json!({ "data": {} }),
+            &config,
+            200,
+            "token exchange",
+        )
+        .expect_err("missing access token");
+        assert!(error.contains("$.data.accessToken"), "{error}");
     }
 
     fn base_config(token_url: &str) -> OAuth2Config {

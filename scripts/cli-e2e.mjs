@@ -81,6 +81,11 @@ async function main() {
         res.end(JSON.stringify({ cookie: req.headers.cookie ?? null }));
         return;
       }
+      if (req.url === '/echo-auth') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ authorization: req.headers.authorization ?? null }));
+        return;
+      }
       if (req.url === '/short') {
         res.writeHead(200, {
           'content-type': 'application/json',
@@ -460,6 +465,81 @@ async function main() {
 
     await run([...workspace, 'rm', 'Demo/Token'], { json: false });
     await run([...workspace, 'rm', 'Demo/AuthCode'], { json: false });
+
+    // OAuth hook: `run` executes the pre oauth hook (single-run scope) and
+    // `flow run` reuses the cached token through the same hook chain.
+    const hookOAuth = {
+      grantType: 'client_credentials',
+      tokenUrl: `http://127.0.0.1:${port}/oauth/token`,
+      authorizationUrl: '',
+      clientId: 'hook-client',
+      clientSecret: 'hook-secret',
+      scope: 'read',
+      redirectUri: 'http://127.0.0.1:0/callback',
+      redirectPort: 53682,
+      clientAuth: 'client_secret_post',
+      accessTokenPath: '',
+      refreshTokenPath: '',
+      tokenTypePath: '',
+      expiresInPath: '',
+    };
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Hooked',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-auth`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Hooked',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'Authorization', value: 'Bearer {{accessToken}}', enabled: true }],
+        hooks: [
+          {
+            id: 'hook_oauth',
+            name: 'Shop OAuth token',
+            enabled: true,
+            timing: 'pre',
+            type: 'oauth',
+            script: '',
+            requestId: null,
+            extractions: [],
+            continueOnError: false,
+            oauth2: hookOAuth,
+            variable: 'accessToken',
+          },
+        ],
+      }),
+    ]);
+    const beforeHook = tokenRequests;
+    const hookedRun = await json([...workspace, 'run', 'Demo/Hooked']);
+    assert.equal(hookedRun.status, 200);
+    assert.equal(tokenRequests, beforeHook + 1, 'run fetches the hook token once');
+    assert.match(hookedRun.bodyText, /Bearer e2e-access-token/);
+
+    const hookedFlow = await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/HookedFlow',
+      '--steps',
+      'Demo/Hooked',
+    ]);
+    assert.equal(hookedFlow.type, 'flow');
+    const flowRun = await json([...workspace, 'flow', 'run', 'Demo/HookedFlow']);
+    assert.equal(flowRun.status, 'ok');
+    assert.equal(tokenRequests, beforeHook + 1, 'flow run reuses the cached token');
+    assert.equal(flowRun.steps[0].hooks[0].writes[0].value, '••••');
+
+    await run([...workspace, 'rm', 'Demo/HookedFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Hooked'], { json: false });
 
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);

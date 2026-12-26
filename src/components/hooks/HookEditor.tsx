@@ -5,8 +5,16 @@ import type {
   HookExtraction,
   HookTiming,
   HookType,
+  OAuth2Config,
   TreeNode,
 } from '../../types';
+import { activeEnvironmentOf, useApp } from '../../store';
+import { defaultOAuth2Config } from '../../lib/auth';
+import {
+  OAuthCoreFields,
+  OAuthFieldMapping,
+  OAUTH_GRANT_TYPES,
+} from '../oauth/OAuthFields';
 import { walkRequests } from '../../lib/tree';
 import { CodeArea, Modal, Switch } from '../ui';
 import { useExitPresence } from '../../hooks/useExitPresence';
@@ -32,13 +40,20 @@ export function newHook(timing: HookTiming): Hook {
     requestId: null,
     extractions: [],
     continueOnError: timing === 'post',
+    oauth2: defaultOAuth2Config(),
+    variable: '',
   };
 }
+
+const HOOK_GRANTS = OAUTH_GRANT_TYPES.filter(
+  (item) => item.id !== 'password',
+);
 
 const TYPE_LABEL: Record<HookType, MessageKey> = {
   script: 'hooks.type.script',
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
+  oauth: 'hooks.type.oauth',
 };
 
 function defaultExtraction(): HookExtraction {
@@ -47,6 +62,7 @@ function defaultExtraction(): HookExtraction {
 
 function typeForTiming(type: HookType, timing: HookTiming): HookType {
   if (type === 'extract' && timing !== 'post') return 'script';
+  if (type === 'oauth' && timing === 'post') return 'script';
   return type;
 }
 
@@ -70,6 +86,7 @@ export function HookEditor({
   onDelete,
 }: HookEditorProps) {
   const t = useT();
+  const env = useApp((state) => activeEnvironmentOf(state));
   const [draft, setDraft] = useState<Hook | null>(hook);
   // Keeps the editor mounted (with its draft) for the length of Modal's exit
   // animation instead of unmounting it in the same commit as `open`.
@@ -84,7 +101,10 @@ export function HookEditor({
   }, [open, hook]);
 
   const types = useMemo<HookType[]>(
-    () => (draft?.timing === 'post' ? ['script', 'request', 'extract'] : ['script', 'request']),
+    () =>
+      draft?.timing === 'post'
+        ? (['script', 'request', 'extract'] as HookType[])
+        : (['script', 'request', 'oauth'] as HookType[]),
     [draft?.timing],
   );
 
@@ -92,6 +112,9 @@ export function HookEditor({
 
   // Shortcut: a blank-name hook is a fresh one, so its pristine default script is dropped on type switch. Give new hooks a real submit handler if blank names ever become allowed.
   const pristineScript = isNew && !hook?.name.trim();
+  const oauth = draft.oauth2 ?? defaultOAuth2Config();
+  const patchOAuth = (patch: Partial<OAuth2Config>) =>
+    update({ oauth2: { ...oauth, ...patch } });
 
   const update = (patch: Partial<Hook>) => {
     setDraft((current) => {
@@ -102,6 +125,7 @@ export function HookEditor({
         next.continueOnError = patch.timing === 'post';
       }
       if (patch.type === 'extract') next.timing = 'post';
+      if (patch.type === 'oauth') next.timing = 'pre';
       if (patch.type === 'request' && !next.requestId) {
         next.requestId = requests[0]?.id ?? null;
       }
@@ -124,7 +148,8 @@ export function HookEditor({
 
   const canSave =
     draft.name.trim().length > 0 &&
-    (draft.type !== 'request' || Boolean(draft.requestId));
+    (draft.type !== 'request' || Boolean(draft.requestId)) &&
+    (draft.type !== 'oauth' || Boolean(draft.variable?.trim()));
 
   const submit = () => {
     if (!canSave) return;
@@ -132,6 +157,8 @@ export function HookEditor({
       ...draft,
       script: pristineScript && draft.type !== 'script' ? '' : draft.script,
       name: draft.name.trim(),
+      variable: (draft.variable ?? '').trim(),
+      oauth2: draft.type === 'oauth' ? oauth : draft.oauth2,
       extractions: draft.extractions.filter((item) => item.variable.trim()),
     });
   };
@@ -164,7 +191,13 @@ export function HookEditor({
             type="button"
             className="btn btn-primary"
             disabled={!canSave}
-            title={!canSave ? t('hooks.noRequestSelected') : undefined}
+            title={
+              !canSave
+                ? draft.type === 'oauth' && !draft.variable?.trim()
+                  ? t('hooks.oauthMissingVariable')
+                  : t('hooks.noRequestSelected')
+                : undefined
+            }
             onClick={submit}
           >
             {t('hooks.save')}
@@ -198,6 +231,7 @@ export function HookEditor({
               <button
                 type="button"
                 className={draft.timing === 'post' ? 'on' : ''}
+                disabled={draft.type === 'oauth'}
                 onClick={() => update({ timing: 'post' })}
               >
                 {t('hooks.post')}
@@ -249,6 +283,39 @@ export function HookEditor({
           </label>
         </div>
 
+        {draft.type === 'oauth' ? (
+          <div className="hook-oauth-fields">
+            <OAuthCoreFields
+              config={oauth}
+              onChange={patchOAuth}
+              idPrefix="hook-oauth"
+              env={env}
+              grants={HOOK_GRANTS}
+            />
+            <label className="hook-field">
+              <span>{t('hooks.writeVariable')}</span>
+              <div className="hook-var-row">
+                <input
+                  className="project-input"
+                  value={draft.variable ?? ''}
+                  placeholder={t('hooks.variablePlaceholder')}
+                  onChange={(event) => update({ variable: event.target.value })}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                />
+                <span className="hook-var-chip">{`{{${draft.variable?.trim() || '…'}}}`}</span>
+              </div>
+              <small className="hook-field-hint">
+                {t('hooks.variableHint', {
+                  name: `{{${draft.variable?.trim() || '…'}}}`,
+                })}
+              </small>
+            </label>
+            <OAuthFieldMapping config={oauth} onChange={patchOAuth} />
+          </div>
+        ) : null}
+
         {draft.type === 'script' ? (
           <div className="hook-field hook-script-field">
             <span>
@@ -270,7 +337,7 @@ export function HookEditor({
           </div>
         ) : null}
 
-        {draft.type !== 'script' ? (
+        {draft.type === 'request' || draft.type === 'extract' ? (
           <div className="hook-field hook-extract-field">
             <span className="hook-extract-head">
               {t('hooks.extract')}

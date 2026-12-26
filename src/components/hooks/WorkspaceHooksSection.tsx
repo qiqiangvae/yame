@@ -12,15 +12,26 @@ const TYPE_CODE: Record<Hook['type'], string> = {
   script: 'JS',
   request: 'RUN',
   extract: 'PATH',
+  oauth: 'OA',
 };
 
 const TYPE_LABEL: Record<Hook['type'], MessageKey> = {
   script: 'hooks.type.script',
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
+  oauth: 'hooks.type.oauth',
 };
 
-function summary(hook: Hook, nameOf: (id: string) => string): string {
+function summary(
+  hook: Hook,
+  nameOf: (id: string) => string,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  if (hook.type === 'oauth') {
+    return t('hooks.oauthWrite', {
+      name: hook.variable?.trim() ? `{{${hook.variable}}}` : '—',
+    });
+  }
   if (hook.type === 'script') {
     return (
       hook.script
@@ -117,8 +128,8 @@ export function WorkspaceHooksSection({
                   <span className="hook-name">{hook.name}</span>
                   <span className={`hook-tag ${hook.type}`}>{t(TYPE_LABEL[hook.type])}</span>
                 </div>
-                <div className="hook-summary" title={summary(hook, nameOf)}>
-                  {summary(hook, nameOf)}
+                <div className="hook-summary" title={summary(hook, nameOf, t)}>
+                  {summary(hook, nameOf, t)}
                 </div>
               </div>
               <div className="hook-actions">
