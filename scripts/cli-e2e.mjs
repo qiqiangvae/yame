@@ -158,6 +158,13 @@ async function main() {
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
     await run([...workspace, 'ls', '-r'], { json: false });
 
+    // Global options work after the command too, and `--patch -` still reads
+    // stdin instead of being mistaken for a global flag.
+    const trailing = await run([...workspace, 'ls', 'Demo', '--json']);
+    assert.ok(JSON.parse(trailing.stdout).some((node) => node.path === 'Demo/Inner'));
+    const mixed = await run(['ls', ...workspace, 'Demo', '--json']);
+    assert.ok(Array.isArray(JSON.parse(mixed.stdout)));
+
     // Usage errors exit 3: unknown command, unknown option, missing value.
     await run(['ls', '--nope'], { expectCode: 3 });
     await run(['nonsense'], { expectCode: 3 });

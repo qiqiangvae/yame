@@ -213,12 +213,18 @@ async fn run() -> CliResult<()> {
 /* arguments                                                           */
 /* ------------------------------------------------------------------ */
 
-fn parse(args: Vec<String>) -> Result<Parsed, String> {
+/// Global options may appear anywhere: `yame-cli ls --json` is as valid as
+/// `yame-cli --json ls`. They are lifted out of argv up front by exact token
+/// match, so a subcommand flag of the same name could never be shadowed — none
+/// exists today (`--env --timeout --patch --steps --method --url --limit
+/// --show-secrets --secret --disabled --domain --path --port --role`).
+fn split_globals(args: Vec<String>) -> Result<(Globals, Vec<String>), String> {
     let mut globals = Globals {
         home: None,
         workspace: None,
         json: false,
     };
+    let mut rest = Vec::with_capacity(args.len());
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -227,6 +233,17 @@ fn parse(args: Vec<String>) -> Result<Parsed, String> {
                 globals.workspace = Some(next_value(&mut iter, "--workspace")?)
             }
             "--json" => globals.json = true,
+            _ => rest.push(arg),
+        }
+    }
+    Ok((globals, rest))
+}
+
+fn parse(args: Vec<String>) -> Result<Parsed, String> {
+    let (globals, args) = split_globals(args)?;
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "-V" | "--version" => return Ok(Parsed::Version),
             other if other.starts_with('-') => {
@@ -1149,6 +1166,11 @@ async fn print_flow_run(
     if globals.json {
         print_json(&result)?;
     } else {
+        // A flow with no steps used to print nothing at all, which is
+        // indistinguishable from a command that never ran.
+        if result.steps.is_empty() {
+            println!("Flow {} has 0 steps", result.flow_name);
+        }
         for step in &result.steps {
             let status = match step.status.as_str() {
                 "ok" => "ok    ",
@@ -1863,6 +1885,40 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{flow_failure_code, parse, split_parent, take_switch, take_value, CliError, Parsed};
+
+    #[test]
+    fn global_options_are_accepted_after_the_command() {
+        let parsed = parse(
+            ["ls", "Demo", "--json", "--home", "/tmp/yame"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        let Parsed::Run(globals, command, args) = parsed else {
+            panic!("expected a command");
+        };
+        assert_eq!(globals.home.as_deref(), Some("/tmp/yame"));
+        assert!(globals.json);
+        assert_eq!(command, "ls");
+        assert_eq!(args, ["Demo"]);
+    }
+
+    #[test]
+    fn a_stdin_patch_dash_is_not_a_global_option() {
+        let parsed = parse(
+            ["req", "update", "Demo/Req", "--patch", "-", "--json"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        let Parsed::Run(globals, _, args) = parsed else {
+            panic!("expected a command");
+        };
+        assert!(globals.json);
+        assert_eq!(args, ["update", "Demo/Req", "--patch", "-"]);
+    }
 
     #[test]
     fn global_options_stop_at_the_command() {
