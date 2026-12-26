@@ -11,9 +11,12 @@
 //! or:
 //!   npm run test:e2e
 
+use crate::assertions;
 use crate::git;
 use crate::http;
-use crate::models::{AppConfig, RequestNode, TreeNode};
+use crate::models::{
+    AppConfig, AssertionRun, FlowNode, FlowRunResult, RequestNode, TreeNode, WorkspaceData,
+};
 use crate::state::{AppState, GitRuntime};
 use crate::wire::{self, WireOverrides};
 use serde::Deserialize;
@@ -22,6 +25,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
+
+/// Fixture flows whose last run is expected to fail, paired with the assertion
+/// id that must be reported as failed by the first step.
+const FAILING_FLOWS: &[(&str, &str)] = &[("flow_assertion_failure", "ast_e2e_fail")];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +49,10 @@ struct E2ECase {
     timeout_ms: Option<u64>,
     #[serde(default)]
     follow_redirects: Option<bool>,
+    /// Assertion id (or name) that is expected to fail; every other enabled
+    /// assertion must still pass.
+    #[serde(default)]
+    expect_assertion_failure: Option<String>,
 }
 
 fn manifest_dir() -> PathBuf {
@@ -69,6 +80,190 @@ fn collect_requests(nodes: &[TreeNode], out: &mut Vec<RequestNode>) {
             TreeNode::Collection(collection) => collect_requests(&collection.children, out),
             TreeNode::Folder(folder) => collect_requests(&folder.children, out),
             TreeNode::Flow(_) => {}
+        }
+    }
+}
+
+fn collect_flows(nodes: &[TreeNode], out: &mut Vec<FlowNode>) {
+    for node in nodes {
+        match node {
+            TreeNode::Flow(flow) => out.push(flow.clone()),
+            TreeNode::Collection(collection) => collect_flows(&collection.children, out),
+            TreeNode::Folder(folder) => collect_flows(&folder.children, out),
+            TreeNode::Request(_) => {}
+        }
+    }
+}
+
+fn assertion_detail(run: &AssertionRun) -> String {
+    run.message
+        .clone()
+        .unwrap_or_else(|| run.expression.clone())
+}
+
+/// Check one request's assertion runs against the case expectations.
+///
+/// Without `expectAssertionFailure` every enabled assertion has to pass. With
+/// it, the matched assertion has to fail and everything else has to pass.
+fn assertion_issues(case: &E2ECase, runs: &[AssertionRun]) -> Vec<String> {
+    let mut issues = Vec::new();
+    let expected_failure = match &case.expect_assertion_failure {
+        None => None,
+        Some(expected) => {
+            let index = runs
+                .iter()
+                .position(|run| run.assertion_id == *expected)
+                .or_else(|| runs.iter().position(|run| run.name == *expected));
+            match index {
+                Some(index) => {
+                    let run = &runs[index];
+                    if run.status != "failed" {
+                        issues.push(format!(
+                            "expected assertion {:?} to fail, got {}",
+                            expected, run.status
+                        ));
+                    }
+                    Some(index)
+                }
+                None => {
+                    issues.push(format!("expected failing assertion {expected:?} not found"));
+                    None
+                }
+            }
+        }
+    };
+    for (index, run) in runs.iter().enumerate() {
+        if run.status == "skipped" || Some(index) == expected_failure {
+            continue;
+        }
+        if run.status != "ok" {
+            issues.push(format!(
+                "assertion \"{}\" {}: {}",
+                run.name,
+                run.status,
+                assertion_detail(run)
+            ));
+        }
+    }
+    issues
+}
+
+/// Check a flow run against the expectations recorded in [`FAILING_FLOWS`].
+fn flow_issues(result: &FlowRunResult, expected_failing_assertion: Option<&str>) -> Vec<String> {
+    let mut issues = Vec::new();
+    let Some(failing_assertion) = expected_failing_assertion else {
+        if result.status != "ok" {
+            issues.push(format!("expected flow status ok, got {}", result.status));
+        }
+        for (index, step) in result.steps.iter().enumerate() {
+            if step.status != "ok" {
+                issues.push(format!(
+                    "step {index} {} status {} {}",
+                    step.request_name,
+                    step.status,
+                    step.error.clone().unwrap_or_default()
+                ));
+            }
+            for run in step
+                .assertions
+                .iter()
+                .filter(|run| run.status != "skipped" && run.status != "ok")
+            {
+                issues.push(format!(
+                    "step {index} {}: assertion \"{}\" {}: {}",
+                    step.request_name,
+                    run.name,
+                    run.status,
+                    assertion_detail(run)
+                ));
+            }
+        }
+        return issues;
+    };
+
+    if result.status != "failed" {
+        issues.push(format!("expected flow status failed, got {}", result.status));
+    }
+    for (index, step) in result.steps.iter().enumerate() {
+        if index == 0 {
+            if step.status != "failed" {
+                issues.push(format!(
+                    "step 0 {} should fail, got {}",
+                    step.request_name, step.status
+                ));
+            }
+            match step
+                .assertions
+                .iter()
+                .find(|run| run.assertion_id == failing_assertion)
+            {
+                Some(run) if run.status == "failed" => {}
+                Some(run) => issues.push(format!(
+                    "step 0 assertion {failing_assertion} should fail, got {}",
+                    run.status
+                )),
+                None => issues.push(format!("step 0 has no assertion {failing_assertion}")),
+            }
+            for run in step.assertions.iter().filter(|run| {
+                run.assertion_id != failing_assertion
+                    && run.status != "skipped"
+                    && run.status != "ok"
+            }) {
+                issues.push(format!(
+                    "step 0 assertion \"{}\" {}: {}",
+                    run.name,
+                    run.status,
+                    assertion_detail(run)
+                ));
+            }
+            continue;
+        }
+        if step.status != "skipped" {
+            issues.push(format!(
+                "step {index} {} should be skipped, got {}",
+                step.request_name, step.status
+            ));
+        }
+    }
+    issues
+}
+
+async fn run_flows(
+    state: &AppState,
+    data: &WorkspaceData,
+    flows: &[FlowNode],
+    failures: &mut Vec<String>,
+) {
+    for flow in flows {
+        let expected = FAILING_FLOWS
+            .iter()
+            .find(|(flow_id, _)| *flow_id == flow.id)
+            .map(|(_, assertion_id)| *assertion_id);
+        match crate::flow::run_flow(state, data, flow, None, WireOverrides::default()).await {
+            Err(error) => {
+                failures.push(format!("flow {}: {error}", flow.name));
+                println!("{:<38} ERROR  {error}", flow.name);
+            }
+            Ok(result) => {
+                let steps = result
+                    .steps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| format!("{index}:{}", step.status))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                println!(
+                    "{:<38} {:<6} {:>2} steps  {}",
+                    result.flow_name,
+                    result.status,
+                    result.steps.len(),
+                    steps
+                );
+                let issues = flow_issues(&result, expected);
+                if !issues.is_empty() {
+                    failures.push(format!("flow {}: {}", result.flow_name, issues.join("; ")));
+                }
+            }
         }
     }
 }
@@ -105,12 +300,15 @@ async fn public_api_regression() {
     let config = state.config();
     let mut requests = Vec::new();
     collect_requests(&data.tree, &mut requests);
+    let mut flows = Vec::new();
+    collect_flows(&data.tree, &mut flows);
     println!(
-        "\nPublic API regression · workspace={} · env={} · requests={} · cases={}\n",
+        "\nPublic API regression · workspace={} · env={} · requests={} · cases={} · flows={}\n",
         data.workspace.name,
         env.map(|item| item.name.as_str()).unwrap_or("none"),
         requests.len(),
-        cases.len()
+        cases.len(),
+        flows.len()
     );
 
     let mut failures: Vec<String> = Vec::new();
@@ -198,9 +396,35 @@ async fn public_api_regression() {
             }
         }
 
+        // Transport errors never reach assertion evaluation: the CLI does the
+        // same, and the timeout case relies on it.
+        let assertion_runs = if response.error.is_none() {
+            assertions::evaluate_all(
+                &request.assertions,
+                &response,
+                &wire::env_variables(env),
+            )
+        } else {
+            Vec::new()
+        };
+        case_failures.extend(assertion_issues(case, &assertion_runs));
+        let assertion_note = if assertion_runs.is_empty() {
+            String::new()
+        } else {
+            let enabled = assertion_runs
+                .iter()
+                .filter(|run| run.status != "skipped")
+                .count();
+            let passed = assertion_runs
+                .iter()
+                .filter(|run| run.status == "ok")
+                .count();
+            format!("  {passed}/{enabled} assertions")
+        };
+
         println!(
-            "{:<38} {:>3}  {:>7}ms  {:>9}B  {}",
-            case.name, response.status, elapsed, response.size, note
+            "{:<38} {:>3}  {:>7}ms  {:>9}B  {}{}",
+            case.name, response.status, elapsed, response.size, note, assertion_note
         );
         if !case_failures.is_empty() {
             failures.push(format!("{}: {}", case.name, case_failures.join("; ")));
@@ -218,6 +442,12 @@ async fn public_api_regression() {
         }
         completed += 1;
     }
+
+    // Flows run after the single-request cases, against the same workspace and
+    // environment. Their variables stay in memory, so flows never leak state
+    // into each other.
+    println!("\nFlows · {}", flows.len());
+    run_flows(&state, &data, &flows, &mut failures).await;
 
     let persisted = crate::storage::load_workspace(&state, &workspace_id).expect("reload");
     if persisted.history.len() < completed {
@@ -243,8 +473,9 @@ async fn public_api_regression() {
     }
 
     println!(
-        "\n{} cases executed, {} failed · history={} · temp={}\n",
+        "\n{} cases executed, {} flows run, {} failed · history={} · temp={}\n",
         completed,
+        flows.len(),
         failures.len(),
         persisted.history.len(),
         root.display()
@@ -259,4 +490,73 @@ async fn public_api_regression() {
         let _ = fs::remove_dir_all(&root);
     }
     assert!(failures.is_empty(), "public API e2e failures: {failures:#?}");
+}
+
+// Offline checks for the assertion expectations; the network suite above covers
+// the wiring end to end.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case(expect_assertion_failure: Option<&str>) -> E2ECase {
+        E2ECase {
+            id: "case".into(),
+            name: "case".into(),
+            expect_status: None,
+            contains: None,
+            content_type_prefix: None,
+            expect_error_kind: None,
+            min_size: None,
+            timeout_ms: None,
+            follow_redirects: None,
+            expect_assertion_failure: expect_assertion_failure.map(str::to_string),
+        }
+    }
+
+    fn run(id: &str, status: &str) -> AssertionRun {
+        AssertionRun {
+            assertion_id: id.into(),
+            name: format!("assertion {id}"),
+            expression: "status equals 200".into(),
+            status: status.into(),
+            actual: None,
+            expected: None,
+            message: (status == "failed").then(|| "expected 201, got 200".to_string()),
+        }
+    }
+
+    #[test]
+    fn passes_when_every_enabled_assertion_is_ok() {
+        let runs = [run("a", "ok"), run("b", "skipped")];
+        assert!(assertion_issues(&case(None), &runs).is_empty());
+    }
+
+    #[test]
+    fn fails_when_an_assertion_fails_unexpectedly() {
+        let runs = [run("a", "ok"), run("b", "failed")];
+        let issues = assertion_issues(&case(None), &runs);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].contains("expected 201, got 200"), "{issues:?}");
+    }
+
+    #[test]
+    fn accepts_the_declared_failing_assertion() {
+        let runs = [run("ast_e2e_pass", "ok"), run("ast_e2e_fail", "failed")];
+        assert!(assertion_issues(&case(Some("ast_e2e_fail")), &runs).is_empty());
+    }
+
+    #[test]
+    fn rejects_a_case_whose_declared_assertion_passed() {
+        let runs = [run("ast_e2e_pass", "ok"), run("ast_e2e_fail", "failed")];
+        let issues = assertion_issues(&case(Some("ast_e2e_pass")), &runs);
+        assert_eq!(issues.len(), 2, "{issues:?}");
+    }
+
+    #[test]
+    fn rejects_an_unknown_declared_assertion() {
+        let runs = [run("a", "ok")];
+        let issues = assertion_issues(&case(Some("missing")), &runs);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].contains("not found"), "{issues:?}");
+    }
 }
