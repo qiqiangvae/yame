@@ -1905,6 +1905,16 @@ mod tests {
     }
 
     #[test]
+    fn patch_field_typos_are_rejected_by_name() {
+        let error = serde_json::from_str::<crate::models::RequestPatch>(r#"{"urls":"x"}"#)
+            .expect_err("unknown field must not parse");
+        assert!(error.to_string().contains("unknown field `urls`"), "{error}");
+        let error = serde_json::from_str::<crate::models::FlowPatch>(r#"{"stepz":[]}"#)
+            .expect_err("unknown field must not parse");
+        assert!(error.to_string().contains("unknown field `stepz`"), "{error}");
+    }
+
+    #[test]
     fn a_transport_failure_outranks_a_failed_assertion() {
         use crate::models::*;
         let step = |error: Option<&str>| FlowStepRun {

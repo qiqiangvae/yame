@@ -179,6 +179,19 @@ async function main() {
     const updated = await json([...workspace, 'show', 'Demo/Inner/Ping']);
     assert.equal(updated.headers[0].key, 'X-Test');
 
+    // A mistyped patch field is a data error (4) that names the field, not a
+    // silent no-op.
+    const typo = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{"urls":"x"}'],
+      { expectCode: 4 },
+    );
+    assert.match(typo.stderr, /unknown field `urls`/);
+    const badJson = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{"url":'],
+      { expectCode: 4 },
+    );
+    assert.match(badJson.stderr, /Invalid patch JSON/);
+
     await json([...workspace, 'env', 'set', 'Default', `token=${secretValue}`, '--secret']);
     const masked = await json([...workspace, 'env', 'show', 'Default']);
     assert.equal(masked.variables.find((item) => item.key === 'token').value, '********');
