@@ -2661,7 +2661,7 @@ fn hook_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 /// Where a hook lives. The two scopes are different files — `hooks:` on the
 /// request node versus `hooks:` on `workspace.yaml` — and the CLI refuses to
 /// guess between them.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum HookScope {
     Request,
     Workspace,
@@ -3889,13 +3889,16 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_assertion, change_line, confirm_destructive, diff_row_line, flow_failure_code,
-        history_clear_refusal, parse, restore_sentence, select_assertion, sensitive_block_message,
-        shell_quote, split_parent, step_index, take_switch, take_value, ws_index, ws_rm_refusal,
-        CliError, Parsed,
+        build_assertion, build_hook, change_line, confirm_destructive, default_hook_timing,
+        diff_row_line, environment_update, env_rm_refusal, flow_failure_code, history_clear_refusal,
+        hook_scope, hook_scope_flag, hook_selector_and_path, parse, restore_sentence,
+        select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
+        split_parent, step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal,
+        CliError, HookScope, Parsed,
     };
     use crate::models::{
-        Assertion, ChangeEntity, DiffRow, RestoreOutcome, SensitiveFinding,
+        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, Hook, OAuth2Config,
+        RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
     };
 
     #[test]
@@ -4322,5 +4325,464 @@ mod tests {
         assert!(refusal.contains("Sandbox"), "{refusal}");
         assert!(refusal.contains("/tmp/yame/workspaces/sandbox"), "{refusal}");
         assert!(refusal.contains("--yes"), "{refusal}");
+    }
+
+    /* hooks                                                           */
+
+    fn hook_named(id: &str, name: &str, hook_type: &str) -> Hook {
+        Hook {
+            id: id.into(),
+            name: name.into(),
+            hook_type: hook_type.into(),
+            enabled: true,
+            timing: default_hook_timing(hook_type).into(),
+            ..Default::default()
+        }
+    }
+
+    /// A workspace with one request, which is all `build_hook` needs to check a
+    /// `request` hook's id.
+    fn workspace_with(request_ids: &[&str]) -> WorkspaceData {
+        let requests: Vec<TreeNode> = request_ids
+            .iter()
+            .map(|id| {
+                TreeNode::Request(RequestNode {
+                    id: (*id).into(),
+                    name: id.to_uppercase(),
+                    method: "GET".into(),
+                    url: String::new(),
+                    params: Vec::new(),
+                    headers: Vec::new(),
+                    body: Default::default(),
+                    auth: Default::default(),
+                    docs: String::new(),
+                    hooks: Vec::new(),
+                    assertions: Vec::new(),
+                    disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
+                    order: 0,
+                    created_at: String::new(),
+                    rel_path: String::new(),
+                })
+            })
+            .collect();
+        WorkspaceData {
+            workspace: crate::models::WorkspaceMeta {
+                id: "ws_1".into(),
+                name: "Sandbox".into(),
+                slug: "sandbox".into(),
+                created_at: String::new(),
+                active_environment_id: None,
+                color: String::new(),
+            },
+            tree: vec![TreeNode::Collection(crate::models::CollectionNode {
+                id: "col_1".into(),
+                name: "Demo".into(),
+                description: String::new(),
+                order: 0,
+                rel_path: "demo".into(),
+                children: requests,
+            })],
+            environments: Vec::new(),
+            history: Vec::new(),
+            hooks: Vec::new(),
+            data_dir: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_hook_needs_only_a_name_and_a_type() {
+        let data = workspace_with(&["req_1"]);
+        let hook = build_hook(r#"{"name":"note","type":"script"}"#, &data).unwrap();
+        assert_eq!(hook.hook_type, "script");
+        assert_eq!(hook.timing, "pre");
+        assert!(hook.enabled);
+        assert_eq!(hook.name, "note");
+    }
+
+    #[test]
+    fn a_hook_type_with_one_legal_timing_defaults_to_it() {
+        let data = workspace_with(&["req_1"]);
+        let extract = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"variable":"etag"}]}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(extract.timing, "post");
+        let oauth = build_hook(r#"{"name":"o","type":"oauth","variable":"token"}"#, &data).unwrap();
+        assert_eq!(oauth.timing, "pre");
+        assert_eq!(default_hook_timing("request"), "pre");
+        assert_eq!(default_hook_timing("extract"), "post");
+    }
+
+    #[test]
+    fn a_timing_that_contradicts_the_type_is_refused_not_normalised() {
+        let data = workspace_with(&["req_1"]);
+        let extract = build_hook(
+            r#"{"name":"e","type":"extract","timing":"pre","extractions":[{"variable":"etag"}]}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(extract.code, 4);
+        assert!(extract.message.contains("cannot run at \"pre\""), "{}", extract.message);
+        assert!(extract.message.contains("\"post\""), "{}", extract.message);
+        let oauth = build_hook(
+            r#"{"name":"o","type":"oauth","timing":"post","variable":"token"}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(oauth.code, 4);
+        assert!(oauth.message.contains("\"pre\""), "{}", oauth.message);
+        // A script hook may use either timing.
+        assert!(build_hook(r#"{"name":"s","type":"script","timing":"post"}"#, &data).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_hook_type_lists_the_four_legal_ones() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"name":"x","type":"http"}"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("\"http\""), "{}", error.message);
+        for hook_type in ["script", "request", "extract", "oauth"] {
+            assert!(error.message.contains(hook_type), "{} missing {hook_type}", error.message);
+        }
+        // Case does not decide legality.
+        assert_eq!(
+            build_hook(r#"{"name":"x","type":"OAUTH","variable":"t"}"#, &data)
+                .unwrap()
+                .hook_type,
+            "oauth"
+        );
+    }
+
+    #[test]
+    fn a_hook_without_a_name_is_a_data_error() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"type":"script"}"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("needs a name"), "{}", error.message);
+        assert!(build_hook(r#"{"name":"   ","type":"script"}"#, &data).is_err());
+    }
+
+    #[test]
+    fn a_request_hook_needs_a_request_that_exists() {
+        let data = workspace_with(&["req_1"]);
+        let missing = build_hook(r#"{"name":"r","type":"request"}"#, &data).unwrap_err();
+        assert_eq!(missing.code, 4);
+        assert!(missing.message.contains("requestId"), "{}", missing.message);
+        let unknown = build_hook(r#"{"name":"r","type":"request","requestId":"req_9"}"#, &data)
+            .unwrap_err();
+        assert_eq!(unknown.code, 4);
+        assert!(unknown.message.contains("req_9"), "{}", unknown.message);
+        let ok = build_hook(r#"{"name":"r","type":"request","requestId":" req_1 "}"#, &data)
+            .unwrap();
+        assert_eq!(ok.request_id.as_deref(), Some("req_1"));
+    }
+
+    #[test]
+    fn an_extract_hook_needs_at_least_one_variable() {
+        let data = workspace_with(&["req_1"]);
+        let none = build_hook(r#"{"name":"e","type":"extract"}"#, &data).unwrap_err();
+        assert_eq!(none.code, 4);
+        assert!(none.message.contains("variable"), "{}", none.message);
+        // Blank rows are dropped the way the app drops them, which leaves
+        // nothing behind.
+        let blank = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"jsonPath":"$.a","variable":"  "}]}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(blank.code, 4);
+        let kept = build_hook(
+            r#"{"name":"e","type":"extract","extractions":[{"jsonPath":"$.a","variable":"a"},{"jsonPath":"$.b","variable":""}]}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(kept.extractions.len(), 1);
+        assert_eq!(kept.extractions[0].variable, "a");
+    }
+
+    #[test]
+    fn an_oauth_hook_needs_a_variable_but_no_oauth2_block() {
+        let data = workspace_with(&["req_1"]);
+        let missing = build_hook(r#"{"name":"o","type":"oauth"}"#, &data).unwrap_err();
+        assert_eq!(missing.code, 4);
+        assert!(missing.message.contains("variable"), "{}", missing.message);
+        let minimal = build_hook(r#"{"name":"o","type":"oauth","variable":" token "}"#, &data)
+            .unwrap();
+        assert_eq!(minimal.variable, "token");
+        // The defaults storage will fill in are already there.
+        assert_eq!(minimal.oauth2, OAuth2Config::default());
+        assert_eq!(minimal.timing, "pre");
+    }
+
+    #[test]
+    fn invalid_hook_json_names_the_minimum_shape() {
+        let data = workspace_with(&["req_1"]);
+        let error = build_hook(r#"{"name":"unterminated"#, &data).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("Invalid hook JSON"), "{}", error.message);
+        assert!(error.message.contains("\"type\""), "{}", error.message);
+    }
+
+    #[test]
+    fn a_hook_selector_tries_id_then_name_then_index() {
+        let hooks = [
+            hook_named("hook_1", "save etag", "extract"),
+            hook_named("hook_2", "token", "oauth"),
+            hook_named("hook_3", "call next", "request"),
+        ];
+        assert_eq!(select_hook(&hooks, "hook_2").unwrap(), 1);
+        assert_eq!(select_hook(&hooks, "call next").unwrap(), 2);
+        assert_eq!(select_hook(&hooks, "1").unwrap(), 0);
+        assert_eq!(select_hook(&hooks, "3").unwrap(), 2);
+    }
+
+    #[test]
+    fn an_unknown_hook_selector_lists_what_can_be_picked() {
+        let hooks = [
+            hook_named("hook_1", "save etag", "extract"),
+            hook_named("hook_2", "token", "oauth"),
+        ];
+        let unknown = select_hook(&hooks, "nope").unwrap_err();
+        assert_eq!(unknown.code, 3);
+        assert!(unknown.message.contains("save etag"), "{}", unknown.message);
+        assert!(unknown.message.contains("token"), "{}", unknown.message);
+        let past_end = select_hook(&hooks, "9").unwrap_err();
+        assert_eq!(past_end.code, 3);
+        assert!(past_end.message.contains("9 is out of range"), "{}", past_end.message);
+        assert!(past_end.message.contains("2 hook(s)"), "{}", past_end.message);
+        assert_eq!(
+            select_hook(&[], "1").unwrap_err().message,
+            "No hooks at this scope, so index 1 cannot match"
+        );
+    }
+
+    #[test]
+    fn a_name_that_looks_like_an_index_is_still_a_name() {
+        let hooks = [hook_named("hook_1", "1", "script"), hook_named("hook_2", "other", "script")];
+        assert_eq!(select_hook(&hooks, "1").unwrap(), 0);
+        // Only an unmatched number falls back to the index.
+        assert_eq!(select_hook(&hooks, "2").unwrap(), 1);
+    }
+
+    #[test]
+    fn hook_scope_needs_exactly_one_way_of_asking() {
+        // A path means request scope.
+        let (scope, path) = hook_scope(None, Some("Demo/Req"), "usage").unwrap();
+        assert!(matches!(scope, HookScope::Request));
+        assert_eq!(path.as_deref(), Some("Demo/Req"));
+        // No path needs --scope workspace.
+        let (scope, path) = hook_scope(Some(HookScope::Workspace), None, "usage").unwrap();
+        assert!(matches!(scope, HookScope::Workspace));
+        assert!(path.is_none());
+        // Both is a usage error, and says why.
+        let both = hook_scope(Some(HookScope::Workspace), Some("Demo/Req"), "usage").unwrap_err();
+        assert_eq!(both.code, 3);
+        assert!(both.message.contains("cannot both be given"), "{}", both.message);
+        // Neither is a usage error too.
+        let neither = hook_scope(None, None, "usage").unwrap_err();
+        assert_eq!(neither.code, 3);
+        assert!(neither.message.contains("--scope workspace"), "{}", neither.message);
+        let request_without_path = hook_scope(Some(HookScope::Request), None, "usage").unwrap_err();
+        assert_eq!(request_without_path.code, 3);
+        assert!(
+            request_without_path.message.contains("no <request-path>"),
+            "{}",
+            request_without_path.message
+        );
+    }
+
+    #[test]
+    fn the_scope_flag_accepts_workspace_and_request_only() {
+        let mut args = vec!["--scope".to_string(), "workspace".into()];
+        assert!(matches!(
+            hook_scope_flag(&mut args).unwrap(),
+            Some(HookScope::Workspace)
+        ));
+        assert!(args.is_empty());
+        let mut args = vec!["--scope".to_string(), "collection".into()];
+        let error = hook_scope_flag(&mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("collection"), "{}", error.message);
+        assert!(hook_scope_flag(&mut vec![]).unwrap().is_none());
+    }
+
+    #[test]
+    fn rm_and_toggle_take_the_selector_before_the_path() {
+        let flag = None;
+        let (scope, selector, path) =
+            hook_selector_and_path(flag, vec!["pre".into(), "Demo/Req".into()], "usage").unwrap();
+        assert!(matches!(scope, HookScope::Request));
+        assert_eq!(selector, "pre");
+        assert_eq!(path.as_deref(), Some("Demo/Req"));
+        // A bare selector with --scope workspace has no path.
+        let (scope, selector, path) =
+            hook_selector_and_path(Some(HookScope::Workspace), vec!["pre".into()], "usage").unwrap();
+        assert!(matches!(scope, HookScope::Workspace));
+        assert_eq!(selector, "pre");
+        assert!(path.is_none());
+        // A bare selector without --scope is a usage error, not an empty scope.
+        let bare = hook_selector_and_path(None, vec!["pre".into()], "usage").unwrap_err();
+        assert_eq!(bare.code, 3);
+        // Three positionals never fit.
+        let too_many = hook_selector_and_path(
+            None,
+            vec!["a".into(), "b".into(), "c".into()],
+            "usage",
+        )
+        .unwrap_err();
+        assert_eq!(too_many.code, 3);
+    }
+
+    /* env                                                             */
+
+    fn variable(key: &str, secret: bool, enabled: bool) -> EnvironmentVariable {
+        EnvironmentVariable {
+            key: key.into(),
+            value: "v".into(),
+            enabled,
+            secret,
+        }
+    }
+
+    #[test]
+    fn rewriting_a_secret_without_the_flag_keeps_it_secret() {
+        let existing = variable("token", true, true);
+        let update = environment_update("token".into(), "new".into(), Some(&existing), None, None);
+        assert!(update.secret, "a plain rewrite un-secreted the variable");
+        assert!(update.enabled);
+        assert!(!update.remove);
+        assert_eq!(update.value, "new");
+    }
+
+    #[test]
+    fn rewriting_a_plain_variable_without_the_flag_keeps_it_plain() {
+        let existing = variable("baseUrl", false, false);
+        let update = environment_update("baseUrl".into(), "x".into(), Some(&existing), None, None);
+        assert!(!update.secret);
+        // `enabled` rides along with the same "leave it alone" rule.
+        assert!(!update.enabled);
+    }
+
+    #[test]
+    fn a_new_variable_defaults_to_plain_and_enabled() {
+        let update = environment_update("fresh".into(), "x".into(), None, None, None);
+        assert!(!update.secret);
+        assert!(update.enabled);
+    }
+
+    #[test]
+    fn an_explicit_flag_wins_over_the_existing_state() {
+        let existing = variable("token", true, true);
+        let unsecret = environment_update(
+            "token".into(),
+            "x".into(),
+            Some(&existing),
+            Some(false),
+            Some(false),
+        );
+        assert!(!unsecret.secret);
+        assert!(!unsecret.enabled);
+        let secret = environment_update(
+            "token".into(),
+            "x".into(),
+            Some(&existing),
+            Some(true),
+            None,
+        );
+        assert!(secret.secret);
+        assert!(secret.enabled, "an untouched --enabled must stay as it was");
+    }
+
+    #[test]
+    fn the_secret_and_enabled_flag_pairs_are_tri_state() {
+        let mut args: Vec<String> = vec![];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), None);
+        let mut args: Vec<String> = vec!["--secret".into()];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), Some(true));
+        let mut args: Vec<String> = vec!["--no-secret".into()];
+        assert_eq!(take_toggle(&mut args, "--secret", "--no-secret").unwrap(), Some(false));
+        let mut args: Vec<String> = vec!["--disabled".into()];
+        assert_eq!(take_toggle(&mut args, "--enabled", "--disabled").unwrap(), Some(false));
+        let mut args: Vec<String> = vec!["--secret".into(), "--no-secret".into()];
+        let error = take_toggle(&mut args, "--secret", "--no-secret").unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("contradict"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_environment_delete_states_what_would_go() {
+        let env = Environment {
+            id: "env_1".into(),
+            name: "Staging".into(),
+            order: 1,
+            variables: vec![variable("token", true, true), variable("baseUrl", false, true)],
+            rel_path: String::new(),
+        };
+        let refusal = env_rm_refusal(&env);
+        assert!(refusal.contains("Staging"), "{refusal}");
+        assert!(refusal.contains("2 variable(s)"), "{refusal}");
+        assert!(refusal.contains("--yes"), "{refusal}");
+    }
+
+    /* argument lifting                                                */
+
+    #[test]
+    fn a_json_object_after_a_hook_command_stays_with_the_command() {
+        let (globals, rest) = split_globals(
+            ["hook", "add", "Demo/Req", "--json", r#"{"name":"x","type":"script"}"#]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(!globals.json);
+        assert_eq!(
+            rest,
+            ["hook", "add", "Demo/Req", "--json", r#"{"name":"x","type":"script"}"#]
+        );
+    }
+
+    #[test]
+    fn a_bare_json_after_any_other_command_is_still_the_global() {
+        let (globals, rest) = split_globals(
+            ["ls", "Demo", "--json"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["ls", "Demo"]);
+        // `--json` before the group keeps its global meaning too.
+        let (globals, rest) = split_globals(
+            ["--json", "hook", "ls", "Demo/Req"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["hook", "ls", "Demo/Req"]);
+        // A value the hook group does not take as JSON is not swallowed.
+        let (globals, rest) = split_globals(
+            ["hook", "ls", "--json", "Demo/Req"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        )
+        .unwrap();
+        assert!(globals.json);
+        assert_eq!(rest, ["hook", "ls", "Demo/Req"]);
+    }
+
+    #[test]
+    fn a_stdin_dash_is_never_mistaken_for_a_json_payload() {
+        assert!(!super::is_json_payload("-"));
+        assert!(!super::is_json_payload("--json"));
+        assert!(super::is_json_payload(r#"{"a":1}"#));
+        assert!(super::is_json_payload("  [1,2]"));
+        assert!(!super::is_json_payload("Demo/Req"));
     }
 }
