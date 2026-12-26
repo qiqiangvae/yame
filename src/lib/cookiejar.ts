@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { t, getLanguageTag } from '../i18n';
 import type { CookiePreview } from '../types';
+import { MASK } from './mask';
 
-/** Fixed width so the mask never leaks the real value's length. */
-export const MASK = '••••••';
+export { MASK } from './mask';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

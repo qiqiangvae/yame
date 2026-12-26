@@ -11,11 +11,11 @@ import {
 import { Eye, EyeOff } from 'lucide-react';
 import type { Environment } from '../../types';
 import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
+import { MASK } from '../../lib/mask';
 import { useApp } from '../../store';
 import { useT } from '../../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
-const MASK = '••••••';
 /** Values shorter than this are too likely to collide with ordinary text to
  *  be masked by value matching; template-based masking still hides them. */
 const MIN_SECRET_MASK_LENGTH = 3;

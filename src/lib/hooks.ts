@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import { buildWireRequest, resolveOAuthAuthInput, secretVariableKeys } from './wire';
 import { queryJsonPath, stringifyJsonValue } from './jsonpath';
+import { MASK } from './mask';
 import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
 
 const SCRIPT_TIMEOUT_MS = 5_000;
