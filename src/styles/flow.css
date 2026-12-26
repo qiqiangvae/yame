@@ -149,22 +149,41 @@
   grid-template-columns: 290px minmax(0, 1fr);
 }
 
+/* The header floats over the list without painting a surface of its own: a
+   second glass layer inside the panel's glass reads as a differently tinted
+   slab (and nested backdrop-filter is unreliable), so the list instead fades
+   out under it. --flow-steps-head is the header's height and drives both the
+   padding that keeps the first row clear of it and the mask's fade end. */
 .flow-steps {
+  --flow-steps-head: 71px;
+  position: relative;
   min-width: 0;
-  overflow: auto;
-  padding: 0 10px 14px 12px;
   border-right: 1px solid var(--line-faint);
 }
 
 .flow-steps-top {
-  position: sticky;
-  top: 0;
+  position: absolute;
+  inset: 0 0 auto;
   z-index: 3;
-  margin: 0 -10px 0 -12px;
   padding: 12px 10px 8px 12px;
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-sat));
+}
+
+.flow-steps-scroll {
+  height: 100%;
+  overflow: auto;
+  padding: var(--flow-steps-head) 10px 14px 12px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, 0.12) 42px,
+    #000 calc(var(--flow-steps-head) + 8px)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, 0.12) 42px,
+    #000 calc(var(--flow-steps-head) + 8px)
+  );
 }
 
 .flow-steps-head {
