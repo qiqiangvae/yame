@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Ban,
@@ -37,11 +38,13 @@ import {
 } from './responseUtils';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useT } from '../../i18n';
+import type { Hook } from '../../types';
 
 type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
+const NO_HOOKS: Hook[] = [];
 
 export function ResponsePanel() {
   const activeTabId = useApp((state) => state.activeTabId);
@@ -53,7 +56,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const responseState = useApp((state) =>
     tabId ? state.responses[tabId] : undefined,
   );
-  const data = useApp((state) => state.data);
+  const target = useApp(
+    useShallow((state) => {
+      const request = tabId ? findRequest(state.data?.tree ?? [], tabId) : null;
+      return {
+        hasRequest: request !== null,
+        method: request?.method ?? '',
+        url: request?.url ?? '',
+        hooks: request?.hooks ?? NO_HOOKS,
+        workspaceHooks: state.data?.hooks ?? NO_HOOKS,
+      };
+    }),
+  );
   const sending = useApp((state) =>
     tabId ? state.sending[tabId] === true : false,
   );
@@ -69,8 +83,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
 
-  const request = data ? findRequest(data.tree, tabId) : null;
-  const allHooks = [...(data?.hooks ?? []), ...(request?.hooks ?? [])];
+  const allHooks = [...target.workspaceHooks, ...target.hooks];
   const status = responseState?.status ?? 'idle';
   const response = responseState?.response ?? null;
   const sentRequest = responseState?.sentRequest;
@@ -207,20 +220,20 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         <EmptyState
           icon={<PanelBottom size={22} />}
           title={
-            request ? t('response.empty.request') : t('response.empty.noRequest')
+            target.hasRequest ? t('response.empty.request') : t('response.empty.noRequest')
           }
           description={
-            request
+            target.hasRequest
               ? t('response.empty.description')
               : t('response.empty.noRequestDesc')
           }
           action={
-            request ? (
+            target.hasRequest ? (
               <div className="response-idle-action">
                 <div className="response-idle-target">
-                  <MethodBadge method={request.method} size="xs" />
-                  <span title={request.url || undefined}>
-                    {request.url || t('response.noUrl')}
+                  <MethodBadge method={target.method} size="xs" />
+                  <span title={target.url || undefined}>
+                    {target.url || t('response.noUrl')}
                   </span>
                 </div>
                 <div className="response-idle-hint">

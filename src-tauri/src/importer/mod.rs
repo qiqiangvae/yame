@@ -22,6 +22,7 @@ pub struct ImportedProject {
 }
 
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum ImportedNode {
     Folder {
         name: String,

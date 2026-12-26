@@ -919,8 +919,10 @@ async function invoke(command: string, args: any = {}): Promise<any> {
     }
     case 'cancel_request':
       return null;
-    case 'write_export_file':
-      return null;
+    case 'save_export_file':
+      return true;
+    case 'write_dev_export':
+      return true;
     case 'version_changes':
       return clone(mockVersionChanges());
     case 'version_sensitive':
@@ -1065,7 +1067,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
           target: mockCliInstalled
             ? '/Applications/Yame.app/Contents/Resources/resources/yame-cli'
             : null,
-          version: '0.1.0',
+          version: __APP_VERSION__,
         },
         skill: {
           installed: mockSkillInstalled,
@@ -1080,7 +1082,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         installed: true,
         path: '~/.local/bin/yame-cli',
         target: '/Applications/Yame.app/Contents/Resources/resources/yame-cli',
-        version: '0.1.0',
+        version: __APP_VERSION__,
       };
     case 'uninstall_cli':
       mockCliInstalled = false;
@@ -1088,7 +1090,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         installed: false,
         path: '~/.local/bin/yame-cli',
         target: null,
-        version: '0.1.0',
+        version: __APP_VERSION__,
       };
     case 'install_skill':
       mockSkillInstalled = true;

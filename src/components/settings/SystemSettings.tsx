@@ -207,7 +207,7 @@ export function SystemSettings() {
             ) : null}
           </nav>
           <div className="settings-version">
-            Yame 0.1.0
+            Yame {__APP_VERSION__}
             <br />
             Tauri 2 · macOS
           </div>
@@ -787,7 +787,7 @@ function GeneralSection() {
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.update.current')}</b>
-              <span>Yame {update.info?.currentVersion ?? '0.1.0'}</span>
+              <span>Yame {update.info?.currentVersion ?? __APP_VERSION__}</span>
             </div>
             <div className="settings-row-control">
               <span className={`pill ${updateStatus.tone}`}>{updateStatus.label}</span>
@@ -1345,7 +1345,7 @@ function AboutSection() {
         <div className="settings-about-text">
           <b>Yame</b>
           <span>
-            {t('settings.about.version')} 0.1.0 · {t('settings.about.restWorkspace')}
+            {t('settings.about.version')} {__APP_VERSION__} · {t('settings.about.restWorkspace')}
           </span>
         </div>
         <Sparkles size={16} />
@@ -1359,7 +1359,7 @@ function AboutSection() {
               <b>{t('settings.about.version')}</b>
               <span>{t('settings.about.desktopVersion')}</span>
             </div>
-            <code className="settings-mono">0.1.0</code>
+            <code className="settings-mono">{__APP_VERSION__}</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">

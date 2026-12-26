@@ -136,17 +136,19 @@ git ls-remote origin refs/heads/main refs/tags/vX.Y.Z refs/tags/vX.Y.Z^{}
 
 ## 9. 创建 GitHub Release
 
-release notes 先写到 `/tmp/release-notes-vX.Y.Z.md`（不放进仓库），使用 `--notes-file` 创建 Release 并上传 DMG：
+release notes 先写到 `/tmp/release-notes-vX.Y.Z.md`（不放进仓库）。先用本地发布私钥签名 DMG（私钥位于 `~/.config/yame/release-signing.pem`，不进入仓库；必须离线备份，丢失后无法再签发已被内置公钥信任的更新），再把 DMG 和 `.sig` 一起上传。客户端会校验 `.sig`，缺少签名的 Release 不会被视为可用更新。预发布版本（如 `v0.6.1-beta`）同样需要签名，并会在 GitHub Release 中标记为 pre-release；客户端按 SemVer 把预发布版本纳入升级候选（`0.6.1-beta < 0.6.1`）：
 
 ```bash
+DMG=~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg
+node scripts/sign-update.mjs "$DMG"
 gh release create vX.Y.Z \
   --repo qiqiangvae/yame \
   --title 'vX.Y.Z' \
   --notes-file /tmp/release-notes-vX.Y.Z.md \
-  ~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg
+  "$DMG" "$DMG.sig"
 ```
 
-核验 Release 非草稿、非预发布，且 DMG 已上传：
+核验 Release 非草稿、非预发布，且 DMG 与签名已上传：
 
 ```bash
 gh release view vX.Y.Z --repo qiqiangvae/yame \

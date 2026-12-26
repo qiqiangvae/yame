@@ -56,7 +56,7 @@
 - `truncated: true` → 顶部黄色提示条 `Response truncated at 10 MB`。
 - 大文本：CodeArea 虚拟化不要求；限制高度与滚动。10MB 文本渲染可能卡顿，先用 `content-visibility` / 只渲染前 1MB？Rust 已截断；仍需注意。使用 `<pre>` 显示，避免逐行 React 节点爆炸（行号可仅对 ≤ 5000 行显示）。
 - 复制：复制当前显示文本（Pretty 后），toast；二进制无复制。
-- Save：`@tauri-apps/plugin-dialog` save dialog（默认文件名 `response-<status>-<timestamp>.json/.txt/.bin`），然后 `api.writeExportFile(path, content, isBase64)`。
+- Save：调用 `api.saveExportFile(defaultName, filterName, extensions, content, isBase64)`；Rust 侧弹出保存对话框（默认文件名 `response-<status>-<timestamp>.json/.txt/.bin`）并原子写入，路径不经过 WebView。
 - Clear：清空当前响应状态（不删除历史）；历史快照标签不显示清空，关闭标签即释放内存。
 
 ## 5. Headers 与 Cookies

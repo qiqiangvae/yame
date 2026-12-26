@@ -63,7 +63,6 @@ export interface AppConfig {
   appIcon: AppIcon;
   theme: ThemeConfig;
   request: RequestDefaults;
-  git: { autoCommit: boolean };
   updates: { autoDownload: boolean };
   history: { limit: number };
   agent: { skillsDir: string };

@@ -24,7 +24,7 @@
 - Default request timeout? 放到 Requests 页。
 
 ### Updates
-- 检查：启动时与每 6 小时请求 GitHub Releases `latest`，与当前版本比较；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 时才视为可用。
+- 检查：启动时与每 6 小时请求 GitHub Releases 列表，按 SemVer 比较当前版本（包含 `-beta` 等预发布版本，`0.6.1-beta < 0.6.1`）；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 且带 `.dmg.sig` 签名的 Release 才纳入候选。
 - 设置：本页提供 `自动下载更新`（`config.updates.autoDownload`，默认关闭）、当前版本、状态与手动按钮；按钮随状态切换为 `检查更新` / `下载更新` / `安装并重启`。
 - 下载：`update_download` 写入 `~/.yame/updates/<version>/`；已下载的安装包在下次启动时仍能被识别。
 - 入口：有新版本或安装包已下载时，rail 在收起 / 展开按钮上方显示更新按钮；可更新时点击下载，已下载时点击进入安装确认。
@@ -56,7 +56,7 @@
 - 分组 General / Requests / Tabs / Appearance；使用 Kbd 组件。
 
 ### About
-- Yame 0.1.0、Tauri 2、Rust/React 版本（可静态）。
+- Yame 当前版本（构建时从 `package.json` 注入 `__APP_VERSION__`）、Tauri 2、Rust/React 版本（可静态）。
 - 数据目录、项目主页占位（不链外网）。
 - “All data stays on this Mac.”。
 

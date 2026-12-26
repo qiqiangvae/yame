@@ -192,7 +192,7 @@ export default function App() {
             gitAvailable: state.gitAvailable,
           };
           api
-            .writeExportFile(flags.export, JSON.stringify(fixture, null, 2), false)
+            .writeDevExport(JSON.stringify(fixture, null, 2))
             .catch((error) => console.warn('[yame] fixture export failed', error));
         }
         if (flags.layout) {

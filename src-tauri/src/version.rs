@@ -296,9 +296,8 @@ fn parse_named(text: &str) -> Option<String> {
 }
 
 fn last_segment(path: &str) -> String {
-    path.split('/')
-        .filter(|part| !part.is_empty())
-        .last()
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
         .unwrap_or(path)
         .to_string()
 }
@@ -369,7 +368,7 @@ impl<'a> Mapper<'a> {
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         for path in paths {
             wanted.insert(path.clone());
-            if let Some(rest) = path.strip_prefix(&collection_prefix) {
+            if let Some(rest) = path.strip_prefix(collection_prefix) {
                 if let Some((collection, _)) = rest.split_once('/') {
                     wanted.insert(format!("{collection_prefix}{collection}/collection.yaml"));
                 }

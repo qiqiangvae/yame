@@ -20,9 +20,6 @@
       "maxRedirects": 10,
       "verifyTls": true
     },
-    "git": {
-      "autoCommit": true
-    },
     "ui": {
       "sidebarWidth": 286,
       "split": 0.46,

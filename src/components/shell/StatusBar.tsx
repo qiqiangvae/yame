@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useApp } from '../../store';
 import { findRequest, getMethodClass } from '../../lib/tree';
 import { statusClass } from '../../lib/format';
@@ -25,18 +25,21 @@ export function StatusBar() {
   const t = useT();
   const root = useApp((state) => state.root);
   const cursor = useApp((state) => state.cursor);
-  const data = useApp((state) => state.data);
   const activeTabId = useApp((state) => state.activeTabId);
+  const request = useApp(
+    useShallow((state) => {
+      const node = state.activeTabId
+        ? findRequest(state.data?.tree ?? [], state.activeTabId)
+        : null;
+      return { method: node?.method ?? null, url: node?.url ?? null };
+    }),
+  );
   const historyEntry = useApp((state) =>
     state.activeTabId ? state.historyTabs[state.activeTabId] : undefined,
   );
   const responses = useApp((state) => state.responses);
   const sending = useApp((state) => state.sending);
 
-  const request = useMemo(
-    () => (data && activeTabId ? findRequest(data.tree, activeTabId) : null),
-    [data, activeTabId],
-  );
   const responseState = activeTabId ? responses[activeTabId] : undefined;
   const response = responseState?.response;
   const isSending = activeTabId ? Boolean(sending[activeTabId]) : false;
@@ -50,10 +53,10 @@ export function StatusBar() {
     response?.error?.message ||
     (response && response.status
       ? `${response.status} ${response.statusText}`.trim()
-      : request?.url ?? historyEntry?.url) ||
+      : request.url ?? historyEntry?.url) ||
     undefined;
-  const method = request?.method ?? historyEntry?.method ?? null;
-  const showStatusInfo = Boolean(request || historyEntry || cursor);
+  const method = request.method ?? historyEntry?.method ?? null;
+  const showStatusInfo = Boolean(request.method || request.url || historyEntry || cursor);
 
   return (
     <footer className="statusbar" aria-label={t('status.aria')}>

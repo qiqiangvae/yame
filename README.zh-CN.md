@@ -97,7 +97,8 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - `npm run build` — TypeScript + Vite 生产构建。
 - `cargo test --manifest-path src-tauri/Cargo.toml` — 存储、钩子、HTTP、Git、版本、文件监听和 CLI 参数的 Rust 测试。
 - `npm run test:e2e` — 23 个文件驱动的 Public API Lab 用例（存储 → HTTP → 历史 → Git）。
-- `npm run test:hooks` — 16 个钩子与断言场景，跑在真实 worker 和钩子流水线上（脚本 → 提取 → 请求 → 断言），带本地 mock 服务。
+- `npm run test:hooks` — 17 个钩子与断言场景，跑在真实 worker 和钩子流水线上（脚本 → 提取 → 请求 → 断言），带本地 mock 服务。
+- `npm run test:parity` — 用共享 golden 用例同时校验 TypeScript 与 Rust 的 jsonpath、断言、wire 和 flow 实现。
 - `npm run test:cli` — 构建 `yame-cli`，在临时 `YAME_HOME` 和本地 HTTP 服务上覆盖树、请求、环境、运行、历史、移动和删除。
 - `npm run test:cli:api` — 通过 `yame-cli run` 跑 23 个 Public API Lab 用例。
 - `cargo check` — 无警告。
@@ -120,7 +121,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
     history.yaml
 ```
 
-除 `.secrets.yaml` 外，所有内容都设计为可提交到 Git。Yame 会初始化仓库并自动提交变更。
+除 `.secrets.yaml` 外，所有内容都设计为可提交到 Git。Yame 会初始化仓库，快照由用户手动创建。
 
 ## 快捷键
 

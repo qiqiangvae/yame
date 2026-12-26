@@ -43,11 +43,38 @@ pub fn cancel_request(state: State<'_, AppState>, request_id: String) {
     http::cancel(&state, &request_id);
 }
 
-#[tauri::command(async)]
-pub fn write_export_file(
-    path: String,
+#[tauri::command]
+pub async fn save_export_file(
+    app: tauri::AppHandle,
+    default_name: String,
+    filter_name: String,
+    extensions: Vec<String>,
     contents: String,
     is_base64: bool,
-) -> Result<(), String> {
-    http::write_export_file(&path, &contents, is_base64)
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let chosen = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter(&filter_name, &extensions)
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return Ok(false);
+    };
+    let path = chosen.into_path().map_err(|e| format!("Invalid save path: {e}"))?;
+    http::write_export_file(&path.to_string_lossy(), &contents, is_base64)?;
+    Ok(true)
+}
+
+/// QA pipeline only: writes to the path fixed by `YAME_EXPORT` in the app's
+/// environment, never to a path supplied by the webview.
+#[tauri::command(async)]
+pub fn write_dev_export(contents: String) -> Result<bool, String> {
+    let Ok(path) = std::env::var("YAME_EXPORT") else {
+        return Ok(false);
+    };
+    http::write_export_file(&path, &contents, false)?;
+    Ok(true)
 }

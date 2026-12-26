@@ -6,13 +6,12 @@ use crate::storage;
 use notify::{RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 pub const EVENT: &str = "yame://data-changed";
 
 const DEBOUNCE: Duration = Duration::from_millis(600);
-const SELF_WRITE_WINDOW_MS: u64 = 1_500;
 
 pub fn start(app: AppHandle, root: PathBuf) {
     std::thread::spawn(move || {
@@ -30,12 +29,15 @@ pub fn start(app: AppHandle, root: PathBuf) {
         }
 
         while let Ok(event) = rx.recv() {
-            if !is_relevant(&event) {
+            let mut paths = relevant_paths(&event);
+            if paths.is_empty() {
                 continue;
             }
             // Collapse a burst of events (an import writes many files).
-            while rx.recv_timeout(DEBOUNCE).is_ok() {}
-            if now_ms().saturating_sub(storage::last_write_ms()) < SELF_WRITE_WINDOW_MS {
+            while let Ok(next) = rx.recv_timeout(DEBOUNCE) {
+                paths.extend(relevant_paths(&next));
+            }
+            if paths.iter().all(|path| storage::is_self_write(path)) {
                 continue;
             }
             let _ = app.emit(EVENT, ());
@@ -43,11 +45,16 @@ pub fn start(app: AppHandle, root: PathBuf) {
     });
 }
 
-fn is_relevant(event: &notify::Result<notify::Event>) -> bool {
+fn relevant_paths(event: &notify::Result<notify::Event>) -> Vec<PathBuf> {
     let Ok(event) = event else {
-        return false;
+        return Vec::new();
     };
-    event.paths.iter().any(|path| relevant_path(path))
+    event
+        .paths
+        .iter()
+        .filter(|path| relevant_path(path))
+        .cloned()
+        .collect()
 }
 
 fn relevant_path(path: &Path) -> bool {
@@ -56,13 +63,6 @@ fn relevant_path(path: &Path) -> bool {
         return false;
     }
     text.contains("/workspaces/") || text.ends_with("/config.yaml")
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

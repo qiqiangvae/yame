@@ -106,8 +106,22 @@ export const api = {
   ) => invoke<SendResult>('send_request', { workspaceId, requestName, input }),
   cancelRequest: (requestId: string) =>
     invoke<void>('cancel_request', { requestId }),
-  writeExportFile: (path: string, contents: string, isBase64: boolean) =>
-    invoke<void>('write_export_file', { path, contents, isBase64 }),
+  saveExportFile: (
+    defaultName: string,
+    filterName: string,
+    extensions: string[],
+    contents: string,
+    isBase64: boolean,
+  ) =>
+    invoke<boolean>('save_export_file', {
+      defaultName,
+      filterName,
+      extensions,
+      contents,
+      isBase64,
+    }),
+  writeDevExport: (contents: string) =>
+    invoke<boolean>('write_dev_export', { contents }),
 
   versionChanges: (workspaceId: string) =>
     invoke<ChangeEntity[]>('version_changes', { workspaceId }),

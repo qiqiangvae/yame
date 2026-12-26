@@ -88,7 +88,6 @@ const defaultConfig: AppConfig = {
     backgroundBlur: 0,
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
-  git: { autoCommit: true },
   updates: { autoDownload: false },
   history: { limit: 150 },
   agent: { skillsDir: '~/.agents/skills' },

@@ -100,7 +100,6 @@ interface AppConfig {
   activeWorkspaceId: string | null;
   theme: { mode: ThemeMode; accent: Accent; glass: number; aurora: boolean; motion: boolean };
   request: { timeoutMs: number; followRedirects: boolean; maxRedirects: number; verifyTls: boolean };
-  git: { autoCommit: boolean };   // 保留字段；自动提交已关闭
   ui: {
     sidebarWidth: number;          // 240–420
     split: number;                 // request 面板占比 0.3–0.7
@@ -184,7 +183,8 @@ interface RemoteStatus {
 | `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
 | `version_remote_status` / `version_set_remote` / `version_push` | 当前工作区远端与备份 | 03 |
 | `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
-| `write_export_file` | 保存响应到用户选择路径 | 02 |
+| `save_export_file` | Rust 侧弹保存对话框并写入响应 | 02 |
+| `write_dev_export` | QA 管道写 `YAME_EXPORT` 固定路径 | 02 |
 
 所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 
