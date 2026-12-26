@@ -176,7 +176,10 @@ export function WorkspaceSettings() {
           </nav>
 
           <section className="project-content">
-            <div className="project-scroll" key={section}>
+            <div
+              className={`project-scroll ${section === 'environments' ? 'is-fitted' : ''}`}
+              key={section}
+            >
               {section === 'general' ? (
                 <WorkspaceGeneralSection data={data} reportSave={reportSave} />
               ) : null}
@@ -737,7 +740,7 @@ function EnvironmentsSection({
     : '';
 
   return (
-    <div className="project-section-view">
+    <div className="project-section-view project-env-view">
       <h2>{t('wsettings.env.title')}</h2>
       <div className="project-env-head">
         <p className="project-desc">
@@ -937,91 +940,124 @@ function EnvironmentsSection({
               <span aria-hidden="true" />
             </div>
 
-            {draft.rows.map((row) => {
-              const visibilityKey = `${draft.id ?? draft.key}:${row.key || row.uid}`;
-              const revealed = Boolean(revealedSecrets[visibilityKey]);
-              return (
-                <div className="project-env-row" key={row.uid}>
-                  <input
-                    className="project-env-input"
-                    value={row.key}
-                    onChange={(event) => updateRow(row.uid, { key: event.target.value })}
-                    placeholder={t('wsettings.env.variablePlaceholder')}
-                    aria-label={t('wsettings.env.variableAria')}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  <div className="project-env-value-wrap">
+            <div className="project-env-scroll">
+              {draft.rows.map((row) => {
+                const visibilityKey = `${draft.id ?? draft.key}:${row.key || row.uid}`;
+                const revealed = Boolean(revealedSecrets[visibilityKey]);
+                return (
+                  <div className="project-env-row" key={row.uid}>
                     <input
                       className="project-env-input"
-                      type={row.secret && !revealed ? 'password' : 'text'}
-                      value={row.value}
-                      onChange={(event) => updateRow(row.uid, { value: event.target.value })}
-                      placeholder={t('wsettings.env.valuePlaceholder')}
-                      aria-label={t('wsettings.env.valueAria', {
-                        name: row.key || t('common.variable'),
-                      })}
+                      value={row.key}
+                      onChange={(event) => updateRow(row.uid, { key: event.target.value })}
+                      placeholder={t('wsettings.env.variablePlaceholder')}
+                      aria-label={t('wsettings.env.variableAria')}
                       spellCheck={false}
                       autoComplete="off"
                     />
-                    {row.secret ? (
+                    <div className="project-env-value-wrap">
+                      <input
+                        className="project-env-input"
+                        type={row.secret && !revealed ? 'password' : 'text'}
+                        value={row.value}
+                        onChange={(event) => updateRow(row.uid, { value: event.target.value })}
+                        placeholder={t('wsettings.env.valuePlaceholder')}
+                        aria-label={t('wsettings.env.valueAria', {
+                          name: row.key || t('common.variable'),
+                        })}
+                        spellCheck={false}
+                        autoComplete="off"
+                      />
+                      {row.secret ? (
+                        <button
+                          type="button"
+                          className="project-eye-btn"
+                          aria-label={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
+                          title={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
+                          onClick={() =>
+                            toggleSecretVisibility(
+                              draft.id ?? draft.key,
+                              row.key || row.uid,
+                            )
+                          }
+                        >
+                          {revealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="project-secret-cell">
                       <button
                         type="button"
-                        className="project-eye-btn"
-                        aria-label={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
-                        title={revealed ? t('wsettings.env.hideSecret') : t('wsettings.env.revealSecret')}
-                        onClick={() =>
-                          toggleSecretVisibility(
-                            draft.id ?? draft.key,
-                            row.key || row.uid,
-                          )
+                        className={`project-secret-btn ${row.secret ? 'on' : ''}`}
+                        aria-label={
+                          row.secret
+                            ? t('wsettings.env.markNotSecret', {
+                                name: row.key || t('common.variable'),
+                              })
+                            : t('wsettings.env.markSecret', {
+                                name: row.key || t('common.variable'),
+                              })
                         }
+                        title={row.secret ? t('wsettings.env.secretValue') : t('wsettings.env.markAsSecret')}
+                        onClick={() => updateRow(row.uid, { secret: !row.secret })}
                       >
-                        {revealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                        {row.secret ? <Lock size={11} /> : '—'}
                       </button>
-                    ) : null}
-                  </div>
-                  <div className="project-secret-cell">
+                    </div>
+                    <div className="project-env-center">
+                      <Switch
+                        small
+                        checked={row.enabled}
+                        onChange={(enabled) => updateRow(row.uid, { enabled })}
+                        label={t('wsettings.env.enable', { name: row.key || t('common.variable') })}
+                      />
+                    </div>
                     <button
                       type="button"
-                      className={`project-secret-btn ${row.secret ? 'on' : ''}`}
-                      aria-label={
-                        row.secret
-                          ? t('wsettings.env.markNotSecret', {
-                              name: row.key || t('common.variable'),
-                            })
-                          : t('wsettings.env.markSecret', {
-                              name: row.key || t('common.variable'),
-                            })
-                      }
-                      title={row.secret ? t('wsettings.env.secretValue') : t('wsettings.env.markAsSecret')}
-                      onClick={() => updateRow(row.uid, { secret: !row.secret })}
+                      className="project-row-delete"
+                      aria-label={t('wsettings.env.deleteVarAria', {
+                        name: row.key || t('common.variable'),
+                      })}
+                      title={t('wsettings.env.deleteVarTitle')}
+                      onClick={() => removeRow(row.uid)}
                     >
-                      {row.secret ? <Lock size={11} /> : '—'}
+                      <Trash size={12} />
                     </button>
                   </div>
-                  <div className="project-env-center">
-                    <Switch
-                      small
-                      checked={row.enabled}
-                      onChange={(enabled) => updateRow(row.uid, { enabled })}
-                      label={t('wsettings.env.enable', { name: row.key || t('common.variable') })}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="project-row-delete"
-                    aria-label={t('wsettings.env.deleteVarAria', {
-                      name: row.key || t('common.variable'),
-                    })}
-                    title={t('wsettings.env.deleteVarTitle')}
-                    onClick={() => removeRow(row.uid)}
-                  >
-                    <Trash size={12} />
-                  </button>
+                );
+              })}
+
+              <div className="project-callout">
+                <Lock size={12} />
+                {t('wsettings.env.masked')}
+              </div>
+
+              <div className="project-preview">
+                <div className="project-preview-head">
+                  <Globe size={11} />
+                  {t('wsettings.env.resolved', {
+                    name: previewEnvironment?.name ?? t('wsettings.env.noEnvLower'),
+                  })}
                 </div>
-              );
-            })}
+                <div className="project-preview-url">
+                  {tokenPrefix ? (
+                    <span className="project-preview-path">{tokenPrefix}</span>
+                  ) : null}
+                  {tokenMatch ? (
+                    <span className="project-preview-var">{tokenMatch[0]}</span>
+                  ) : null}
+                  {tokenMatch ? <span className="project-preview-arrow">→</span> : null}
+                  <span
+                    className={`project-preview-res ${tokenMatch && !tokenValue ? 'missing' : ''}`}
+                  >
+                    {tokenMatch ? (tokenValue ?? tokenMatch[0]) : resolvedUrl}
+                  </span>
+                  {tokenSuffix ? (
+                    <span className="project-preview-path">{tokenSuffix}</span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
 
             <button type="button" className="project-add-var" onClick={addRow}>
               <Plus size={11} />
@@ -1029,32 +1065,6 @@ function EnvironmentsSection({
             </button>
           </div>
 
-          <div className="project-callout">
-            <Lock size={12} />
-            {t('wsettings.env.masked')}
-          </div>
-
-          <div className="project-preview">
-            <div className="project-preview-head">
-              <Globe size={11} />
-              {t('wsettings.env.resolved', {
-                name: previewEnvironment?.name ?? t('wsettings.env.noEnvLower'),
-              })}
-            </div>
-            <div className="project-preview-url">
-              {tokenPrefix ? <span className="project-preview-path">{tokenPrefix}</span> : null}
-              {tokenMatch ? (
-                <span className="project-preview-var">{tokenMatch[0]}</span>
-              ) : null}
-              {tokenMatch ? <span className="project-preview-arrow">→</span> : null}
-              <span
-                className={`project-preview-res ${tokenMatch && !tokenValue ? 'missing' : ''}`}
-              >
-                {tokenMatch ? (tokenValue ?? tokenMatch[0]) : resolvedUrl}
-              </span>
-              {tokenSuffix ? <span className="project-preview-path">{tokenSuffix}</span> : null}
-            </div>
-          </div>
         </>
       ) : (
         <EmptyState

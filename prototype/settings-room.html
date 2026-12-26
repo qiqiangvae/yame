@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 工作区设置：面板尺寸与变量表</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text:#f5f5fb; --text-2:rgba(238,238,250,.74); --text-3:rgba(238,238,250,.48); --text-4:rgba(238,238,250,.3);
+    --line:rgba(255,255,255,.07); --line-faint:rgba(255,255,255,.045); --line-strong:rgba(255,255,255,.12);
+    --accent-1:#8b7bff; --green:#7ee7a8; --page:#05050a;
+    --stage-bg:radial-gradient(1200px 800px at 18% 12%,#191932,transparent 60%),radial-gradient(1000px 700px at 84% 88%,#1a1230,transparent 60%),linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d);
+    --sheet:linear-gradient(180deg,rgba(32,32,51,.94),rgba(15,15,27,.96));
+    --sheet-line:rgba(255,255,255,.14);
+    --chip-bg:rgba(255,255,255,.03); --chip-hover:rgba(255,255,255,.06); --chip-on-bg:rgba(255,255,255,.085);
+    --field-bg:rgba(4,4,10,.28); --card-bg:rgba(0,0,0,.16);
+    --row-hover:rgba(255,255,255,.04); --row-line:rgba(255,255,255,.035);
+    --count-bg:rgba(255,255,255,.055);
+    --shadow:0 60px 140px rgba(0,0,0,.68),0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.17);
+  }
+  html[data-theme='light']{
+    --text:#1a1a24; --text-2:rgba(26,26,36,.72); --text-3:rgba(26,26,36,.46); --text-4:rgba(26,26,36,.3);
+    --line:rgba(20,20,32,.09); --line-faint:rgba(20,20,32,.06); --line-strong:rgba(20,20,32,.14);
+    --accent-1:#6f5ee0; --green:#1f9d5f; --page:#eceaf2;
+    --stage-bg:radial-gradient(1100px 760px at 16% 10%,#fff,transparent 60%),radial-gradient(900px 640px at 86% 90%,#e6e2f8,transparent 60%),linear-gradient(150deg,#f6f5fa,#eeeef5 55%,#f4f3f9);
+    --sheet:linear-gradient(180deg,rgba(255,255,255,.96),rgba(248,248,252,.98));
+    --sheet-line:rgba(20,20,32,.1);
+    --chip-bg:rgba(20,20,32,.035); --chip-hover:rgba(20,20,32,.065); --chip-on-bg:rgba(255,255,255,1);
+    --field-bg:rgba(20,20,32,.04); --card-bg:rgba(255,255,255,.72);
+    --row-hover:rgba(20,20,32,.04); --row-line:rgba(20,20,32,.045);
+    --count-bg:rgba(20,20,50,.05);
+    --shadow:0 40px 100px rgba(30,26,60,.18),0 10px 30px rgba(30,26,60,.1),inset 0 1px 0 #fff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--page)}
+  body{font-family:var(--font-ui);-webkit-font-smoothing:antialiased;color:var(--text)}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  input{font:inherit}
+  .ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--stage-bg)}
+  .ghost{position:absolute;inset:0;pointer-events:none;opacity:.5;background:linear-gradient(90deg,rgba(255,255,255,.045) 0 244px,transparent 244px),repeating-linear-gradient(180deg,transparent 0 43px,rgba(255,255,255,.03) 43px 44px)}
+  .veil{position:absolute;inset:0;background:rgba(4,4,10,.3)}
+  html[data-theme='light'] .veil{background:rgba(235,235,248,.32)}
+
+  .proto-bar{position:fixed;top:14px;right:16px;z-index:30;display:flex;align-items:center;gap:6px;font-size:11px}
+  .proto-bar .seg{display:flex;padding:2px;border-radius:9px;gap:2px;background:rgba(10,10,18,.62);box-shadow:inset 0 0 0 1px var(--line-strong)}
+  html[data-theme='light'] .proto-bar .seg{background:rgba(255,255,255,.85)}
+  .proto-bar .seg button{height:26px;padding:0 10px;border-radius:7px;color:var(--text-3);white-space:nowrap;transition:.14s}
+  .proto-bar .seg button:hover{color:var(--text-2)}
+  .proto-bar .seg button.on{color:var(--text);background:var(--chip-on-bg);box-shadow:inset 0 0 0 1px var(--line)}
+  .proto-bar .solo{height:30px;padding:0 11px;border-radius:9px;display:flex;align-items:center;gap:6px;background:rgba(10,10,18,.62);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text-2)}
+  html[data-theme='light'] .proto-bar .solo{background:rgba(255,255,255,.85)}
+  .proto-bar .solo:hover{color:var(--text)}
+  .proto-bar .ico{width:12px;height:12px}
+
+  .proto-note{position:fixed;left:18px;bottom:14px;z-index:30;font-size:10.5px;line-height:1.75;color:var(--text-3);max-width:620px;
+    background:rgba(8,8,14,.7);padding:9px 12px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--line)}
+  html[data-theme='light'] .proto-note{background:rgba(255,255,255,.85)}
+  .proto-note b{color:var(--text-2);font-weight:600}
+  .proto-note em{font-style:normal;color:var(--text-2);font-family:var(--font-mono);font-size:10px}
+  .proto-note kbd{font-family:var(--font-mono);font-size:9.5px;padding:1px 4px;border-radius:4px;background:var(--chip-bg);box-shadow:inset 0 0 0 1px var(--line)}
+
+  body{display:flex;align-items:center;justify-content:center}
+  .shell{position:relative;z-index:2;transform-origin:center;display:flex;align-items:center;justify-content:center}
+  .sheet{position:relative;border-radius:20px;overflow:hidden;display:flex;flex-direction:column;background:var(--sheet);
+    border:1px solid var(--sheet-line);box-shadow:var(--shadow);backdrop-filter:blur(50px) saturate(1.5);color:var(--text)}
+  .size-tag{position:absolute;left:50%;transform:translateX(-50%);bottom:-25px;font-size:10px;font-family:var(--font-mono);color:var(--text-3);white-space:nowrap}
+
+  .bar{height:44px;flex:none;display:flex;align-items:center;padding:0 12px 0 14px;gap:9px;border-bottom:1px solid var(--line-faint)}
+  .light{width:12px;height:12px;border-radius:50%;background:linear-gradient(180deg,#ff8a7d,#ff5f57);flex:none}
+  .bar .t{flex:1;text-align:center;font-size:11.5px;font-weight:600;color:var(--text-2);margin-right:26px}
+
+  .head{flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line)}
+  .head.tall{height:64px}
+  .head.slim{height:52px}
+  .mark{width:32px;height:32px;border-radius:10px;flex:none;display:grid;place-items:center;font-size:13px;font-weight:650;color:#141428;
+    background:linear-gradient(135deg,#b6a7ff,#7c8cff 48%,#63dcff)}
+  .head h1{margin:0;font-size:14.5px;font-weight:620;letter-spacing:-.01em;white-space:nowrap}
+  .head p{margin:2px 0 0;font-size:10px;color:var(--text-3);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head.slim .txt{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .head.slim p{margin:0}
+  .head-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+  .pill-live{height:23px;flex:none;white-space:nowrap;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:7px;font-size:9.5px;color:var(--green);
+    background:rgba(80,230,150,.1);box-shadow:inset 0 0 0 1px rgba(80,230,150,.15)}
+  .pill-live i{width:5px;height:5px;border-radius:50%;background:var(--green)}
+
+  .body{flex:1;min-height:0;display:grid;grid-template-columns:198px minmax(0,1fr)}
+  .nav{padding:12px 10px;border-right:1px solid var(--line);background:var(--chip-bg);display:flex;flex-direction:column;gap:2px;min-height:0;overflow-y:auto}
+  .nav button{height:30px;flex:none;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:8px;font-size:12px;color:var(--text-2);text-align:left}
+  .nav button .sq{width:14px;height:14px;border-radius:4px;background:currentColor;opacity:.3;flex:none}
+  .nav button:hover{background:var(--chip-hover);color:var(--text)}
+  .nav button.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.2),rgba(95,216,255,.06));box-shadow:inset 0 0 0 1px var(--line)}
+  .nav button.on .sq{opacity:.6;background:#b9b0ff}
+  .nav button .n{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .nav-foot{margin-top:auto;padding:10px 9px 2px;font-size:9px;line-height:1.7;color:var(--text-4)}
+
+  .content{display:flex;flex-direction:column;min-height:0}
+  .content.scroll{overflow-y:auto;padding:18px 22px 22px}
+  .content.fixed{padding:16px 22px 22px}
+  .title-row{display:flex;align-items:center;gap:10px;flex:none}
+  h2{margin:0;font-size:17px;font-weight:620;letter-spacing:-.015em}
+  .desc{margin:3px 0 12px;font-size:11.5px;color:var(--text-3);flex:none}
+  .desc code{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+
+  .search{height:28px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:8px;flex:none;
+    background:var(--field-bg);box-shadow:inset 0 0 0 1px var(--line)}
+  .search:focus-within{box-shadow:inset 0 0 0 1px rgba(139,123,255,.45)}
+  .search .ico{width:13px;height:13px;color:var(--text-3)}
+  .search input{width:118px;min-width:0;border:0;outline:none;background:none;color:var(--text);font-size:11px}
+  .search input::placeholder{color:var(--text-4)}
+
+  .tabs{display:flex;align-items:center;gap:2px;height:38px;flex:none;border-bottom:1px solid var(--line);position:relative}
+  .tabs button{position:relative;height:37px;display:flex;align-items:center;gap:6px;padding:0 14px;font-size:12px;color:var(--text-3)}
+  .tabs button:hover{color:var(--text-2)}
+  .tabs button.on{color:var(--text)}
+  .tabs button .c{font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:5px;background:var(--count-bg);color:var(--text-3)}
+  .tabs button.on .c{background:rgba(139,123,255,.16);color:#c9c2ff}
+  .tabs .u{position:absolute;bottom:0;height:2px;border-radius:2px;background:var(--accent-1);
+    transition:left .22s cubic-bezier(.22,.61,.36,1),width .22s cubic-bezier(.22,.61,.36,1)}
+
+  .chips{display:flex;flex-wrap:wrap;gap:7px;flex:none;padding:12px 0}
+  .chip{height:32px;width:150px;display:flex;align-items:center;gap:6px;padding:0 9px;border-radius:8px;font-size:11px;color:var(--text-3);
+    background:var(--chip-bg);box-shadow:inset 0 0 0 1px var(--line-faint);transition:.14s}
+  .chip:hover{background:var(--chip-hover);color:var(--text-2)}
+  .chip.on{color:var(--text);background:var(--chip-on-bg);box-shadow:inset 0 0 0 1px var(--line-strong)}
+  .chip .live{width:5px;height:5px;border-radius:50%;background:var(--green);flex:none}
+  .chip .ph{width:5px;flex:none}
+  .chip .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip .ct{flex:none;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .chip.add{width:32px;justify-content:center}
+
+  .card{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--card-bg);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .card-head{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;border-bottom:1px solid var(--line-faint);background:var(--chip-bg)}
+  .env-name{width:150px;flex:none;min-width:0;padding:3px 6px;border-radius:5px;font-size:12px;font-weight:600;outline:none;border:0;background:transparent;color:var(--text)}
+  .env-name:hover{background:var(--chip-hover)}
+  .env-name:focus{background:var(--field-bg);box-shadow:0 0 0 3px rgba(139,123,255,.14)}
+  .card-head .path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .card-head .right{margin-left:auto;display:flex;align-items:center;gap:5px;flex:none}
+  .mini{height:20px;display:inline-flex;align-items:center;gap:4px;padding:0 7px;border-radius:5px;font-size:9.5px;color:var(--text-3);
+    background:var(--chip-bg);white-space:nowrap;box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .mini:hover{color:var(--text);background:var(--chip-hover)}
+  .mini .ico{width:11px;height:11px}
+  .icon-btn{width:24px;height:22px;display:grid;place-items:center;border-radius:5px;color:var(--text-3)}
+  .icon-btn:hover{background:var(--chip-hover);color:var(--text)}
+  .icon-btn .ico{width:13px;height:13px}
+
+  .table{flex:1;min-height:0;display:flex;flex-direction:column}
+  .hrow,.vrow{display:grid;grid-template-columns:148px minmax(0,1fr) 56px 50px 22px;align-items:center;gap:8px;padding:0 12px}
+  .hrow{height:23px;flex:none;font-size:8.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3)}
+  .rows{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .vrow{height:34px;border-top:1px solid var(--row-line)}
+  .vrow:hover{background:var(--row-hover)}
+  .vrow input{width:100%;min-width:0;height:28px;padding:0 6px;border:0;border-radius:5px;outline:none;background:transparent;
+    color:var(--text-2);font-family:var(--font-mono);font-size:10.5px}
+  .vrow input:hover{background:var(--row-hover)}
+  .vrow input:focus{background:var(--field-bg);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-strong),0 0 0 3px rgba(139,123,255,.12)}
+  .vrow .val{position:relative;display:flex;align-items:center;min-width:0}
+  .vrow .val input{padding-right:24px}
+  .eye{position:absolute;right:2px;width:20px;height:20px;display:grid;place-items:center;border-radius:4px;color:var(--text-3)}
+  .eye:hover{background:var(--chip-hover);color:var(--text-2)}
+  .eye .ico{width:12px;height:12px}
+  .center{display:flex;align-items:center;justify-content:center}
+  .sw{width:16px;height:9px;border-radius:5px;background:var(--line-strong);position:relative;flex:none;transition:.14s}
+  .sw::after{content:'';position:absolute;top:1px;left:1px;width:7px;height:7px;border-radius:50%;background:var(--text-3);transition:.14s}
+  .sw.on{background:rgba(139,123,255,.55)}
+  .sw.on::after{left:8px;background:#fff}
+  .secret{color:var(--text-4);font-family:var(--font-mono);font-size:10px}
+  .secret.on{color:#a99dff}
+  .del{width:22px;height:20px;display:grid;place-items:center;border-radius:4px;color:var(--text-3);opacity:0;transition:.14s}
+  .vrow:hover .del{opacity:1}
+  .del:hover{background:var(--chip-hover);color:var(--text)}
+  .del .ico{width:12px;height:12px}
+
+  .card-foot{flex:none;height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--line-faint);background:var(--chip-bg)}
+  .add-var{height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 9px;border-radius:6px;font-size:10.5px;color:var(--text-2);
+    background:var(--chip-bg);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .add-var:hover{background:var(--chip-hover);color:var(--text)}
+  .add-var .ico{width:12px;height:12px}
+  .card-foot .meta{margin-left:auto;font-size:9.5px;color:var(--text-4);font-family:var(--font-mono)}
+
+  .md{flex:1;min-height:0;display:grid;grid-template-columns:232px minmax(0,1fr)}
+  .md-list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--chip-bg)}
+  .lhead{padding:12px 12px 8px;flex:none;display:flex;flex-direction:column;gap:8px}
+  .lhead .search{width:100%}
+  .lhead .search input{width:100%}
+  .lbody{flex:1;min-height:0;overflow-y:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:1px;overscroll-behavior:contain}
+  .grp{flex:none;padding:9px 8px 3px;font-size:8.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-4);
+    display:flex;align-items:center;gap:6px}
+  .lrow{height:30px;flex:none;display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:7px;font-size:12px;color:var(--text-2);text-align:left}
+  .lrow:hover{background:var(--chip-hover);color:var(--text)}
+  .lrow.on{background:var(--chip-on-bg);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .lrow .live{width:5px;height:5px;border-radius:50%;background:var(--green);flex:none}
+  .lrow .ph{width:5px;flex:none}
+  .lrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lrow .ct{flex:none;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .md-main{display:flex;flex-direction:column;min-height:0;padding:16px 22px 22px}
+  .md-main .title-row{margin-bottom:12px}
+  .md-main .hint{margin-left:auto;font-size:10px;color:var(--text-4);font-family:var(--font-mono)}
+</style>
+</head>
+<body>
+<div class="stage"><div class="ghost"></div><div class="veil"></div></div>
+
+<div class="proto-bar">
+  <div class="seg" id="modeSeg">
+    <button data-mode="now">现状 884×604</button>
+    <button data-mode="a">A 放大+局部滚动</button>
+    <button data-mode="b">B 主从</button>
+  </div>
+  <button class="solo" id="themeBtn">亮色</button>
+</div>
+
+<div class="proto-note" id="note"></div>
+<div class="shell" id="shell"></div>
+
+<script>
+const V = {
+  big:['baseUrl','apiKey','tenantId','accessToken','refreshToken','expiresIn','tokenType','dbName','logLevel','mockHost',
+       'region','retry','timeout','proxy','secretKey','appSecret','callbackUrl','scope','grantType','clientId',
+       'clientSecret','audience','issuer','debugMode','webhookSecret','smtpHost','smtpUser','smtpPass'],
+  mid:['baseUrl','apiKey','tenantId','accessToken','logLevel','region','retry','timeout','proxy','clientId','scope','callbackUrl'],
+  sml:['baseUrl','apiKey','tenantId','token','region','proxy'],
+};
+const ENVS = [
+  {name:'TEST-CN', vars:V.big},            {name:'TEST-US', vars:V.mid},
+  {name:'TEST-IN1', vars:V.mid},           {name:'TEST-HK', vars:V.mid},
+  {name:'TEST-EU', vars:V.mid},            {name:'TEST-ID', vars:V.mid},
+  {name:'TEST-CN-LOCAL', vars:V.sml},
+  {name:'DEV-CN', vars:V.mid},             {name:'DEV-US', vars:V.mid},
+  {name:'DEV-IN', vars:V.mid},             {name:'DEV-HK', vars:V.sml},
+  {name:'DEV-EU', vars:V.sml},
+  {name:'PRO-CN', vars:V.big.slice(0,21)}, {name:'PRO-US', vars:V.mid},
+  {name:'PRO-HK', vars:V.sml},             {name:'PRO-EU', vars:V.mid},
+  {name:'PRO-IN1', vars:V.big.slice(0,20)},
+  {name:'LOCAL-DEV-CN', vars:V.sml.concat(['dbName','logLevel','mockHost'])},
+  {name:'Sandbox', vars:V.sml.concat(['sandboxUrl','mockLatency','seedData'])},
+];
+const ACTIVE = 'TEST-CN', OTHER = '其他', ALL = '__ALL__';
+const SHEET = { now:{w:884,h:604,head:'tall'}, a:{w:940,h:760,head:'slim'}, b:{w:1080,h:780,head:'tall'} };
+const state = { mode:'now', tab:null, env:ACTIVE, q:'' };
+
+const groupOf = n => { const i = n.indexOf('-'); return i > 0 ? n.slice(0,i).toUpperCase() : OTHER; };
+function groups(){
+  const m = new Map();
+  for(const e of ENVS){ const g = groupOf(e.name); if(!m.has(g)) m.set(g,[]); m.get(g).push(e); }
+  const rank = k => k === OTHER ? 1 : 0;
+  const list = [...m.entries()].map(([key,items]) => ({key,items})).sort((x,y) =>
+    rank(x.key)-rank(y.key) || y.items.length-x.items.length || x.key.localeCompare(y.key));
+  list.push({key:ALL, items:ENVS.slice()});
+  return list;
+}
+function hits(e, q){
+  if(!q) return true;
+  return e.name.toLowerCase().includes(q) || e.vars.some(v => v.toLowerCase().includes(q));
+}
+const ICO = {
+  search:'<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  plus:'<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  eye:'<svg class="ico" viewBox="0 0 24 24"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+  trash:'<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>',
+  copy:'<svg class="ico" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15 5.5H6.5A1.5 1.5 0 005 7v8"/></svg>',
+  x:'<svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const NAV = [['概览',null],['环境','19'],['Hooks','3'],['导入',null],['导出',null],['危险操作',null]];
+
+function barHTML(){ return `<div class="bar"><span class="light"></span><span class="t">工作区设置</span></div>`; }
+
+function headHTML(slim){
+  return `<header class="head ${slim?'slim':'tall'}">
+    <div class="mark">Y</div>
+    <div class="txt">
+      <h1>yame-playground</h1>
+      <p>${slim ? '· ~/.yame/workspaces/yame-playground' : ''}</p>
+    </div>
+    <div class="head-right"><span class="pill-live"><i></i>本地</span></div>
+  </header>
+  ${slim ? '' : ''}`;
+}
+function navHTML(){
+  return `<nav class="nav">${NAV.map(([label,n]) => `<button class="${label==='环境'?'on':''}">
+      <span class="sq"></span>${label}${n?`<span class="n">${n}</span>`:''}
+    </button>`).join('')}
+    <div class="nav-foot">126 个请求 · 8 个集合<br>创建于 2026-12-02</div></nav>`;
+}
+function tabsHTML(list, activeKey, q){
+  const body = list.map(g => {
+    const hit = g.items.filter(e => hits(e,q)).length;
+    const label = g.key === ALL ? '全部' : g.key;
+    const count = q ? `${hit}/${g.items.length}` : `${g.items.length}`;
+    return `<button data-tab="${g.key}" class="${g.key===activeKey?'on':''}" ${q&&!hit?'style="opacity:.4"':''}>
+      <span>${label}</span><span class="c">${count}</span></button>`;
+  }).join('');
+  return `<div class="tabs" id="tabs">${body}<span class="u" id="underline" style="display:none"></span></div>`;
+}
+function chipsHTML(items, env, q){
+  return `<div class="chips">${items.filter(e => hits(e,q)).map(e => `
+    <button class="chip ${e.name===env?'on':''}" data-env="${e.name}">
+      ${e.name===ACTIVE?'<span class="live"></span>':'<span class="ph"></span>'}
+      <span class="nm">${e.name}</span><span class="ct">${e.vars.length}</span>
+    </button>`).join('')}
+    <button class="chip add" title="新建环境">${ICO.plus}</button></div>`;
+}
+const SECRET = /key|secret|token|pass/i;
+function valueFor(env, key, i){
+  if(key === 'baseUrl') return 'https://' + env.toLowerCase() + '.example.local';
+  if(SECRET.test(key)) return '••••••••••••';
+  if(key === 'tenantId') return 't_9f82c1d0';
+  if(key === 'logLevel') return 'info';
+  if(key === 'region') return 'ap-east-1';
+  return String(1000 + i * 7);
+}
+function rowsHTML(env, q){
+  return ENVS.find(e => e.name === env).vars.map((k,i) => `
+    <div class="vrow">
+      <input value="${k}" spellcheck="false">
+      <span class="val"><input value="${valueFor(env,k,i)}" spellcheck="false"><button class="eye">${ICO.eye}</button></span>
+      <span class="center"><button class="secret ${SECRET.test(k)?'on':''}">••</button></span>
+      <span class="center"><button class="sw ${i!==3?'on':''}" aria-label="开启"></button></span>
+      <button class="del">${ICO.trash}</button>
+    </div>`).join('');
+}
+function cardHTML(env, opts){
+  const e = ENVS.find(x => x.name === env);
+  const flow = opts.flow ? 'style="flex:none"' : '';
+  const rowsScroll = opts.flow ? 'style="overflow:visible"' : '';
+  return `<div class="card" ${flow}>
+    <div class="card-head">
+      <input class="env-name" value="${e.name}" spellcheck="false">
+      ${e.name===ACTIVE ? '<span class="pill-live" style="height:18px;font-size:8.5px"><i></i>已启用</span>'
+        : '<button class="mini">启用</button>'}
+      <span class="path">.yame/environments/${e.name.toLowerCase()}.yaml</span>
+      <div class="right">
+        <button class="mini">${ICO.copy}复制</button>
+        <button class="mini">${ICO.trash}删除</button>
+      </div>
+    </div>
+    <div class="table">
+      <div class="hrow"><span>变量名</span><span>值</span><span class="center">机密</span><span class="center">开启</span><span></span></div>
+      <div class="rows" ${rowsScroll}>${rowsHTML(env, opts.q)}</div>
+    </div>
+    <div class="card-foot">
+      <button class="add-var">${ICO.plus}添加变量</button>
+      <span class="meta">${e.vars.length} 个变量</span>
+    </div>
+  </div>`;
+}
+function searchHTML(w){ return `<span class="search" style="${w?`width:${w}px`:''}">${ICO.search}<input placeholder="搜索环境或变量" id="q"></span>`; }
+
+function renderNow(q){
+  const list = groups(), activeKey = pickTab(list, q);
+  const items = list.find(g => g.key === activeKey).items;
+  const env = items.some(e => e.name === state.env) ? state.env : items[0].name;
+  return `${barHTML()}${headHTML(false)}
+  <div class="body">${navHTML()}
+    <div class="content scroll">
+      <div class="title-row"><h2>环境</h2><span style="margin-left:auto">${searchHTML()}</span></div>
+      <p class="desc">请求里用 <code>{{name}}</code> 引用变量，发送前替换。</p>
+      ${tabsHTML(list, activeKey, q)}
+      ${chipsHTML(items, env, q)}
+      ${cardHTML(env, {flow:true, q})}
+    </div>
+  </div>`;
+}
+function renderA(q){
+  const list = groups(), activeKey = pickTab(list, q);
+  const items = list.find(g => g.key === activeKey).items;
+  const env = items.some(e => e.name === state.env) ? state.env : items[0].name;
+  return `${barHTML()}${headHTML(true)}
+  <div class="body">${navHTML()}
+    <div class="content fixed">
+      <div class="title-row"><h2>环境</h2><span style="margin-left:auto">${searchHTML()}</span></div>
+      ${tabsHTML(list, activeKey, q)}
+      ${chipsHTML(items, env, q)}
+      ${cardHTML(env, {q})}
+    </div>
+  </div>`;
+}
+function renderB(q){
+  const list = groups();
+  const env = ENVS.some(e => e.name === state.env) ? state.env : ENVS[0].name;
+  const groupsHTML = list.filter(g => g.key !== ALL).map(g => {
+    const items = g.items.filter(e => hits(e,q));
+    if(!items.length) return '';
+    return `<div class="grp">${g.key}<span class="c">${items.length}</span></div>` + items.map(e => `
+      <button class="lrow ${e.name===env?'on':''}" data-env="${e.name}">
+        ${e.name===ACTIVE?'<span class="live"></span>':'<span class="ph"></span>'}
+        <span class="nm">${e.name}</span><span class="ct">${e.vars.length}</span></button>`).join('');
+  }).join('');
+  return `${barHTML()}${headHTML(false)}
+  <div class="body">${navHTML()}
+    <div class="md">
+      <div class="md-list">
+        <div class="lhead">${searchHTML()}</div>
+        <div class="lbody">${groupsHTML || '<div style="padding:14px 8px;font-size:11px;color:var(--text-4)">没有匹配的环境</div>'}</div>
+      </div>
+      <div class="md-main">
+        <div class="title-row"><h2>环境</h2><span class="hint">${ENVS.length} 个环境 · 共 ${ENVS.reduce((n,e)=>n+e.vars.length,0)} 个变量</span></div>
+        ${cardHTML(env, {q})}
+      </div>
+    </div>
+  </div>`;
+}
+
+function pickTab(list, q){
+  let key = state.tab || list[0].key;
+  if(q && !(list.find(g => g.key === key) || {items:[]}).items.some(e => hits(e,q))){
+    const first = list.find(g => g.items.some(e => hits(e,q)));
+    if(first) key = first.key;
+  }
+  if(!list.some(g => g.key === key)) key = list[0].key;
+  state.tab = key;
+  return key;
+}
+
+function placeUnderline(){
+  const u = document.getElementById('underline'), on = document.querySelector('.tabs button.on');
+  if(!u || !on){ if(u) u.style.display = 'none'; return; }
+  u.style.display = 'block';
+  u.style.left = (on.offsetLeft + 9) + 'px';
+  u.style.width = Math.max(0, on.offsetWidth - 18) + 'px';
+}
+
+function visibleRows(){
+  const rows = document.querySelector('.rows'), content = document.querySelector('.content, .md-main');
+  if(!rows) return 0;
+  if(getComputedStyle(rows).overflowY === 'visible'){
+    const box = rows.getBoundingClientRect();
+    const clip = content.getBoundingClientRect();
+    const h = Math.min(box.bottom, clip.bottom) - box.top;
+    return Math.max(0, Math.floor(h / 34));
+  }
+  return Math.floor(rows.clientHeight / 34);
+}
+
+const NOTE = {
+  now: n => `<b>现状 · 884×604</b>（占主窗口 1440×900 的 2/3 高）· 变量表一屏只看得到 <em>约 ${n} 行</em>。<br>
+    整段一起滚：往下滚几行，环境名、tab 组、列头全滚出视野，不知道自己在编哪个环境。`,
+  a: n => `<b>A · 940×760 + 局部滚动</b> · 头部 64→52，把省下的高度给表格；tab 组 / 卡片头 / 列头固定，只有变量行滚。<br>
+    一屏 <em>约 ${n} 行</em>（现状只有 6 行）。滚动时不丢上下文。改动量小，不动结构。`,
+  b: n => `<b>B · 1080×780 主从</b> · 左列环境列表（可搜、可滚、按前缀分组、蓝点标已启用），右侧只放当前环境的表格，吃满高度。<br>
+    一屏 <em>约 ${n} 行</em>，20 个环境 × 28 个变量也成立。代价：要重写 environments 分区布局 + e2e。`,
+};
+
+function render(){
+  const q = state.q.trim().toLowerCase();
+  const mode = state.mode;
+  const html = mode === 'now' ? renderNow(q) : mode === 'a' ? renderA(q) : renderB(q);
+  const shell = document.getElementById('shell');
+  shell.innerHTML = `<div class="sheet" style="width:${SHEET[mode].w}px;height:${SHEET[mode].h}px">${html}
+    <span class="size-tag">${SHEET[mode].w} × ${SHEET[mode].h}</span></div>`;
+  const qEl = document.getElementById('q');
+  if(qEl){ qEl.value = state.q; qEl.addEventListener('input', ev => { state.q = ev.target.value; render(); }); }
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+  document.querySelectorAll('[data-env]').forEach(b => b.onclick = () => { state.env = b.dataset.env; render(); });
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  requestAnimationFrame(() => {
+    placeUnderline();
+    const n = visibleRows();
+    document.getElementById('note').innerHTML = NOTE[mode](n) + '<br>按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 切方案 · 表头与变量行都可滚';
+    fit();
+  });
+}
+
+function fit(){
+  const sheet = document.querySelector('.sheet'), shell = document.getElementById('shell');
+  if(!sheet) return;
+  const s = Math.min(1, (innerWidth - 90) / sheet.offsetWidth, (innerHeight - 110) / sheet.offsetHeight);
+  shell.style.transform = `scale(${s})`;
+}
+
+document.getElementById('modeSeg').onclick = ev => {
+  const b = ev.target.closest('[data-mode]');
+  if(!b) return;
+  state.mode = b.dataset.mode; state.tab = null; render();
+};
+document.getElementById('themeBtn').onclick = ev => {
+  const el = document.documentElement;
+  el.dataset.theme = el.dataset.theme === 'dark' ? 'light' : 'dark';
+  ev.currentTarget.textContent = el.dataset.theme === 'dark' ? '亮色' : '暗色';
+};
+addEventListener('keydown', ev => {
+  const map = { '1':'now', '2':'a', '3':'b' };
+  if(map[ev.key] && !/INPUT/.test(document.activeElement.tagName)){
+    state.mode = map[ev.key]; state.tab = null; render();
+  }
+  if((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'f'){
+    ev.preventDefault(); const q = document.getElementById('q'); if(q) q.focus();
+  }
+});
+addEventListener('resize', fit);
+render();
+</script>
+</body>
+</html>
