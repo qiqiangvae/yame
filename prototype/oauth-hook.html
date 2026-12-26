@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — OAuth 字段映射 · 全局 OAuth Hook 原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb; --text-2:rgba(238,238,250,.74); --text-3:rgba(238,238,250,.52); --text-4:rgba(238,238,250,.32);
+    --line:rgba(255,255,255,.09); --line-strong:rgba(255,255,255,.14); --line-faint:rgba(255,255,255,.05);
+    --card:rgba(16,16,28,.72); --card-2:rgba(24,24,42,.72); --field:rgba(3,3,10,.32);
+    --surface:rgba(255,255,255,.028); --surface-2:rgba(255,255,255,.055);
+    --accent-1:#8b7bff; --accent-2:#5fd8ff; --accent-faint:rgba(139,123,255,.22);
+    --green:#7ee7a8; --green-bg:rgba(80,230,150,.12); --green-line:rgba(80,230,150,.28);
+    --amber:#ffd47e; --amber-bg:rgba(255,200,80,.12); --amber-line:rgba(255,200,80,.28);
+    --red:#ff9daa; --red-bg:rgba(255,105,125,.12); --red-line:rgba(255,105,125,.3);
+    --oauth:#a99bff; --oauth-bg:rgba(139,123,255,.09); --oauth-line:rgba(139,123,255,.22);
+    --script:#b3a7ff; --script-bg:rgba(139,123,255,.15);
+    --request:#7fe6ff; --request-bg:rgba(56,217,255,.11);
+    --extract:#8ef0b0; --extract-bg:rgba(80,230,150,.11);
+    --var-text:#c3b8ff;
+    --syn-key:#a8b8ff; --syn-str:#a8f0c8; --syn-num:#ffd28f; --syn-punc:#8686a3;
+    --radius:10px; --radius-sm:7px;
+    --ease:cubic-bezier(.2,.8,.2,1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:var(--font-ui); -webkit-font-smoothing:antialiased; color:var(--text);
+    background:
+      radial-gradient(900px 600px at 12% 0%, rgba(120,88,255,.28), transparent 62%),
+      radial-gradient(800px 560px at 92% 12%, rgba(45,205,255,.16), transparent 62%),
+      radial-gradient(720px 620px at 68% 108%, rgba(139,123,255,.11), transparent 62%),
+      #08080f;
+    padding:26px 24px 54px;
+  }
+  body.light{
+    color:#1c1c2a;
+    background:
+      radial-gradient(900px 600px at 12% 0%, rgba(139,123,255,.16), transparent 62%),
+      radial-gradient(800px 560px at 92% 12%, rgba(95,216,255,.16), transparent 62%),
+      #f4f4fa;
+    --text:#1c1c2a; --text-2:rgba(28,28,46,.76); --text-3:rgba(28,28,46,.54); --text-4:rgba(28,28,46,.34);
+    --line:rgba(20,18,40,.11); --line-strong:rgba(20,18,40,.18); --line-faint:rgba(20,18,40,.06);
+    --card:rgba(255,255,255,.82); --card-2:rgba(255,255,255,.74); --field:rgba(20,20,50,.04);
+    --surface:rgba(20,20,50,.032); --surface-2:rgba(20,20,50,.06);
+    --green:#15835b; --green-bg:rgba(40,190,120,.13); --green-line:rgba(40,190,120,.3);
+    --amber:#94630a; --amber-bg:rgba(255,180,40,.16); --amber-line:rgba(220,150,20,.32);
+    --red:#b23b4e; --red-bg:rgba(255,105,125,.13); --red-line:rgba(225,80,100,.32);
+    --oauth:#5b48cf; --oauth-bg:rgba(120,104,230,.08); --oauth-line:rgba(120,104,230,.26);
+    --script:#5b45c9; --script-bg:rgba(139,123,255,.13);
+    --request:#0a6f8f; --request-bg:rgba(56,217,255,.14);
+    --extract:#15795a; --extract-bg:rgba(80,230,150,.14);
+    --var-text:#4f3cc0;
+    --syn-key:#3b4db8; --syn-str:#157a52; --syn-num:#96601a; --syn-punc:#8a8aa6;
+  }
+  button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+  ::selection{background:rgba(139,123,255,.35)}
+  .hidden{display:none !important}
+
+  /* ================= topbar ================= */
+  .topbar{max-width:1180px;margin:0 auto 18px;display:flex;flex-wrap:wrap;align-items:center;gap:16px}
+  .brand{font-size:13px;font-weight:650;letter-spacing:.01em}
+  .brand span{color:var(--text-3);font-weight:500}
+  .switches{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .switch-group{display:flex;align-items:center;gap:6px}
+  .switch-label{font-size:10px;color:var(--text-3);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+  .seg{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+  .seg button{height:24px;padding:0 10px;border-radius:6px;background:none;color:var(--text-3);
+    font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;transition:all .16s var(--ease)}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{color:var(--text);font-weight:600;background:var(--card-2);box-shadow:0 1px 4px rgba(0,0,0,.22),inset 0 0 0 1px var(--line-strong)}
+  body.light .seg button.on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.13),inset 0 0 0 1px rgba(20,18,40,.06)}
+
+  /* ================= stage ================= */
+  .stage{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,820px) minmax(280px,1fr);gap:22px;align-items:start}
+  .panel{border-radius:18px;overflow:hidden;background:linear-gradient(180deg,var(--card-2),var(--card));
+    box-shadow:0 24px 70px rgba(0,0,0,.38),0 0 0 1px var(--line)}
+  body.light .panel{box-shadow:0 22px 58px rgba(20,20,50,.11),0 0 0 1px var(--line)}
+  .panel-head{padding:14px 18px 4px;display:flex;align-items:center;gap:10px}
+  .doc-name{font-size:13px;font-weight:650}
+  .doc-path{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .tabs{display:flex;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text-3)}
+  .tab{position:relative;padding:9px 0 10px;cursor:pointer;transition:color .16s var(--ease)}
+  .tab:hover{color:var(--text-2)}
+  .tab.on{color:var(--text);font-weight:600}
+  .tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,var(--accent-1),var(--accent-2))}
+
+  /* ================= fields ================= */
+  .auth-body,.hdr-body{padding:14px 18px 18px;display:flex;flex-direction:column;gap:14px}
+  .auth-types{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);align-self:flex-start;max-width:100%;overflow-x:auto}
+  .auth-types span{height:24px;display:flex;align-items:center;padding:0 10px;border-radius:6px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .auth-types .on{color:var(--text);font-weight:600;background:var(--card-2);box-shadow:0 1px 4px rgba(0,0,0,.2),inset 0 0 0 1px var(--line-strong)}
+  body.light .auth-types .on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.12)}
+  .auth-fields{width:520px;max-width:100%;display:flex;flex-direction:column;gap:12px}
+  .field{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .field > label,.field .lab{font-size:10px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3)}
+  .field-hint{font-size:9.5px;color:var(--text-4);line-height:1.4}
+  .field-hint code{font-family:var(--font-mono);font-size:9.5px;color:var(--text-3)}
+  .field-row{display:flex;gap:10px;align-items:flex-start;min-width:0}
+  .field-row > .field:first-child{flex:1 1 auto}
+  .input{height:32px;display:flex;align-items:center;padding:0 10px;border-radius:var(--radius-sm);
+    border:1px solid var(--line);background:var(--field);color:var(--text);
+    font-family:var(--font-mono);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    transition:border-color .16s var(--ease),background .16s var(--ease)}
+  .input.placeholder{color:var(--text-4)}
+  .input.placeholder::before{content:attr(data-ph)}
+  .input.custom{border-color:var(--oauth-line);background:var(--oauth-bg);color:var(--text)}
+  .input.focus{border-color:var(--accent-1);box-shadow:0 0 0 3px var(--accent-faint)}
+  .secret{position:relative}
+  .secret .input{padding-right:34px}
+  .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:5px;
+    color:var(--text-3);display:grid;place-items:center}
+  .eye:hover{color:var(--text-2)}
+  .dropdown,.select{height:32px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;
+    border-radius:var(--radius-sm);border:1px solid var(--line);background:var(--field);font-size:11px;color:var(--text-2)}
+  .dropdown svg,.select svg{opacity:.6;flex:none}
+  .var-chip{height:32px;flex:none;display:flex;align-items:center;padding:0 9px;border-radius:var(--radius-sm);
+    font-family:var(--font-mono);font-size:10.5px;color:var(--var-text);background:var(--oauth-bg);
+    box-shadow:inset 0 0 0 1px var(--oauth-line);white-space:nowrap}
+  .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--field);color:var(--text-2);
+    font:inherit;font-size:11px;font-weight:550;display:inline-flex;align-items:center;gap:6px;cursor:pointer;
+    transition:border-color .16s var(--ease),color .16s var(--ease)}
+  .btn:hover{border-color:var(--line-strong);color:var(--text)}
+  .btn.primary{border:0;color:#090914;font-weight:650;background:linear-gradient(135deg,var(--accent-1),var(--accent-2));box-shadow:0 4px 14px rgba(110,105,255,.26)}
+  body.light .btn.primary{color:#fff}
+  .btn.sm{height:26px;padding:0 9px;font-size:10.5px;border-radius:8px}
+  .btn.ghost{border-color:transparent;background:none;color:var(--text-3)}
+  .status{border-radius:var(--radius);border:1px solid var(--line);background:var(--field);padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
+  .status-dot{width:8px;height:8px;border-radius:50%;margin-top:4px;flex:none;background:var(--text-4)}
+  .status.ok{border-color:var(--green-line);background:var(--green-bg)}
+  .status.ok .status-dot{background:var(--green);box-shadow:0 0 8px rgba(80,230,150,.7)}
+  .status-main{min-width:0;flex:1}
+  .status-title{font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{font-size:9.5px;font-weight:650;letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:1px solid currentColor}
+  .status.ok .pill{color:var(--green)}
+  .status-detail{font-size:10.5px;line-height:1.55;color:var(--text-3);margin-top:3px;word-break:break-word}
+  .status-detail code{font-family:var(--font-mono);font-size:10px;color:var(--text-2);background:var(--field);padding:1px 4px;border-radius:4px}
+  .progress{height:3px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+  .progress i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent-1),var(--accent-2))}
+  .note{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--text-3);font-size:10.5px;line-height:1.55}
+  .note svg{flex:none;margin-top:1px;color:var(--accent-1)}
+  .note strong{color:var(--text-2);font-weight:600}
+  .mono{font-family:var(--font-mono);font-size:10px;color:var(--text-2);background:var(--field);padding:1px 4px;border-radius:4px}
+
+  /* ================= response field mapping ================= */
+  .map-group{border-radius:var(--radius);border:1px solid var(--line);background:var(--field);overflow:hidden;
+    transition:border-color .18s var(--ease),background .18s var(--ease)}
+  .map-group.open{border-color:var(--line-strong);background:var(--surface)}
+  .map-head{width:100%;height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;
+    font-size:11px;font-weight:600;color:var(--text-2);transition:color .16s var(--ease)}
+  .map-head:hover{color:var(--text)}
+  .map-chev{color:var(--text-3);transition:transform .22s var(--ease)}
+  .map-group.open .map-chev{transform:rotate(90deg);color:var(--text-2)}
+  .map-dot{width:6px;height:6px;border-radius:50%;background:var(--accent-1);box-shadow:0 0 0 2.5px rgba(139,123,255,.14);opacity:0;transition:opacity .18s}
+  .map-group.custom-on .map-dot{opacity:1}
+  .map-sum{margin-left:auto;font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--text-3);white-space:nowrap}
+  .map-body{display:none;padding:2px 10px 11px}
+  .map-group.open .map-body{display:block;animation:rise .22s var(--ease)}
+  @keyframes rise{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .map-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .map-foot{margin:9px 0 0;font-size:9.5px;color:var(--text-4);line-height:1.45}
+  .map-foot code{font-family:var(--font-mono);color:var(--text-3)}
+
+  /* ================= headers tab ================= */
+  .hdr-table{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+  .hdr-row{display:grid;grid-template-columns:132px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 11px;
+    font-family:var(--font-mono);font-size:11px;color:var(--text-2)}
+  .hdr-row + .hdr-row{border-top:1px solid var(--line-faint)}
+  .hdr-row.head{background:var(--field);font-family:var(--font-ui);font-size:9.5px;font-weight:650;
+    letter-spacing:.07em;text-transform:uppercase;color:var(--text-4)}
+  .hdr-row .hk{color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hdr-row .hv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hdr-row.uses-var{background:linear-gradient(90deg,var(--surface-2),transparent)}
+  .var{font-family:var(--font-mono);color:var(--var-text);background:var(--oauth-bg);border-radius:4px;padding:1px 3px}
+  .src-chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-ui);font-size:9px;font-weight:650;
+    letter-spacing:.04em;padding:2px 6px;border-radius:5px;color:var(--text-2);background:var(--surface-2);
+    box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+  .resolve{border-radius:10px;border:1px dashed var(--line-strong);background:var(--surface);padding:10px 12px;
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+  .resolve .arrow{color:var(--text-3)}
+  .resolve .val{color:var(--text)}
+  .resolve .meta{font-family:var(--font-ui);font-size:10px;color:var(--text-3)}
+
+  /* ================= settings sheet (global hooks) ================= */
+  .sheet-head{display:flex;align-items:center;gap:11px;padding:13px 18px;border-bottom:1px solid var(--line)}
+  .ws-chip{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff);box-shadow:inset 0 1px 0 #fff}
+  body.light .ws-chip{color:#17132c}
+  .sheet-title b{display:block;font-size:13px;font-weight:600}
+  .sheet-title span{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px;font-family:var(--font-mono)}
+  .sheet-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .pill-live{font-size:9.5px;color:var(--green);background:var(--green-bg);padding:3px 7px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--green-line)}
+  .sheet-nav{display:flex;align-items:center;gap:4px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text-3);overflow-x:auto}
+  .snav{height:26px;padding:0 9px;border-radius:7px;display:flex;align-items:center;gap:6px;white-space:nowrap;transition:all .16s var(--ease)}
+  .snav:hover{color:var(--text-2)}
+  .snav .count{font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:5px;background:var(--surface-2);color:var(--text-3)}
+  .snav.on{color:var(--text);font-weight:600;background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.05));box-shadow:inset 0 0 0 1px var(--line)}
+  .snav.on .count{color:var(--accent-1);background:rgba(139,123,255,.14)}
+  .sheet-content{padding:15px 18px 18px}
+  .page-head{display:flex;align-items:flex-start;gap:14px}
+  .page-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}
+  .page-head p{margin:5px 0 0;font-size:11px;line-height:1.55;color:var(--text-3);max-width:520px}
+  .page-head .btn{margin-left:auto;flex:none}
+  .order-note{display:flex;align-items:center;gap:7px;margin:12px 0 2px;padding:7px 10px;border-radius:9px;
+    background:rgba(139,123,255,.07);box-shadow:inset 0 0 0 1px rgba(139,123,255,.13);font-size:10.5px;color:var(--text-3)}
+  .order-note svg{flex:none;color:var(--script)}
+  .gh-group{margin-top:14px}
+  .gh-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .phase{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px}
+  .phase.pre{color:var(--amber);background:var(--amber-bg)}
+  .phase.post{color:var(--extract);background:var(--extract-bg)}
+  .gh-head .hint{font-size:10.5px;color:var(--text-4)}
+  .gh-card{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;margin-bottom:6px;
+    background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-faint);transition:background .16s var(--ease)}
+  .gh-card:hover{background:var(--surface-2)}
+  .gh-card.editing{background:linear-gradient(90deg,var(--surface-2),transparent);box-shadow:inset 0 0 0 1px var(--line-strong)}
+  .gh-card.oauth{background:linear-gradient(90deg,var(--surface-2),var(--surface));box-shadow:inset 0 0 0 1px var(--line)}
+  .drag{color:var(--text-4);font-size:13px;line-height:1;letter-spacing:-1px;cursor:grab;flex:none}
+  .hico{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;font-weight:700;flex:none}
+  .hico.script{color:var(--script);background:var(--script-bg)}
+  .hico.request{color:var(--request);background:var(--request-bg)}
+  .hico.extract{color:var(--extract);background:var(--extract-bg)}
+  .hico.oauth{color:var(--accent-1);background:rgba(139,123,255,.11)}
+  .hico.oauth svg{width:14px;height:14px}
+  .gh-body{min-width:0;flex:1}
+  .gh-body b{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600}
+  .gh-body p{margin:3px 0 0;font-family:var(--font-mono);font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gh-body p .v{color:var(--var-text)}
+  .tag{font-size:8.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;padding:2px 5px;border-radius:4px;
+    color:var(--text-3);background:var(--surface-2);flex:none;white-space:nowrap}
+  .tag.script{color:var(--script);background:var(--script-bg)}
+  .tag.request{color:var(--request);background:var(--request-bg)}
+  .tag.extract{color:var(--extract);background:var(--extract-bg)}
+  .tag.oauth{color:var(--accent-1);background:rgba(139,123,255,.12)}
+  .tag.global{color:var(--accent-1);background:rgba(139,123,255,.13);display:inline-flex;align-items:center;gap:4px}
+  .tag.global svg{width:9px;height:9px}
+  .sw{position:relative;width:32px;height:19px;border-radius:10px;background:var(--surface-2);flex:none;transition:.18s var(--ease);cursor:pointer}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;opacity:.8;transition:.18s var(--ease)}
+  .sw.on{background:linear-gradient(135deg,var(--accent-1),var(--accent-2))}
+  .sw.on::after{left:15px;opacity:1}
+
+  /* hook editor */
+  .editing-card{margin:2px 0 8px;padding:13px;border-radius:14px;
+    background:linear-gradient(180deg,var(--card-2),var(--card));
+    box-shadow:inset 0 0 0 1px var(--line-strong),0 18px 40px rgba(0,0,0,.26);
+    animation:rise .22s var(--ease)}
+  body.light .editing-card{box-shadow:inset 0 0 0 1px var(--line-strong),0 16px 36px rgba(40,40,90,.13)}
+  /* 共用字段行：与 HookEditor 的 .hook-editor-row 一致（1fr 1fr） */
+  .hook-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  #oauthEditor{display:flex;flex-direction:column;gap:12px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .hook-seg{width:100%}
+  .hook-seg button{flex:1}
+  .hook-seg button:disabled{color:var(--text-4);background:none;box-shadow:none;font-weight:400;cursor:default}
+  .ed-foot{display:flex;align-items:center;gap:8px;margin-top:13px;padding-top:12px;border-top:1px solid var(--line-faint)}
+  .ed-foot .hint{font-size:10px;color:var(--text-4);margin-right:auto;display:flex;align-items:center;gap:6px}
+  .ed-foot .hint .v{font-family:var(--font-mono);color:var(--var-text)}
+
+  /* ================= side column ================= */
+  .side{display:flex;flex-direction:column;gap:13px}
+  .side-block{display:flex;flex-direction:column;gap:13px}
+  .card{border-radius:14px;background:var(--card);padding:13px 14px;
+    box-shadow:0 12px 36px rgba(0,0,0,.16),0 0 0 1px var(--line)}
+  body.light .card{box-shadow:0 12px 30px rgba(20,20,50,.09),0 0 0 1px var(--line)}
+  .card h3{margin:0 0 9px;font-size:11.5px;font-weight:650;display:flex;align-items:center;gap:7px}
+  .card h3 .tag{margin-left:auto}
+  .json{margin:0;font-family:var(--font-mono);font-size:10.5px;line-height:1.65;color:var(--text-2);white-space:normal}
+  .ln{display:block;white-space:pre;padding:0 6px;margin:0 -6px;border-radius:5px}
+  .ln.hit{background:linear-gradient(90deg,rgba(139,123,255,.11),transparent);box-shadow:inset 2px 0 0 rgba(139,123,255,.55)}
+  .ln-path{display:block;padding:0 0 0 14px;font-family:var(--font-mono);font-size:9.5px;line-height:1.7;color:var(--text-3);
+    background:linear-gradient(90deg,transparent,rgba(139,123,255,.03))}
+  .jk{color:var(--syn-key)}.js{color:var(--syn-str)}.jn{color:var(--syn-num)}.kp{color:var(--syn-punc)}
+  .kv{display:flex;align-items:center;gap:8px;padding:6px 0;font-family:var(--font-mono);font-size:10.5px;min-width:0}
+  .kv + .kv{border-top:1px solid var(--line-faint)}
+  .kv .k{color:var(--text-3);white-space:nowrap}
+  .kv .arrow{color:var(--text-4);flex:none}
+  .kv .v{color:var(--syn-str);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .kv .v.mark{color:var(--accent-1)}
+  .kv .tail{margin-left:auto;font-size:9.5px;color:var(--text-4);white-space:nowrap;flex:none}
+  .chain{display:flex;flex-direction:column;gap:0}
+  .chain-row{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:11px;color:var(--text-2)}
+  .chain-row + .chain-row{border-top:1px solid var(--line-faint)}
+  .chain-idx{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;
+    color:var(--text-3);background:var(--surface-2);flex:none}
+  .chain-row.lead .chain-idx{color:var(--accent-1);background:rgba(139,123,255,.11);box-shadow:inset 0 0 0 1px rgba(139,123,255,.2)}
+  .chain-row.lead b{font-weight:600;color:var(--text)}
+  .chain-row .chain-tag{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-4);white-space:nowrap}
+  .run-row{display:flex;align-items:flex-start;gap:9px;padding:7px 0}
+  .run-row + .run-row{border-top:1px solid var(--line-faint)}
+  .run-ico{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:1px}
+  .run-ico.ok{color:var(--green);background:var(--green-bg)}
+  .run-ico.cache{color:var(--request);background:var(--request-bg)}
+  .run-ico.refresh{color:var(--amber);background:var(--amber-bg)}
+  .run-ico svg{width:10px;height:10px}
+  .run-main{min-width:0;flex:1}
+  .run-main b{display:block;font-size:11px;font-weight:600}
+  .run-main span{display:block;margin-top:2px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .run-time{font-family:var(--font-mono);font-size:9.5px;color:var(--text-4);flex:none;margin-top:2px}
+  .scope-row{display:flex;align-items:flex-start;gap:8px;padding:7px 0}
+  .scope-row + .scope-row{border-top:1px solid var(--line-faint)}
+  .scope-row .tag{margin-top:1px}
+  .scope-main{min-width:0;flex:1}
+  .scope-main b{display:block;font-size:11px;font-weight:550}
+  .scope-main span{display:block;margin-top:2px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .state-row{display:flex;align-items:center;gap:8px;margin-top:9px;padding:7px 9px;border-radius:9px;
+    background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-faint);font-size:10px;color:var(--text-3);line-height:1.45}
+  .state-row .d{width:6px;height:6px;border-radius:50%;background:var(--text-4);flex:none}
+  @media(max-width:1000px){.stage{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">OAuth 2.0 · 字段映射 + 全局 OAuth Hook <span>· 原型</span></div>
+    <div class="switches">
+      <div class="switch-group">
+        <span class="switch-label">场景</span>
+        <div class="seg" id="scenario-switch">
+          <button data-scenario="standard" class="on">标准字段</button>
+          <button data-scenario="custom">自定义字段</button>
+          <button data-scenario="hook-editor">Hook 编辑器</button>
+          <button data-scenario="global">全局生效</button>
+          <button data-scenario="headers">请求头引用</button>
+        </div>
+      </div>
+      <div class="switch-group">
+        <span class="switch-label">主题</span>
+        <div class="seg" id="theme-switch">
+          <button data-theme="dark" class="on">深色</button>
+          <button data-theme="light">浅色</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="col-main">
+
+      <!-- ============================================================ REQUEST -->
+      <section class="panel" id="panel-request">
+        <div class="panel-head">
+          <span class="doc-name">创建订单</span>
+          <span class="doc-path">Shop / Orders / 创建订单</span>
+        </div>
+        <div class="tabs" id="reqTabs">
+          <span class="tab">参数</span>
+          <span class="tab" data-tab="headers">请求头</span>
+          <span class="tab">请求体</span>
+          <span class="tab on" data-tab="auth">认证</span>
+          <span class="tab">文档</span>
+        </div>
+
+        <!-- ---- 认证 tab ---- -->
+        <div class="auth-body" id="view-auth">
+          <div class="auth-types" aria-label="认证类型">
+            <span>无</span><span>Bearer</span><span>Basic</span><span>API Key</span>
+            <span class="on">OAuth 2.0</span>
+          </div>
+
+          <div class="auth-fields">
+            <div class="field">
+              <span class="lab">授权类型</span>
+              <div class="dropdown">
+                <span>Authorization Code (PKCE)</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>授权 URL</label>
+              <div class="input">https://id.example.com/oauth2/authorize</div>
+            </div>
+
+            <div class="field">
+              <label>Token URL</label>
+              <div class="input">https://id.example.com/oauth2/token</div>
+            </div>
+
+            <div class="field">
+              <label>Client ID</label>
+              <div class="input">yame-desktop</div>
+            </div>
+
+            <div class="field">
+              <label>Client Secret</label>
+              <div class="secret">
+                <div class="input placeholder" data-ph="••••••••••••••••••••"></div>
+                <button class="eye" type="button" aria-label="显示客户端密钥">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Scope</label>
+              <div class="input">orders:read orders:write</div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label>重定向 URI</label>
+                <div class="input">http://127.0.0.1:53682/callback</div>
+              </div>
+              <div class="field" style="flex:0 0 112px;width:112px">
+                <label>端口</label>
+                <div class="input">53682</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>客户端认证</label>
+              <div class="dropdown" style="width:188px">
+                <span>client_secret_post</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </div>
+
+            <!-- 响应字段映射 -->
+            <div class="map-group" id="mapGroup">
+              <button class="map-head" id="mapToggle" type="button">
+                <svg class="map-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+                <span>响应字段映射</span>
+                <span class="map-dot"></span>
+                <span class="map-sum" id="mapSum">标准字段名</span>
+              </button>
+              <div class="map-body">
+                <div class="map-grid">
+                  <div class="field">
+                    <label>Access Token</label>
+                    <div class="input placeholder" data-map="at" data-ph="access_token"></div>
+                  </div>
+                  <div class="field">
+                    <label>Refresh Token</label>
+                    <div class="input placeholder" data-map="rt" data-ph="refresh_token"></div>
+                  </div>
+                  <div class="field">
+                    <label>Token Type</label>
+                    <div class="input placeholder" data-map="tt" data-ph="token_type"></div>
+                  </div>
+                  <div class="field">
+                    <label>Expires In</label>
+                    <div class="input placeholder" data-map="ei" data-ph="expires_in"></div>
+                  </div>
+                </div>
+                <p class="map-foot">留空 = 标准字段名；可填 <code>$.data.accessToken</code> 这样的 JSON Path。</p>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button class="btn primary" type="button">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+                重新获取 Token
+              </button>
+              <button class="btn" type="button">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+                刷新
+              </button>
+            </div>
+
+            <div class="status ok">
+              <span class="status-dot"></span>
+              <div class="status-main">
+                <div class="status-title">Token 有效 <span class="pill">ACCESS TOKEN</span>
+                  <span style="font-family:var(--font-mono);font-weight:500;color:var(--green)">剩余 59 分 42 秒</span></div>
+                <div class="status-detail">已获取 2026-12-26 14:32 · 到期 2026-12-26 15:32 · <code>Bearer {{PROTO_9uhj3vj9}}</code></div>
+                <div class="progress"><i style="width:99%"></i></div>
+              </div>
+            </div>
+
+            <p class="note">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+              <span>发送请求时把 access token 写进 <strong>Authorization: Bearer &lt;access_token&gt;</strong>，临近过期自动刷新。</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- ---- 请求头 tab ---- -->
+        <div class="hdr-body hidden" id="view-headers">
+          <div class="hdr-table">
+            <div class="hdr-row head"><span>Key</span><span>Value</span><span>来源</span></div>
+            <div class="hdr-row uses-var">
+              <span class="hk">Authorization</span>
+              <span class="hv">Bearer <span class="var">{{accessToken}}</span></span>
+              <span class="src-chip">全局 Hook</span>
+            </div>
+            <div class="hdr-row">
+              <span class="hk">Content-Type</span>
+              <span class="hv">application/json</span>
+              <span></span>
+            </div>
+            <div class="hdr-row">
+              <span class="hk">Accept</span>
+              <span class="hv">application/json</span>
+              <span></span>
+            </div>
+            <div class="hdr-row uses-var">
+              <span class="hk">X-Trace</span>
+              <span class="hv"><span class="var">{{traceId}}</span></span>
+              <span class="src-chip">全局 Hook</span>
+            </div>
+          </div>
+
+          <div class="resolve">
+            <span>{{accessToken}}</span>
+            <span class="arrow">→</span>
+            <span class="val">Bearer eyJhbGciOiJSUzI1NiJ9…d9f2…</span>
+            <span class="meta">剩余 58 分 12 秒 · 来源：全局 Hook「Shop OAuth token」</span>
+          </div>
+
+          <p class="note">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span>变量由全局 Hook 在发送前写入，请求不需要各自的认证配置。</span>
+          </p>
+
+          <div class="state-row">
+            <span class="d"></span>
+            <span>Hook 关闭时，<span class="mono">{{accessToken}}</span> 保持未解析，按原文发送。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ SETTINGS -->
+      <section class="panel hidden" id="panel-settings">
+        <div class="sheet-head">
+          <div class="ws-chip">A</div>
+          <div class="sheet-title" style="margin-right:auto"><b>Acme Pay</b><span>~/.yame/acme-pay/workspace.yaml</span></div>
+          <span class="pill-live">Local</span>
+        </div>
+        <div class="sheet-nav">
+          <span class="snav">通用</span>
+          <span class="snav">环境</span>
+          <span class="snav on">Hooks <i class="count">3</i></span>
+          <span class="snav">版本控制</span>
+        </div>
+
+        <div class="sheet-content">
+          <div class="page-head">
+            <div>
+              <h2>Hooks</h2>
+              <p>工作区 Hooks 对所有请求生效；某个请求可以单独关闭其中一条，但不能在这里改它。</p>
+            </div>
+            <button class="btn primary sm" type="button">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              新建 Hook
+            </button>
+          </div>
+
+          <div class="order-note">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+            前置 Hooks 自上而下执行，然后是请求自己的 Hooks；后置按相反的作用域执行。
+          </div>
+
+          <div class="gh-group">
+            <div class="gh-head"><span class="phase pre">前置</span><span class="hint">3 个 Hook</span></div>
+
+            <div class="gh-card">
+              <span class="drag">⋮⋮</span>
+              <span class="hico script">JS</span>
+              <div class="gh-body">
+                <b>Attach request id <span class="tag script">Script</span></b>
+                <p>ym.request.headers.set("X-Request-Id", crypto.randomUUID())</p>
+              </div>
+              <span class="sw on"></span>
+              <button class="btn sm" type="button">编辑</button>
+            </div>
+
+            <div class="gh-card oauth" id="oauthCard">
+              <span class="drag">⋮⋮</span>
+              <span class="hico oauth">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 19 4"/><path d="M16.5 6.5 19 9"/><path d="M13.5 9.5 15.5 11.5"/></svg>
+              </span>
+              <div class="gh-body">
+                <b>Shop OAuth token <span class="tag oauth">OAuth 2.0</span><span class="tag global">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+                  全局 · 对所有请求生效</span></b>
+                <p>确保 token（缓存复用 / 过期刷新）→ 写入 <span class="v">{{accessToken}}</span></p>
+              </div>
+              <span class="sw on"></span>
+              <button class="btn sm" id="oauthEditBtn" type="button">编辑</button>
+            </div>
+
+            <!-- ---- OAuth hook editor ---- -->
+            <div class="editing-card hidden" id="oauthEditor">
+              <!-- 第 1 行：名称 + 执行时机（所有 Hook 类型共用） -->
+              <div class="hook-row">
+                <div class="field">
+                  <label>名称</label>
+                  <div class="input" style="font-family:var(--font-ui);font-size:11.5px">Shop OAuth token</div>
+                </div>
+                <div class="field">
+                  <label>执行时机</label>
+                  <div class="seg hook-seg" role="group" aria-label="执行时机">
+                    <button class="on" type="button" aria-pressed="true">前置</button>
+                    <button type="button" aria-pressed="false" disabled aria-disabled="true" title="OAuth 2.0 钩子只能在请求前执行">后置</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 第 2 行：类型 + 钩子失败时（所有 Hook 类型共用） -->
+              <div class="hook-row">
+                <div class="field">
+                  <label>类型</label>
+                  <div class="select">OAuth 2.0
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>钩子失败时</label>
+                  <div class="select">中止请求
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 类型专属：OAuth 2.0 -->
+              <div class="field">
+                <label>授权类型</label>
+                <div class="select">Client Credentials
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>Token URL</label>
+                <div class="input">https://id.example.com/oauth2/token</div>
+              </div>
+
+              <div class="form-grid">
+                <div class="field">
+                  <label>Client ID</label>
+                  <div class="input">yame-desktop</div>
+                </div>
+                <div class="field">
+                  <label>Client Secret</label>
+                  <div class="secret">
+                    <div class="input placeholder" data-ph="••••••••••••••••••"></div>
+                    <button class="eye" type="button" aria-label="显示客户端密钥">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="field">
+                  <label>Scope</label>
+                  <div class="input">orders:read orders:write</div>
+                </div>
+                <div class="field">
+                  <label>客户端认证</label>
+                  <div class="select">client_secret_post
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>写入变量</label>
+                <div class="field-row">
+                  <div class="input" style="flex:1 1 auto">accessToken</div>
+                  <span class="var-chip">{{accessToken}}</span>
+                </div>
+                <span class="field-hint">发送前写入当前环境；请求头里照旧写 <code>{{accessToken}}</code>。</span>
+              </div>
+
+              <div class="map-group open" id="mapGroupHook">
+                <button class="map-head" id="mapToggleHook" type="button">
+                  <svg class="map-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+                  <span>响应字段映射</span>
+                  <span class="map-dot"></span>
+                  <span class="map-sum" id="mapSumHook">标准字段名</span>
+                </button>
+                <div class="map-body">
+                  <div class="map-grid">
+                    <div class="field">
+                      <label>Access Token</label>
+                      <div class="input placeholder" data-map="at" data-ph="access_token"></div>
+                    </div>
+                    <div class="field">
+                      <label>Refresh Token</label>
+                      <div class="input placeholder" data-map="rt" data-ph="refresh_token"></div>
+                    </div>
+                    <div class="field">
+                      <label>Token Type</label>
+                      <div class="input placeholder" data-map="tt" data-ph="token_type"></div>
+                    </div>
+                    <div class="field">
+                      <label>Expires In</label>
+                      <div class="input placeholder" data-map="ei" data-ph="expires_in"></div>
+                    </div>
+                  </div>
+                  <p class="map-foot">与请求认证页共用同一组字段。</p>
+                </div>
+              </div>
+
+              <div class="ed-foot">
+                <span class="hint">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+                  写入当前环境 · Default · 缓存到过期才刷新
+                </span>
+                <button class="btn sm" type="button">删除</button>
+                <button class="btn sm" type="button">取消</button>
+                <button class="btn primary sm" type="button">保存 Hook</button>
+              </div>
+            </div>
+
+            <div class="gh-card" id="seedCard">
+              <span class="drag">⋮⋮</span>
+              <span class="hico request">RUN</span>
+              <div class="gh-body">
+                <b>Seed trace <span class="tag request">Run request</span></b>
+                <p>POST /telemetry/session → $.traceId → traceId</p>
+              </div>
+              <span class="sw on"></span>
+              <button class="btn sm" type="button">编辑</button>
+            </div>
+          </div>
+
+          <div class="gh-group" id="postGroup">
+            <div class="gh-head"><span class="phase post">后置</span><span class="hint">1 个 Hook</span></div>
+            <div class="gh-card">
+              <span class="drag">⋮⋮</span>
+              <span class="hico extract">PATH</span>
+              <div class="gh-body">
+                <b>Capture rate limit <span class="tag extract">Extract</span></b>
+                <p>$.meta.rateLimit → rateLimit</p>
+              </div>
+              <span class="sw on"></span>
+              <button class="btn sm" type="button">编辑</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ SIDE -->
+    <aside class="side">
+
+      <!-- 场景 1：标准字段 -->
+      <div class="side-block" data-side="standard">
+        <div class="card">
+          <h3>示例响应 <span class="tag">标准字段</span></h3>
+<pre class="json"><span class="ln hit"><span class="kp">{</span></span>
+<span class="ln hit"><span class="kp">  </span><span class="jk">"access_token"</span><span class="kp">:</span> <span class="js">"eyJhbGciOi…"</span><span class="kp">,</span></span>
+<span class="ln hit"><span class="kp">  </span><span class="jk">"token_type"</span><span class="kp">:</span> <span class="js">"Bearer"</span><span class="kp">,</span></span>
+<span class="ln hit"><span class="kp">  </span><span class="jk">"expires_in"</span><span class="kp">:</span> <span class="jn">3600</span><span class="kp">,</span></span>
+<span class="ln hit"><span class="kp">  </span><span class="jk">"refresh_token"</span><span class="kp">:</span> <span class="js">"eyJhbGciOi……"</span></span>
+<span class="ln hit"><span class="kp">}</span></span></pre>
+        </div>
+        <div class="card">
+          <h3>提取结果</h3>
+          <div class="kv"><span class="k">access_token</span><span class="arrow">→</span><span class="v">eyJhbGciOi…</span><span class="tail">Bearer</span></div>
+          <div class="kv"><span class="k">expires_in</span><span class="arrow">→</span><span class="v">3600</span><span class="tail">到期 15:32</span></div>
+          <div class="kv"><span class="k">refresh_token</span><span class="arrow">→</span><span class="v">eyJhbGciOi……</span></div>
+          <div class="kv"><span class="k">token_type</span><span class="arrow">→</span><span class="v">Bearer</span></div>
+        </div>
+      </div>
+
+      <!-- 场景 2：自定义字段 -->
+      <div class="side-block hidden" data-side="custom">
+        <div class="card">
+          <h3>示例响应 <span class="tag oauth">嵌套字段</span></h3>
+<pre class="json"><span class="ln"><span class="kp">{</span></span>
+<span class="ln"><span class="kp">  </span><span class="jk">"code"</span><span class="kp">:</span> <span class="jn">0</span><span class="kp">,</span></span>
+<span class="ln"><span class="kp">  </span><span class="jk">"data"</span><span class="kp">: {</span></span>
+<span class="ln hit"><span class="kp">    </span><span class="jk">"accessToken"</span><span class="kp">:</span> <span class="js">"{{PROTO_9uhj3vj9}}"</span><span class="kp">,</span></span>
+<span class="ln-path">↳ $.data.accessToken</span>
+<span class="ln"><span class="kp">    </span><span class="jk">"tokens"</span><span class="kp">: {</span></span>
+<span class="ln hit"><span class="kp">      </span><span class="jk">"refreshToken"</span><span class="kp">:</span> <span class="js">"eyJhbGciOi……"</span></span>
+<span class="ln-path">↳ $.data.tokens.refreshToken</span>
+<span class="ln"><span class="kp">    },</span></span>
+<span class="ln hit"><span class="kp">    </span><span class="jk">"tokenType"</span><span class="kp">:</span> <span class="js">"Bearer"</span><span class="kp">,</span></span>
+<span class="ln-path">↳ $.data.tokenType</span>
+<span class="ln hit"><span class="kp">    </span><span class="jk">"expiresIn"</span><span class="kp">:</span> <span class="jn">3600</span></span>
+<span class="ln-path">↳ $.data.expiresIn</span>
+<span class="ln"><span class="kp">  }</span></span>
+<span class="ln"><span class="kp">}</span></span></pre>
+        </div>
+        <div class="card">
+          <h3>命中 4 / 4</h3>
+          <div class="kv"><span class="k">access token</span><span class="arrow">→</span><span class="v mark">$.data.accessToken</span></div>
+          <div class="kv"><span class="k">refresh token</span><span class="arrow">→</span><span class="v mark">$.data.tokens.refreshToken</span></div>
+          <div class="kv"><span class="k">token type</span><span class="arrow">→</span><span class="v mark">$.data.tokenType</span></div>
+          <div class="kv"><span class="k">expires in</span><span class="arrow">→</span><span class="v mark">$.data.expiresIn</span></div>
+        </div>
+      </div>
+
+      <!-- 场景 3：Hook 编辑器 -->
+      <div class="side-block hidden" data-side="hook-editor">
+        <div class="card">
+          <h3>执行顺序 <span class="tag global">全局</span></h3>
+          <div class="chain">
+            <div class="chain-row lead">
+              <span class="chain-idx">1</span>
+              <b>OAuth 2.0 · Shop OAuth token</b>
+              <span class="chain-tag">确保 token</span>
+            </div>
+            <div class="chain-row">
+              <span class="chain-idx">2</span>
+              Script · Attach request id
+              <span class="chain-tag">注入头</span>
+            </div>
+            <div class="chain-row">
+              <span class="chain-idx">3</span>
+              Run request · Seed trace
+              <span class="chain-tag">子请求</span>
+            </div>
+            <div class="chain-row">
+              <span class="chain-idx">4</span>
+              发送请求
+              <span class="chain-tag">解析变量</span>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>写入变量 <span class="tag">Default</span></h3>
+          <div class="kv"><span class="k">accessToken</span><span class="arrow">→</span><span class="v">eyJhbGciOiJSUzI1NiJ9…d9f2</span></div>
+          <div class="kv"><span class="k">accessTokenExpiresAt</span><span class="arrow">→</span><span class="v">15:32:08</span></div>
+          <div class="state-row">
+            <span class="d" style="background:var(--request);box-shadow:0 0 7px var(--request)"></span>
+            <span>第二次发送直接复用缓存的 token，不再请求 Token URL。</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 4：全局生效 -->
+      <div class="side-block hidden" data-side="global">
+        <div class="card">
+          <h3>本请求的 Hooks</h3>
+          <div class="scope-row">
+            <span class="tag global">全局</span>
+            <div class="scope-main">
+              <b>Shop OAuth token</b>
+              <span>OAuth 2.0 · 确保 token → 《accessToken》 · 继承，只读</span>
+            </div>
+            <span class="sw on"></span>
+          </div>
+          <div class="scope-row">
+            <span class="tag script">本请求</span>
+            <div class="scope-main">
+              <b>Sign request</b>
+              <span>ym.request.headers.set("X-Sign", …)</span>
+            </div>
+            <span class="sw on"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>执行记录</h3>
+          <div class="run-row">
+            <span class="run-ico ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span>
+            <div class="run-main"><b>首次：获取 token</b><span>POST /oauth2/token → 写入 accessToken</span></div>
+            <span class="run-time">142 ms</span>
+          </div>
+          <div class="run-row">
+            <span class="run-ico cache"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
+            <div class="run-main"><b>缓存命中，未过期</b><span>复用 accessToken，跳过 Token URL</span></div>
+            <span class="run-time">0.4 ms</span>
+          </div>
+          <div class="run-row">
+            <span class="run-ico refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/></svg></span>
+            <div class="run-main"><b>过期：refresh_token 刷新</b><span>失败则重新走授权</span></div>
+            <span class="run-time">98 ms</span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>请求头</h3>
+          <div class="kv"><span class="k">Authorization</span><span class="arrow">→</span><span class="v mark">Bearer {{accessToken}}</span></div>
+          <div class="kv"><span class="k">解析为</span><span class="arrow">→</span><span class="v">Bearer eyJhbGciOiJSUzI1NiJ9…d9f2</span></div>
+        </div>
+      </div>
+
+      <!-- 场景 5：请求头引用 -->
+      <div class="side-block hidden" data-side="headers">
+        <div class="card">
+          <h3>变量解析</h3>
+          <div class="kv"><span class="k">{{accessToken}}</span><span class="arrow">→</span><span class="v">eyJhbGciOiJSUzI1NiJ9…d9f2…</span></div>
+          <div class="kv"><span class="k">剩余</span><span class="arrow">→</span><span class="v">58 分 12 秒</span></div>
+          <div class="kv"><span class="k">来源</span><span class="arrow">→</span><span class="v mark">全局 Hook · Shop OAuth token</span></div>
+        </div>
+        <div class="card">
+          <h3>可覆盖的部分</h3>
+          <div class="scope-row">
+            <span class="tag global">全局</span>
+            <div class="scope-main">
+              <b>对所有请求生效</b>
+              <span>请求内不需要再配 OAuth 2.0 认证</span>
+            </div>
+          </div>
+          <div class="scope-row">
+            <span class="tag">本请求</span>
+            <div class="scope-main">
+              <b>可单独关闭这条全局 Hook</b>
+              <span>关闭后 {{accessToken}} 未解析，按原文发送</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+  const scenarioSwitch = document.getElementById('scenario-switch');
+  const themeSwitch = document.getElementById('theme-switch');
+
+  const panelRequest = document.getElementById('panel-request');
+  const panelSettings = document.getElementById('panel-settings');
+  const viewAuth = document.getElementById('view-auth');
+  const viewHeaders = document.getElementById('view-headers');
+  const reqTabs = document.getElementById('reqTabs');
+
+  const mapGroup = document.getElementById('mapGroup');
+  const mapGroupHook = document.getElementById('mapGroupHook');
+  const mapSum = document.getElementById('mapSum');
+  const mapSumHook = document.getElementById('mapSumHook');
+
+  const oauthEditor = document.getElementById('oauthEditor');
+  const oauthCard = document.getElementById('oauthCard');
+  const postGroup = document.getElementById('postGroup');
+  const seedCard = document.getElementById('seedCard');
+
+  const MAP_CUSTOM = {
+    at: '$.data.accessToken',
+    rt: '$.data.tokens.refreshToken',
+    tt: '$.data.tokenType',
+    ei: '$.data.expiresIn'
+  };
+
+  const SCENES = {
+    standard:     { panel: 'request', tab: 'auth',    map: 'standard', mapOpen: false, hookMapOpen: false, editor: false },
+    custom:       { panel: 'request', tab: 'auth',    map: 'custom',   mapOpen: true,  hookMapOpen: false, editor: false },
+    'hook-editor':{ panel: 'settings',                map: 'custom',   mapOpen: false, hookMapOpen: true,  editor: true  },
+    global:       { panel: 'settings',                map: 'custom',   mapOpen: false, hookMapOpen: false, editor: false },
+    headers:      { panel: 'request', tab: 'headers', map: 'custom',   mapOpen: false, hookMapOpen: false, editor: false }
+  };
+
+  function setReqTab(tab) {
+    reqTabs.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+    viewAuth.classList.toggle('hidden', tab !== 'auth');
+    viewHeaders.classList.toggle('hidden', tab !== 'headers');
+  }
+
+  function setMapping(mode, openReq, openHook) {
+    const custom = mode === 'custom';
+    [mapGroup, mapGroupHook].forEach(g => {
+      g.classList.toggle('custom-on', custom);
+    });
+    mapGroup.classList.toggle('open', !!openReq);
+    mapGroupHook.classList.toggle('open', !!openHook);
+    const label = custom ? '自定义 · 4 项' : '标准字段名';
+    mapSum.textContent = label;
+    mapSumHook.textContent = label;
+
+    document.querySelectorAll('[data-map]').forEach(el => {
+      if (custom) {
+        el.classList.remove('placeholder');
+        el.classList.add('custom');
+        el.textContent = MAP_CUSTOM[el.dataset.map] || '';
+      } else {
+        el.classList.add('placeholder');
+        el.classList.remove('custom');
+        el.textContent = '';
+      }
+    });
+  }
+
+  function setScenario(name) {
+    const cfg = SCENES[name] || SCENES.standard;
+
+    panelRequest.classList.toggle('hidden', cfg.panel !== 'request');
+    panelSettings.classList.toggle('hidden', cfg.panel !== 'settings');
+
+    if (cfg.panel === 'request') setReqTab(cfg.tab);
+    setMapping(cfg.map, cfg.mapOpen, cfg.hookMapOpen);
+
+    oauthEditor.classList.toggle('hidden', !cfg.editor);
+    oauthCard.classList.toggle('editing', cfg.editor);
+    postGroup.classList.toggle('hidden', cfg.editor);
+    seedCard.classList.toggle('hidden', cfg.editor);
+
+    document.querySelectorAll('[data-side]').forEach(el => {
+      el.classList.toggle('hidden', el.dataset.side !== name);
+    });
+
+    history.replaceState(null, '', '#' + name);
+  }
+
+  scenarioSwitch.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-scenario]');
+    if (!btn) return;
+    scenarioSwitch.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    setScenario(btn.dataset.scenario);
+  });
+
+  themeSwitch.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-theme]');
+    if (!btn) return;
+    themeSwitch.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    document.body.classList.toggle('light', btn.dataset.theme === 'light');
+  });
+
+  // In-place interactions for the prototype.
+  document.getElementById('mapToggle').addEventListener('click', () => mapGroup.classList.toggle('open'));
+  document.getElementById('mapToggleHook').addEventListener('click', () => mapGroupHook.classList.toggle('open'));
+
+  reqTabs.addEventListener('click', (event) => {
+    const tab = event.target.closest('.tab[data-tab]');
+    if (tab) setReqTab(tab.dataset.tab);
+  });
+
+  document.getElementById('oauthEditBtn').addEventListener('click', () => {
+    const open = oauthEditor.classList.contains('hidden');
+    oauthEditor.classList.toggle('hidden', !open);
+    oauthCard.classList.toggle('editing', open);
+  });
+
+  document.querySelectorAll('.sw').forEach(sw => {
+    sw.addEventListener('click', (e) => { e.stopPropagation(); sw.classList.toggle('on'); });
+  });
+
+  const initial = location.hash.replace('#', '');
+  if (SCENES[initial]) {
+    scenarioSwitch.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.scenario === initial));
+    setScenario(initial);
+  } else {
+    setScenario('standard');
+  }
+</script>
+</body>
+</html>
