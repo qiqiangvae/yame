@@ -1,0 +1,8 @@
+---
+id: flow_assertion_failure
+name: Assertion failure · stops at failed step
+steps:
+- requestId: req_httpbin_assert_fail
+- requestId: req_httpbin_get
+order: 5
+createdAt: '2026-12-26T12:00:00Z'

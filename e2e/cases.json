@@ -115,6 +115,12 @@
     "timeoutMs": 1200
   },
   {
+    "id": "req_httpbin_assert_fail",
+    "name": "httpbin · Assertion failure",
+    "expectStatus": 200,
+    "expectAssertionFailure": "ast_e2e_fail"
+  },
+  {
     "id": "req_github_repo",
     "name": "GitHub · Repository",
     "expectStatus": 200,
