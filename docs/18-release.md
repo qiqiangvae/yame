@@ -1,0 +1,179 @@
+# 模块 18 · 发布流程
+
+本文是 Yame 正式版发布的固定流程。每次发布从上一个正式 tag 开始，到 GitHub Release 完成并清理临时工作区结束。
+
+## 1. 发布规则
+
+- 对比**上一个正式 tag** 与当前 `main` 的全部差异；中间多次提交的修复合并为一条记录，不逐条罗列。
+- release log 固定分为**新功能**、**优化**、**修复**三部分。
+- 版本号遵循 `x.y.z`：重大更新递增 `x`，大更新（新增用户可见功能）递增 `y`，小更新（修复、文档、依赖）递增 `z`。
+- 同步检查官网 `website/index.html`、`README.md`、`README.zh-CN.md` 和相关 `docs/`，有功能或版本变化就一起更新。
+- 发布前必须通过敏感内容审查。
+- 发布前先向用户确认版本号和发布范围（是否推送到 GitHub 并创建 Release）。
+
+## 2. 工作区准备
+
+`main` 是稳定分支，所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
+
+```bash
+git worktree add ../yame-release-vX.Y.Z -b release/vX.Y.Z main
+cd ../yame-release-vX.Y.Z
+```
+
+如果要在 worktree 里构建前端，可临时把主仓库的 `node_modules` 链接过来：
+
+```bash
+ln -sfn ../yame/node_modules node_modules
+```
+
+> `.gitignore` 的 `node_modules/` 只匹配目录，不匹配符号链接。提交前必须删除该链接并确认索引里没有 `node_modules`，否则会被敏感审查脚本 `git add -A` 暂存。
+
+## 3. 盘点差异与确定版本
+
+```bash
+git log --oneline vPREV..main
+git diff --stat vPREV..main
+git diff vPREV..main -- website/index.html README.md README.zh-CN.md docs
+```
+
+根据差异判断版本级别，并整理 release log。示例：
+
+- 新增大块用户功能（如断言、流程面板）→ `y` 递增；
+- 仅修复、文档或依赖调整 → `z` 递增。
+
+## 4. 同步版本号
+
+一次修改以下 5 个文件，统一写成 `X.Y.Z`（不带 `v`）：
+
+| 文件 | 位置 |
+| --- | --- |
+| `package.json` | `version` |
+| `package-lock.json` | 顶层 `version` 与 `packages[""].version` |
+| `src-tauri/Cargo.toml` | `[package]` 下的 `version` |
+| `src-tauri/Cargo.lock` | `name = "yame"` 对应的 `version`（不要改其他依赖 crate 的同名版本号） |
+| `src-tauri/tauri.conf.json` | `version` |
+
+改完检查是否残留旧版本号：
+
+```bash
+grep -rn "OLD_VERSION" package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json website/index.html README.md README.zh-CN.md docs
+```
+
+## 5. 更新文档与官网
+
+- `README.md` / `README.zh-CN.md`：功能列表、验证命令、文档索引；中英文保持同步。
+- `website/index.html`：
+  - 顶部 `hero-meta` 和底部 `download-meta` 的版本号；
+  - 新功能说明（功能卡片、清单或能力区），与当前产品能力一致。
+- 相关 `docs/`：功能文档、测试/回归覆盖说明等；新增模块文档要加进 README 的 Docs 列表。
+- 官网部署由 `.github/workflows/pages.yml` 在 `main` 推送后自动完成，无需手动部署。
+
+## 6. 构建与验证
+
+环境需要 Node.js 20+、Rust stable、sccache。若当前 shell 找不到 `node`，把 fnm 安装目录和 Cargo 目录加入 `PATH`：
+
+```bash
+export PATH="$HOME/.local/share/fnm/node-versions/<version>/installation/bin:$HOME/.cargo/bin:$PATH"
+```
+
+执行构建和验证：
+
+```bash
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+npm run test:hooks
+npm run tauri:build -- --bundles app,dmg
+```
+
+- `scripts/tauri.mjs` 默认把 `CARGO_TARGET_DIR` 指向 `~/.cache/yame-cargo-target`，因此产物在：
+  - 应用：`~/.cache/yame-cargo-target/release/bundle/macos/Yame.app`
+  - DMG：`~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg`
+- 核对应用包版本：
+
+```bash
+/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
+  ~/.cache/yame-cargo-target/release/bundle/macos/Yame.app/Contents/Info.plist
+```
+
+按改动范围可选跑 `npm run test:e2e`、`npm run test:cli`、`npm run test:cli:api`。
+
+## 7. 敏感内容审查
+
+提交前运行发布 skill 的门禁脚本：
+
+```bash
+bash ~/.claude/skills/coding-publish-skill/scripts/scan-sensitive.sh
+```
+
+- 退出码必须为 `0`；
+- 「需人工过目」项逐条确认：凭据模式只能是占位符、测试数据或文档示例；`.env.*` 模板只含占位符；本次提交文件清单不含 PII、生产配置、未脱敏日志或 `node_modules`；
+- 发现真实密钥或敏感信息立即停止发布，按 skill 的处置流程处理。
+
+## 8. 提交、打 tag 与推送
+
+在发布 worktree 里提交版本号与文档改动，提交信息包含完整 release log：
+
+```bash
+git add <改动文件>
+git commit -m "chore: release vX.Y.Z" -m "<release log：新功能 / 优化 / 修复>"
+```
+
+合并回 `main`、打附注 tag 并推送：
+
+```bash
+cd ../yame
+git merge --ff-only release/vX.Y.Z
+git tag -a vX.Y.Z -m "vX.Y.Z: <一句话概述>"
+git push -u origin main
+git push origin vX.Y.Z
+```
+
+推送后核验远程引用，确认 `vX.Y.Z^{}` 与 `main` 指向同一提交：
+
+```bash
+git ls-remote origin refs/heads/main refs/tags/vX.Y.Z refs/tags/vX.Y.Z^{}
+```
+
+## 9. 创建 GitHub Release
+
+release notes 先写到 `/tmp/release-notes-vX.Y.Z.md`（不放进仓库），使用 `--notes-file` 创建 Release 并上传 DMG：
+
+```bash
+gh release create vX.Y.Z \
+  --repo qiqiangvae/yame \
+  --title 'vX.Y.Z' \
+  --notes-file /tmp/release-notes-vX.Y.Z.md \
+  ~/.cache/yame-cargo-target/release/bundle/dmg/Yame_X.Y.Z_aarch64.dmg
+```
+
+核验 Release 非草稿、非预发布，且 DMG 已上传：
+
+```bash
+gh release view vX.Y.Z --repo qiqiangvae/yame \
+  --json url,tagName,isDraft,isPrerelease,assets
+```
+
+## 10. 清理
+
+```bash
+git worktree remove ../yame-release-vX.Y.Z
+git branch -d release/vX.Y.Z
+git status --short   # 应为空
+```
+
+## 11. Release log 模板
+
+```text
+vX.Y.Z 正式版，<一句话概括本次更新>。
+
+新功能
+- <功能名称>：<用户可见能力与关键约束>。
+
+优化
+- <体验、性能或文档改进>。
+
+修复
+- <修复的问题与影响范围>。
+```
+
+GitHub Release 正文在同样三部分外补充「安装」小节（下载 DMG、首次打开清除隔离属性命令）。

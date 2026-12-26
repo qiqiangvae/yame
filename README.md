@@ -185,6 +185,7 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [UI design](docs/15-ui-design.md)
 - [Flows](docs/16-flow.md)
 - [Assertions](docs/17-assertions.md)
+- [Release process](docs/18-release.md)
 
 ## Local QA API
 
