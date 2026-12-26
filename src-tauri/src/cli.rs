@@ -42,6 +42,8 @@ Tree:
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+                                  runs oauth pre-hooks (global then request) before sending;
+                                  other hook types run in `flow run` or the app
   history [--limit N]
 
 Environments:
@@ -53,6 +55,9 @@ Auth (OAuth 2.0):
   auth status <path> [--env NAME]             cached token state; never touches the network
   auth token <path> [--env NAME]              print a valid access token (prints only the token)
                                               authorization_code needs a token fetched in the app
+                                              token fields default to access_token / refresh_token /
+                                              token_type / expires_in; set accessTokenPath etc. in
+                                              the request's oauth2 config for other shapes
 
 Cookie Jar:
   cookies ls [--show-secrets]                 list workspace cookies; values masked by default
@@ -64,6 +69,8 @@ Flows:
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
   flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar]
                                               run steps in order; stops at the first failure
+                                              oauth / extract / request hooks run here; script hooks
+                                              need the app
 
 Import and Git:
   import <file>
