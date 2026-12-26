@@ -963,6 +963,67 @@
   color: var(--text-2);
 }
 
+/* search field — one look for every search box that is not the command palette */
+
+.search-field {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  color: var(--text-3);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.14);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.search-field:focus-within {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 3px var(--accent-faint);
+}
+
+[data-theme='light'] .search-field {
+  background: rgba(20, 20, 50, 0.04);
+  box-shadow: none;
+}
+
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.search-field input::placeholder {
+  color: var(--text-3);
+}
+
+.search-field-clear {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--radius-2xs);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.search-field-clear:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='light'] .search-field-clear:hover {
+  background: rgba(20, 20, 50, 0.07);
+}
+
 /* tab组 — underline tab strip, used by the request editor and environment groups */
 
 .tab-group {
@@ -1087,6 +1148,31 @@
 .pill.warn {
   color: var(--warning);
   background: var(--warning-bg);
+}
+.pill.accent {
+  color: var(--accent-1);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.18);
+}
+.pill.cyan {
+  color: var(--accent-2);
+  background: var(--accent-2-soft);
+  box-shadow: inset 0 0 0 1px rgba(95, 216, 255, 0.18);
+}
+/* dense variant for list rows */
+.pill.xs {
+  height: 18px;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-2xs);
+  font-size: 8.5px;
+}
+.pill-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .divider-v {

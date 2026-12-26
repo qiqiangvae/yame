@@ -41,7 +41,17 @@ import type {
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Modal, Spinner, Switch, TabGroup, WindowBar } from '../ui';
+import {
+  EmptyState,
+  IconButton,
+  Modal,
+  Pill,
+  SearchField,
+  Spinner,
+  Switch,
+  TabGroup,
+  WindowBar,
+} from '../ui';
 import {
   formatDate,
   revealPath,
@@ -128,10 +138,9 @@ export function WorkspaceSettings() {
             </p>
           </div>
           <div className="project-head-right">
-            <span className="project-local-pill">
-              <i />
+            <Pill tone="success" dot>
               {t('wsettings.local')}
-            </span>
+            </Pill>
           </div>
         </header>
 
@@ -735,22 +744,16 @@ function EnvironmentsSection({
           {t('wsettings.env.descPre')} <code>{'{{name}}'}</code>
           {t('wsettings.env.descPost')}
         </p>
-        <label className="project-env-search">
-          <Search size={12} />
-          <input
-            value={envQuery}
-            onChange={(event) => {
-              const next = event.target.value;
-              // Typing jumps to "all" so every hit is on screen; picking a tab afterwards wins.
-              if (!envQuery.trim() && next.trim()) setEnvGroupKey(ENV_GROUP_ALL);
-              setEnvQuery(next);
-            }}
-            placeholder={t('wsettings.env.search')}
-            aria-label={t('wsettings.env.search')}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </label>
+        <SearchField
+          className="project-env-search"
+          value={envQuery}
+          onChange={(next) => {
+            // Typing jumps to "all" so every hit is on screen; picking a tab afterwards wins.
+            if (!envQuery.trim() && next.trim()) setEnvGroupKey(ENV_GROUP_ALL);
+            setEnvQuery(next);
+          }}
+          placeholder={t('wsettings.env.search')}
+        />
       </div>
 
       {(() => {
@@ -888,10 +891,9 @@ function EnvironmentsSection({
                 autoComplete="off"
               />
               {draft.id && data.workspace.activeEnvironmentId === draft.id ? (
-                <span className="project-active-pill">
-                  <i />
+                <Pill tone="success" size="xs" dot>
                   {t('wsettings.env.active')}
-                </span>
+                </Pill>
               ) : null}
               <div className="project-env-head-right">
                 {draft.id && data.workspace.activeEnvironmentId !== draft.id ? (

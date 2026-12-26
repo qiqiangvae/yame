@@ -11,14 +11,12 @@ import {
   Droplet,
   History,
   Plus,
-  Search,
   Settings2,
   SlidersHorizontal,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import { Dropdown, IconButton, type DropdownItem } from '../ui';
+import { Dropdown, IconButton, SearchField, type DropdownItem } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
@@ -377,39 +375,25 @@ export function Sidebar() {
             />
           </header>
 
-          <div className="sidebar-search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              ref={searchRef}
-              type="text"
-              value={searchQuery}
-              placeholder={t('sidebar.search')}
-              aria-label={t('sidebar.search')}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape') return;
-                event.preventDefault();
-                event.stopPropagation();
-                if (searchQuery) setSearchQuery('');
-                else event.currentTarget.blur();
-              }}
-            />
-            {searchQuery ? (
-              <IconButton
-                size="sm"
-                className="sidebar-search-clear"
-                label={t('sidebar.clearSearch')}
-                title={t('sidebar.clearSearch')}
-                icon={<X size={12} />}
-                onClick={() => {
-                  setSearchQuery('');
-                  searchRef.current?.focus();
-                }}
-              />
-            ) : null}
-          </div>
+          <SearchField
+            className="sidebar-search"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t('sidebar.search')}
+            inputRef={searchRef}
+            clearLabel={t('sidebar.clearSearch')}
+            onClear={() => {
+              setSearchQuery('');
+              searchRef.current?.focus();
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (searchQuery) setSearchQuery('');
+              else event.currentTarget.blur();
+            }}
+          />
 
           <div className="sidebar-tabs-row">
             <div className="sidebar-tabs" role="group" aria-label={t('sidebar.view')}>

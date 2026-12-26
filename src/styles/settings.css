@@ -220,52 +220,9 @@
   border-right-color: rgba(20, 18, 40, 0.06);
 }
 
+/* Look comes from .search-field (ui.css); these are placements. */
 .settings-search {
-  height: 30px;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
   margin-bottom: 10px;
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.055);
-  color: var(--text-3);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-
-[data-theme='light'] .settings-search {
-  background: rgba(20, 20, 50, 0.045);
-  border-color: rgba(20, 18, 40, 0.05);
-}
-
-.settings-search:focus-within {
-  border-color: var(--accent-1);
-  box-shadow: 0 0 0 3px var(--accent-faint);
-}
-
-.settings-search > svg {
-  flex: none;
-}
-
-.settings-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  outline: none;
-  font-size: 11px;
-  color: var(--text);
-}
-
-.settings-search input::placeholder {
-  color: var(--text-3);
-}
-
-.settings-search .kbd {
-  margin-left: auto;
-  flex: none;
 }
 
 .settings-nav {
@@ -1401,27 +1358,6 @@
   flex: none;
 }
 
-.project-local-pill {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  font-size: 9.5px;
-  color: var(--success);
-  background: var(--success-bg);
-  box-shadow: inset 0 0 0 1px var(--success-line);
-}
-
-.project-local-pill i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 7px var(--success);
-}
-
 .project-body {
   flex: 1;
   min-height: 0;
@@ -1868,48 +1804,15 @@
   gap: 12px;
 }
 
-.project-env-head .project-desc {
-  margin: 3px 0 13px;
-  min-width: 0;
-}
-
 .project-env-search {
   margin-left: auto;
   flex: none;
-  width: 168px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  background: rgba(0, 0, 0, 0.14);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
-  color: var(--text-3);
-  transition: box-shadow var(--dur-fast) var(--ease-out), width var(--dur-fast) var(--ease-out);
+  width: 176px;
 }
 
-.project-env-search:focus-within {
-  width: 200px;
-  box-shadow: inset 0 0 0 1px var(--accent-1);
-}
-
-[data-theme='light'] .project-env-search {
-  background: rgba(20, 20, 50, 0.04);
-}
-
-.project-env-search input {
-  flex: 1;
+.project-env-head .project-desc {
+  margin: 3px 0 13px;
   min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font-size: 11px;
-}
-
-.project-env-search input::placeholder {
-  color: var(--text-3);
 }
 
 /* The strip itself is the shared .tab-group (ui.css); this only spaces it. */
@@ -2079,27 +1982,6 @@
 .project-env-name:focus {
   background: var(--field-bg);
   box-shadow: 0 0 0 3px var(--accent-faint);
-}
-
-.project-active-pill {
-  height: 18px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 6px;
-  border-radius: var(--radius-2xs);
-  font-size: 8.5px;
-  color: var(--success);
-  background: var(--success-bg);
-  box-shadow: inset 0 0 0 1px var(--success-line);
-}
-
-.project-active-pill i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--success);
 }
 
 .project-env-head-right {
@@ -2503,24 +2385,6 @@
   gap: 6px;
   flex-wrap: wrap;
   margin: 2px 0 10px;
-}
-
-.project-branch-pill {
-  height: 23px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-2);
-  background: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
-}
-
-[data-theme='light'] .project-branch-pill {
-  background: rgba(20, 20, 50, 0.035);
 }
 
 .project-status-chip {
@@ -3421,30 +3285,6 @@
 .cj-search {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
-  color: var(--text-4);
-  font-size: 11px;
-}
-
-.cj-search svg {
-  flex: none;
-}
-
-.cj-search input {
-  flex: 1;
-  min-width: 0;
-  background: none;
-  border: 0;
-  outline: none;
-  color: var(--text);
-  font-size: 11.5px;
 }
 
 .cj-tool,

@@ -463,31 +463,7 @@
 
 .version-search {
   margin: 12px 12px 8px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border-radius: 8px;
-  background: var(--field-bg);
-  border: 1px solid var(--line);
-  color: var(--text-3);
-  font-size: 10.5px;
   flex: none;
-}
-
-.version-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--text);
-  font-size: 10.5px;
-}
-
-.version-search input::placeholder {
-  color: var(--text-4);
 }
 
 .version-filter-chip {

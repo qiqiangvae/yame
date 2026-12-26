@@ -17,3 +17,6 @@ export { ToastStack } from './ToastStack';
 export { ConfirmDialog } from './ConfirmDialog';
 export { TabGroup } from './TabGroup';
 export type { TabGroupItem } from './TabGroup';
+export { SearchField } from './SearchField';
+export { Pill } from './Pill';
+export type { PillTone } from './Pill';

@@ -5,7 +5,7 @@ import type { HistoryEntry, KeyValue, SendRequestInput } from '../../types';
 import { getMethodClass } from '../../lib/tree';
 import { relativeTime } from '../../lib/format';
 import { bodyLanguage, isFormBodyKind, resolveRequestBodyDisplay } from '../../lib/body';
-import { CodeSurface, EmptyState, Spinner, TabGroup } from '../ui';
+import { CodeSurface, EmptyState, Pill, Spinner, TabGroup } from '../ui';
 import { KeyValueTable } from './KeyValueTable';
 import { useT } from '../../i18n';
 
@@ -67,10 +67,10 @@ export function HistoryRequestPanel({ entry, request }: Props) {
           <span className="request-name-static">
             {entry.requestName || entry.url}
           </span>
-          <span className="snapshot-pill">
+          <Pill tone="cyan" size="xs">
             <Clock size={10} aria-hidden="true" />
             {t('history.snapshot')}
-          </span>
+          </Pill>
         </div>
         <div className="request-head-right">
           <span className="snapshot-time" title={entry.at}>
