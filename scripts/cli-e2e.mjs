@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { cargoBinary } from './cargo-target-dir.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yame-cli-e2e-'));
@@ -13,11 +14,12 @@ const env = {
   YAME_HOME: path.join(tmp, 'home'),
   PATH: `${cargoBin}${path.delimiter}${process.env.PATH ?? ''}`,
 };
-const appBin = path.join(root, 'src-tauri', 'target', 'debug', 'yame');
 const bin = path.join(tmp, 'yame-cli');
 const secretValue = 'test-token-value';
 
-function run(args, { json = true, expectFailure = false } = {}) {
+// Exit codes: 0 success, 1 assertion failed, 2 transport failed,
+// 3 usage error, 4 data error.
+function run(args, { json = true, expectFailure = false, expectCode } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, json ? ['--json', ...args] : args, { cwd: root, env });
     let stdout = '';
@@ -26,6 +28,15 @@ function run(args, { json = true, expectFailure = false } = {}) {
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
+      if (expectCode !== undefined) {
+        assert.equal(
+          code,
+          expectCode,
+          `${args.join(' ')} exited ${code}, expected ${expectCode}:\n${stderr || stdout}`,
+        );
+        resolve({ code, stdout, stderr });
+        return;
+      }
       if (expectFailure) {
         assert.notEqual(code, 0, `${args.join(' ')} should fail`);
         resolve({ code, stdout, stderr });
@@ -55,6 +66,7 @@ async function main() {
     );
     assert.equal(built.status, 0, 'cargo build failed');
     // Same launcher the app writes: the app binary runs with --cli.
+    const appBin = cargoBinary(root, 'yame', { env });
     const quoted = `'${appBin.replace(/'/g, "'\\''")}'`;
     fs.writeFileSync(
       bin,
@@ -146,6 +158,13 @@ async function main() {
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
     await run([...workspace, 'ls', '-r'], { json: false });
 
+    // Usage errors exit 3: unknown command, unknown option, missing value.
+    await run(['ls', '--nope'], { expectCode: 3 });
+    await run(['nonsense'], { expectCode: 3 });
+    await run([...workspace, 'run', 'Demo/Inner/Ping', '--timeout', 'soon'], {
+      expectCode: 3,
+    });
+
     const patch = {
       headers: [{ key: 'X-Test', value: '1', enabled: true }],
     };
@@ -169,6 +188,34 @@ async function main() {
     const response = await json([...workspace, 'run', 'Demo/Inner/Ping']);
     assert.equal(response.status, 200);
     assert.match(response.bodyText, /"ok":true/);
+
+    // A transport failure exits 2 (not 0, and not 1 like a failed assertion).
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Dead',
+      '--method',
+      'GET',
+      '--url',
+      'http://127.0.0.1:1/unreachable',
+    ]);
+    const deadRun = await run([...workspace, 'run', 'Demo/Inner/Dead'], {
+      expectCode: 2,
+    });
+    assert.match(deadRun.stderr, /error: /);
+    const deadFlow = await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/DeadFlow',
+      '--steps',
+      'Demo/Inner/Dead',
+    ]);
+    assert.equal(deadFlow.type, 'flow');
+    await run([...workspace, 'flow', 'run', 'Demo/DeadFlow'], { expectCode: 2 });
+    await run([...workspace, 'rm', 'Demo/DeadFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Inner/Dead'], { json: false });
 
     await json([
       ...workspace,
@@ -225,7 +272,7 @@ async function main() {
       }),
     ]);
     const failedRun = await run([...workspace, 'run', 'Demo/Inner/Ping'], {
-      expectFailure: true,
+      expectCode: 1,
     });
     const failedJson = JSON.parse(failedRun.stdout);
     assert.equal(failedJson.status, 200);
@@ -242,8 +289,12 @@ async function main() {
     ]);
     assert.equal(flow.type, 'flow');
     const failedFlow = await run([...workspace, 'flow', 'run', 'Demo/AssertFlow'], {
-      expectFailure: true,
+      expectCode: 1,
     });
+    assert.match(
+      failedFlow.stderr,
+      /Flow failed: AssertFlow · step 1 "Ping" · Assertion "ok is false" failed/,
+    );
     const failedFlowJson = JSON.parse(failedFlow.stdout);
     assert.equal(failedFlowJson.status, 'failed');
     assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');

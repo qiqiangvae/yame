@@ -18,11 +18,19 @@ const HELP: &str = "\
 yame-cli — operate a Yame data directory
 
 Usage: yame-cli [--home DIR] [--workspace NAME] [--json] <command> [args]
+Global options may appear before or after the command.
 
 Global options:
   --home DIR          data root (default $YAME_HOME or ~/.yame)
   --workspace NAME    workspace name, slug or id (default: active)
   --json              machine-readable output
+
+Exit codes:
+  0  success
+  1  assertion failed
+  2  transport failed (connection, DNS, timeout, TLS)
+  3  usage error (unknown command or option, missing or invalid argument)
+  4  data error (invalid patch JSON, unknown patch field, bad assertion)
 
 Workspaces:
   ws list
@@ -83,6 +91,46 @@ Updates:
   update install <dmg>
 ";
 
+/// A CLI failure plus the exit code it maps to. Every command still returns
+/// `Result<(), String>` internally; `error.into()` defaults to `Usage`, which
+/// is what an unclassified message (a missing path, an unknown name) is.
+struct CliError {
+    message: String,
+    code: i32,
+}
+
+impl CliError {
+    fn usage(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 3 }
+    }
+
+    fn assertion(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 1 }
+    }
+
+    fn transport(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 2 }
+    }
+
+    fn data(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 4 }
+    }
+}
+
+impl From<String> for CliError {
+    fn from(message: String) -> Self {
+        Self::usage(message)
+    }
+}
+
+impl From<&str> for CliError {
+    fn from(message: &str) -> Self {
+        Self::usage(message)
+    }
+}
+
+type CliResult<T> = Result<T, CliError>;
+
 struct Globals {
     home: Option<String>,
     workspace: Option<String>,
@@ -111,8 +159,8 @@ pub fn is_cli_invocation() -> bool {
 
 pub fn run_cli() {
     if let Err(error) = run() {
-        eprintln!("error: {error}");
-        std::process::exit(1);
+        eprintln!("error: {}", error.message);
+        std::process::exit(error.code);
     }
 }
 
@@ -125,7 +173,7 @@ fn cli_args() -> Vec<String> {
 }
 
 #[tokio::main]
-async fn run() -> Result<(), String> {
+async fn run() -> CliResult<()> {
     let parsed = parse(cli_args())?;
     let (globals, command, mut args) = match parsed {
         Parsed::Help => {
@@ -157,7 +205,7 @@ async fn run() -> Result<(), String> {
         "import" => import_project(&globals, &mut args),
         "git" => git_command(&globals, &mut args).await,
         "update" => update_command(&globals, &mut args).await,
-        other => Err(format!("Unknown command: {other}\n\n{HELP}")),
+        other => Err(CliError::usage(format!("Unknown command: {other}\n\n{HELP}"))),
     }
 }
 
@@ -203,7 +251,7 @@ fn next_value(
 fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
     if let Some(index) = args.iter().position(|arg| arg == flag) {
         if index + 1 >= args.len() {
-            return Err(format!("{flag} needs a value"));
+            return Err(format!("Option {flag} needs a value"));
         }
         args.remove(index);
         return Ok(Some(args.remove(index)));
@@ -276,7 +324,7 @@ fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a Workspa
 /* workspace + tree                                                    */
 /* ------------------------------------------------------------------ */
 
-fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let (action, name) = match rest.as_slice() {
         [action] => (action.as_str(), None),
@@ -341,7 +389,7 @@ fn ws(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
                 Ok(())
             }
         }
-        other => Err(format!("Unknown ws action: {other}")),
+        other => Err(CliError::usage(format!("Unknown ws action: {other}"))),
     }
 }
 
@@ -489,7 +537,7 @@ fn split_parent(path: &str) -> Result<(&str, &str), String> {
 /* commands                                                            */
 /* ------------------------------------------------------------------ */
 
-fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn ls(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let mut recursive = take_switch(args, "--recursive");
     recursive |= take_switch(args, "-r");
     let rest = positionals(std::mem::take(args))?;
@@ -506,7 +554,7 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
         Some(path) => {
             let (resolved, node) = resolve(&data, path)?;
             let Some(children) = children(node) else {
-                return Err(format!("{resolved} is a request, not a container"));
+                return Err(CliError::usage(format!("{resolved} is a request, not a container")));
             };
             if recursive {
                 let mut out = Vec::new();
@@ -539,7 +587,7 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli show <path>")?;
     let (state, boot) = open(globals)?;
@@ -552,13 +600,13 @@ fn show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn create_collection(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn create_collection(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [action, name] = rest.as_slice() else {
         return Err("Usage: yame-cli col create <name>".into());
     };
     if action.as_str() != "create" {
-        return Err(format!("Unknown col action: {action}"));
+        return Err(CliError::usage(format!("Unknown col action: {action}")));
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -574,13 +622,13 @@ fn create_collection(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
     print_node(globals, &node)
 }
 
-fn create_folder(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [action, path] = rest.as_slice() else {
         return Err("Usage: yame-cli folder create <path>".into());
     };
     if action.as_str() != "create" {
-        return Err(format!("Unknown folder action: {action}"));
+        return Err(CliError::usage(format!("Unknown folder action: {action}")));
     }
     let (parent, name) = split_parent(path)?;
     let (state, boot) = open(globals)?;
@@ -598,7 +646,7 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> Result<(), String
     print_node(globals, &node)
 }
 
-fn request_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli req create|update <path>".into());
     }
@@ -606,11 +654,11 @@ fn request_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), Stri
     match action.as_str() {
         "create" => req_create(globals, args),
         "update" => req_update(globals, args),
-        other => Err(format!("Unknown req action: {other}")),
+        other => Err(CliError::usage(format!("Unknown req action: {other}"))),
     }
 }
 
-fn req_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let rest = positionals(std::mem::take(args))?;
@@ -642,19 +690,19 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     print_node(globals, &node)
 }
 
-fn req_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let patch_source = take_value(args, "--patch")?
         .ok_or("Usage: yame-cli req update <path> --patch <json|@file|->")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli req update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
     let patch: RequestPatch =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request"));
+        return Err(CliError::usage(format!("{path} is not a request")));
     };
     let updated = storage::update_request_with_hint(
         &state,
@@ -681,7 +729,7 @@ fn read_patch(source: &str) -> Result<String, String> {
     }
 }
 
-fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [path, parent] = rest.as_slice() else {
         return Err("Usage: yame-cli mv <path> <parent-path>".into());
@@ -706,7 +754,7 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn remove_node(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli rm <path>")?;
     let (state, boot) = open(globals)?;
@@ -774,7 +822,7 @@ async fn apply_oauth_hooks(
     Ok(())
 }
 
-async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let env_name = take_value(args, "--env")?;
     let timeout = take_value(args, "--timeout")?
         .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
@@ -803,7 +851,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         .await;
     }
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request or flow"));
+        return Err(CliError::usage(format!("{path} is not a request or flow")));
     };
     let env = match env_name {
         Some(name) => Some(
@@ -869,51 +917,57 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         print_json(&RequestRunOutput {
             response: &response,
             assertions: &assertion_runs,
-        })?;
-        if let Some(failed) = failed_assertion {
-            return Err(assertions::failure_summary(failed));
+        })
+        .map_err(CliError::from)?;
+    } else {
+        match &response.error {
+            Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
+            None => println!(
+                "{} {}  {}ms  {}",
+                response.status,
+                response.status_text,
+                response.time_ms,
+                response.size
+            ),
         }
-        return Ok(());
-    }
-    match &response.error {
-        Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
-        None => println!(
-            "{} {}  {}ms  {}",
-            response.status,
-            response.status_text,
-            response.time_ms,
-            response.size
-        ),
-    }
-    if let Some(body) = &response.body_text {
-        println!("{body}");
-    } else if response.body_base64.is_some() {
-        println!(
-            "[binary {} bytes: {}]",
-            response.size,
-            response.content_type.as_deref().unwrap_or("unknown")
-        );
-    }
-    if !assertion_runs.is_empty() {
-        let enabled = assertion_runs
-            .iter()
-            .filter(|run| run.status != "skipped")
-            .count();
-        let passed = assertion_runs
-            .iter()
-            .filter(|run| run.status == "ok")
-            .count();
-        println!("Assertions: {passed}/{enabled} passed");
-        for run in &assertion_runs {
-            let detail = run
-                .message
-                .clone()
-                .unwrap_or_else(|| run.expression.clone());
-            println!("  {:<7} {} · {}", run.status, run.name, detail);
+        if let Some(body) = &response.body_text {
+            println!("{body}");
+        } else if response.body_base64.is_some() {
+            println!(
+                "[binary {} bytes: {}]",
+                response.size,
+                response.content_type.as_deref().unwrap_or("unknown")
+            );
         }
+        if !assertion_runs.is_empty() {
+            let enabled = assertion_runs
+                .iter()
+                .filter(|run| run.status != "skipped")
+                .count();
+            let passed = assertion_runs
+                .iter()
+                .filter(|run| run.status == "ok")
+                .count();
+            println!("Assertions: {passed}/{enabled} passed");
+            for run in &assertion_runs {
+                let detail = run
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| run.expression.clone());
+                println!("  {:<7} {} · {}", run.status, run.name, detail);
+            }
+        }
+    }
+    // A transport error means assertions were never evaluated; report it as
+    // such instead of pretending the request succeeded against a dead host.
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
     }
     if let Some(failed) = failed_assertion {
-        return Err(assertions::failure_summary(failed));
+        return Err(CliError::assertion(assertions::failure_summary(failed)));
     }
     Ok(())
 }
@@ -926,7 +980,7 @@ struct RequestRunOutput<'a> {
     assertions: &'a [AssertionRun],
 }
 
-async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli flow create|update|run <path>".into());
     }
@@ -935,7 +989,7 @@ async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), S
         "create" => flow_create(globals, args),
         "update" => flow_update(globals, args),
         "run" => flow_run(globals, args).await,
-        other => Err(format!("Unknown flow action: {other}")),
+        other => Err(CliError::usage(format!("Unknown flow action: {other}"))),
     }
 }
 
@@ -963,7 +1017,7 @@ fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String>
     Ok(steps)
 }
 
-fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let steps_raw = take_value(args, "--steps")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest
@@ -998,7 +1052,7 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
     print_node(globals, &node)
 }
 
-fn flow_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let patch_source = take_value(args, "--patch")?
         .ok_or("Usage: yame-cli flow update <path> --patch <json|@file|->")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1007,18 +1061,18 @@ fn flow_update(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
         .ok_or("Usage: yame-cli flow update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
     let patch: FlowPatch =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid patch JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Flow(flow) = node else {
-        return Err(format!("{path} is not a flow"));
+        return Err(CliError::usage(format!("{path} is not a flow")));
     };
     let updated = storage::update_flow(&state, &data.workspace.id, &flow.id, patch)?;
     print_node(globals, &updated)
 }
 
-async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let env_name = take_value(args, "--env")?;
     let timeout = take_value(args, "--timeout")?
         .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
@@ -1031,7 +1085,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Flow(flow) = node else {
-        return Err(format!("{path} is not a flow"));
+        return Err(CliError::usage(format!("{path} is not a flow")));
     };
     print_flow_run(
         globals,
@@ -1056,8 +1110,10 @@ async fn print_flow_run(
     flow: &FlowNode,
     env_name: Option<&str>,
     overrides: WireOverrides,
-) -> Result<(), String> {
-    let result = flow::run_flow(state, data, flow, env_name, overrides).await?;
+) -> CliResult<()> {
+    let result = flow::run_flow(state, data, flow, env_name, overrides)
+        .await
+        .map_err(CliError::from)?;
     if globals.json {
         print_json(&result)?;
     } else {
@@ -1103,12 +1159,41 @@ async fn print_flow_run(
         }
     }
     if result.status != "ok" {
-        return Err(format!("Flow failed: {}", result.flow_name));
+        return Err(CliError {
+            message: flow_failure_summary(&result),
+            code: flow_failure_code(&result),
+        });
     }
     Ok(())
 }
 
-fn history(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+/// `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: ...`
+fn flow_failure_summary(result: &FlowRunResult) -> String {
+    let index = result.steps.iter().position(|step| step.status == "failed");
+    let Some(index) = index else {
+        return format!("Flow failed: {}", result.flow_name);
+    };
+    let step = &result.steps[index];
+    let reason = step.error.clone().unwrap_or_else(|| "step failed".into());
+    format!(
+        "Flow failed: {} · step {} \"{}\" · {}",
+        result.flow_name,
+        index + 1,
+        step.request_name,
+        reason
+    )
+}
+
+/// A transport failure outranks a failed assertion: it means the assertion was
+/// never given a response to judge.
+fn flow_failure_code(result: &FlowRunResult) -> i32 {
+    let transport = result.steps.iter().any(|step| {
+        step.status == "failed" && step.response.as_ref().is_some_and(|r| r.error.is_some())
+    });
+    if transport { 2 } else { 1 }
+}
+
+fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let limit = take_value(args, "--limit")?
         .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
         .transpose()?
@@ -1133,7 +1218,7 @@ fn history(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn env_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli env list|show <name>|set <name> KEY=VALUE...".into());
     }
@@ -1142,11 +1227,11 @@ fn env_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
         "list" => env_list(globals, args),
         "show" => env_show(globals, args),
         "set" => env_set(globals, args),
-        other => Err(format!("Unknown env action: {other}")),
+        other => Err(CliError::usage(format!("Unknown env action: {other}"))),
     }
 }
 
-fn env_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn env_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -1166,7 +1251,7 @@ fn env_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn env_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let show_secrets = take_switch(args, "--show-secrets");
     let rest = positionals(std::mem::take(args))?;
     let name = rest.first().ok_or("Usage: yame-cli env show <name>")?;
@@ -1192,7 +1277,7 @@ fn env_show(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn env_set(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let secret = take_switch(args, "--secret");
     let disabled = take_switch(args, "--disabled");
     let rest = positionals(std::mem::take(args))?;
@@ -1242,7 +1327,7 @@ fn env_set(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn import_project(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn import_project(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli import <file>")?;
     let (state, boot) = open(globals)?;
@@ -1258,7 +1343,7 @@ fn import_project(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
     Ok(())
 }
 
-async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn git_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli git status|commit".into());
     }
@@ -1307,11 +1392,11 @@ async fn git_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             println!("{}", result.message);
             Ok(())
         }
-        other => Err(format!("Unknown git action: {other}")),
+        other => Err(CliError::usage(format!("Unknown git action: {other}"))),
     }
 }
 
-async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli update check|download|install".into());
     }
@@ -1383,7 +1468,7 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> Result<(),
             }
             Ok(())
         }
-        other => Err(format!("Unknown update action: {other}")),
+        other => Err(CliError::usage(format!("Unknown update action: {other}"))),
     }
 }
 
@@ -1460,7 +1545,7 @@ fn oauth_request(
     Ok((state, input))
 }
 
-async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err("Usage: yame-cli auth status|token <path> [--env NAME]".into());
     }
@@ -1468,11 +1553,11 @@ async fn auth_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), S
     match action.as_str() {
         "status" => auth_status(globals, args),
         "token" => auth_token(globals, args).await,
-        other => Err(format!("Unknown auth action: {other}")),
+        other => Err(CliError::usage(format!("Unknown auth action: {other}"))),
     }
 }
 
-fn auth_status(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn auth_status(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, input) = oauth_request(globals, args)?;
     let grant_type = input.config.grant_type.clone();
     let token = oauth::token_status(&state, input)?;
@@ -1509,7 +1594,7 @@ fn auth_status(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> 
     Ok(())
 }
 
-async fn auth_token(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+async fn auth_token(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (state, input) = oauth_request(globals, args)?;
     let grant_type = input.config.grant_type.clone();
     let cached = oauth::token_status(&state, input.clone())?;
@@ -1569,7 +1654,7 @@ fn masked_cookie_value(value: &str, show_secrets: bool) -> String {
     }
 }
 
-fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err(
             "Usage: yame-cli cookies ls|rm|clear [args] (see yame-cli --help)".into(),
@@ -1580,11 +1665,11 @@ fn cookies_command(globals: &Globals, args: &mut Vec<String>) -> Result<(), Stri
         "ls" => cookies_list(globals, args),
         "rm" => cookies_remove(globals, args),
         "clear" => cookies_clear(globals, args),
-        other => Err(format!("Unknown cookies action: {other}")),
+        other => Err(CliError::usage(format!("Unknown cookies action: {other}"))),
     }
 }
 
-fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let show_secrets = take_switch(args, "--show-secrets");
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
@@ -1638,7 +1723,7 @@ struct CookieCountOutput {
     removed: u32,
 }
 
-fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let domain = take_value(args, "--domain")?;
     let path = take_value(args, "--path")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1655,7 +1740,7 @@ fn cookies_remove(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
         .map(|record| record.key())
         .collect();
     if keys.is_empty() {
-        return Err(format!("No cookie named {name}"));
+        return Err(CliError::usage(format!("No cookie named {name}")));
     }
     let removed = keys.len() as u32;
     cookies::delete_records(&state, &data.workspace.id, &keys)?;
@@ -1672,7 +1757,7 @@ struct CookieClearOutput {
     cleared: u32,
 }
 
-fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> Result<(), String> {
+fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let domain = take_value(args, "--domain")?;
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
@@ -1689,7 +1774,7 @@ fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> Result<(), String
 /* output                                                              */
 /* ------------------------------------------------------------------ */
 
-fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
+fn print_json<T: Serialize>(value: &T) -> CliResult<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(value).map_err(|e| e.to_string())?
@@ -1697,7 +1782,7 @@ fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
     Ok(())
 }
 
-fn print_node(globals: &Globals, node: &TreeNode) -> Result<(), String> {
+fn print_node(globals: &Globals, node: &TreeNode) -> CliResult<()> {
     if globals.json {
         return print_json(node);
     }
@@ -1716,7 +1801,7 @@ fn node_kind(node: &TreeNode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, split_parent, take_switch, take_value, Parsed};
+    use super::{flow_failure_code, parse, split_parent, take_switch, take_value, CliError, Parsed};
 
     #[test]
     fn global_options_stop_at_the_command() {
@@ -1748,5 +1833,59 @@ mod tests {
     fn parent_paths_split_on_the_last_slash() {
         assert_eq!(split_parent("Demo/Inner/Req").unwrap(), ("Demo/Inner", "Req"));
         assert!(split_parent("Req").is_err());
+    }
+
+    #[test]
+    fn exit_codes_follow_the_error_class() {
+        assert_eq!(CliError::assertion("x").code, 1);
+        assert_eq!(CliError::transport("x").code, 2);
+        assert_eq!(CliError::from("unclassified".to_string()).code, 3);
+        assert_eq!(CliError::data("x").code, 4);
+    }
+
+    #[test]
+    fn a_transport_failure_outranks_a_failed_assertion() {
+        use crate::models::*;
+        let step = |error: Option<&str>| FlowStepRun {
+            request_id: "req_1".into(),
+            request_name: "Orders/Create".into(),
+            status: "failed".into(),
+            sent_request: None,
+            response: error.map(|message| HttpResponse {
+                request_id: "req_1".into(),
+                ok: false,
+                status: 0,
+                status_text: String::new(),
+                http_version: String::new(),
+                headers: Vec::new(),
+                body_text: None,
+                body_base64: None,
+                content_type: None,
+                size: 0,
+                time_ms: 0,
+                header_time_ms: 0,
+                final_url: String::new(),
+                truncated: false,
+                cookies: Vec::new(),
+                cookie_jar: None,
+                error: Some(HttpError {
+                    kind: "connection".into(),
+                    message: message.into(),
+                }),
+            }),
+            hooks: Vec::new(),
+            assertions: Vec::new(),
+            error: Some("failed".into()),
+            duration_ms: 1,
+        };
+        let result = |step: FlowStepRun| FlowRunResult {
+            flow_id: "flow_1".into(),
+            flow_name: "E2E/Checkout".into(),
+            status: "failed".into(),
+            steps: vec![step],
+            variables: Default::default(),
+        };
+        assert_eq!(flow_failure_code(&result(step(Some("Connection failed")))), 2);
+        assert_eq!(flow_failure_code(&result(step(None))), 1);
     }
 }
