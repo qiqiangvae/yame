@@ -4,21 +4,29 @@
 //! `reqwest` and reports every failure through `HttpResponse::error`. Nothing
 //! in this module should panic.
 
-use crate::models::{FormField, HttpError, HttpResponse, KeyValue, SendRequestInput, WireBody};
+use crate::cookies::{self, BuildOptions, CookieScope, JarSession, SetContext};
+use crate::models::{
+    CookieHop, CookieJarReport, FormField, HttpError, HttpResponse, KeyValue, SendRequestInput,
+    WireBody,
+};
 use crate::state::AppState;
+use chrono::Utc;
 use base64::Engine as _;
 use encoding_rs::Encoding;
 use reqwest::{
-    header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE, USER_AGENT},
+    header::{
+        HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE,
+        HOST, LOCATION, TRANSFER_ENCODING, USER_AGENT,
+    },
     redirect::Policy,
-    Method, Url, Version,
+    Method, StatusCode, Url, Version,
 };
 use std::{
     collections::HashMap,
     fs,
     io::Write,
     path::Path,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio_util::sync::CancellationToken;
@@ -45,6 +53,9 @@ struct PreparedRequest {
     url: Url,
     headers: HeaderMap,
     body: PreparedBody,
+    /// Kept so a 307/308 hop can rebuild a body that cannot be cloned
+    /// (multipart forms own a generator that is consumed by `send`).
+    wire_body: WireBody,
     timeout: Duration,
     timeout_ms: u64,
     follow_redirects: bool,
@@ -70,6 +81,7 @@ fn prepare(input: &SendRequestInput) -> Result<PreparedRequest, HttpError> {
         url,
         headers,
         body,
+        wire_body: input.body.clone(),
         timeout: Duration::from_millis(timeout_ms),
         timeout_ms,
         follow_redirects: input.follow_redirects,
@@ -274,9 +286,23 @@ fn file_read_message(path: &str, error: &std::io::Error) -> String {
 /* execution                                                           */
 /* ------------------------------------------------------------------ */
 
-pub async fn execute(state: &AppState, input: SendRequestInput) -> HttpResponse {
+pub async fn execute(state: &AppState, scope: CookieScope, input: SendRequestInput) -> HttpResponse {
     let request_id = input.request_id.clone();
     let requested_url = input.url.clone();
+    let scope = effective_scope(scope, &input);
+    let max_header_bytes = state.config().cookies.max_header_bytes as usize;
+
+    let work = Arc::new(Mutex::new(JarWork::default()));
+    if !matches!(scope, CookieScope::Off) {
+        let (records, warning) = cookies::load_records(state, &scope, Utc::now());
+        if let Some(warning) = warning {
+            eprintln!("[yame] cookie jar: {warning}");
+        }
+        if let Ok(mut work) = work.lock() {
+            work.enabled = true;
+            work.session = JarSession::new(records);
+        }
+    }
 
     let token = CancellationToken::new();
     {
@@ -286,22 +312,84 @@ pub async fn execute(state: &AppState, input: SendRequestInput) -> HttpResponse 
         }
     }
 
-    let result = run_request(input, token).await;
+    let result = run_request(input, token, work.clone(), max_header_bytes).await;
 
     {
         let mut cancels = lock_cancels(state);
         cancels.remove(&request_id);
     }
 
+    let report = finish_jar(state, &scope, &work);
     match result {
-        Ok(raw) => raw.into_response(request_id),
-        Err(error) => error_response(request_id, requested_url, error),
+        Ok(raw) => raw.into_response(request_id, Some(report)),
+        Err(error) => error_response(request_id, requested_url, error, Some(report)),
+    }
+}
+
+/// A manual `Cookie` header wins outright: the jar neither sends nor records
+/// anything for this request.
+fn effective_scope(scope: CookieScope, input: &SendRequestInput) -> CookieScope {
+    let manual_cookie = input.headers.iter().any(|header| {
+        header.enabled
+            && !header.key.trim().is_empty()
+            && header.key.trim().eq_ignore_ascii_case("cookie")
+    });
+    if !input.use_cookie_jar || manual_cookie {
+        CookieScope::Off
+    } else {
+        scope
+    }
+}
+
+#[derive(Default)]
+struct JarWork {
+    enabled: bool,
+    session: JarSession,
+    hops: Vec<CookieHop>,
+    sent: Option<String>,
+    sent_secret_names: Vec<String>,
+    truncated: bool,
+}
+
+/// Persist what the chain captured and describe it for the response.
+fn finish_jar(state: &AppState, scope: &CookieScope, work: &Arc<Mutex<JarWork>>) -> CookieJarReport {
+    let work = match work.lock() {
+        Ok(work) => work,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let writes = work.session.writes.clone();
+    let reports = work.session.reports.clone();
+    let removed = work.session.removed.clone();
+    let touched = work.session.touched;
+    let hops = work.hops.clone();
+    let sent = work.sent.clone();
+    let sent_secret_names = work.sent_secret_names.clone();
+    let truncated = work.truncated;
+    let mut persisted = true;
+    let mut error = None;
+    if touched && !matches!(scope, CookieScope::Off) {
+        if let Err(message) = cookies::persist(state, scope, &writes, &removed, Utc::now()) {
+            persisted = false;
+            error = Some(message);
+        }
+    }
+    CookieJarReport {
+        scope: cookies::scope_label(scope),
+        sent,
+        secret_names: sent_secret_names,
+        hops,
+        writes: reports,
+        persisted,
+        truncated,
+        error,
     }
 }
 
 async fn run_request(
     input: SendRequestInput,
     token: CancellationToken,
+    work: Arc<Mutex<JarWork>>,
+    max_header_bytes: usize,
 ) -> Result<RawResponse, HttpError> {
     // Reading uploaded files and encoding bodies is blocking I/O; keep it off
     // the async runtime workers.
@@ -319,14 +407,12 @@ async fn run_request(
 
     tokio::select! {
         _ = token.cancelled() => Err(cancelled_error()),
-        result = send(prepared) => result,
+        result = send(prepared, work, max_header_bytes) => result,
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct ClientKey {
-    follow_redirects: bool,
-    max_redirects: u32,
     verify_tls: bool,
 }
 
@@ -344,14 +430,10 @@ fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
         return Ok(client.clone());
     }
 
-    let redirect_policy = if key.follow_redirects {
-        Policy::limited(key.max_redirects as usize)
-    } else {
-        Policy::none()
-    };
+    // Redirects are followed by `send` so every hop's Set-Cookie stays visible.
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(!key.verify_tls)
-        .redirect(redirect_policy)
+        .redirect(Policy::none())
         .build()
         .map_err(|error| HttpError {
             kind: "network".into(),
@@ -361,12 +443,31 @@ fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
     Ok(client)
 }
 
-async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
+fn is_followable_redirect(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
+}
+
+/// RFC 9110 §15.4 method rewriting: 301/302 turn POST into GET, 303 turns
+/// anything but GET/HEAD into GET, 307/308 keep the method and body.
+fn redirected_method(status: StatusCode, method: Method) -> (Method, bool) {
+    match status.as_u16() {
+        301 | 302 if method == Method::POST => (Method::GET, true),
+        303 if method != Method::GET && method != Method::HEAD => (Method::GET, true),
+        _ => (method, false),
+    }
+}
+
+async fn send(
+    prepared: PreparedRequest,
+    work: Arc<Mutex<JarWork>>,
+    max_header_bytes: usize,
+) -> Result<RawResponse, HttpError> {
     let PreparedRequest {
         method,
         url,
         headers,
         body,
+        wire_body,
         timeout,
         timeout_ms,
         follow_redirects,
@@ -374,28 +475,193 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         verify_tls,
     } = prepared;
 
-    let client = client_for(ClientKey {
-        follow_redirects,
-        max_redirects,
-        verify_tls,
-    })?;
+    let client = client_for(ClientKey { verify_tls })?;
 
     let started = Instant::now();
+    let mut method = method;
+    let mut url = url;
+    let mut headers = headers;
+    let mut body = Some(body);
+    let mut keep_body = true;
+    let mut hops: u32 = 0;
+    let mut first_header_ms: Option<u64> = None;
 
-    let mut builder = client.request(method, url).headers(headers).timeout(timeout);
-    builder = match body {
-        PreparedBody::None => builder,
-        PreparedBody::Bytes(bytes) => builder.body(bytes),
-        PreparedBody::Multipart(form) => builder.multipart(form),
+    loop {
+        // One budget for the whole chain: a slow chain of hops still fails at
+        // the timeout the user configured instead of resetting per hop.
+        let remaining = timeout.checked_sub(started.elapsed()).unwrap_or_default();
+        if remaining.is_zero() {
+            return Err(timeout_error(timeout_ms));
+        }
+
+        let mut cookie_used: Option<String> = None;
+        {
+            let mut work = match work.lock() {
+                Ok(work) => work,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if work.enabled {
+                let built = cookies::build_header(
+                    &work.session.records,
+                    &url,
+                    &BuildOptions {
+                        max_bytes: max_header_bytes,
+                        now: Utc::now(),
+                    },
+                );
+                work.truncated |= built.truncated;
+                if let Some(header) = built.header {
+                    if let Ok(value) = HeaderValue::from_str(&header) {
+                        headers.insert(COOKIE, value);
+                        cookie_used = Some(header);
+                        if work.sent.is_none() {
+                            work.sent_secret_names = built
+                                .matched
+                                .iter()
+                                .filter(|record| record.secret)
+                                .map(|record| record.name.clone())
+                                .collect();
+                        }
+                    }
+                }
+                if work.sent.is_none() {
+                    work.sent = cookie_used.clone();
+                }
+            }
+        }
+
+        let hop_body = if keep_body {
+            match body.take() {
+                Some(body) => body,
+                None => build_body(&wire_body)?.0,
+            }
+        } else {
+            PreparedBody::None
+        };
+        let mut builder = client
+            .request(method.clone(), url.clone())
+            .headers(headers.clone())
+            .timeout(remaining);
+        builder = match hop_body {
+            PreparedBody::None => builder,
+            PreparedBody::Bytes(bytes) => builder.body(bytes),
+            PreparedBody::Multipart(form) => builder.multipart(form),
+        };
+
+        let response = builder
+            .send()
+            .await
+            .map_err(|error| map_reqwest_error(&error, timeout_ms))?;
+        if first_header_ms.is_none() {
+            first_header_ms = Some(elapsed_ms(started));
+        }
+
+        let status = response.status();
+        let set_cookie: Vec<String> = response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_string))
+            .collect();
+        if !set_cookie.is_empty() {
+            let context = SetContext::new(&url, Utc::now(), None);
+            let mut work = match work.lock() {
+                Ok(work) => work,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if work.enabled {
+                for raw in &set_cookie {
+                    work.session.capture(raw, &context);
+                }
+            }
+        }
+        if !follow_redirects || !is_followable_redirect(status) {
+            push_hop(&work, &url, status.as_u16(), cookie_used, set_cookie.len(), false);
+            return read_response(
+                response,
+                started,
+                first_header_ms.unwrap_or_default(),
+                url,
+                timeout_ms,
+            )
+            .await;
+        }
+        let next = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| url.join(location.trim()).ok());
+        let Some(next) = next else {
+            // No usable Location: report the 3xx as the final response.
+            push_hop(&work, &url, status.as_u16(), cookie_used, set_cookie.len(), false);
+            return read_response(
+                response,
+                started,
+                first_header_ms.unwrap_or_default(),
+                url,
+                timeout_ms,
+            )
+            .await;
+        };
+        if hops >= max_redirects {
+            return Err(HttpError {
+                kind: "network".into(),
+                message: too_many_redirects(max_redirects),
+            });
+        }
+        hops += 1;
+        push_hop(&work, &url, status.as_u16(), cookie_used, set_cookie.len(), true);
+        drop(response);
+
+        let (next_method, dropped_body) = redirected_method(status, method);
+        method = next_method;
+        if dropped_body {
+            keep_body = false;
+            headers.remove(CONTENT_TYPE);
+            headers.remove(CONTENT_LENGTH);
+            headers.remove(TRANSFER_ENCODING);
+        }
+        // Credentials are scoped to the origin that received them.
+        if url.origin() != next.origin() {
+            headers.remove(AUTHORIZATION);
+            headers.remove(COOKIE);
+            headers.remove(HOST);
+            headers.remove(CONTENT_LENGTH);
+            headers.remove("proxy-authorization");
+            headers.remove("www-authenticate");
+        }
+        url = next;
+    }
+}
+
+fn push_hop(
+    work: &Arc<Mutex<JarWork>>,
+    url: &Url,
+    status: u16,
+    cookie_header: Option<String>,
+    set_cookie_count: usize,
+    redirected: bool,
+) {
+    let mut work = match work.lock() {
+        Ok(work) => work,
+        Err(poisoned) => poisoned.into_inner(),
     };
+    work.hops.push(CookieHop {
+        url: url.to_string(),
+        status,
+        cookie_header,
+        set_cookie_count: set_cookie_count as u32,
+        redirected,
+    });
+}
 
-    let mut response = builder
-        .send()
-        .await
-        .map_err(|error| map_reqwest_error(&error, timeout_ms))?;
-
-    let header_time_ms = elapsed_ms(started);
-
+async fn read_response(
+    mut response: reqwest::Response,
+    started: Instant,
+    header_time_ms: u64,
+    final_url: Url,
+    timeout_ms: u64,
+) -> Result<RawResponse, HttpError> {
     let status = response.status().as_u16();
     let status_text = response
         .status()
@@ -403,7 +669,6 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         .unwrap_or("")
         .to_string();
     let http_version = version_label(response.version());
-    let final_url = response.url().to_string();
 
     let mut headers_out = Vec::with_capacity(response.headers().len());
     let mut cookies = Vec::new();
@@ -461,7 +726,7 @@ async fn send(prepared: PreparedRequest) -> Result<RawResponse, HttpError> {
         body: body_bytes,
         size,
         truncated,
-        final_url,
+        final_url: final_url.to_string(),
         header_time_ms,
         time_ms,
     })
@@ -483,7 +748,7 @@ struct RawResponse {
 }
 
 impl RawResponse {
-    fn into_response(self, request_id: String) -> HttpResponse {
+    fn into_response(self, request_id: String, cookie_jar: Option<CookieJarReport>) -> HttpResponse {
         let (body_text, body_base64) = match self.content_type.as_deref() {
             Some(content_type) if is_textual(content_type) => {
                 (Some(decode_text(&self.body, content_type)), None)
@@ -510,6 +775,7 @@ impl RawResponse {
             final_url: self.final_url,
             truncated: self.truncated,
             cookies: self.cookies,
+            cookie_jar,
             error: None,
         }
     }
@@ -613,12 +879,20 @@ fn format_seconds(ms: u64) -> String {
     }
 }
 
+fn timeout_error(timeout_ms: u64) -> HttpError {
+    HttpError {
+        kind: "timeout".into(),
+        message: format!("Request timed out ({})", format_seconds(timeout_ms)),
+    }
+}
+
+fn too_many_redirects(max_redirects: u32) -> String {
+    format!("重定向次数超过上限（{max_redirects}）")
+}
+
 fn map_reqwest_error(error: &reqwest::Error, timeout_ms: u64) -> HttpError {
     if error.is_timeout() {
-        HttpError {
-            kind: "timeout".into(),
-            message: format!("Request timed out ({})", format_seconds(timeout_ms)),
-        }
+        timeout_error(timeout_ms)
     } else if error.is_connect() {
         HttpError {
             kind: "network".into(),
@@ -646,7 +920,12 @@ fn cancelled_error() -> HttpError {
     }
 }
 
-fn error_response(request_id: String, final_url: String, error: HttpError) -> HttpResponse {
+fn error_response(
+    request_id: String,
+    final_url: String,
+    error: HttpError,
+    cookie_jar: Option<CookieJarReport>,
+) -> HttpResponse {
     HttpResponse {
         request_id,
         ok: false,
@@ -663,6 +942,7 @@ fn error_response(request_id: String, final_url: String, error: HttpError) -> Ht
         final_url,
         truncated: false,
         cookies: Vec::new(),
+        cookie_jar,
         error: Some(error),
     }
 }
@@ -1094,11 +1374,43 @@ mod tests {
     }
 
     #[test]
+    fn redirects_rewrite_methods_per_rfc_9110() {
+        let get = || Method::GET;
+        let post = || Method::POST;
+        let put = || Method::PUT;
+        let head = || Method::HEAD;
+        let code = |value: u16| StatusCode::from_u16(value).unwrap();
+
+        assert_eq!(redirected_method(code(301), post()), (Method::GET, true));
+        assert_eq!(redirected_method(code(302), post()), (Method::GET, true));
+        // Only POST is rewritten on 301/302.
+        assert_eq!(redirected_method(code(301), put()), (Method::PUT, false));
+        assert_eq!(redirected_method(code(302), get()), (Method::GET, false));
+        assert_eq!(redirected_method(code(303), put()), (Method::GET, true));
+        assert_eq!(redirected_method(code(303), get()), (Method::GET, false));
+        assert_eq!(redirected_method(code(303), head()), (Method::HEAD, false));
+        // 307/308 keep method and body.
+        assert_eq!(redirected_method(code(307), post()), (Method::POST, false));
+        assert_eq!(redirected_method(code(308), put()), (Method::PUT, false));
+    }
+
+    #[test]
+    fn only_standard_redirect_codes_are_followed() {
+        for code in [301u16, 302, 303, 307, 308] {
+            assert!(is_followable_redirect(StatusCode::from_u16(code).unwrap()));
+        }
+        for code in [200u16, 204, 300, 304, 400, 500] {
+            assert!(!is_followable_redirect(StatusCode::from_u16(code).unwrap()));
+        }
+    }
+
+    #[test]
     fn error_response_shape_is_ui_friendly() {
         let response = error_response(
             "req-1".into(),
             "https://example.com".into(),
             cancelled_error(),
+            None,
         );
         assert!(!response.ok);
         assert_eq!(response.status, 0);
@@ -1110,6 +1422,243 @@ mod tests {
         assert_eq!(response.final_url, "https://example.com");
     }
 }
+/* ------------------------------------------------------------------ */
+/* Cookie jar across redirects (local server)                          */
+/* ------------------------------------------------------------------ */
+
+#[cfg(test)]
+mod redirect_jar_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn respond(status: &str, headers: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: text/plain\r\nConnection: close\r\n{headers}\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn start_server(
+        count: usize,
+        handler: fn(&str) -> String,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let addr = listener.local_addr().expect("local addr");
+        let handle = std::thread::spawn(move || {
+            for _ in 0..count {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buffer = [0u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let response = handler(&request);
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    fn request(base: &str, path: &str, method: &str, headers: Vec<KeyValue>) -> SendRequestInput {
+        SendRequestInput {
+            request_id: "redirect-jar-test".into(),
+            method: method.into(),
+            url: format!("{base}{path}"),
+            headers,
+            body: WireBody::default(),
+            timeout_ms: 10_000,
+            follow_redirects: true,
+            max_redirects: 5,
+            verify_tls: true,
+            use_cookie_jar: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn set_cookie_on_a_redirect_hop_is_sent_to_the_next_hop() {
+        let (base, server) = start_server(2, |request| {
+            if request.starts_with("GET /login") {
+                respond(
+                    "302 Found",
+                    "Location: /home\r\nSet-Cookie: sid=1; Path=/; HttpOnly\r\nSet-Cookie: theme=dark; Path=/\r\n",
+                    "",
+                )
+            } else {
+                respond("200 OK", "", &request)
+            }
+        });
+
+        let state = AppState::new();
+        let response = execute(
+            &state,
+            crate::cookies::CookieScope::Ephemeral,
+            request(&base, "/login", "GET", vec![]),
+        )
+        .await;
+        server.join().unwrap();
+
+        assert_eq!(response.status, 200);
+        assert!(
+            response.body_text.unwrap_or_default().contains("cookie: sid=1"),
+            "second hop did not receive the captured cookie"
+        );
+        let report = response.cookie_jar.expect("jar report");
+        assert_eq!(report.scope, "ephemeral");
+        assert_eq!(report.hops.len(), 2);
+        assert_eq!(report.sent.as_deref(), Some("sid=1; theme=dark"));
+        assert_eq!(report.secret_names, vec!["sid".to_string()]);
+        assert!(report.writes.iter().any(|write| write.action == "stored"));
+        assert!(report.persisted);
+    }
+
+    #[tokio::test]
+    async fn redirect_hop_recomputes_cookies_and_keeps_existing_ones() {
+        let (base, server) = start_server(3, |request| {
+            if request.starts_with("GET /start") {
+                respond(
+                    "302 Found",
+                    "Location: /middle\r\nSet-Cookie: a=1; Path=/\r\n",
+                    "",
+                )
+            } else if request.starts_with("GET /middle") {
+                respond(
+                    "302 Found",
+                    "Location: /end\r\nSet-Cookie: b=2; Path=/\r\n",
+                    "",
+                )
+            } else {
+                respond("200 OK", "", &request)
+            }
+        });
+
+        let state = AppState::new();
+        let response = execute(
+            &state,
+            crate::cookies::CookieScope::Ephemeral,
+            request(&base, "/start", "GET", vec![]),
+        )
+        .await;
+        server.join().unwrap();
+
+        let body = response.body_text.unwrap_or_default();
+        assert!(body.contains("a=1"), "first cookie missing on final hop: {body}");
+        assert!(body.contains("b=2"), "second cookie missing on final hop: {body}");
+        let report = response.cookie_jar.expect("jar report");
+        assert_eq!(report.hops.len(), 3);
+        assert!(report.hops[2].set_cookie_count == 0);
+        assert_eq!(report.writes.len(), 2);
+    }
+
+    fn test_state(root: std::path::PathBuf) -> AppState {
+        use std::collections::HashMap;
+        AppState {
+            root,
+            config: Mutex::new(crate::models::AppConfig::default()),
+            cancels: Mutex::new(HashMap::new()),
+            fs_lock: Mutex::new(()),
+            git: crate::state::GitRuntime::default(),
+            cookies: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_scope_persists_for_a_fresh_process() {
+        let root = std::env::temp_dir().join(format!(
+            "yame-jar-ws-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = test_state(root.clone());
+        crate::storage::init(&state).unwrap();
+        let workspace = crate::storage::create_workspace(&state, "Jar test").unwrap();
+
+        let (base, server) = start_server(1, |_| {
+            respond("200 OK", "Set-Cookie: sid=9; Path=/\r\n", "")
+        });
+        let response = execute(
+            &state,
+            crate::cookies::CookieScope::Workspace(workspace.id.clone()),
+            request(&base, "/login", "GET", vec![]),
+        )
+        .await;
+        server.join().unwrap();
+        assert!(response.cookie_jar.expect("report").persisted);
+
+        // A brand-new state (the CLI in another process) reads the same file.
+        let fresh = test_state(root.clone());
+        let (records, warning) = crate::cookies::load_records(
+            &fresh,
+            &crate::cookies::CookieScope::Workspace(workspace.id),
+            chrono::Utc::now(),
+        );
+        assert!(warning.is_none());
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].name, "sid");
+        assert_eq!(records[0].value, "9");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn manual_cookie_header_disables_the_jar() {
+        let (base, server) = start_server(1, |request| respond("200 OK", "", &request));
+        let state = AppState::new();
+        let response = execute(
+            &state,
+            crate::cookies::CookieScope::Ephemeral,
+            request(
+                &base,
+                "/only",
+                "GET",
+                vec![KeyValue {
+                    key: "Cookie".into(),
+                    value: "manual=1".into(),
+                    enabled: true,
+                    description: None,
+                }],
+            ),
+        )
+        .await;
+        server.join().unwrap();
+
+        assert!(response
+            .body_text
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains("cookie: manual=1"));
+        let report = response.cookie_jar.expect("jar report");
+        assert_eq!(report.scope, "off");
+        assert!(report.writes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn disabled_jar_neither_sends_nor_records() {
+        let (base, server) = start_server(1, |request| {
+            respond(
+                "200 OK",
+                "Set-Cookie: sid=1; Path=/\r\n",
+                &request,
+            )
+        });
+        let state = AppState::new();
+        let mut input = request(&base, "/login", "GET", vec![]);
+        input.use_cookie_jar = false;
+        let response = execute(&state, crate::cookies::CookieScope::Ephemeral, input).await;
+        server.join().unwrap();
+
+        assert!(!response
+            .body_text
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains("cookie:"));
+        let report = response.cookie_jar.expect("jar report");
+        assert_eq!(report.scope, "off");
+        assert!(report.writes.is_empty());
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* Public API QA matrix (network, opt-in)                              */
 /* ------------------------------------------------------------------ */
@@ -1147,6 +1696,7 @@ mod public_api_qa {
             follow_redirects: true,
             max_redirects: 10,
             verify_tls: true,
+            use_cookie_jar: true,
         }
     }
 
@@ -1164,7 +1714,7 @@ mod public_api_qa {
     }
 
     async fn run(state: &AppState, name: &str, request: SendRequestInput) -> HttpResponse {
-        let response = execute(state, request).await;
+        let response = execute(state, crate::cookies::CookieScope::Ephemeral, request).await;
         let note = response
             .error
             .as_ref()

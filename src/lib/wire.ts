@@ -4,11 +4,14 @@ import type {
   EnvironmentVariable,
   FormField,
   KeyValue,
+  OAuth2Config,
+  OAuthRequestInput,
   RequestDefaults,
   RequestNode,
   SendRequestInput,
   WireBodyInput,
 } from '../types';
+import { normalizeAuthConfig } from './auth';
 import { t } from '../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
@@ -121,18 +124,58 @@ function resolveForm(
   }));
 }
 
+function interpolateOAuth2(
+  oauth: OAuth2Config,
+  variables: Map<string, string>,
+  missing: Set<string>,
+): OAuth2Config {
+  return {
+    ...oauth,
+    tokenUrl: interpolate(oauth.tokenUrl, variables, missing),
+    authorizationUrl: interpolate(oauth.authorizationUrl, variables, missing),
+    clientId: interpolate(oauth.clientId, variables, missing),
+    clientSecret: interpolate(oauth.clientSecret, variables, missing),
+    scope: interpolate(oauth.scope, variables, missing),
+    redirectUri: interpolate(oauth.redirectUri, variables, missing),
+  };
+}
+
 function resolveAuth(
   auth: AuthConfig,
   variables: Map<string, string>,
   missing: Set<string>,
 ): AuthConfig {
+  const normalized = normalizeAuthConfig(auth);
+  const resolved: AuthConfig = {
+    ...normalized,
+    token: interpolate(normalized.token, variables, missing),
+    username: interpolate(normalized.username, variables, missing),
+    password: interpolate(normalized.password, variables, missing),
+    key: interpolate(normalized.key, variables, missing),
+    value: interpolate(normalized.value, variables, missing),
+  };
+  if (resolved.type === 'oauth2') {
+    resolved.oauth2 = interpolateOAuth2(normalized.oauth2, variables, missing);
+  }
+  return resolved;
+}
+
+export function resolveOAuthAuthInput(
+  auth: AuthConfig,
+  env: Environment | null,
+  workspaceId: string,
+  extra: { flowId?: string; refreshToken?: string } = {},
+): OAuthRequestInput {
+  const variables = enabledVariables(env);
+  const missing = new Set<string>();
+  const normalized = normalizeAuthConfig(auth);
   return {
-    ...auth,
-    token: interpolate(auth.token, variables, missing),
-    username: interpolate(auth.username, variables, missing),
-    password: interpolate(auth.password, variables, missing),
-    key: interpolate(auth.key, variables, missing),
-    value: interpolate(auth.value, variables, missing),
+    workspaceId,
+    config: interpolateOAuth2(normalized.oauth2, variables, missing),
+    username: interpolate(normalized.username, variables, missing),
+    password: interpolate(normalized.password, variables, missing),
+    flowId: extra.flowId,
+    refreshToken: extra.refreshToken,
   };
 }
 
@@ -142,10 +185,16 @@ export interface BuiltWireRequest {
   missing: string[];
 }
 
+export interface WireBuildOptions {
+  /** Access token resolved by the backend before sending an OAuth 2.0 request. */
+  oauthToken?: string | null;
+}
+
 export function buildWireRequest(
   request: RequestNode,
   env: Environment | null,
   defaults: RequestDefaults,
+  options: WireBuildOptions = {},
 ): BuiltWireRequest {
   const variables = enabledVariables(env);
   const missing = new Set<string>();
@@ -178,6 +227,11 @@ export function buildWireRequest(
     } else {
       headers.push({ key: auth.key, value: auth.value, enabled: true });
     }
+  } else if (auth.type === 'oauth2') {
+    const token = options.oauthToken?.trim();
+    if (token) {
+      headers.push({ key: 'Authorization', value: `Bearer ${token}`, enabled: true });
+    }
   }
 
   const raw = interpolate(request.body.raw ?? '', variables, missing);
@@ -207,6 +261,7 @@ export function buildWireRequest(
       followRedirects: defaults.followRedirects,
       maxRedirects: defaults.maxRedirects,
       verifyTls: defaults.verifyTls,
+      useCookieJar: request.useCookieJar !== false,
     },
     finalUrl,
     missing: [...missing],

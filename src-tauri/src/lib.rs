@@ -2,6 +2,7 @@ mod agent;
 mod assertions;
 pub mod cli;
 mod commands;
+mod cookies;
 #[cfg(test)]
 mod e2e;
 mod flow;
@@ -10,6 +11,7 @@ mod http;
 mod importer;
 mod jsonpath;
 mod models;
+mod oauth;
 #[cfg(test)]
 mod parity;
 mod state;
@@ -306,10 +308,21 @@ pub fn run() {
             commands::storage::read_history_snapshot,
             commands::storage::clear_history,
             commands::storage::import_project,
+            commands::cookies::list_cookies,
+            commands::cookies::save_cookie,
+            commands::cookies::delete_cookies,
+            commands::cookies::clear_cookies,
+            commands::cookies::preview_cookie_header,
             commands::http::send_request,
             commands::http::cancel_request,
             commands::http::save_export_file,
             commands::http::write_dev_export,
+            commands::oauth::oauth_authorize,
+            commands::oauth::oauth_exchange,
+            commands::oauth::oauth_refresh,
+            commands::oauth::oauth_ensure_token,
+            commands::oauth::oauth_token_status,
+            commands::oauth::oauth_cancel,
             commands::version::version_changes,
             commands::version::version_sensitive,
             commands::version::version_commit,

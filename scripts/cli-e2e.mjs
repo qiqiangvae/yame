@@ -67,6 +67,19 @@ async function main() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
+      if (req.url === '/login') {
+        res.writeHead(302, {
+          location: '/session',
+          'set-cookie': 'sid=abc123; Path=/; HttpOnly',
+        });
+        res.end();
+        return;
+      }
+      if (req.url === '/session') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ cookie: req.headers.cookie ?? null }));
+        return;
+      }
       res.writeHead(404);
       res.end();
     });
@@ -205,6 +218,56 @@ async function main() {
     assert.equal(failedFlowJson.status, 'failed');
     assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');
     await run([...workspace, 'rm', 'Demo/AssertFlow'], { json: false });
+
+    // Cookie Jar: a Set-Cookie on a redirect hop is stored and sent by the
+    // next CLI run; --no-cookie-jar skips both sides.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Login',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/login`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Session',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/session`,
+    ]);
+    const loginRun = await json([...workspace, 'run', 'Demo/Login']);
+    assert.equal(loginRun.status, 200);
+    assert.ok(
+      loginRun.cookieJar.writes.some(
+        (write) => write.name === 'sid' && write.action === 'stored',
+      ),
+      'redirect hop Set-Cookie was not captured',
+    );
+    const jarFile = path.join(env.YAME_HOME, 'workspaces', 'sandbox', '.cookies.yaml');
+    assert.ok(fs.existsSync(jarFile), 'cookie jar file was not written');
+    assert.match(fs.readFileSync(jarFile, 'utf8'), /sid/);
+
+    const sessionRun = await json([...workspace, 'run', 'Demo/Session']);
+    assert.equal(sessionRun.cookieJar.sent, 'sid=abc123');
+    assert.match(sessionRun.bodyText, /sid=abc123/);
+
+    const anonymousRun = await json([
+      ...workspace,
+      'run',
+      'Demo/Session',
+      '--no-cookie-jar',
+    ]);
+    assert.equal(anonymousRun.cookieJar.sent, null);
+    assert.match(anonymousRun.bodyText, /"cookie":null/);
+
+    await run([...workspace, 'rm', 'Demo/Login'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Session'], { json: false });
 
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);

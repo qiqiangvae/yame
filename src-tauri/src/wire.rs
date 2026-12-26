@@ -15,6 +15,9 @@ use std::collections::HashMap;
 pub struct WireOverrides {
     pub timeout_ms: Option<u64>,
     pub follow_redirects: Option<bool>,
+    /// Resolved OAuth 2.0 access token injected as `Authorization: Bearer`.
+    pub oauth_token: Option<String>,
+    pub use_cookie_jar: Option<bool>,
 }
 
 pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
@@ -201,6 +204,33 @@ pub fn build_send_input_with_variables(
                 }
             }
         }
+        "oauth2" => {
+            let _ = interpolate(&auth.token, variables, &mut missing);
+            let _ = interpolate(&auth.username, variables, &mut missing);
+            let _ = interpolate(&auth.password, variables, &mut missing);
+            let _ = interpolate(&auth.key, variables, &mut missing);
+            let _ = interpolate(&auth.value, variables, &mut missing);
+            let oauth = &auth.oauth2;
+            let _ = interpolate(&oauth.token_url, variables, &mut missing);
+            let _ = interpolate(&oauth.authorization_url, variables, &mut missing);
+            let _ = interpolate(&oauth.client_id, variables, &mut missing);
+            let _ = interpolate(&oauth.client_secret, variables, &mut missing);
+            let _ = interpolate(&oauth.scope, variables, &mut missing);
+            let _ = interpolate(&oauth.redirect_uri, variables, &mut missing);
+            if let Some(token) = overrides
+                .oauth_token
+                .as_deref()
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+            {
+                headers.push(KeyValue {
+                    key: "Authorization".into(),
+                    value: format!("Bearer {token}"),
+                    enabled: true,
+                    description: None,
+                });
+            }
+        }
         _ => {}
     }
 
@@ -241,6 +271,7 @@ pub fn build_send_input_with_variables(
             .unwrap_or(config.request.follow_redirects),
         max_redirects: config.request.max_redirects,
         verify_tls: config.request.verify_tls,
+        use_cookie_jar: overrides.use_cookie_jar.unwrap_or(request.use_cookie_jar),
     };
     Ok((input, missing))
 }

@@ -8,7 +8,7 @@
 
 接收前端已经完成环境替换 / Params 合并 / Auth 注入的「最终请求」，用 reqwest 执行，返回结构化响应。必须支持取消、超时、重定向、TLS 校验开关、压缩、字符集解码、二进制、form-data 文件。
 
-前端负责：`{{var}}` 替换、query 合并、Bearer/Basic/API-Key 注入、Content-Type 默认值。
+前端负责：`{{var}}` 替换、query 合并、Bearer/Basic/API-Key/OAuth2 注入、Content-Type 默认值。OAuth 2.0 的 token 交换与续期由 Rust 后端完成，前端在构建 wire request 前通过 `oauth_ensure_token` 取得有效 access token。
 Rust 负责：网络执行与字节级处理。
 
 ## 2. 输入
@@ -92,7 +92,7 @@ pub struct WireBody {
 - 发送前调用 `buildWireRequest()`（`src/lib/wire.ts`），负责：
   1. 环境变量替换（URL / headers / params / body / auth）；缺失变量保留 `{{name}}` 并在 UI 警告，不阻止发送。
   2. URL 合并 enabled params。
-  3. 注入 auth：Bearer → `Authorization: Bearer <token>`；Basic → base64；API Key → header 或 query。
+  3. 注入 auth：Bearer → `Authorization: Bearer <token>`；Basic → base64；API Key → header 或 query；OAuth 2.0 → `Authorization: Bearer <access_token>`（token 已由后端缓存/续期，不落请求 YAML）。
 - 响应进入 store 的 `responses[requestId]`；取消按钮调用 `cancel_request(requestId)`。
 - 发送按钮 loading 期间禁止同一请求重复发送；切换标签不打断请求。
 

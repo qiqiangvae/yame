@@ -1,12 +1,15 @@
 import {
+  useMemo,
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { Copy, Eye, EyeOff, Info } from 'lucide-react';
 import { formatDuration } from '../../lib/format';
+import { deriveRequestHeaders, maskCookieHeader } from '../../lib/requestHeaders';
 import { useApp } from '../../store';
-import type { HttpResponse, KeyValue } from '../../types';
+import type { CookieJarReport, HttpResponse, KeyValue } from '../../types';
 import { percentOf, timingValues } from './responseUtils';
 import { useT } from '../../i18n';
 
@@ -22,6 +25,7 @@ interface ResponseDetailsProps {
   response: HttpResponse;
   overlay: boolean;
   requestHeaders: KeyValue[] | null;
+  cookieJar?: CookieJarReport | null;
   onCopyHeader: (
     key: string,
     value: string,
@@ -34,6 +38,7 @@ export function ResponseDetails({
   response,
   overlay,
   requestHeaders,
+  cookieJar,
   onCopyHeader,
   startedAt,
 }: ResponseDetailsProps) {
@@ -42,14 +47,16 @@ export function ResponseDetails({
   const patchConfig = useApp((state) => state.patchConfig);
   const [dragging, setDragging] = useState(false);
   const [headerSide, setHeaderSide] = useState<'response' | 'request'>('response');
+  const [revealedCookie, setRevealedCookie] = useState(false);
   const { waiting, download, total } = timingValues(response);
   const responseRows = response.headers;
-  const requestRows: [string, string][] = (requestHeaders ?? [])
-    .filter((header) => header.enabled && header.key.trim())
-    .map((header) => [header.key.trim(), header.value]);
+  const requestView = useMemo(
+    () => deriveRequestHeaders(requestHeaders, cookieJar),
+    [requestHeaders, cookieJar],
+  );
+  const requestRows = requestView.rows;
   const activeSide =
     headerSide === 'request' && requestHeaders !== null ? 'request' : 'response';
-  const activeRows = activeSide === 'request' ? requestRows : responseRows;
   const width = clampWidth(responseDetailsWidth);
 
   const setWidth = (next: number) => {
@@ -152,21 +159,106 @@ export function ResponseDetails({
         </div>
         <span className="response-details-line" />
       </div>
-      {activeRows.length > 0 ? (
+      {activeSide === 'request' ? (
+        <>
+          {requestView.manualCookie ? (
+            <div className="response-header-note">
+              <Info size={12} aria-hidden="true" />
+              <span>{t('response.details.manualCookieNote')}</span>
+            </div>
+          ) : null}
+          {requestRows.length > 0 ? (
+            <div className="response-header-list">
+              {requestRows.map((row, index) =>
+                row.source === 'jar' ? (
+                  <div
+                    key={`jar-${index}`}
+                    className="response-header-row is-derived"
+                  >
+                    <span className="response-header-key response-header-key-row">
+                      <span>
+                        {row.key}
+                        <span className="response-header-tag jar">
+                          {t('response.details.cookieJar')}
+                        </span>
+                      </span>
+                      <span className="response-header-row-actions">
+                        <button
+                          type="button"
+                          className="response-header-action"
+                          aria-pressed={revealedCookie}
+                          aria-label={t(
+                            revealedCookie
+                              ? 'response.details.hideCookieValue'
+                              : 'response.details.showCookieValue',
+                          )}
+                          title={t(
+                            revealedCookie
+                              ? 'response.details.hideCookieValue'
+                              : 'response.details.showCookieValue',
+                          )}
+                          onClick={() => setRevealedCookie((value) => !value)}
+                        >
+                          {revealedCookie ? <EyeOff size={12} /> : <Eye size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="response-header-action"
+                          onClick={() => onCopyHeader(row.key, row.value, 'request')}
+                          title={t('response.details.copyRequestHeader', { key: row.key })}
+                          aria-label={t('response.details.copyRequestHeader', { key: row.key })}
+                        >
+                          <Copy size={12} />
+                        </button>
+                      </span>
+                    </span>
+                    <span
+                      className="response-header-value"
+                      title={`${row.key}: ${maskCookieHeader(row.value, row.secretNames ?? [], false)}`}
+                    >
+                      {maskCookieHeader(row.value, row.secretNames ?? [], revealedCookie)}
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    key={`${row.key}-${index}`}
+                    type="button"
+                    className="response-header-row"
+                    onClick={() => onCopyHeader(row.key, row.value, 'request')}
+                    title={`${row.key}: ${row.value}`}
+                    aria-label={t('response.details.copyRequestHeader', { key: row.key })}
+                  >
+                    <span className="response-header-key">
+                      <span>
+                        {row.key}
+                        {row.source === 'manual' ? (
+                          <span className="response-header-tag manual">
+                            {t('response.details.manual')}
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                    <span className="response-header-value">{row.value}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          ) : (
+            <p className="response-details-empty">
+              {t('response.details.emptyRequestHeaders')}
+            </p>
+          )}
+        </>
+      ) : responseRows.length > 0 ? (
         <div className="response-header-list">
-          {activeRows.map(([key, value], index) => (
+          {responseRows.map(([key, value], index) => (
             <button
               key={`${key}-${index}`}
               type="button"
               className="response-header-row"
-              onClick={() => onCopyHeader(key, value, activeSide)}
+              onClick={() => onCopyHeader(key, value, 'response')}
               title={`${key}: ${value}`}
-              aria-label={t(
-                activeSide === 'request'
-                  ? 'response.details.copyRequestHeader'
-                  : 'response.details.copyHeader',
-                { key },
-              )}
+              aria-label={t('response.details.copyHeader', { key })}
             >
               <span className="response-header-key">{key}</span>
               <span className="response-header-value">{value}</span>
@@ -174,13 +266,7 @@ export function ResponseDetails({
           ))}
         </div>
       ) : (
-        <p className="response-details-empty">
-          {t(
-            activeSide === 'request'
-              ? 'response.details.emptyRequestHeaders'
-              : 'response.details.emptyHeaders',
-          )}
-        </p>
+        <p className="response-details-empty">{t('response.details.emptyHeaders')}</p>
       )}
 
       <div className="response-details-head response-timing-head">

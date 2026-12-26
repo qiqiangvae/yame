@@ -145,7 +145,10 @@ function shellQuote(value: string): string {
 }
 
 /** Renders the actual wire input that produced a response as a curl command. */
-export function buildCurlCommand(input: SendRequestInput): string {
+export function buildCurlCommand(
+  input: SendRequestInput,
+  cookieHeader?: string | null,
+): string {
   const lines = [`curl -X ${input.method.toUpperCase()} ${shellQuote(input.url)}`];
   const bodyKind = (input.body.kind || 'none').trim().toLowerCase();
   const isMultipart = bodyKind === 'form-data';
@@ -157,6 +160,9 @@ export function buildCurlCommand(input: SendRequestInput): string {
   );
   for (const header of headers) {
     lines.push(`-H ${shellQuote(`${header.key.trim()}: ${header.value}`)}`);
+  }
+  if (cookieHeader) {
+    lines.push(`-H ${shellQuote(`Cookie: ${cookieHeader}`)}`);
   }
   const defaultType = DEFAULT_CONTENT_TYPES[bodyKind];
   const hasContentType = headers.some(

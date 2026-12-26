@@ -1605,6 +1605,183 @@
   color: var(--accent-1);
 }
 
+/* OAuth 2.0 */
+
+.auth-fields.oauth-fields {
+  width: 480px;
+}
+
+.oauth-dropdown-btn {
+  width: 100%;
+  justify-content: space-between;
+  height: 32px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  letter-spacing: 0;
+  font-weight: 500;
+  padding: 0 10px;
+}
+
+.oauth-client-auth-btn {
+  width: 200px;
+}
+
+.oauth-port-field {
+  flex: 0 0 112px;
+  width: 112px;
+}
+
+.oauth-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oauth-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.oauth-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.oauth-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.oauth-btn.primary {
+  border: 0;
+  color: var(--accent-contrast);
+  font-weight: 650;
+  background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+
+.oauth-btn.danger {
+  color: var(--danger);
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+
+.oauth-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+}
+
+.oauth-status-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-4);
+}
+
+.oauth-status .spinner {
+  margin-top: 2px;
+  flex: none;
+}
+
+.oauth-status.ok {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+}
+
+.oauth-status.ok .oauth-status-dot {
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+}
+
+.oauth-status.wait {
+  border-color: rgba(255, 200, 80, 0.24);
+  background: var(--warning-bg);
+}
+
+.oauth-status.wait .oauth-status-dot {
+  background: var(--warning);
+}
+
+.oauth-status.err {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+
+.oauth-status.err .oauth-status-dot {
+  background: var(--danger);
+}
+
+.oauth-status-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.oauth-status-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.oauth-pill {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: var(--radius-2xs);
+  border: 1px solid currentColor;
+}
+
+.oauth-status.ok .oauth-pill {
+  color: var(--success);
+}
+
+.oauth-status.wait .oauth-pill {
+  color: var(--warning);
+}
+
+.oauth-status.err .oauth-pill {
+  color: var(--danger);
+}
+
+.oauth-remaining {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--success);
+}
+
+.oauth-status-detail {
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
 /* ---------------- docs ---------------- */
 
 .docs-area {
@@ -1631,6 +1808,240 @@
     display: none;
   }
 }
+/* ---------------- cookie jar bar (headers tab) ---------------- */
+
+.jar-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin: 10px 14px 0;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--accent-2);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.jar-bar > svg {
+  color: var(--accent-2);
+  flex: none;
+}
+
+.jar-bar.gray {
+  border-left-color: var(--line);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.jar-bar.gray > svg {
+  color: var(--text-4);
+}
+
+.jar-bar.info {
+  border-left-color: var(--info);
+  background: var(--info-bg);
+}
+
+.jar-bar.info > svg {
+  color: var(--info);
+}
+
+.jar-bar-label {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.jar-bar.gray .jar-bar-label {
+  color: var(--text-3);
+}
+
+.jar-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jar-bar-text.muted {
+  color: var(--text-3);
+}
+
+.jar-bar-header {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.jar-bar-chip {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--accent-1);
+  background: var(--accent-soft);
+}
+
+.jar-bar-chip:hover {
+  background: var(--accent-soft);
+  filter: brightness(1.15);
+}
+
+.jar-bar-link,
+.jar-bar-btn {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-3);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.jar-bar-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jar-bar-link:hover,
+.jar-bar-btn:hover {
+  color: var(--text);
+  background: var(--field-bg);
+}
+
+.jar-bar-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.jar-bar-icon:hover {
+  background: var(--field-bg);
+  color: var(--text);
+}
+
+.jar-popover {
+  position: fixed;
+  z-index: 220;
+  width: 400px;
+  max-height: 330px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.jar-popover section + section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-faint);
+}
+
+.jar-popover h6 {
+  margin: 0 0 4px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.jar-pop-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 2px;
+}
+
+.jar-pop-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.jar-pop-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jar-pop-value {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jar-pop-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+
+.jar-pop-meta .sep {
+  color: var(--text-4);
+}
+
+.jar-pop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.jar-pop-note svg {
+  margin-top: 2px;
+  color: var(--info);
+  flex: none;
+}
+
+.jar-pop-reason {
+  flex: none;
+  font-size: 10px;
+  color: var(--warning);
+  padding-top: 1px;
+}
+
+.jar-flag {
+  font-family: var(--font-ui);
+  font-size: 8.5px;
+  font-weight: 650;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: var(--text-3);
+  background: var(--field-bg);
+}
+
 /* ---------------- variable rendering ---------------- */
 
 .secret-eye-btn {
@@ -1795,4 +2206,10 @@
 .var-field.auth.has-secret .var-field-hl,
 .var-field.auth.has-secret .var-field-input {
   padding-right: 30px;
+}
+
+.oauth-status-action {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
 }

@@ -7,7 +7,7 @@
 
 **v1 必须可用：**
 - 多工作空间；左侧集合 / 目录 / 请求树；多标签。
-- REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key）。
+- REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key / OAuth 2.0）。
 - 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
@@ -129,7 +129,8 @@ interface KeyValue { key: string; value: string; enabled: boolean; description?:
 interface FormField extends KeyValue { type: 'text' | 'file'; filePath?: string; fileName?: string }
 type BodyType = 'none' | 'json' | 'text' | 'xml' | 'x-www-form-urlencoded' | 'form-data' | 'binary';
 interface RequestBody { type: BodyType; raw: string; form: FormField[]; filePath?: string; fileName?: string }
-interface AuthConfig { type:'none'|'bearer'|'basic'|'apiKey'; token; username; password; key; value; addTo:'header'|'query' }
+interface OAuth2Config { grantType:'authorization_code'|'client_credentials'|'refresh_token'|'password'; tokenUrl; authorizationUrl; clientId; clientSecret; scope; redirectUri; redirectPort; clientAuth:'client_secret_post'|'client_secret_basic' }
+interface AuthConfig { type:'none'|'bearer'|'basic'|'apiKey'|'oauth2'; token; username; password; key; value; addTo:'header'|'query'; oauth2: OAuth2Config }
 ```
 
 ### 5.4 响应
@@ -186,6 +187,7 @@ interface RemoteStatus {
 | `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
 | `save_export_file` | Rust 侧弹保存对话框并写入响应 | 02 |
 | `write_dev_export` | QA 管道写 `YAME_EXPORT` 固定路径 | 02 |
+| `oauth_authorize` / `oauth_exchange` / `oauth_refresh` / `oauth_ensure_token` / `oauth_token_status` / `oauth_cancel` | OAuth 2.0 授权码（PKCE S256）/ 令牌交换 / 刷新 / 发送前续期 / 缓存状态 / 取消授权 | OAuth |
 
 所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 

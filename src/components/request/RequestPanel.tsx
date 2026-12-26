@@ -18,10 +18,11 @@ import { UrlField } from './UrlField';
 import { KeyValueTable } from './KeyValueTable';
 import { BodyEditor } from './BodyEditor';
 import { AuthEditor } from './AuthEditor';
-import { REQUEST_NAME_FOCUS_EVENT } from './events';
+import { REQUEST_AUTH_FOCUS_EVENT, REQUEST_NAME_FOCUS_EVENT } from './events';
 import { HooksPanel } from '../hooks/HooksPanel';
 import { AssertionsPanel } from '../assertions/AssertionsPanel';
 import { HistoryRequestPanel } from './HistoryRequestPanel';
+import { CookieJarBar } from './CookieJarBar';
 import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT, type MessageKey } from '../../i18n';
 
@@ -110,6 +111,20 @@ export function RequestPanel() {
     window.addEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
     return () => window.removeEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
   }, []);
+
+  useEffect(() => {
+    if (!request) return;
+    const onFocusAuth = () => {
+      setEditorTabByRequest((current) => ({ ...current, [request.id]: 'auth' }));
+      window.setTimeout(() => {
+        document
+          .getElementById('auth-oauth-status')
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 40);
+    };
+    window.addEventListener(REQUEST_AUTH_FOCUS_EVENT, onFocusAuth);
+    return () => window.removeEventListener(REQUEST_AUTH_FOCUS_EVENT, onFocusAuth);
+  }, [request]);
 
   const patch = (next: RequestPatch) => {
     if (!request) return;
@@ -340,14 +355,21 @@ export function RequestPanel() {
         ) : null}
 
         {editorTab === 'headers' ? (
-          <KeyValueTable<KeyValue>
-            rows={request.headers}
-            onChange={(headers) => patch({ headers })}
-            makeRow={() => ({ key: '', value: '', enabled: true })}
-            noun={t('kv.noun.header')}
-            emptyLabel={t('request.headersEmpty')}
-            env={env}
-          />
+          <>
+            <CookieJarBar
+              request={request}
+              onManage={() => openWorkspaceSettings('cookies')}
+            />
+            <KeyValueTable<KeyValue>
+              rows={request.headers}
+              onChange={(headers) => patch({ headers })}
+              makeRow={() => ({ key: '', value: '', enabled: true })}
+              noun={t('kv.noun.header')}
+              emptyLabel={t('request.headersEmpty')}
+              env={env}
+            />
+          </>
+
         ) : null}
 
         {editorTab === 'body' ? (
@@ -374,6 +396,7 @@ export function RequestPanel() {
             auth={request.auth}
             env={env}
             update={(authPatch) => patch({ auth: { ...request.auth, ...authPatch } })}
+            workspaceId={data?.workspace.id ?? ''}
           />
         ) : null}
 

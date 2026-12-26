@@ -289,6 +289,7 @@ async fn public_api_regression() {
         cancels: Mutex::new(HashMap::new()),
         fs_lock: Mutex::new(()),
         git: GitRuntime::default(),
+        cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
     };
 
     crate::storage::init(&state).expect("storage init");
@@ -328,6 +329,7 @@ async fn public_api_regression() {
         let overrides = WireOverrides {
             timeout_ms: case.timeout_ms,
             follow_redirects: case.follow_redirects,
+            ..Default::default()
         };
         let (input, missing) =
             match wire::build_send_input(request, env, &config, &request_id, overrides) {
@@ -347,7 +349,7 @@ async fn public_api_regression() {
 
         let started = Instant::now();
         let snapshot_input = input.clone();
-        let response = http::execute(&state, input).await;
+        let response = http::execute(&state, crate::cookies::CookieScope::Ephemeral, input).await;
         let elapsed = started.elapsed().as_millis();
         let note = response
             .error

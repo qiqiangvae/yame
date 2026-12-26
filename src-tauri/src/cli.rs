@@ -40,7 +40,7 @@ Tree:
   rm <path>
 
 Requests:
-  run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]
+  run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
   history [--limit N]
 
 Environments:
@@ -51,7 +51,8 @@ Environments:
 Flows:
   flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
-  flow run <path> [--env NAME] [--timeout MS]  run steps in order; stops at the first failure
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar]
+                                              run steps in order; stops at the first failure
 
 Import and Git:
   import <file>
@@ -702,6 +703,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
         .transpose()?;
     let no_redirects = take_switch(args, "--no-follow-redirects");
+    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
     let (state, boot) = open(globals)?;
@@ -717,6 +719,8 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             WireOverrides {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
+                use_cookie_jar: no_cookie_jar.then_some(false),
+                ..Default::default()
             },
         )
         .await;
@@ -733,21 +737,38 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         ),
         None => wire::active_environment(&data),
     };
+    let mut overrides = WireOverrides {
+        timeout_ms: timeout,
+        follow_redirects: no_redirects.then_some(false),
+        use_cookie_jar: no_cookie_jar.then_some(false),
+        ..Default::default()
+    };
+    if request.auth.auth_type == "oauth2" {
+        overrides.oauth_token = crate::oauth::ensure_token_for_auth(
+            &state,
+            &data.workspace.id,
+            &request.auth,
+            &wire::env_variables(env),
+        )
+        .await?;
+    }
     let (input, missing) = wire::build_send_input(
         request,
         env,
         &state.config(),
         &request.id,
-        WireOverrides {
-            timeout_ms: timeout,
-            follow_redirects: no_redirects.then_some(false),
-        },
+        overrides,
     )?;
     if !missing.is_empty() {
         eprintln!("unresolved variables: {}", missing.join(", "));
     }
     let snapshot_input = input.clone();
-    let response = http::execute(&state, input).await;
+    let response = http::execute(
+        &state,
+        crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
+        input,
+    )
+    .await;
     let assertion_runs = if response.error.is_none() {
         assertions::evaluate_all(
             &request.assertions,
@@ -924,6 +945,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
         .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
         .transpose()?;
     let no_redirects = take_switch(args, "--no-follow-redirects");
+    let no_cookie_jar = take_switch(args, "--no-cookie-jar");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
@@ -941,6 +963,8 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
         WireOverrides {
             timeout_ms: timeout,
             follow_redirects: no_redirects.then_some(false),
+            use_cookie_jar: no_cookie_jar.then_some(false),
+            ..Default::default()
         },
     )
     .await

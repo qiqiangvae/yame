@@ -34,6 +34,7 @@ pub async fn run_flow(
         None => wire::active_environment(data),
     };
     let mut variables = wire::env_variables(env);
+    let scope = crate::cookies::CookieScope::Workspace(data.workspace.id.clone());
     let mut steps = Vec::new();
     let mut status = "ok";
     let mut stopped: Option<String> = None;
@@ -77,7 +78,7 @@ pub async fn run_flow(
         let mut failure: Option<String> = None;
 
         for (hook, global) in ordered_hooks(data, request, "pre") {
-            let run = execute_hook(state, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
+            let run = execute_hook(state, &scope, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
             let stop = fails_step(&run, hook);
             let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
             hooks.push(run);
@@ -90,25 +91,39 @@ pub async fn run_flow(
         let mut response = None;
         let mut sent_request = None;
         if failure.is_none() {
-            let (input, _missing) = wire::build_send_input_with_variables(
-                request,
+            let mut step_overrides = overrides.clone();
+            match crate::oauth::ensure_token_for_auth(
+                state,
+                &data.workspace.id,
+                &request.auth,
                 &variables,
-                &state.config(),
-                &request.id,
-                overrides.clone(),
-            )?;
-            sent_request = Some(input.clone());
-            let received = http::execute(state, input).await;
-            if let Some(error) = &received.error {
-                failure = Some(error.message.clone());
+            )
+            .await
+            {
+                Ok(token) => step_overrides.oauth_token = token,
+                Err(error) => failure = Some(error),
             }
-            response = Some(received);
+            if failure.is_none() {
+                let (input, _missing) = wire::build_send_input_with_variables(
+                    request,
+                    &variables,
+                    &state.config(),
+                    &request.id,
+                    step_overrides,
+                )?;
+                sent_request = Some(input.clone());
+                let received = http::execute(state, scope.clone(), input).await;
+                if let Some(error) = &received.error {
+                    failure = Some(error.message.clone());
+                }
+                response = Some(received);
+            }
         }
 
         if failure.is_none() {
             let main_response = response.as_ref().expect("response set above");
             for (hook, global) in ordered_hooks(data, request, "post") {
-                let run = execute_hook(state, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
+                let run = execute_hook(state, &scope, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
                 let stop = fails_step(&run, hook);
                 let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
                 hooks.push(run);
@@ -223,6 +238,7 @@ fn ordered_hooks<'a>(
 #[allow(clippy::too_many_arguments)]
 async fn execute_hook(
     state: &AppState,
+    scope: &crate::cookies::CookieScope,
     data: &WorkspaceData,
     variables: &mut HashMap<String, String>,
     hook: &Hook,
@@ -279,48 +295,67 @@ async fn execute_hook(
             }
         }
         "request" => {
-            match hook.request_id.as_deref().and_then(|id| find_request(&data.tree, id)) {
+            match hook
+                .request_id
+                .as_deref()
+                .and_then(|id| find_request(&data.tree, id))
+            {
                 None => Err("Hook target request is missing".into()),
                 Some(target) => {
-                    match wire::build_send_input_with_variables(
-                        target,
+                    let mut hook_overrides = overrides;
+                    match crate::oauth::ensure_token_for_auth(
+                        state,
+                        &data.workspace.id,
+                        &target.auth,
                         variables,
-                        &state.config(),
-                        &format!("hook_{}", hook.id),
-                        overrides,
-                    ) {
+                    )
+                    .await
+                    {
                         Err(error) => Err(error),
-                        Ok((input, _missing)) => {
-                            let response = http::execute(state, input).await;
-                            match &response.error {
-                                Some(error) => Err(error.message.clone()),
-                                None => match extract(&response, &hook.extractions, variables) {
-                                    Err(error) => Err(error),
-                                    Ok((writes, missing)) => {
-                                        let mut next = run.clone();
-                                        next.writes = mask(writes);
-                                        let status_text = if response.status_text.is_empty() {
-                                            response.status.to_string()
-                                        } else {
-                                            format!("{} {}", response.status, response.status_text)
-                                        };
-                                        if !missing.is_empty() {
-                                            next.status = "warn".into();
-                                            next.message = Some(format!(
-                                                "{status_text} · Path missing: {}",
-                                                missing.join(", ")
-                                            ));
-                                        } else if next.writes.is_empty() {
-                                            next.message = Some(status_text);
-                                        } else {
-                                            next.message = Some(format!(
-                                                "{status_text} · {}",
-                                                writes_summary(&next.writes)
-                                            ));
-                                        }
-                                        Ok(next)
+                        Ok(token) => {
+                            hook_overrides.oauth_token = token;
+                            match wire::build_send_input_with_variables(
+                                target,
+                                variables,
+                                &state.config(),
+                                &format!("hook_{}", hook.id),
+                                hook_overrides,
+                            ) {
+                                Err(error) => Err(error),
+                                Ok((input, _missing)) => {
+                                    let response = http::execute(state, scope.clone(), input).await;
+                                    match &response.error {
+                                        Some(error) => Err(error.message.clone()),
+                                        None => match extract(&response, &hook.extractions, variables) {
+                                            Err(error) => Err(error),
+                                            Ok((writes, missing)) => {
+                                                let mut next = run.clone();
+                                                next.writes = mask(writes);
+                                                let status_text = if response.status_text.is_empty() {
+                                                    response.status.to_string()
+                                                } else {
+                                                    format!("{} {}", response.status, response.status_text)
+                                                };
+                                                if !missing.is_empty() {
+                                                    next.status = "warn".into();
+                                                    next.message = Some(format!(
+                                                        "{status_text} · Path missing: {}",
+                                                        missing.join(", ")
+                                                    ));
+                                                } else if next.writes.is_empty() {
+                                                    next.message = Some(status_text);
+                                                } else {
+                                                    next.message = Some(format!(
+                                                        "{status_text} · {}",
+                                                        writes_summary(&next.writes)
+                                                    ));
+                                                }
+                                                Ok(next)
+                                            }
+                                        },
+
                                     }
-                                },
+                                }
                             }
                         }
                     }

@@ -177,6 +177,8 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
         (config, records)
     };
 
+    crate::cookies::apply_session_policy(state);
+
     let active_workspace = match config.active_workspace_id.as_deref() {
         Some(id) => Some(load_workspace(state, id)?),
         None => None,
@@ -383,6 +385,7 @@ pub fn delete_workspace(state: &AppState, workspace_id: &str) -> Result<(), Stri
         }
         fs::remove_dir_all(&record.dir)
             .map_err(|e| format!("Failed to delete workspace: {e}"))?;
+        crate::cookies::forget_workspace(state, workspace_id);
 
         let mut config = state.config();
         let mut changed = config.ui.active_environment_ids.remove(workspace_id).is_some();
@@ -568,6 +571,15 @@ fn find_workspace(state: &AppState, id: &str) -> Result<Option<WorkspaceRecord>,
     Ok(list_workspaces(&state.root)?
         .into_iter()
         .find(|record| record.file.id == id))
+}
+
+/// `(workspace_id, directory)` for every workspace, used by startup tasks such
+/// as the cookie session policy.
+pub(crate) fn list_workspace_dirs(state: &AppState) -> Result<Vec<(String, PathBuf)>, String> {
+    Ok(list_workspaces(&state.root)?
+        .into_iter()
+        .map(|record| (record.file.id.clone(), record.dir.clone()))
+        .collect())
 }
 
 pub(crate) fn workspace_dir(state: &AppState, id: &str) -> Result<PathBuf, String> {
@@ -790,6 +802,7 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         hooks: file.hooks,
         assertions: file.assertions,
         disabled_global_hook_ids: file.disabled_global_hook_ids,
+        use_cookie_jar: file.use_cookie_jar,
         order: file.order,
         created_at: file.created_at,
         rel_path,
@@ -1007,6 +1020,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     hooks: Vec::new(),
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
                     order: parent_order + 1,
                     created_at: now.clone(),
                 };
@@ -1161,6 +1175,7 @@ fn write_import_nodes(
                     hooks: Vec::new(),
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
+                    use_cookie_jar: true,
                     order,
                     created_at: now.to_string(),
                 });
@@ -1313,6 +1328,9 @@ fn update_request_inner(
     }
     if let Some(ids) = patch.disabled_global_hook_ids {
         file.disabled_global_hook_ids = ids;
+    }
+    if let Some(use_cookie_jar) = patch.use_cookie_jar {
+        file.use_cookie_jar = use_cookie_jar;
     }
 
     file = normalize_request(file);
@@ -2054,6 +2072,32 @@ fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
     write_yaml(&ws_dir.join(".secrets.yaml"), secrets)
 }
 
+/// OAuth token cache lives in `.secrets.yaml` under reserved `oauth2:<hash>`
+/// sections, next to environment secrets. Callers must hold `fs_lock`.
+pub(crate) fn read_oauth_secret(
+    ws_dir: &Path,
+    key: &str,
+) -> Result<Option<BTreeMap<String, String>>, String> {
+    Ok(read_secrets(ws_dir)?.remove(key))
+}
+
+pub(crate) fn write_oauth_secret(
+    ws_dir: &Path,
+    key: &str,
+    values: Option<BTreeMap<String, String>>,
+) -> Result<(), String> {
+    let mut secrets = read_secrets(ws_dir)?;
+    match values {
+        Some(values) if !values.is_empty() => {
+            secrets.insert(key.to_string(), values);
+        }
+        _ => {
+            secrets.remove(key);
+        }
+    }
+    write_secrets(ws_dir, &secrets)
+}
+
 /// Secret is a property of the variable key rather than of one environment:
 /// once a key is secret anywhere, every environment that defines it keeps its
 /// value in `.secrets.yaml`. `variables` belongs to `env_id` and is
@@ -2218,6 +2262,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         hooks: Vec::new(),
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
+        use_cookie_jar: true,
         order: 1,
         created_at: now.clone(),
     };
@@ -2254,6 +2299,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         hooks: Vec::new(),
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
+        use_cookie_jar: true,
         order: 2,
         created_at: now.clone(),
     };
@@ -2535,8 +2581,18 @@ struct RequestFile {
     hooks: Vec<Hook>,
     assertions: Vec<Assertion>,
     disabled_global_hook_ids: Vec<String>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    use_cookie_jar: bool,
     order: i64,
     created_at: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -2648,6 +2704,7 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
     } else {
         "header".into()
     };
+    file.auth.oauth2 = file.auth.oauth2.normalized();
     file.hooks = normalize_hooks(file.hooks);
     file.assertions = normalize_assertions(file.assertions);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
@@ -2744,6 +2801,7 @@ fn normalize_auth_type(auth_type: &str) -> String {
         "bearer" => "bearer",
         "basic" => "basic",
         "apikey" => "apiKey",
+        "oauth2" => "oauth2",
         _ => "none",
     }
     .to_string()
@@ -2964,6 +3022,7 @@ Yame keeps all of its data locally as YAML.
   - `collections/` — collections, folders and requests.
   - `environments/` — environment variables.
   - `.secrets.yaml` — secret variable values (ignored by Git).
+  - `.cookies.yaml` — saved cookies for this workspace (ignored by Git).
   - `history.yaml` — the most recent request history.
 
 You can initialize this directory as a Git repository to version your
@@ -3135,6 +3194,7 @@ mod tests {
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -4032,6 +4092,7 @@ mod tests {
             follow_redirects: true,
             max_redirects: 10,
             verify_tls: true,
+            use_cookie_jar: true,
         };
         let response = HttpResponse {
             request_id: "req_1".into(),
@@ -4049,6 +4110,7 @@ mod tests {
             final_url: "https://example.com/posts".into(),
             truncated: false,
             cookies: Vec::new(),
+            cookie_jar: None,
             error: None,
         };
 
@@ -4537,5 +4599,37 @@ mod tests {
         assert!(find_node(&reloaded.tree, "Purchase").is_none());
 
         fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn legacy_request_without_oauth2_fields_gets_defaults() {
+        let legacy = RequestFile {
+            id: "req_legacy".into(),
+            name: "Legacy OAuth".into(),
+            method: "GET".into(),
+            url: "https://api.test/oauth".into(),
+            auth: serde_yaml::from_str("type: oauth2\n").unwrap(),
+            ..Default::default()
+        };
+        let normalized = normalize_request(legacy);
+        assert_eq!(normalized.auth.auth_type, "oauth2");
+        assert_eq!(normalized.auth.oauth2.grant_type, "authorization_code");
+        assert_eq!(normalized.auth.oauth2.redirect_port, 53682);
+        assert_eq!(
+            normalized.auth.oauth2.redirect_uri,
+            "http://127.0.0.1:53682/callback"
+        );
+        assert_eq!(normalized.auth.oauth2.client_auth, "client_secret_post");
+
+        let default_file = RequestFile {
+            id: "req_plain".into(),
+            name: "Plain".into(),
+            method: "GET".into(),
+            url: "https://api.test".into(),
+            auth: default_auth(),
+            ..Default::default()
+        };
+        let yaml = serde_yaml::to_string(&default_file).unwrap();
+        assert!(!yaml.contains("oauth2:"), "default oauth2 block should not dirty legacy YAML");
     }
 }

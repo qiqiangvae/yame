@@ -555,6 +555,206 @@
         "bodyRaw": "",
         "missing": []
       }
+    },
+    {
+      "name": "oauth2 injects bearer token and resolves oauth fields",
+      "oauthToken": "access-token-123",
+      "env": {
+        "id": "env_oauth",
+        "name": "OAuth",
+        "order": 0,
+        "variables": [
+          {
+            "key": "oauthClient",
+            "value": "demo-client",
+            "enabled": true,
+            "secret": false
+          },
+          {
+            "key": "oauthScope",
+            "value": "orders:read",
+            "enabled": true,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/oauth.yaml"
+      },
+      "request": {
+        "type": "request",
+        "id": "req_oauth",
+        "name": "oauth",
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "oauth2",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header",
+          "oauth2": {
+            "grantType": "authorization_code",
+            "tokenUrl": "https://id.test/oauth/token",
+            "authorizationUrl": "https://id.test/oauth/authorize",
+            "clientId": "{{oauthClient}}",
+            "clientSecret": "",
+            "scope": "{{oauthScope}}",
+            "redirectUri": "http://127.0.0.1:53682/callback",
+            "redirectPort": 53682,
+            "clientAuth": "client_secret_post"
+          }
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "oauth.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "headers": [
+          [
+            "Authorization",
+            "Bearer access-token-123"
+          ]
+        ],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": []
+      }
+    },
+    {
+      "name": "oauth2 reports missing oauth config variables",
+      "env": null,
+      "request": {
+        "type": "request",
+        "id": "req_oauth-missing",
+        "name": "oauth-missing",
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "oauth2",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header",
+          "oauth2": {
+            "grantType": "client_credentials",
+            "tokenUrl": "{{tokenUrl}}",
+            "authorizationUrl": "",
+            "clientId": "{{clientId}}",
+            "clientSecret": "",
+            "scope": "",
+            "redirectUri": "http://127.0.0.1:53682/callback",
+            "redirectPort": 53682,
+            "clientAuth": "client_secret_post"
+          }
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "oauth-missing.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": [
+          "tokenUrl",
+          "clientId"
+        ]
+      }
+    },
+    {
+      "name": "legacy oauth2 auth without config uses defaults",
+      "env": null,
+      "request": {
+        "type": "request",
+        "id": "req_oauth-legacy",
+        "name": "oauth-legacy",
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "oauth2",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "oauth-legacy.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/oauth",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": []
+      }
     }
   ],
   "flow": {

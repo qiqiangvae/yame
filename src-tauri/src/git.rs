@@ -17,8 +17,9 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 /// Entries that must always be present in the repository `.gitignore`.
-const GITIGNORE_ENTRIES: [&str; 6] = [
+const GITIGNORE_ENTRIES: [&str; 7] = [
     "**/.secrets.yaml",
+    "**/.cookies.yaml",
     "**/history.yaml",
     "**/snapshots/",
     "/config.yaml",
@@ -691,6 +692,7 @@ u UU N... 100644 100644 100644 100644 1111 2222 3333 conflict.yaml
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
             fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
         };
         ensure_repo(&state).unwrap();
 
