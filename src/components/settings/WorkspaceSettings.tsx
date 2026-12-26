@@ -41,7 +41,7 @@ import type {
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Modal, Spinner, Switch, TabGroup, WindowBar } from '../ui';
+import { EmptyState, IconButton, Modal, SearchField, Spinner, Switch, TabGroup, WindowBar } from '../ui';
 import {
   formatDate,
   revealPath,
@@ -735,22 +735,16 @@ function EnvironmentsSection({
           {t('wsettings.env.descPre')} <code>{'{{name}}'}</code>
           {t('wsettings.env.descPost')}
         </p>
-        <label className="project-env-search">
-          <Search size={12} />
-          <input
-            value={envQuery}
-            onChange={(event) => {
-              const next = event.target.value;
-              // Typing jumps to "all" so every hit is on screen; picking a tab afterwards wins.
-              if (!envQuery.trim() && next.trim()) setEnvGroupKey(ENV_GROUP_ALL);
-              setEnvQuery(next);
-            }}
-            placeholder={t('wsettings.env.search')}
-            aria-label={t('wsettings.env.search')}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </label>
+        <SearchField
+          className="project-env-search"
+          value={envQuery}
+          onChange={(next) => {
+            // Typing jumps to "all" so every hit is on screen; picking a tab afterwards wins.
+            if (!envQuery.trim() && next.trim()) setEnvGroupKey(ENV_GROUP_ALL);
+            setEnvQuery(next);
+          }}
+          placeholder={t('wsettings.env.search')}
+        />
       </div>
 
       {(() => {

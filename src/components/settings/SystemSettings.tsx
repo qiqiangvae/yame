@@ -31,7 +31,7 @@ import type {
   SettingsSection,
   ThemeMode,
 } from '../../types';
-import { Kbd, Switch, WindowBar } from '../ui';
+import { Kbd, SearchField, Switch, WindowBar } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
 import type { LanguagePreference } from '../../types';
 import { formatDate, revealPath, shortHash, useOverlayFocus } from './shared';
@@ -159,24 +159,20 @@ export function SystemSettings() {
         />
 
         <aside className="settings-sidebar">
-          <div className="settings-search">
-            <Search size={13} />
-            <input
-              value={query}
-              onChange={(event) => onSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  const first = navigation[0];
-                  if (first) setSection(first.id);
-                }
-              }}
-              placeholder={t('settings.search')}
-              aria-label={t('settings.search')}
-              data-autofocus
-              spellCheck={false}
-            />
-            <Kbd>⌘,</Kbd>
-          </div>
+          <SearchField
+            className="settings-search"
+            value={query}
+            onChange={onSearch}
+            placeholder={t('settings.search')}
+            dataAutofocus
+            trailing={<Kbd>⌘,</Kbd>}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                const first = navigation[0];
+                if (first) setSection(first.id);
+              }
+            }}
+          />
           <nav className="settings-nav" aria-label={t('settings.sections')}>
             {navigation.map((item) => {
               const Icon = item.icon;

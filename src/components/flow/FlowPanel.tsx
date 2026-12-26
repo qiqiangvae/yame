@@ -36,7 +36,7 @@ import {
 import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
 import { AssertionRunList } from '../assertions/AssertionRunList';
 import { assertionStats } from '../../lib/assertions';
-import { CodeSurface, IconButton, MethodBadge, Spinner } from '../ui';
+import { CodeSurface, IconButton, MethodBadge, SearchField, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type {
   FlowNode,
@@ -637,50 +637,33 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             </div>
             {flow.steps.length ? (
               <div className="flow-steps-filter-row">
-                <div className="flow-steps-filter">
-                  <Search size={12} aria-hidden="true" />
-                  <input
-                    ref={filterRef}
-                    type="text"
-                    value={filter}
-                    placeholder={t('flow.filterPlaceholder')}
-                    aria-label={t('flow.filterAria')}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => setFilter(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (filter) setFilter('');
-                        else event.currentTarget.blur();
-                        return;
-                      }
-                      if (
-                        event.key === 'Enter' &&
-                        filterTokens.length &&
-                        visibleRows.length
-                      ) {
-                        event.preventDefault();
-                        setSelected(visibleRows[0].index);
-                      }
-                    }}
-                  />
-                  {filter ? (
-                    <IconButton
-                      size="sm"
-                      className="flow-steps-filter-clear"
-                      label={t('flow.clearFilter')}
-                      icon={<X size={12} />}
-                      onClick={() => {
-                        setFilter('');
-                        filterRef.current?.focus();
-                      }}
-                    />
-                  ) : (
-                    <span className="flow-steps-filter-esc">esc</span>
-                  )}
-                </div>
+                <SearchField
+                  className="flow-steps-filter"
+                  value={filter}
+                  onChange={setFilter}
+                  placeholder={t('flow.filterPlaceholder')}
+                  ariaLabel={t('flow.filterAria')}
+                  inputRef={filterRef}
+                  clearLabel={t('flow.clearFilter')}
+                  onClear={() => {
+                    setFilter('');
+                    filterRef.current?.focus();
+                  }}
+                  trailing={filter ? undefined : <span className="flow-steps-filter-esc">esc</span>}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (filter) setFilter('');
+                      else event.currentTarget.blur();
+                      return;
+                    }
+                    if (event.key === 'Enter' && filterTokens.length && visibleRows.length) {
+                      event.preventDefault();
+                      setSelected(visibleRows[0].index);
+                    }
+                  }}
+                />
                 <button
                   type="button"
                   className={`flow-assert-filter-btn ${assertOnly ? 'on' : ''}`}

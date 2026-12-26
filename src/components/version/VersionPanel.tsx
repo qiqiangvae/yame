@@ -21,7 +21,7 @@ import { api } from '../../api';
 import { findNode } from '../../lib/tree';
 import { useApp } from '../../store';
 import { getLanguageTag, useT, type MessageKey } from '../../i18n';
-import { MethodBadge, Modal, Spinner, WindowBar } from '../ui';
+import { MethodBadge, Modal, SearchField, Spinner, WindowBar } from '../ui';
 import { useExitPresence } from '../../hooks/useExitPresence';
 import type {
   BranchInfo,
@@ -1168,15 +1168,12 @@ export function VersionPanel() {
 
         <div className="version-cols">
           <aside className="version-timeline">
-            <div className="version-search">
-              <Search size={12} />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t('version.searchPlaceholder')}
-                spellCheck={false}
-              />
-            </div>
+            <SearchField
+              className="version-search"
+              value={search}
+              onChange={setSearch}
+              placeholder={t('version.searchPlaceholder')}
+            />
             {filter ? (
               <button
                 type="button"

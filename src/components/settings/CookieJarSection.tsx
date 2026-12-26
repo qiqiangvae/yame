@@ -18,7 +18,7 @@ import { useApp } from '../../store';
 import type { CookieInput, CookieKey, CookieRecord, WorkspaceData } from '../../types';
 import { fuzzyScore } from '../../lib/fuzzy';
 import { MASK, relativeExpiry, useNowMinute } from '../../lib/cookiejar';
-import { EmptyState, IconButton } from '../ui';
+import { EmptyState, IconButton, SearchField } from '../ui';
 import { useT } from '../../i18n';
 
 const SAME_SITES: Array<CookieRecord['sameSite']> = [null, 'lax', 'strict', 'none'];
@@ -305,16 +305,12 @@ export function CookieJarSection({ data }: { data: WorkspaceData }) {
       ) : (
         <>
           <div className="cj-tools">
-            <label className="cj-search">
-              <Search size={13} />
-              <input
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder={t('cookieJar.search')}
-                aria-label={t('cookieJar.search')}
-                spellCheck={false}
-              />
-            </label>
+            <SearchField
+              className="cj-search"
+              value={filter}
+              onChange={setFilter}
+              placeholder={t('cookieJar.search')}
+            />
             <button
               type="button"
               className="cj-tool"
