@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { t } from './i18n';
+import { mountOverlayScrollbars } from './lib/overlayScrollbar';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/ui.css';
@@ -100,6 +101,8 @@ async function start() {
     const { installMockBackend } = await import('./dev/mockBackend');
     installMockBackend();
   }
+
+  mountOverlayScrollbars();
 
   const { default: App } = await import('./App');
   createRoot(container).render(

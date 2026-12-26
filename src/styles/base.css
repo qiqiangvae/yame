@@ -69,25 +69,56 @@ code,
   outline-offset: 2px;
 }
 
+/* ---------------- scrollbars ----------------
+   Zero width, not styled: any explicit `::-webkit-scrollbar` width makes WebKit
+   fall back to space-taking scrollbars, so a list that grows past its box shoves
+   its own content sideways the moment the bar appears. The bars the user sees
+   are drawn by `lib/overlayScrollbar.ts` and float over the content. */
+
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 0;
+  height: 0;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+
+.overlay-scroll-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2100000000;
+  pointer-events: none;
+  contain: strict;
 }
-::-webkit-scrollbar-thumb {
+
+.overlay-scroll-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 3px;
   background: var(--scroll-thumb);
-  border-radius: var(--radius-sm);
-  border: 2px solid transparent;
-  background-clip: content-box;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+  transition: opacity 700ms linear, background 140ms var(--ease-out);
 }
-::-webkit-scrollbar-thumb:hover {
+
+.overlay-scroll-y {
+  width: 6px;
+  transform-origin: right center;
+}
+
+.overlay-scroll-x {
+  height: 6px;
+  transform-origin: center bottom;
+}
+
+.overlay-scroll-thumb.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 140ms linear, background 140ms var(--ease-out);
+}
+
+.overlay-scroll-thumb.is-visible:hover,
+.overlay-scroll-thumb.is-dragging {
   background: var(--scroll-thumb-hover);
-  background-clip: content-box;
-}
-::-webkit-scrollbar-corner {
-  background: transparent;
 }
 
 .app {

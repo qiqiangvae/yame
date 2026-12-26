@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 悬浮滚动条</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+
+    --dur-fast: 150ms;
+    --dur-base: 220ms;
+    --dur-slow: 300ms;
+    --ease-out: cubic-bezier(.2, .8, .2, 1);
+    --ease-in: cubic-bezier(.4, 0, 1, 1);
+
+    /* 悬浮滚动条参数（原型里也在调） */
+    --scroll-thumb-size: 6px;
+    --scroll-thumb-inset: 2px;
+    --scroll-thumb-radius: 3px;
+    --scroll-thumb-fade-in: 140ms;
+    --scroll-thumb-fade-out: 700ms;
+  }
+
+  html[data-theme='dark'] {
+    --bg-0: #0d0d16;
+    --bg-1: rgba(26, 26, 42, .74);
+    --bg-2: rgba(255, 255, 255, .035);
+    --bg-3: rgba(255, 255, 255, .06);
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, .16);
+    --scroll-thumb: rgba(255, 255, 255, .14);
+    --scroll-thumb-hover: rgba(255, 255, 255, .24);
+    --success: #6ee7a8;
+  }
+
+  html[data-theme='light'] {
+    --bg-0: #f4f4f8;
+    --bg-1: rgba(255, 255, 255, .82);
+    --bg-2: rgba(19, 19, 46, .035);
+    --bg-3: rgba(19, 19, 46, .06);
+    --text: #14142a;
+    --text-2: rgba(20, 20, 42, .74);
+    --text-3: rgba(20, 20, 42, .52);
+    --text-4: rgba(20, 20, 42, .36);
+    --line: rgba(19, 19, 46, .09);
+    --line-strong: rgba(19, 19, 46, .16);
+    --accent-1: #6c5ce7;
+    --accent-2: #12a5c6;
+    --accent-soft: rgba(108, 92, 231, .14);
+    --scroll-thumb: rgba(20, 20, 50, .16);
+    --scroll-thumb-hover: rgba(20, 20, 50, .28);
+    --success: #109c5f;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+  }
+
+  body {
+    font-family: var(--font-ui);
+    color: var(--text);
+    background:
+      radial-gradient(1100px 620px at 12% -8%, rgba(139, 123, 255, .16), transparent 62%),
+      radial-gradient(900px 560px at 88% 4%, rgba(95, 216, 255, .1), transparent 60%),
+      var(--bg-0);
+    -webkit-font-smoothing: antialiased;
+    padding: 34px 30px 40px;
+  }
+
+  header.page {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .page-title h1 {
+    margin: 0 0 6px;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+
+  .page-title p {
+    margin: 0;
+    max-width: 620px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-3);
+  }
+
+  .page-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+  }
+
+  button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 7px 12px;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+  }
+
+  button:hover {
+    color: var(--text);
+    background: var(--bg-3);
+    border-color: var(--line-strong);
+  }
+
+  button.primary {
+    color: #101024;
+    background: linear-gradient(120deg, var(--accent-1), var(--accent-2));
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  button.primary:hover { filter: brightness(1.06); }
+
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  .card {
+    background: var(--bg-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 14px;
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    min-width: 0;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-head h2 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: var(--radius-2xs, 4px);
+    color: var(--text-3);
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+  }
+
+  .tag.warn { color: #f0b48a; border-color: rgba(240, 180, 138, .28); background: rgba(240, 180, 138, .08); }
+  .tag.good { color: var(--success); border-color: rgba(110, 231, 168, .26); background: rgba(110, 231, 168, .08); }
+
+  .card-note {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--text-3);
+  }
+
+  /* ---- 被观察的滚动容器 ---- */
+  .panel {
+    position: relative;
+    height: 268px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--bg-2);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--text-3);
+    font-family: var(--font-mono);
+  }
+
+  .panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 11px 10px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-2);
+    border-bottom: 1px solid var(--line-faint, rgba(255, 255, 255, .05));
+  }
+
+  .row .key { width: 104px; flex: none; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+  .row .badge {
+    flex: none;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--text-3);
+    border: 1px solid var(--line);
+  }
+
+  /* ---- A：现状，占位滚动条（9px，主题色） ---- */
+  .panel.is-legacy .panel-body::-webkit-scrollbar { width: 9px; height: 9px; }
+  .panel.is-legacy .panel-body::-webkit-scrollbar-track { background: transparent; }
+  .panel.is-legacy .panel-body::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border-radius: var(--radius-sm);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  .panel.is-legacy .panel-body::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+    background-clip: content-box;
+  }
+
+  /* ---- B：悬浮滚动条（原生隐藏 + 自绘 thumb） ---- */
+  .panel.is-overlay .panel-body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .panel.is-overlay .panel-body::-webkit-scrollbar { width: 0; height: 0; }
+
+  .ov-thumb {
+    position: absolute;
+    top: 0;
+    right: var(--scroll-thumb-inset);
+    width: var(--scroll-thumb-size);
+    border-radius: var(--scroll-thumb-radius);
+    background: var(--scroll-thumb);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--scroll-thumb-fade-out) linear, width var(--dur-fast) var(--ease-out),
+      background var(--dur-fast) var(--ease-out);
+    z-index: 3;
+  }
+
+  .ov-thumb.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: var(--scroll-thumb-fade-in), var(--dur-fast), var(--dur-fast);
+  }
+
+  .ov-thumb:hover,
+  .ov-thumb.is-dragging {
+    width: calc(var(--scroll-thumb-size) + 2px);
+    background: var(--scroll-thumb-hover);
+  }
+
+  .ov-thumb.is-dragging { transition: background var(--dur-fast) var(--ease-out); }
+
+  /* ---- 规格说明 ---- */
+  .spec {
+    margin-top: 20px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .spec-item {
+    background: var(--bg-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 12px 13px;
+  }
+
+  .spec-item dt {
+    margin: 0 0 5px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--text-4);
+  }
+
+  .spec-item dd {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-2);
+  }
+
+  .spec-item dd b { color: var(--text); font-weight: 600; }
+
+  .foot {
+    margin-top: 16px;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: var(--text-3);
+  }
+
+  .foot code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--bg-3);
+    color: var(--text-2);
+  }
+</style>
+</head>
+<body>
+  <header class="page">
+    <div class="page-title">
+      <h1>滚动条：占位 → 悬浮</h1>
+      <p>
+        左右两个面板内容完全一样。点「加 6 行」让内容越过面板高度：左边滚动条一出现就吃掉 9px，文字瞬间左移；右边条子浮在内容上，滚动时淡入、停手 700ms 后淡出，内容位置纹丝不动。
+      </p>
+    </div>
+    <div class="page-actions">
+      <button id="toggle-theme">切换主题</button>
+      <button class="primary" id="grow">+ 加 6 行</button>
+      <button id="reset">重置</button>
+    </div>
+  </header>
+
+  <div class="compare">
+    <section class="card">
+      <div class="card-head">
+        <h2>现在</h2>
+        <span class="tag warn">占位滚动条 · 9px</span>
+      </div>
+      <p class="card-note">显式设置了 <code>::-webkit-scrollbar</code> 宽 9px，WebKit 就从悬浮切成占位，滚动条一出现挤压内容宽度。</p>
+      <div class="panel is-legacy">
+        <div class="panel-head"><span>GET</span><span>headers</span><span style="margin-left:auto">12</span></div>
+        <div class="panel-body" id="body-a"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>改成</h2>
+        <span class="tag good">悬浮滚动条 · 6px</span>
+      </div>
+      <p class="card-note">原生滚动条宽度归零，thumb 由一层绝对定位的浮层绘制，位置用 <code>translateY</code>，只改合成层。</p>
+      <div class="panel is-overlay">
+        <div class="panel-head"><span>GET</span><span>headers</span><span style="margin-left:auto">12</span></div>
+        <div class="panel-body" id="body-b"></div>
+        <div class="ov-thumb" id="thumb-b"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="spec">
+    <div class="spec-item">
+      <dt>尺寸</dt>
+      <dd>宽 <b>6px</b>，圆角 3px，距容器右边缘 2px；悬停/拖拽时变 8px</dd>
+    </div>
+    <div class="spec-item">
+      <dt>颜色</dt>
+      <dd>沿用 <code>--scroll-thumb</code> / <code>--scroll-thumb-hover</code>，深浅主题自动跟随</dd>
+    </div>
+    <div class="spec-item">
+      <dt>出现时机</dt>
+      <dd>滚动时 140ms 淡入；停手或鼠标离开容器 700ms 后淡出；悬停条子本身保持可见</dd>
+    </div>
+    <div class="spec-item">
+      <dt>最短长度</dt>
+      <dd>内容极长时 thumb 最短 28px，避免缩成一颗点</dd>
+    </div>
+  </div>
+
+  <p class="foot">
+    接入方式：全局把原生滚动条宽度归零（<code>*::-webkit-scrollbar{width:0;height:0}</code> + <code>scrollbar-width:none</code>），
+    再挂一个全局滚动监听（只在 <code>scroll</code> 的捕获阶段收事件），给命中的滚动容器画一根 thumb —— 业务组件不用改。
+    横向滚动的容器同理，出横向 thumb。
+  </p>
+
+<script>
+  const KEYS = [
+    ['Accept', 'application/json'],
+    ['Accept-Encoding', 'gzip, deflate, br'],
+    ['Authorization', 'Bearer {{TOKEN}}'],
+    ['Cache-Control', 'no-cache'],
+    ['Content-Type', 'application/json; charset=utf-8'],
+    ['Cookie', 'sid=••••••••'],
+    ['Origin', 'https://api.example.com'],
+    ['Referer', 'https://app.example.com/'],
+    ['User-Agent', 'Yame/0.7.1 (macOS)'],
+    ['X-Request-Id', '01HQ8Z3ZK4'],
+    ['X-Trace-Id', '7f3c9a1e'],
+    ['X-Env', 'TEST-CN'],
+    ['X-Retry', '2'],
+    ['X-Timeout', '30000'],
+    ['X-Signature', 'sha256=9f1c…'],
+    ['X-Locale', 'zh-CN'],
+    ['X-Client-Version', '0.7.1'],
+    ['X-Feature-Flags', 'a,b,c'],
+  ];
+
+  function row(key, value, i) {
+    const el = document.createElement('div');
+    el.className = 'row';
+    el.innerHTML =
+      '<span class="key">' + key + '</span><span class="val">' + value + '</span>' +
+      '<span class="badge">' + (i % 3 === 0 ? 'on' : 'auto') + '</span>';
+    return el;
+  }
+
+  function fill(id, count) {
+    const body = document.getElementById(id);
+    body.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const pair = KEYS[i % KEYS.length];
+      body.appendChild(row(pair[0], pair[1], i));
+    }
+  }
+
+  let count = 4;
+  let overlayRef = null;
+  const render = () => {
+    fill('body-a', count);
+    fill('body-b', count);
+    if (overlayRef) overlayRef.sync();
+  };
+  render();
+
+  document.getElementById('grow').addEventListener('click', () => {
+    count += 6;
+    render();
+  });
+  document.getElementById('reset').addEventListener('click', () => {
+    count = 4;
+    render();
+  });
+  document.getElementById('toggle-theme').addEventListener('click', () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  /* ---------- 悬浮滚动条核心（原型版，可直接搬进项目） ---------- */
+  function makeOverlayThumb(scroller, thumb) {
+    const MIN_LENGTH = 28;
+    let hideTimer = 0;
+    let dragging = false;
+    let dragStart = 0;
+    let dragScroll = 0;
+    let metrics = null;
+
+    function measure() {
+      const track = scroller.clientHeight;
+      const total = scroller.scrollHeight;
+      if (total <= track + 1) return null;
+      const ratio = track / total;
+      const length = Math.max(MIN_LENGTH, Math.round(track * ratio));
+      const top = scroller.offsetTop + scroller.clientTop;
+      const maxScroll = total - track;
+      const travel = track - length;
+      return { length, top, travel, maxScroll, offset: top + (scroller.scrollTop / maxScroll) * travel };
+    }
+
+    function paint() {
+      metrics = measure();
+      if (!metrics || dragging === false && metrics.maxScroll <= 0) {
+        thumb.classList.remove('is-visible');
+        return;
+      }
+      thumb.style.height = metrics.length + 'px';
+      thumb.style.transform = 'translateY(' + metrics.offset + 'px)';
+    }
+
+    function show() {
+      paint();
+      if (!metrics) return;
+      thumb.classList.add('is-visible');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hide, 700);
+    }
+
+    function hide() {
+      if (dragging) return;
+      thumb.classList.remove('is-visible');
+    }
+
+    function syncThumb() {
+      if (thumb.classList.contains('is-visible')) paint();
+    }
+
+    scroller.addEventListener('scroll', show, { passive: true });
+    scroller.addEventListener('pointerenter', show);
+    scroller.addEventListener('pointerleave', () => { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 700); });
+    thumb.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+    thumb.addEventListener('pointerleave', () => { if (!dragging) { hideTimer = setTimeout(hide, 700); } });
+
+    thumb.addEventListener('pointerdown', (event) => {
+      if (!metrics) return;
+      event.preventDefault();
+      dragging = true;
+      thumb.classList.add('is-dragging');
+      thumb.setPointerCapture(event.pointerId);
+      dragStart = event.clientY;
+      dragScroll = scroller.scrollTop;
+    });
+
+    thumb.addEventListener('pointermove', (event) => {
+      if (!dragging || !metrics) return;
+      const delta = ((event.clientY - dragStart) / metrics.travel) * metrics.maxScroll;
+      scroller.scrollTop = dragScroll + delta;
+    });
+
+    thumb.addEventListener('pointerup', () => {
+      dragging = false;
+      thumb.classList.remove('is-dragging');
+      hideTimer = setTimeout(hide, 700);
+    });
+
+    return { sync: () => { paint(); show(); } };
+  }
+
+  overlayRef = makeOverlayThumb(
+    document.getElementById('body-b'),
+    document.getElementById('thumb-b'),
+  );
+  window.syncThumb = () => overlayRef.sync();
+  window.addEventListener('resize', () => overlayRef.sync());
+</script>
+</body>
+</html>
