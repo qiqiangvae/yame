@@ -17,15 +17,24 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Trash,
   Zap,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { api } from '../../api';
 import { useApp } from '../../store';
 import { collectCollections, findRequest, walkRequests } from '../../lib/tree';
 import { enabledVariables, templateWithEnvironment } from '../../lib/wire';
 import { relativeTime } from '../../lib/format';
+import {
+  ENV_GROUP_ALL,
+  environmentGroupKey,
+  groupEnvironments,
+  matchEnvironment,
+} from '../../lib/environmentGroups';
+import { motionAllowed, motionSec } from '../../lib/motion';
 import type {
   Environment,
   EnvironmentInput,
@@ -380,6 +389,18 @@ function variablesOf(rows: EnvRow[]): EnvironmentVariable[] {
   return rows.map(({ key, value, enabled, secret }) => ({ key, value, enabled, secret }));
 }
 
+/** Same sliding underline as the request editor's sub tabs. */
+function GroupUnderline() {
+  if (!motionAllowed()) return <span className="project-env-subtab-underline" />;
+  return (
+    <motion.span
+      layoutId="project-env-subtab-underline"
+      className="project-env-subtab-underline"
+      transition={{ duration: motionSec(0.22), ease: [0.2, 0.8, 0.2, 1] }}
+    />
+  );
+}
+
 function EnvironmentsSection({
   data,
   reportSave,
@@ -403,6 +424,9 @@ function EnvironmentsSection({
     return initial ? fromEnvironment(initial) : null;
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(() => draft?.key ?? null);
+  const [envQuery, setEnvQuery] = useState('');
+  /** null means "follow the active environment's group" until a tab is picked. */
+  const [envGroupKey, setEnvGroupKey] = useState<string | null>(null);
 
   const draftRef = useRef<EnvDraft | null>(draft);
   draftRef.current = draft;
@@ -720,48 +744,155 @@ function EnvironmentsSection({
   return (
     <div className="project-section-view">
       <h2>{t('wsettings.env.title')}</h2>
-      <p className="project-desc">
-        {t('wsettings.env.descPre')} <code>{'{{name}}'}</code>
-        {t('wsettings.env.descPost')}
-      </p>
-
-      <div className="project-env-top">
-        {environments.map((environment) => (
-          <button
-            key={environment.id}
-            type="button"
-            className={`project-env-tab ${selectedKey === environment.id ? 'on' : ''}`}
-            onClick={() => void selectEnvironment(environment)}
-          >
-            <span className="project-env-tab-name">{environment.name}</span>
-            <span className="project-env-tab-count">
-              {t('common.vars', { count: environment.variables.length })}
-            </span>
-          </button>
-        ))}
-        {unsavedDraft ? (
-          <button type="button" className="project-env-tab on" aria-current="true">
-            <span className="project-env-tab-name">
-              {unsavedDraft.name.trim() || t('wsettings.env.new')}
-            </span>
-            <span className="project-env-tab-count">
-              {t('common.vars', { count: unsavedDraft.rows.length })}
-            </span>
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="project-env-tab project-env-tab-add"
-          aria-label={t('wsettings.env.new')}
-          title={t('wsettings.env.new')}
-          onClick={() => void createEnvironment()}
-        >
-          <Plus size={13} />
-        </button>
-        <button type="button" className="project-new-env" onClick={() => void createEnvironment()}>
-          {t('wsettings.env.new')}
-        </button>
+      <div className="project-env-head">
+        <p className="project-desc">
+          {t('wsettings.env.descPre')} <code>{'{{name}}'}</code>
+          {t('wsettings.env.descPost')}
+        </p>
+        <label className="project-env-search">
+          <Search size={12} />
+          <input
+            value={envQuery}
+            onChange={(event) => {
+              const next = event.target.value;
+              // Typing jumps to "all" so every hit is on screen; picking a tab afterwards wins.
+              if (!envQuery.trim() && next.trim()) setEnvGroupKey(ENV_GROUP_ALL);
+              setEnvQuery(next);
+            }}
+            placeholder={t('wsettings.env.search')}
+            aria-label={t('wsettings.env.search')}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </label>
       </div>
+
+      {(() => {
+        const query = envQuery.trim().toLowerCase();
+        const draftEnvironment: Environment | null = unsavedDraft
+          ? {
+              id: unsavedDraft.key,
+              name: unsavedDraft.name,
+              order: 0,
+              variables: variablesOf(unsavedDraft.rows),
+              relPath: '',
+            }
+          : null;
+        const groups = groupEnvironments(environments, {
+          all: t('wsettings.env.groupAll'),
+          other: t('wsettings.env.groupOther'),
+        }).map((group) => ({
+          ...group,
+          hits: group.items.filter((environment) => matchEnvironment(environment, query).hit),
+        }));
+
+        const followKey = environments.length
+          ? environmentGroupKey(
+              (activeEnvironment ?? environments[0]).name,
+            )
+          : ENV_GROUP_ALL;
+        let activeKey = envGroupKey ?? (query ? ENV_GROUP_ALL : followKey);
+        let group = groups.find((item) => item.key === activeKey) ?? groups[groups.length - 1];
+        // A group emptied by the search falls through to the first one that still has hits.
+        if (!group.hits.length && query) {
+          const firstHit = groups.find((item) => item.hits.length > 0);
+          if (firstHit) group = firstHit;
+        }
+        activeKey = group.key;
+
+        const draftVisible = draftEnvironment
+          ? matchEnvironment(draftEnvironment, query).hit
+          : false;
+
+        return (
+          <>
+            <div className="project-env-subtabs" role="tablist" aria-label={t('wsettings.env.title')}>
+              {groups.map((item) => {
+                const on = item.key === activeKey;
+                const count = query
+                  ? `${item.hits.length}/${item.items.length}`
+                  : String(item.items.length);
+                const hasActive =
+                  item.key !== ENV_GROUP_ALL &&
+                  item.items.some(
+                    (environment) => environment.id === data.workspace.activeEnvironmentId,
+                  );
+                return (
+                  <button
+                    key={item.key || 'other'}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    className={`project-env-subtab ${on ? 'on' : ''} ${
+                      query && !item.hits.length ? 'is-zero' : ''
+                    }`}
+                    onClick={() => setEnvGroupKey(item.key)}
+                  >
+                    {hasActive ? <i className="project-env-subtab-live" /> : null}
+                    <span>{item.label}</span>
+                    <span className="project-env-count">{count}</span>
+                    {on ? <GroupUnderline /> : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="project-env-top">
+              {draftVisible ? (
+                <button type="button" className="project-env-tab on" aria-current="true">
+                  <span className="project-env-tab-name">
+                    {unsavedDraft?.name.trim() || t('wsettings.env.new')}
+                  </span>
+                  <span className="project-env-tab-count">
+                    {unsavedDraft?.rows.length ?? 0}
+                  </span>
+                </button>
+              ) : null}
+              {group.hits.map((environment) => {
+                const variable = query ? matchEnvironment(environment, query).variable : null;
+                return (
+                  <button
+                    key={environment.id}
+                    type="button"
+                    className={`project-env-tab ${selectedKey === environment.id ? 'on' : ''}`}
+                    title={`${environment.name} · ${t('common.vars', {
+                      count: environment.variables.length,
+                    })}`}
+                    onClick={() => void selectEnvironment(environment)}
+                  >
+                    <span className="project-env-tab-name">{environment.name}</span>
+                    {variable ? <span className="project-env-tab-hit">{variable}</span> : null}
+                    <span className="project-env-tab-count">{environment.variables.length}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="project-env-tab project-env-tab-add"
+                aria-label={t('wsettings.env.new')}
+                title={t('wsettings.env.new')}
+                onClick={() => void createEnvironment()}
+              >
+                <Plus size={13} />
+              </button>
+              <button
+                type="button"
+                className="project-new-env"
+                onClick={() => void createEnvironment()}
+              >
+                {t('wsettings.env.new')}
+              </button>
+            </div>
+            {!draftVisible && !group.hits.length ? (
+              <p className="project-env-empty">
+                {query
+                  ? t('wsettings.env.noMatch', { query: envQuery.trim() })
+                  : t('wsettings.env.empty')}
+              </p>
+            ) : null}
+          </>
+        );
+      })()}
 
       {draft ? (
         <>

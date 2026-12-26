@@ -1862,6 +1862,148 @@
 /* Project — environments                                              */
 /* ------------------------------------------------------------------ */
 
+.project-env-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.project-env-head .project-desc {
+  margin: 3px 0 13px;
+  min-width: 0;
+}
+
+.project-env-search {
+  margin-left: auto;
+  flex: none;
+  width: 168px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  background: rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+  color: var(--text-3);
+  transition: box-shadow var(--dur-fast) var(--ease-out), width var(--dur-fast) var(--ease-out);
+}
+
+.project-env-search:focus-within {
+  width: 200px;
+  box-shadow: inset 0 0 0 1px var(--accent-1);
+}
+
+[data-theme='light'] .project-env-search {
+  background: rgba(20, 20, 50, 0.04);
+}
+
+.project-env-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.project-env-search input::placeholder {
+  color: var(--text-3);
+}
+
+/* Group tabs — same 12px/2px-underline language as the request sub tabs. */
+.project-env-subtabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.project-env-subtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.project-env-subtab {
+  position: relative;
+  height: 34px;
+  flex: none;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.project-env-subtab:hover {
+  color: var(--text-2);
+}
+
+.project-env-subtab.on {
+  color: var(--text);
+}
+
+.project-env-subtab.is-zero {
+  opacity: 0.4;
+}
+
+.project-env-subtab-live {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--success);
+  flex: none;
+}
+
+.project-env-subtab-underline {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  pointer-events: none;
+}
+
+.project-env-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.055);
+  border-radius: var(--radius-2xs);
+  padding: 1px 4px;
+}
+
+.project-env-subtab.on .project-env-count {
+  color: var(--accent-1);
+  background: rgba(139, 123, 255, 0.14);
+}
+
+[data-theme='light'] .project-env-count {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+[data-theme='light'] .project-env-subtab.on .project-env-count {
+  color: #5747c9;
+  background: rgba(120, 95, 255, 0.12);
+}
+
+.project-env-empty {
+  margin: 2px 0 10px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
 .project-env-top {
   display: flex;
   align-items: center;
@@ -1871,9 +2013,9 @@
 }
 
 .project-env-tab {
-  height: 28px;
-  max-width: 180px;
-  padding: 0 10px;
+  height: 34px;
+  width: 150px;
+  padding: 0 9px;
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
@@ -1883,6 +2025,20 @@
   background: rgba(255, 255, 255, 0.03);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.045);
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.project-env-tab-hit {
+  flex: none;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--text-3);
+  background: var(--accent-soft);
+  border-radius: var(--radius-2xs);
+  padding: 1px 3px;
 }
 
 [data-theme='light'] .project-env-tab {
@@ -1911,6 +2067,8 @@
 }
 
 .project-env-tab-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1924,7 +2082,7 @@
 }
 
 .project-env-tab-add {
-  width: 28px;
+  width: 34px;
   padding: 0;
   justify-content: center;
   color: var(--text-3);
