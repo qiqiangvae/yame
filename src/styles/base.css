@@ -153,7 +153,13 @@ code,
 
 .pane-response {
   display: flex;
-  flex: 1 1 0;
+  /* The complement of the request basis rather than `1 1 0`: both panes carry
+     an explicit basis in both states, so unfolding animates two bases that
+     always add up to the container. With a grow-based response pane the
+     request basis animates from 0 (its folded value) and the response fills
+     the void for the first frames — the panel pops up full height and then
+     shrinks back to --split. */
+  flex: 1 1 calc((100% - var(--split-gap)) * (1 - var(--split)));
   /* R4: a 41px fold must not be clamped by the minimum the expanded panel
      wants. `min-height` on a flex item wins over flex-basis, so the floor is
      expressed as a max-basis next to a 0 min-height. */
@@ -170,7 +176,7 @@ code,
    add up and never fight an `:has()` override. */
 
 .panes.is-response-folded .pane-request {
-  flex: 1 1 0;
+  flex-basis: calc(100% - var(--split-gap) - var(--response-bar-h));
 }
 
 .panes.is-response-folded .pane-response {
