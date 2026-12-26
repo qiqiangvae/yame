@@ -86,9 +86,9 @@
 
 [data-theme='light'] {
   --text: #14131e;
-  --text-2: rgba(20, 19, 29, 0.72);
-  --text-3: rgba(20, 19, 29, 0.54);
-  --text-4: rgba(20, 19, 29, 0.38);
+  --text-2: rgba(20, 19, 29, 0.84);
+  --text-3: rgba(20, 19, 29, 0.7);
+  --text-4: rgba(20, 19, 29, 0.54);
   --line: rgba(20, 18, 40, 0.1);
   --line-strong: rgba(20, 18, 40, 0.16);
   --line-faint: rgba(20, 18, 40, 0.055);
@@ -131,8 +131,8 @@
   --syn-str: #0c7c58;
   --syn-num: #a45f00;
   --syn-bool: #b02a80;
-  --syn-punc: #7c7a94;
-  --syn-comment: rgba(20, 19, 29, 0.4);
+  --syn-punc: #5f5d75;
+  --syn-comment: rgba(20, 19, 29, 0.58);
 
   --scroll-thumb: rgba(20, 20, 50, 0.16);
   --scroll-thumb-hover: rgba(20, 20, 50, 0.28);
@@ -152,7 +152,8 @@
   [data-theme='light'] {
     --line: rgba(20, 18, 40, 0.22);
     --line-strong: rgba(20, 18, 40, 0.32);
-    --text-2: rgba(20, 19, 29, 0.84);
-    --text-3: rgba(20, 19, 29, 0.68);
+    --text-2: rgba(20, 19, 29, 0.9);
+    --text-3: rgba(20, 19, 29, 0.78);
+    --text-4: rgba(20, 19, 29, 0.62);
   }
 }
