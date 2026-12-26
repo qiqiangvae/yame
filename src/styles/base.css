@@ -97,7 +97,7 @@ code,
   opacity: 0;
   pointer-events: none;
   will-change: transform;
-  transition: opacity 700ms linear, background 140ms var(--ease-out);
+  transition: opacity 220ms linear, background 140ms var(--ease-out);
 }
 
 .overlay-scroll-y {
