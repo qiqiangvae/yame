@@ -52,7 +52,7 @@ export function TabGroup({ items, value, onChange, ariaLabel, className, extra }
               />
             ) : null}
             <span>{item.label}</span>
-            {item.count !== undefined ? <span className="tab-group-count">{item.count}</span> : null}
+            {item.count !== undefined ? <span className="count-pill">{item.count}</span> : null}
             {on ? <Underline layoutId={layoutId} /> : null}
           </button>
         );

@@ -255,7 +255,6 @@
   color: var(--status-text);
 }
 
-
 .statusbar .status-loading {
   gap: 5px;
   font-family: var(--font-ui);

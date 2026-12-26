@@ -1495,7 +1495,7 @@ const startMove = useCallback((node: TreeNode) => {
           <div className="tree" role="tree" aria-label={t('tree.searchResults')}>
             <div className="tree-label">
               <span>{t('tree.results')}</span>
-              <span className="tree-count">{searchHits.length}</span>
+              <span className="tree-count count-quiet">{searchHits.length}</span>
             </div>
             {searchHits.map((hit) => (
               <SearchRow key={hit.node.id} hit={hit} ctx={ctx} />

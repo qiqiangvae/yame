@@ -596,7 +596,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 onClick={() => setTab('cookies')}
               >
                 {t('response.tabs.cookies')}
-                <span className="response-tab-count">{cookies.length}</span>
+                <span className="response-tab-count count-pill">{cookies.length}</span>
               </button>
               <button
                 type="button"
@@ -619,7 +619,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 onClick={() => setTab('hooks')}
               >
                 {t('response.tabs.hooks')}
-                <span className="response-tab-count">{hookRuns.length}</span>
+                <span className="response-tab-count count-pill">{hookRuns.length}</span>
               </button>
               <button
                 type="button"
@@ -631,7 +631,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 onClick={() => setTab('assertions')}
               >
                 {t('response.tabs.assertions')}
-                <span className="response-tab-count">{assertionRuns.length}</span>
+                <span className="response-tab-count count-pill">{assertionRuns.length}</span>
               </button>
             </div>
           </div>

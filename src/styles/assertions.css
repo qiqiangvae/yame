@@ -289,20 +289,6 @@
   color: var(--text);
 }
 
-.assertions-aside-count {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 500;
-  color: var(--text-3);
-  background: rgba(255, 255, 255, 0.06);
-  padding: 1px 5px;
-  border-radius: var(--radius-2xs);
-}
-
-[data-theme='light'] .assertions-aside-count {
-  background: rgba(20, 20, 50, 0.06);
-}
-
 .assertions-aside-hint {
   margin: 5px 0 8px;
   font-size: 9.5px;

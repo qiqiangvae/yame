@@ -249,7 +249,7 @@ export function HooksPanel({
       <aside className="hooks-inherited">
         <div className="hooks-inherited-head">
           <span>{t('hooks.globalHooks')}</span>
-          <span className="hooks-count">{globalHooks.length}</span>
+          <span className="hooks-count count-pill">{globalHooks.length}</span>
           <span className="hooks-scope">{workspaceName}</span>
         </div>
         <p className="hooks-inherited-hint">{t('hooks.inheritedHint')}</p>

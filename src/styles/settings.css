@@ -1469,11 +1469,9 @@
   box-shadow: inset 0 0 0 1px var(--danger-line);
 }
 
+/* Look comes from .count-quiet (ui.css); these only place it. */
 .project-nav-count {
   margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-3);
 }
 
 .project-nav-foot {
@@ -1888,19 +1886,16 @@
   box-shadow: 0 1px 4px rgba(20, 20, 50, 0.06), inset 0 0 0 1px rgba(20, 18, 40, 0.05);
 }
 
+.project-env-tab-count {
+  flex: none;
+}
+
 .project-env-tab-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.project-env-tab-count {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  color: var(--text-3);
 }
 
 .project-env-tab-add {
@@ -2498,14 +2493,6 @@
 
 [data-theme='light'] .project-card-head {
   border-bottom-color: rgba(20, 18, 40, 0.045);
-}
-
-.project-card-count {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0;
-  color: var(--text-3);
 }
 
 .project-change {
@@ -3413,15 +3400,6 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-2);
-}
-
-.cj-count {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-3);
-  background: var(--field-bg);
-  padding: 1px 5px;
-  border-radius: 5px;
 }
 
 .cj-clear-domain {

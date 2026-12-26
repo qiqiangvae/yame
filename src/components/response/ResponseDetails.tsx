@@ -144,7 +144,7 @@ export function ResponseDetails({
             onClick={() => setHeaderSide('response')}
           >
             {t('response.details.headers')}
-            <span className="response-details-count">{responseRows.length}</span>
+            <span className="response-details-count count-pill">{responseRows.length}</span>
           </button>
           <button
             type="button"
@@ -154,7 +154,7 @@ export function ResponseDetails({
             onClick={() => setHeaderSide('request')}
           >
             {t('response.details.requestHeaders')}
-            <span className="response-details-count">{requestRows.length}</span>
+            <span className="response-details-count count-pill">{requestRows.length}</span>
           </button>
         </div>
         <span className="response-details-line" />
@@ -271,7 +271,7 @@ export function ResponseDetails({
 
       <div className="response-details-head response-timing-head">
         <span>{t('response.details.timing')}</span>
-        <span className="response-details-count">{formatDuration(total)}</span>
+        <span className="response-details-count count-pill">{formatDuration(total)}</span>
         <span className="response-details-line" />
       </div>
       <div className="response-timing-compact">

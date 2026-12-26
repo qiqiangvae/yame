@@ -487,7 +487,7 @@ export function CommandPalette() {
                 }}
               >
                 <span>{category.label}</span>
-                <span className="palette-tab-count">{category.rows.length}</span>
+                <span className="palette-tab-count count-quiet">{category.rows.length}</span>
               </button>
             );
           })}

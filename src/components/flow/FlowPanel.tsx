@@ -889,7 +889,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                       >
                         {assertOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         <span>{t('flow.assertions')}</span>
-                        <span className="flow-pane-count">{selectedAssertions.length}</span>
+                        <span className="flow-pane-count count-pill">{selectedAssertions.length}</span>
                         <span className="flow-head-spacer" />
                         <span
                           className={`flow-assert-pill ${
@@ -958,7 +958,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                               <ChevronDown size={12} />
                             )}
                             <span>{t('flow.hooks')}</span>
-                            <span className="flow-pane-count">{hookRuns.length}</span>
+                            <span className="flow-pane-count count-pill">{hookRuns.length}</span>
                             <span className="flow-hooks-spacer" />
                             {hookIssues > 0 ? (
                               <span className="flow-hooks-issue">
@@ -1011,7 +1011,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                             >
                               {t('flow.request')}
                               {sentRequest ? (
-                                <span className="flow-pane-count">{requestHeaderCount}</span>
+                                <span className="flow-pane-count count-pill">{requestHeaderCount}</span>
                               ) : null}
                             </button>
                             <button
@@ -1259,7 +1259,7 @@ function FlowRequestContent({
       <div className="flow-request-section flow-request-headers-block">
         <div className="flow-request-section-head">
           <span>{t('flow.requestHeaders')}</span>
-          <span className="flow-request-count">{headers.length}</span>
+          <span className="flow-request-count count-quiet">{headers.length}</span>
         </div>
         {headers.length ? (
           <div className="flow-request-headers">
@@ -1303,7 +1303,7 @@ function FlowRequestContent({
       <div className="flow-request-section flow-request-body-block">
         <div className="flow-request-section-head">
           <span>{t('flow.requestBody')}</span>
-          {bodyLabel ? <span className="flow-request-count">{bodyLabel}</span> : null}
+          {bodyLabel ? <span className="flow-request-count count-quiet">{bodyLabel}</span> : null}
         </div>
         {bodyContent}
       </div>
@@ -1336,7 +1336,7 @@ function FlowResponseView({
       <div className="flow-request-section flow-request-headers-block">
         <div className="flow-request-section-head">
           <span>{t('flow.responseHeaders')}</span>
-          <span className="flow-request-count">{headers.length}</span>
+          <span className="flow-request-count count-quiet">{headers.length}</span>
         </div>
         {headers.length ? (
           <div className="flow-request-headers">
@@ -1363,7 +1363,7 @@ function FlowResponseView({
         <div className="flow-request-section-head">
           <span>{t('flow.responseBody')}</span>
           {sizeLabel ? (
-            <span className="flow-request-count">{sizeLabel}</span>
+            <span className="flow-request-count count-quiet">{sizeLabel}</span>
           ) : null}
         </div>
         <div className="flow-response-body-wrap">
