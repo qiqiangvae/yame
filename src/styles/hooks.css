@@ -4,8 +4,10 @@
 
 /* ---------------- request hooks ---------------- */
 
-/* The hooks tab needs a little more vertical room than params/body. */
-.pane-request:has(.hooks-panel) {
+/* The hooks tab needs a little more vertical room than params/body — but only
+   while the response panel is unfolded; a folded response already gives the
+   request pane everything (see the matching note in assertions.css, R1). */
+.panes:not(.is-response-folded) .pane-request:has(.hooks-panel) {
   flex-basis: calc((100% - var(--split-gap)) * max(var(--split), 0.58));
 }
 

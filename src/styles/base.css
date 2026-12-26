@@ -132,6 +132,8 @@ code,
 .panes {
   --split: 0.46;
   --split-gap: 8px;
+  /* Folded response strip: one row of the response head, exactly. */
+  --response-bar-h: 41px;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -141,16 +143,57 @@ code,
 
 .pane-request {
   display: flex;
+  /* --split is authored as request/response; the pillarbox rule in
+     assertions.css / hooks.css reads the same pair. */
   flex: 0 0 calc((100% - var(--split-gap)) * var(--split));
   min-height: 230px;
   min-width: 0;
+  transition: flex-basis var(--dur-slow) var(--ease-emphasized);
 }
 
 .pane-response {
   display: flex;
   flex: 1 1 0;
-  min-height: 200px;
+  /* R4: a 41px fold must not be clamped by the minimum the expanded panel
+     wants. `min-height` on a flex item wins over flex-basis, so the floor is
+     expressed as a max-basis next to a 0 min-height. */
+  min-height: 0;
+  max-height: 100%;
   min-width: 0;
+  transition: flex-basis var(--dur-slow) var(--ease-emphasized);
+}
+
+/* ---------------- folded response bar (41px) ----------------
+   The response panel is a strip whenever it has nothing to show: before the
+   first response, and any time the user pressed it back down. One rule pair
+   drives both, so the request pane's rise and the response pane's fall always
+   add up and never fight an `:has()` override. */
+
+.panes.is-response-folded .pane-request {
+  flex: 1 1 0;
+}
+
+.panes.is-response-folded .pane-response {
+  flex: 0 0 var(--response-bar-h, 41px);
+}
+
+/* The splitter only describes a boundary that exists. Hidden rather than
+   removed: keeping the 8px gutter keeps both panes' rounding identical between
+   states, and pointer-events off means no drag can start on stale geometry. */
+.panes.is-response-folded .split-handle {
+  pointer-events: none;
+  cursor: default;
+}
+
+.panes.is-response-folded .split-handle::after {
+  opacity: 0;
+}
+
+/* Switching tabs never animates: the panel is remounted (`key={tabId}`) and a
+   transition on a fresh node reads as a flash (R3). */
+.panes.no-response-motion .pane-request,
+.panes.no-response-motion .pane-response {
+  transition: none;
 }
 
 .pane-request > *,
@@ -275,6 +318,25 @@ code,
 [data-motion='reduced'] .response-skeleton span,
 [data-motion='reduced'] .rail-update-spin {
   animation: motion-progress-breathe 2s var(--ease-in-out) infinite !important;
+}
+
+/* The fold transition is the one height change users notice most, so it gets
+   an explicit opt-out on top of the blanket rules below: no half-collapsed
+   frame, no "animation finished but the state has not switched". */
+[data-motion='reduced'] .pane-request,
+[data-motion='reduced'] .pane-response,
+.panes.no-response-motion .pane-request,
+.panes.no-response-motion .pane-response {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-request,
+  .pane-response {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

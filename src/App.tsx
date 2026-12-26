@@ -14,16 +14,32 @@ import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
-import { useApp } from './store';
+import { responseViewModeOf, useApp } from './store';
 import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { findFlow, walkRequests } from './lib/tree';
 import { useT } from './i18n';
 
+/**
+ * Split fraction below which releasing the splitter folds the response panel
+ * into its bar instead of persisting a tiny `--split`. Mirrors the "drag to
+ * < 120px" acceptance rule: 0.30 request-space floor on a ~600px stack puts a
+ * release at ≤ 0.31 in the fold zone. Values under 0.33 are never persisted.
+ */
+const FOLD_THRESHOLD = 0.33;
+
 const hasIpc = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const inTauri = hasIpc && !(window as unknown as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
 
-function PaneSplitter() {
+function PaneSplitter({
+  disabled = false,
+  onCollapse,
+}: {
+  /** The response panel is a 41px bar: there is no geometry to drag. */
+  disabled?: boolean;
+  /** Dragging the response pane below the fold threshold snaps it shut. */
+  onCollapse?: () => void;
+}) {
   const t = useT();
   const split = useApp((state) => state.config.ui.split);
   const patchConfig = useApp((state) => state.patchConfig);
@@ -31,6 +47,9 @@ function PaneSplitter() {
   const handleRef = useRef<HTMLDivElement>(null);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Idle/low-geometry guard: never arm a drag whose `rect` would go stale
+    // the moment the panel folds or expands mid-gesture.
+    if (disabled) return;
     event.preventDefault();
     const panes = handleRef.current?.parentElement;
     if (!panes) return;
@@ -49,6 +68,14 @@ function PaneSplitter() {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      // Dragging the response pane shut is the fold gesture. The live drag
+      // already painted the collapsed geometry, so this only commits the
+      // intent — `--split` keeps the user's last usable value, never a fold.
+      if (latest <= FOLD_THRESHOLD) {
+        panes.style.removeProperty('--split');
+        onCollapse?.();
+        return;
+      }
       if (latest !== split) patchConfig({ ui: { split: latest } });
     };
     window.addEventListener('pointermove', onMove);
@@ -59,12 +86,17 @@ function PaneSplitter() {
   return (
     <div
       ref={handleRef}
-      className={`split-handle ${dragging ? 'dragging' : ''}`}
+      className={`split-handle ${dragging ? 'dragging' : ''} ${disabled ? 'disabled' : ''}`}
       onPointerDown={onPointerDown}
       role="separator"
       aria-orientation="horizontal"
       aria-label={t('app.splitterAria')}
-      onDoubleClick={() => patchConfig({ ui: { split: 0.46 } })}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : undefined}
+      onDoubleClick={() => {
+        if (disabled) return;
+        patchConfig({ ui: { split: 0.46 } });
+      }}
     />
   );
 }
@@ -88,6 +120,16 @@ export default function App() {
   const sidebarWidth = useApp((state) => state.config.ui.sidebarWidth);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const split = useApp((state) => state.config.ui.split);
+  const activeTabId = useApp((state) => state.activeTabId);
+  // The response panel decides its own height from its status plus the tab's
+  // fold intent. Read the two primitives here (never the whole map) so a fold
+  // in one tab does not re-render the shell's tree for every other tab.
+  const responseStatus = useApp((state) =>
+    state.activeTabId ? state.responses[state.activeTabId]?.status : undefined,
+  );
+  const responseFolded = useApp((state) =>
+    Boolean(state.activeTabId && state.responseCollapsed[state.activeTabId]),
+  );
   const booted = useRef(false);
 
   useEffect(() => {
@@ -363,6 +405,7 @@ export default function App() {
 
   const gridStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties;
   const panesStyle = { '--split': split } as CSSProperties;
+  const responseFolding = responseViewModeOf(responseStatus, activeTabId) === 'bar';
 
   return (
     <div className="app">
@@ -395,11 +438,23 @@ export default function App() {
             activeFlow ? (
               <FlowPanel flow={activeFlow} />
             ) : (
-              <div className="panes" style={panesStyle}>
+              <div
+                className={`panes ${responseFolding ? 'is-response-folded' : ''}`}
+                data-response={responseStatus ?? 'idle'}
+                data-response-view={responseFolding ? 'bar' : responseStatus ?? 'idle'}
+                style={panesStyle}
+              >
                 <div className="pane-request">
                   <RequestPanel />
                 </div>
-                <PaneSplitter />
+                <PaneSplitter
+                  disabled={responseFolding}
+                  onCollapse={
+                    activeTabId
+                      ? () => useApp.getState().setResponseCollapsed(activeTabId, true)
+                      : undefined
+                  }
+                />
                 <div className="pane-response">
                   <ResponsePanel />
                 </div>
