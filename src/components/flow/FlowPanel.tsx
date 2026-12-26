@@ -115,8 +115,17 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       secretKeys,
       revealed: revealedSecrets,
       toggleReveal,
+      secretValues: run?.secretValues ?? [],
     };
-  }, [envId, env, run?.variables, run?.secretKeys, revealedSecrets, toggleReveal]);
+  }, [
+    envId,
+    env,
+    run?.variables,
+    run?.secretKeys,
+    run?.secretValues,
+    revealedSecrets,
+    toggleReveal,
+  ]);
   const [selected, setSelected] = useState(0);
   const [paneTab, setPaneTab] = useState<'request' | 'response'>('response');
   const [hooksCollapsed, setHooksCollapsed] = useState(() => {
@@ -810,7 +819,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                                 })}
                         </span>
                       </div>
-                      <AssertionRunList runs={selectedAssertions} compact />
+                      <AssertionRunList runs={selectedAssertions} ctx={runCtx} compact />
                     </div>
                   ) : null}
                 </>
@@ -867,6 +876,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                                 runs={hookRuns}
                                 requestTimeMs={selectedStep?.response?.timeMs ?? 0}
                                 hooks={allHooks}
+                                ctx={runCtx}
                               />
                             ) : (
                               <div className="flow-hook-none">{t('flow.noHooks')}</div>

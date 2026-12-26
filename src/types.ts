@@ -346,6 +346,9 @@ export interface FlowRunState {
   variables: Record<string, string>;
   /** Variable keys marked secret by the environment or by hooks during the run. */
   secretKeys: string[];
+  /** Secret values used at any point during the run, including ones that were
+   *  later overwritten; display code masks these in resolved text. */
+  secretValues: string[];
   startedAt?: number;
   finishedAt?: number;
 }

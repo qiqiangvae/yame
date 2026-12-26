@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  AlertTriangle,
   MoreHorizontal,
   Plus,
   Save,
@@ -10,6 +11,7 @@ import {
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
+import { missingVariables } from '../../lib/wire';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -87,6 +89,11 @@ export function RequestPanel() {
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
+
+  const missing = useMemo(
+    () => missingVariables(request?.url ?? '', env),
+    [request?.url, env],
+  );
 
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
   const nameRef = useRef<HTMLInputElement>(null);
@@ -285,6 +292,18 @@ export function RequestPanel() {
           </button>
         </div>
       </div>
+
+      {missing.length ? (
+        <div className="request-url-warning" role="status">
+          <AlertTriangle size={11} />
+          <span>
+            {t('request.unknownVariable', {
+              count: missing.length,
+              names: missing.map((name) => `"${name}"`).join(', '),
+            })}
+          </span>
+        </div>
+      ) : null}
 
       <div className="request-subtabs" role="tablist" aria-label={t('request.sections')}>
         {tabs.map((tab) => (

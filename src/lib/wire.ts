@@ -23,12 +23,25 @@ export function enabledVariables(env: Environment | null | undefined): Map<strin
   return map;
 }
 
+/** Secret keys that are enabled, i.e. the ones interpolation actually uses. */
 export function enabledSecretKeys(env: Environment | null | undefined): Set<string> {
   const keys = new Set<string>();
   if (!env) return keys;
   for (const variable of env.variables) {
     if (!variable.enabled || !variable.key || !variable.secret) continue;
     keys.add(variable.key);
+  }
+  return keys;
+}
+
+/** Every key marked secret in an environment, enabled or not. */
+export function secretVariableKeys(
+  environment: Environment | null | undefined,
+): Set<string> {
+  const keys = new Set<string>();
+  if (!environment) return keys;
+  for (const variable of environment.variables) {
+    if (variable.secret && variable.key) keys.add(variable.key);
   }
   return keys;
 }

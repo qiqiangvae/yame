@@ -14,10 +14,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useApp } from '../../store';
+import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
+import { useVariableContext } from '../request/VarRender';
 import { assertionStats } from '../../lib/assertions';
 import {
   formatBytes,
@@ -83,6 +84,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
   const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
+  const env = useApp((state) => activeEnvironmentOf(state));
+  const secretCtx = useVariableContext(env);
 
   const allHooks = [...target.workspaceHooks, ...target.hooks];
   const status = responseState?.status ?? 'idle';
@@ -607,6 +610,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 runs={hookRuns}
                 requestTimeMs={response.timeMs}
                 hooks={allHooks}
+                ctx={secretCtx}
               />
             ) : null}
 
@@ -634,7 +638,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       {t('response.assertionsNote')}
                     </span>
                   </div>
-                  <AssertionRunList runs={assertionRuns} />
+                  <AssertionRunList runs={assertionRuns} ctx={secretCtx} />
                 </div>
               ) : (
                 <EmptyState

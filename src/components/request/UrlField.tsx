@@ -3,44 +3,10 @@ import type { Environment } from '../../types';
 import {
   SecretEyeButton,
   renderVariables,
+  templateIndex,
   useVariableContext,
-  type VariableRenderContext,
 } from './VarRender';
 import { useT } from '../../i18n';
-
-const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
-
-function templateIndex(
-  raw: string,
-  ctx: VariableRenderContext,
-  resolvedIndex: number,
-): number {
-  const regex = new RegExp(VAR_RE.source, 'g');
-  let rawPos = 0;
-  let resolvedPos = 0;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(raw))) {
-    const literalLength = match.index - last;
-    if (resolvedIndex <= resolvedPos + literalLength) return rawPos + (resolvedIndex - resolvedPos);
-    resolvedPos += literalLength;
-    rawPos += literalLength;
-    const name = match[1];
-    const known = ctx.variables.has(name);
-    const revealed = known && (!ctx.secretKeys.has(name) || Boolean(ctx.revealed[`${ctx.envId}:${name}`]));
-    const piece = known ? (revealed ? (ctx.variables.get(name) ?? '') : '••••••') : match[0];
-    if (resolvedIndex <= resolvedPos + piece.length) {
-      if (!known) return match.index + (resolvedIndex - resolvedPos);
-      return resolvedIndex - resolvedPos > piece.length / 2
-        ? match.index + match[0].length
-        : match.index;
-    }
-    resolvedPos += piece.length;
-    last = regex.lastIndex;
-    rawPos = last;
-  }
-  return Math.min(raw.length, rawPos + (resolvedIndex - resolvedPos));
-}
 
 interface UrlFieldProps {
   value: string;
@@ -111,7 +77,7 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
       }}
     >
       <div className="url-text">
-        <div className="url-highlight">
+        <div className="url-highlight" aria-hidden="true">
           <span ref={trackRef} className="url-highlight-inner">
             {shown.nodes}
           </span>

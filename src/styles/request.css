@@ -1796,3 +1796,14 @@
 .var-field.auth.has-secret .var-field-input {
   padding-right: 30px;
 }
+
+/* Secret auth fields carry two eyes: the field's own on the far right and the
+   variable's reveal button to its left. */
+.auth-secret .var-field > .secret-eye-btn {
+  right: 30px;
+}
+
+.auth-secret .var-field.auth.has-secret .var-field-hl,
+.auth-secret .var-field.auth.has-secret .var-field-input {
+  padding-right: 56px;
+}
