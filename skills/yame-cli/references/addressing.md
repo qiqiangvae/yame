@@ -47,5 +47,26 @@ $YAME --json rm "Billing/Old folder"           # collections/folders delete recu
 - There is no positional index: everything is appended to the target container.
 - `rm` reads the node type before deleting, so `type` is
   `collection|folder|request|flow`.
-- There is no rename command for collections or folders — requests rename
-  through `req update --patch '{"name":"..."}'`.
+
+## Rename and duplicate
+
+```bash
+$YAME rename "Billing" "Invoices"                 # collection, folder, request or flow
+$YAME rename "Invoices/List items" "List invoices"
+$YAME --json rename "Invoices/List invoices" "Invoices"   # prints the renamed TreeNode
+$YAME req duplicate "Invoices/List invoices"             # "List invoices copy"
+$YAME req duplicate "Invoices/List invoices" --name "Draft"
+```
+
+`rename` goes through `storage::rename_node`, so the file or directory on disk
+follows the new display name and addresses change with it: `Billing` is
+`Invoices` afterwards, not both. An empty name exits 3. **A name that clashes
+with a sibling is not an error** — storage keeps the display name and only
+uniquifies the file (`list-invoices-2.req.yaml`), so two nodes can then share a
+display name and a bare-name lookup will report `Ambiguous name` listing both.
+Prefer distinct names.
+
+`req duplicate` copies **into the same folder**, right after the source, with a
+new `req_` id and the same method/url/params/headers/body/auth/assertions.
+Without `--name` the copy is called `{name} copy` (storage's own default). The
+copy is a plain request — duplicate the folder instead if you wanted a subtree.

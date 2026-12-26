@@ -81,6 +81,8 @@ Collection/Folder/Request
 | `folder create <path>` | ✓ | 创建文件夹，父路径必须存在 |
 | `req create <path> [--method M] [--url U]` | ✓ | 创建请求，可同时写入方法与 URL |
 | `req update <path> --patch <json\|@file\|->` | ✓ | 按 `RequestPatch` 更新请求 |
+| `req duplicate <path> [--name NEW]` | ✓ | 在原位置复制请求；省略 `--name` 时名为 `{name} copy` |
+| `rename <path> <new-name>` | ✓ | 重命名集合 / 文件夹 / 请求 / 流程（走 `rename_node`） |
 | `mv <path> <parent-path>` | ✓ | 移动文件夹、请求或流程到目标容器末尾（集合固定在根） |
 | `rm <path>` | ✓ | 删除节点；集合/文件夹递归删除 |
 | `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]` | ✓ | 解析并发送请求，写历史；`<path>` 是流程时等价于 `flow run` |

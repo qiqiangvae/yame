@@ -46,7 +46,7 @@ Read the reference before using a group you have not used in this session.
 
 | Command | Reference |
 | --- | --- |
-| `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm` | [references/addressing.md](references/addressing.md) |
+| `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (params, headers, body, auth, docs, cookie jar) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
@@ -72,3 +72,8 @@ Read the reference before using a group you have not used in this session.
    environment again.
 5. **Never edit `~/.yame/**/*.yaml` by hand.** Secrets, slug renames, IDs,
    ordering and atomic writes only happen through the CLI.
+6. **Destructive commands refuse without `--yes`** (`ws rm`, `history clear`)
+   and exit 3, naming what would go. They never prompt — pass the flag.
+7. **`rename` does not reject a duplicate display name.** Storage uniquifies the
+   file, so two nodes can share a name and later lookups answer `Ambiguous
+   name`. Pick distinct names.
