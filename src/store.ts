@@ -27,6 +27,11 @@ import {
   type HookRuntime,
 } from './lib/hooks';
 import { runFlow as executeFlow, runRequestWithHooks } from './lib/flow';
+import {
+  isResponseStale,
+  requestSignatureOf,
+  signatureOfWireInput,
+} from './lib/responseStaleness';
 import { applyTheme, nextThemeMode } from './lib/theme';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -197,6 +202,21 @@ export interface AppStoreState {
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
+  /**
+   * Per-tab response-panel fold intent: the tab was pressed back into the
+   * 41px bar. The single source of truth for folding (see
+   * `design/request-response-empty-state.md`) and deliberately *not* part of
+   * `config`: it never touches `ui.split` and never reaches disk.
+   */
+  responseCollapsed: Record<string, boolean>;
+  /**
+   * Tabs that have received at least one response ("granted"). Before the
+   * grant the panel is a bar by construction, so there is nothing to remember;
+   * afterwards the tab keeps its own fold intent. Memory only, like
+   * `responseCollapsed`, and read through the same state record so nothing can
+   * read a stale copy.
+   */
+  responseGranted: Record<string, boolean>;
   hookRuns: Record<string, HookRun[]>;
   assertionRuns: Record<string, AssertionRun[]>;
   flowRuns: Record<string, FlowRunState>;
@@ -272,6 +292,8 @@ export interface AppStoreActions {
   stopBatchRun: () => void;
   dismissBatchRun: () => void;
   clearResponse: (id: string) => void;
+  /** Folds or unfolds the response panel of one tab (memory only). */
+  setResponseCollapsed: (id: string, collapsed: boolean) => void;
 
   saveEnvironment: (env: EnvironmentInput) => Promise<Environment | null>;
   deleteEnvironment: (envId: string) => Promise<void>;
@@ -466,6 +488,41 @@ function activeEnvironmentOf(state: Pick<AppStoreState, 'data'>): Environment | 
   return data.environments.find((env) => env.id === id) ?? null;
 }
 
+/** Copy-on-write helper for the per-tab fold map; never mutates the input. */
+function collapseMap(
+  current: Record<string, boolean>,
+  id: string,
+  collapsed = true,
+): Record<string, boolean> {
+  if (Boolean(current[id]) === collapsed) return current;
+  return { ...current, [id]: collapsed };
+}
+
+/** Copy-on-write delete for a per-tab map, returning the input when absent. */
+function withoutKey<T>(current: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in current)) return current;
+  const next = { ...current };
+  delete next[id];
+  return next;
+}
+
+/**
+ * True when the request was edited after the response in this tab arrived, so
+ * the visible body no longer describes what the editor would send (F6).
+ *
+ * Reads the request from the tree rather than taking it as an argument, so the
+ * response head, the folded bar and the idle panel all agree on one answer.
+ * History tabs have no editable request and never go stale.
+ */
+export function isResponseStaleIn(state: AppStoreState, tabId: string | null): boolean {
+  if (!tabId || state.historyTabs[tabId]) return false;
+  const response = state.responses[tabId];
+  if (!response?.sentSignature) return false;
+  const request = state.data ? findRequest(state.data.tree, tabId) : null;
+  if (!request) return false;
+  return isResponseStale(response.sentSignature, requestSignatureOf(request));
+}
+
 function resolveWorkspaceTabs(data: WorkspaceData, saved: TabState | undefined) {
   const requestIds = allRequestIds(data.tree);
   const nodeIds = allNodeIds(data.tree);
@@ -544,6 +601,8 @@ export const useApp = create<AppStore>((set, get) => ({
   saving: {},
   sending: {},
   responses: {},
+  responseCollapsed: {},
+  responseGranted: {},
   hookRuns: {},
   assertionRuns: {},
   flowRuns: {},
@@ -607,6 +666,8 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs: resolved.historyTabs,
         snapshotRequests: {},
         responses: {},
+        responseCollapsed: {},
+        responseGranted: {},
         hookRuns: {},
         assertionRuns: {},
         flowRuns: {},
@@ -694,6 +755,8 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs: resolved.historyTabs,
         snapshotRequests: {},
         responses: {},
+        responseCollapsed: {},
+        responseGranted: {},
         hookRuns: {},
         assertionRuns: {},
         flowRuns: {},
@@ -789,6 +852,8 @@ export const useApp = create<AppStore>((set, get) => ({
             historyTabs: {},
             snapshotRequests: {},
             responses: {},
+            responseCollapsed: {},
+            responseGranted: {},
             hookRuns: {},
             assertionRuns: {},
             flowRuns: {},
@@ -1154,6 +1219,8 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs,
         snapshotRequests,
         flowRuns,
+        responseCollapsed: withoutKey(current.responseCollapsed, id),
+        responseGranted: withoutKey(current.responseGranted, id),
       };
     });
     get().persistTabs();
@@ -1178,6 +1245,8 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs: drop(current.historyTabs),
         snapshotRequests: drop(current.snapshotRequests),
         flowRuns: drop(current.flowRuns),
+        responseCollapsed: drop(current.responseCollapsed),
+        responseGranted: drop(current.responseGranted),
       };
     });
     get().persistTabs();
@@ -1190,6 +1259,8 @@ export const useApp = create<AppStore>((set, get) => ({
       activeTabId: null,
       previewTabId: null,
       responses: {},
+      responseCollapsed: {},
+      responseGranted: {},
       hookRuns: {},
       assertionRuns: {},
       sending: {},
@@ -1242,12 +1313,20 @@ export const useApp = create<AppStore>((set, get) => ({
     const lifecycleStart = performance.now();
     cancelledSends.delete(id);
 
+    // Captured before the hooks run: this is the request exactly as the user
+    // left it, which is what the staleness marker measures against (F6).
+    const sentSignature = requestSignatureOf(request);
+
     set((current) => ({
       sending: { ...current.sending, [id]: true },
       responses: {
         ...current.responses,
-        [id]: { status: 'loading', startedAt: Date.now() },
+        [id]: { status: 'loading', startedAt: Date.now(), sentSignature },
       },
+      // Sending unfolds: the skeleton is the thing the user is waiting for.
+      // This is the single height change of the whole send → response cycle,
+      // and it lands on the same frame the loading state appears.
+      responseCollapsed: collapseMap(current.responseCollapsed, id, false),
       hookRuns: { ...current.hookRuns, [id]: [] },
       assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
@@ -1267,12 +1346,18 @@ export const useApp = create<AppStore>((set, get) => ({
       status: ResponseState['status'],
       response?: HttpResponse,
     ) => {
+      // The grant: a tab that has answered once keeps a full panel until the
+      // user folds it. Folding is never automatic, so reading a body is safe.
+      const granted = status === 'success' || status === 'error' || status === 'cancelled';
       set((current) => ({
         sending: { ...current.sending, [id]: false },
         responses: {
           ...current.responses,
-          [id]: { status, response, sentRequest: sentInput },
+          [id]: { status, response, sentRequest: sentInput, sentSignature },
         },
+        // Written in the same commit as the response, so the panel leaves the
+        // bar on the very frame the body lands.
+        responseGranted: granted ? { ...current.responseGranted, [id]: true } : current.responseGranted,
         hookRuns: { ...current.hookRuns, [id]: [...runs] },
         assertionRuns: { ...current.assertionRuns, [id]: [...assertionRuns] },
       }));
@@ -1730,8 +1815,22 @@ export const useApp = create<AppStore>((set, get) => ({
       delete hookRuns[id];
       const assertionRuns = { ...current.assertionRuns };
       delete assertionRuns[id];
-      return { responses, hookRuns, assertionRuns };
+      // Clearing is the user asking for their request space back, so the tab
+      // folds down to the bar and stays granted: unfolding it later shows the
+      // granted empty state, not a first-run panel.
+      return {
+        responses,
+        hookRuns,
+        assertionRuns,
+        responseCollapsed: collapseMap(current.responseCollapsed, id),
+      };
     });
+  },
+
+  setResponseCollapsed(id, collapsed) {
+    set((current) => ({
+      responseCollapsed: collapseMap(current.responseCollapsed, id, collapsed),
+    }));
   },
 
   async saveEnvironment(env) {
@@ -1950,6 +2049,7 @@ export const useApp = create<AppStore>((set, get) => ({
             status: snapshot.response.error ? 'error' : 'success',
             response: snapshot.response,
             sentRequest: snapshot.request,
+            sentSignature: signatureOfWireInput(snapshot.request),
           },
         },
       }));
@@ -1979,11 +2079,15 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data || !input || state.sending[id]) return;
     const workspaceId = data.workspace.id;
     const previous = state.responses[id];
+    // A snapshot replay never edits the request, so the signature is the one
+    // its resolved wire input describes. History tabs have no editor, but the
+    // marker must stay truthful if one ever reappears.
+    const sentSignature = signatureOfWireInput(input);
     set((current) => ({
       sending: { ...current.sending, [id]: true },
       responses: {
         ...current.responses,
-        [id]: { status: 'loading', startedAt: Date.now() },
+        [id]: { status: 'loading', startedAt: Date.now(), sentSignature },
       },
       hookRuns: { ...current.hookRuns, [id]: [] },
       assertionRuns: { ...current.assertionRuns, [id]: [] },
@@ -2026,7 +2130,7 @@ export const useApp = create<AppStore>((set, get) => ({
             [id]:
               status === 'cancelled' && previous
                 ? previous
-                : { status, response, sentRequest: input },
+                : { status, response, sentRequest: input, sentSignature },
           },
         }));
         return;
@@ -2054,7 +2158,7 @@ export const useApp = create<AppStore>((set, get) => ({
           previewTabId: current.previewTabId === id ? newId : current.previewTabId,
           responses: {
             ...responses,
-            [newId]: { status, response, sentRequest: input },
+            [newId]: { status, response, sentRequest: input, sentSignature },
           },
           hookRuns: { ...hookRuns, [newId]: [] },
           assertionRuns: { ...assertionRuns, [newId]: [] },
@@ -2086,6 +2190,7 @@ export const useApp = create<AppStore>((set, get) => ({
               status: 'error',
               response: makeFailureResponse(id, input.url, String(error)),
               sentRequest: input,
+              sentSignature,
             },
         },
       }));

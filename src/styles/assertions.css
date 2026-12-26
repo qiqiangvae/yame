@@ -2,7 +2,11 @@
    Assertions · request scope, editor and run results
    ============================================================ */
 
-.pane-request:has(.assertions-panel) {
+/* A tall request pane and a folded response strip cannot both win: while the
+   response is folded the request pane takes what is left, so this grant only
+   applies to an unfolded response panel. Without the guard the two height
+   rules raced and the splitter sat where neither rule expected it (R1). */
+.panes:not(.is-response-folded) .pane-request:has(.assertions-panel) {
   flex-basis: calc((100% - var(--split-gap)) * max(var(--split), 0.58));
 }
 

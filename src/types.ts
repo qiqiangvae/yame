@@ -691,6 +691,12 @@ export interface ResponseState {
   startedAt?: number;
   /** The wire input that produced this response, for copying it as cURL. */
   sentRequest?: SendRequestInput;
+  /**
+   * The request as it stood when this send was armed (see
+   * `lib/responseStaleness`). Memory only — the staleness marker compares the
+   * live request against it, and nothing about it is worth persisting.
+   */
+  sentSignature?: string;
 }
 
 export interface ToastItem {

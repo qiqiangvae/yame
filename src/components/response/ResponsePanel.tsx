@@ -3,6 +3,8 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Ban,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -14,15 +16,21 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { activeEnvironmentOf, useApp } from '../../store';
+import {
+  activeEnvironmentOf,
+  isResponseStaleIn,
+  useApp,
+} from '../../store';
 import { findRequest } from '../../lib/tree';
+import { responseViewModeOf } from '../../lib/responseViewMode';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
-import { useVariableContext } from '../request/VarRender';
+import { useVariableContext, type VariableRenderContext } from '../request/VarRender';
 import { assertionStats } from '../../lib/assertions';
 import {
   formatBytes,
   formatDuration,
+  relativeTime,
   statusClass,
   statusLabel,
 } from '../../lib/format';
@@ -41,7 +49,7 @@ import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
 import { requestAuthFocus } from '../request/events';
 import { useT } from '../../i18n';
-import type { Hook, HttpResponse } from '../../types';
+import type { HistoryEntry, Hook, HttpResponse } from '../../types';
 
 type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
@@ -80,6 +88,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   );
   const cancelRequest = useApp((state) => state.cancelRequest);
   const clearResponse = useApp((state) => state.clearResponse);
+  const setResponseCollapsed = useApp((state) => state.setResponseCollapsed);
+  const resendHistory = useApp((state) => state.resendHistory);
+  // Both fold intent and the grant are read straight out of the store records
+  // they are written to, so there is one copy of each and the panel behaves
+  // the same in the bar and in the full view.
+  const collapsed = useApp((state) =>
+    Boolean(tabId && state.responseCollapsed[tabId]),
+  );
+  const granted = useApp((state) => Boolean(tabId && state.responseGranted[tabId]));
+  // Recomputed from the tree on every edit; the selector returns a boolean so
+  // typing in the request pane re-renders this view only when the answer flips.
+  const stale = useApp((state) => isResponseStaleIn(state, tabId));
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
   const assertionRuns =
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
@@ -227,6 +247,44 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const { handleSave } = useResponseSave(response, displayText, jsonEligible, toast);
 
+  // ---- bar / empty view state -------------------------------------------------
+  const view = responseViewModeOf({ tabId, status, collapsed, granted });
+  // Collapsed bars answer exactly one question — "what came back?" — so the
+  // summary only appears when something did. A folded panel after Clear has
+  // nothing to summarise and falls back to the neutral prompt.
+  const barHasResponse =
+    Boolean(response) &&
+    (status === 'success' || status === 'error' || status === 'cancelled');
+  const barTone: 'success' | 'info' | 'warn' | 'danger' | 'neutral' = !barHasResponse
+    ? 'neutral'
+    : status === 'success'
+      ? (statusClass(response?.status ?? 0) as 'success' | 'info' | 'warn' | 'danger' | 'neutral')
+      : status === 'cancelled'
+        ? 'neutral'
+        : 'danger';
+  const barLabel = !tabId
+    ? t('response.bar.noTab')
+    : !target.hasRequest
+      ? t('response.bar.noRequest')
+      : barHasResponse && response
+        ? status === 'success'
+          ? statusLabel(response.status, response.statusText)
+          : status === 'cancelled'
+            ? t('response.cancelled')
+            : response.error?.kind === 'timeout'
+              ? t('response.timeoutKind')
+              : t('response.failedTitle')
+        : granted
+          ? t('response.bar.cleared')
+          : '';
+  const barMeta =
+    barHasResponse && response
+      ? [
+          status === 'success' || response.timeMs > 0 ? formatDuration(response.timeMs) : null,
+          status === 'success' ? formatBytes(response.size) : null,
+        ].filter((part): part is string => Boolean(part))
+      : [];
+
   const handleRetry = () => {
     if (!tabId) return;
     const state = useApp.getState();
@@ -249,37 +307,38 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     setTab('body');
   };
 
-  if (!responseState || status === 'idle') {
+  const handleExpand = () => {
+    if (tabId) setResponseCollapsed(tabId, false);
+  };
+
+  if (view === 'bar') {
     return (
-      <section className="response-panel content-card">
-        <EmptyState
-          icon={<PanelBottom size={22} />}
-          title={
-            target.hasRequest ? t('response.empty.request') : t('response.empty.noRequest')
-          }
-          description={
-            target.hasRequest
-              ? t('response.empty.description')
-              : t('response.empty.noRequestDesc')
-          }
-          action={
-            target.hasRequest ? (
-              <div className="response-idle-action">
-                <div className="response-idle-target">
-                  <MethodBadge method={target.method} size="xs" />
-                  <span title={target.url || undefined}>
-                    {target.url || t('response.noUrl')}
-                  </span>
-                </div>
-                <div className="response-idle-hint">
-                  <span>{t('response.press')}</span>
-                  <Kbd>⌘</Kbd>
-                  <Kbd>↵</Kbd>
-                  <span>{t('response.toSend')}</span>
-                </div>
-              </div>
-            ) : undefined
-          }
+      <ResponseBar
+        label={barLabel}
+        meta={barMeta}
+        hint={target.hasRequest}
+        tone={barTone}
+        canExpand={granted && Boolean(tabId)}
+        stale={stale}
+        method={target.method}
+        target={target.hasRequest ? target.url : undefined}
+        onExpand={handleExpand}
+        onResend={handleRetry}
+      />
+    );
+  }
+
+  if (!responseState || status === 'idle') {
+    // Granted, unfolded, no live response: this is the only place allowed to
+    // carry non-response content (recent history + resolved variables).
+    return (
+      <section className="response-panel content-card response-panel-empty">
+        <IdlePanel
+          tabId={tabId}
+          hasRequest={target.hasRequest}
+          method={target.method}
+          url={target.url}
+          varCtx={secretCtx}
         />
       </section>
     );
@@ -319,6 +378,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   return (
     <section className="response-panel content-card">
       <header className="response-head">
+        <button
+          type="button"
+          className="response-fold"
+          aria-expanded
+          aria-controls="response-panel-region"
+          title={t('response.fold')}
+          aria-label={t('response.fold')}
+          onClick={() => tabId && setResponseCollapsed(tabId, true)}
+        >
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
         <span
           className={`response-status ${tone}`}
           role="status"
@@ -332,6 +402,17 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           )}
           <span className="response-status-label">{label}</span>
         </span>
+
+        {stale && !loading ? (
+          <button
+            type="button"
+            className="response-stale"
+            title={`${t('response.staleHint')} · ${t('response.staleResend')}`}
+            onClick={handleRetry}
+          >
+            {t('response.stale')}
+          </button>
+        ) : null}
 
         {!loading && assertionSummary.enabled > 0 ? (
           <span
@@ -448,6 +529,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         </div>
       </header>
 
+      <div id="response-panel-region" className="response-region">
       {loading ? (
         <ResponseLoading startedAt={startedAtFromState} />
       ) : status === 'error' ? (
@@ -686,6 +768,311 @@ function ResponseView({ tabId }: { tabId: string | null }) {
           title={t('response.noResponse')}
           description={t('response.noResponseDesc')}
         />
+      )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Granted, unfolded, no live response. This is where the panel is allowed to
+ * carry content that is not a response — recent history for this request and
+ * the resolved URL variables (F5) — because the user has explicitly asked for
+ * the space by unfolding.
+ */
+function IdlePanel({
+  tabId,
+  hasRequest,
+  method,
+  url,
+  varCtx,
+}: {
+  tabId: string | null;
+  hasRequest: boolean;
+  method: string;
+  url: string;
+  varCtx: ReturnType<typeof useVariableContext>;
+}) {
+  const t = useT();
+  const history = useApp((state) => state.data?.history) ?? [];
+  const recent = useMemo(
+    () =>
+      tabId
+        ? history.filter((entry) => entry.requestId === tabId).slice(0, IDLE_HISTORY_COUNT)
+        : [],
+    [history, tabId],
+  );
+  const resolvedVars = useMemo(
+    () => resolvedUrlVariables(url, varCtx, t('response.idle.variableMissing')),
+    [url, varCtx, t],
+  );
+
+  return (
+    <div className="response-idle">
+      <div className="response-idle-intro">
+        <div className="response-idle-intro-text">
+          <h3>{hasRequest ? t('response.empty.request') : t('response.empty.noRequest')}</h3>
+          <p>
+            {hasRequest
+              ? t('response.empty.description')
+              : t('response.empty.noRequestDesc')}
+          </p>
+        </div>
+        <div className="response-idle-hint">
+          <span>{t('response.press')}</span>
+          <Kbd>⌘</Kbd>
+          <Kbd>↵</Kbd>
+          <span>{t('response.toSend')}</span>
+        </div>
+      </div>
+
+      {hasRequest ? (
+        <>
+          <section className="response-idle-section">
+            <h4>{t('response.idle.recent')}</h4>
+            {recent.length ? (
+              <ul className="response-idle-history">
+                {recent.map((entry) => {
+                  const tone = entry.error
+                    ? 'danger'
+                    : entry.status
+                      ? statusClass(entry.status)
+                      : 'neutral';
+                  return (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        className="response-idle-history-row"
+                        disabled={!entry.hasSnapshot}
+                        title={
+                          entry.hasSnapshot
+                            ? entry.url
+                            : t('response.idle.recentUnavailable')
+                        }
+                        onClick={() => void openHistoryEntry(entry)}
+                      >
+                        <MethodBadge method={entry.method} size="xs" />
+                        <span className={`response-idle-history-status ${tone}`}>
+                          {entry.error
+                            ? t('response.error')
+                            : entry.status ?? '—'}
+                        </span>
+                        <span className="response-idle-history-url">{entry.url}</span>
+                        {entry.timeMs !== null ? (
+                          <span className="response-idle-history-meta">
+                            {formatDuration(entry.timeMs)}
+                          </span>
+                        ) : null}
+                        <span className="response-idle-history-when">
+                          {relativeTime(entry.at)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="response-idle-none">{t('response.idle.noRecent')}</p>
+            )}
+          </section>
+
+          <section className="response-idle-section">
+            <h4>{t('response.idle.variables')}</h4>
+            {resolvedVars.length ? (
+              <ul className="response-idle-vars">
+                {resolvedVars.map((variable) => (
+                  <li key={variable.name}>
+                    <code>{`{{${variable.name}}}`}</code>
+                    <span
+                      className={`response-idle-var-value ${variable.missing ? 'missing' : ''}`}
+                      title={variable.value}
+                    >
+                      {variable.value}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="response-idle-none">{t('response.idle.noVariables')}</p>
+            )}
+          </section>
+        </>
+      ) : null}
+
+      <div className="response-idle-foot">
+        <MethodBadge method={method} size="xs" />
+        <span className="response-idle-target" title={url || undefined}>
+          {url || t('response.noUrl')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Opens a history entry from the idle list, ignoring entries without a snapshot. */
+function openHistoryEntry(entry: HistoryEntry): Promise<void> {
+  return useApp.getState().openHistorySnapshot(entry);
+}
+
+/** Number of recent runs the granted empty state lists. */
+const IDLE_HISTORY_COUNT = 3;
+
+interface ResolvedVariable {
+  name: string;
+  value: string;
+  missing: boolean;
+}
+
+/**
+ * Variables the request URL references, with the value the active environment
+ * would substitute right now. Secrets stay masked exactly like the URL field
+ * shows them, so unfolding the panel can never reveal more than the editor.
+ */
+function resolvedUrlVariables(
+  url: string,
+  ctx: VariableRenderContext,
+  missingLabel: string,
+): ResolvedVariable[] {
+  if (!url) return [];
+  const seen = new Set<string>();
+  const out: ResolvedVariable[] = [];
+  for (const match of url.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)) {
+    const name = match[1];
+    if (seen.has(name)) continue;
+    seen.add(name);
+    if (!ctx.variables.has(name)) {
+      out.push({ name, value: missingLabel, missing: true });
+      continue;
+    }
+    const revealed =
+      !ctx.secretKeys.has(name) || Boolean(ctx.revealed[`${ctx.envId}:${name}`]);
+    out.push({
+      name,
+      value: revealed ? (ctx.variables.get(name) ?? '') : '••••••',
+      missing: false,
+    });
+  }
+  return out;
+}
+
+/**
+ * The 41px response bar.
+ *
+ * Before the first response the whole strip is the send affordance. Once a tab
+ * is granted it becomes a disclosure (`aria-expanded`) that summarises what
+ * came back, so folding costs pixels but not information — the D1 decision.
+ */
+function ResponseBar({
+  label,
+  meta,
+  hint,
+  tone,
+  canExpand,
+  stale,
+  method,
+  target,
+  onExpand,
+  onResend,
+}: {
+  label: string;
+  method?: string;
+  target?: string;
+  meta: string[];
+  hint: boolean;
+  tone: 'success' | 'info' | 'warn' | 'danger' | 'neutral';
+  canExpand: boolean;
+  /** F6: the request changed after the summarised response arrived. */
+  stale: boolean;
+  onExpand: () => void;
+  onResend: () => void;
+}) {
+  const t = useT();
+  // Narrow windows drop the numbers before the pill: the pill is the only
+  // part that survives a squeezed bar (R5).
+  const [windowNarrow, setWindowNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1100px)');
+    const update = () => setWindowNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  const title = [label, ...meta].join(' · ');
+
+  // The bar never sends: clicking it only opens a response that already
+  // exists. Sending stays on the request's own send button / ⌘↵.
+  const body = (
+    <>
+      <span className="response-bar-grip" aria-hidden="true">
+        <PanelBottom size={13} />
+      </span>
+      {label ? (
+        <span className={`response-status ${tone} response-bar-status`} title={label}>
+          <span className="response-status-dot" aria-hidden="true" />
+          <span className="response-status-label">{label}</span>
+        </span>
+      ) : null}
+      {meta.length && !windowNarrow ? (
+        <span className="response-bar-meta">
+          {meta.map((part) => (
+            <span key={part} className="response-meta">
+              {part}
+            </span>
+          ))}
+        </span>
+      ) : null}
+      {!canExpand && target ? (
+        // F7: the idle bar names what the keyboard shortcut would send.
+        <span className="response-bar-target" title={`${method ?? ''} ${target}`}>
+          <span className="response-bar-target-method">{method}</span>
+          <span className="response-bar-target-url">{target}</span>
+        </span>
+      ) : null}
+      <span className="response-bar-right">
+        {hint ? (
+          <span className="response-bar-hint">
+            <Kbd>⌘</Kbd>
+            <Kbd>↵</Kbd>
+            <span>{t('response.toSend')}</span>
+          </span>
+        ) : null}
+        <span className="response-bar-chevron" aria-hidden="true">
+          {canExpand ? <ChevronRight size={13} /> : null}
+        </span>
+      </span>
+    </>
+  );
+
+  return (
+    <section className={`response-panel content-card response-panel-bar ${stale ? 'is-stale' : ''}`}>
+      {stale ? (
+        <button
+          type="button"
+          className="response-stale response-bar-stale"
+          title={`${t('response.staleHint')} · ${t('response.staleResend')}`}
+          onClick={onResend}
+        >
+          {t('response.stale')}
+        </button>
+      ) : null}
+      {canExpand ? (
+        <button
+          type="button"
+          className="response-bar"
+          aria-expanded={false}
+          aria-controls="response-panel-region"
+          title={title}
+          onClick={onExpand}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="response-bar is-static" title={title}>
+          {body}
+        </div>
       )}
     </section>
   );
