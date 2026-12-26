@@ -49,6 +49,7 @@ cargo test --lib public_api_matrix -- --ignored --nocapture
 - Open-Meteo：公开天气 API
 - Cat Fact Ninja：公开 JSON API（替代已不稳定的 Dog CEO）
 - 流程：4 条示例链路（httpbin UUID / Bearer、GitHub → httpbin、JSONPlaceholder），可用 `yame-cli flow run` 直接执行
+- 断言：Public API Lab 请求附带响应断言，单请求与流程/CLI 运行都会评估
 - 存储：history 落盘数量校验
 - Git：工作区仓库真实初始化后的手动提交校验
 
