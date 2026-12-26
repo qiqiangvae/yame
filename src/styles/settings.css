@@ -1358,27 +1358,6 @@
   flex: none;
 }
 
-.project-local-pill {
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  font-size: 9.5px;
-  color: var(--success);
-  background: var(--success-bg);
-  box-shadow: inset 0 0 0 1px var(--success-line);
-}
-
-.project-local-pill i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 7px var(--success);
-}
-
 .project-body {
   flex: 1;
   min-height: 0;
@@ -2005,27 +1984,6 @@
   box-shadow: 0 0 0 3px var(--accent-faint);
 }
 
-.project-active-pill {
-  height: 18px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 6px;
-  border-radius: var(--radius-2xs);
-  font-size: 8.5px;
-  color: var(--success);
-  background: var(--success-bg);
-  box-shadow: inset 0 0 0 1px var(--success-line);
-}
-
-.project-active-pill i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--success);
-}
-
 .project-env-head-right {
   margin-left: auto;
   display: flex;
@@ -2427,24 +2385,6 @@
   gap: 6px;
   flex-wrap: wrap;
   margin: 2px 0 10px;
-}
-
-.project-branch-pill {
-  height: 23px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-2);
-  background: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
-}
-
-[data-theme='light'] .project-branch-pill {
-  background: rgba(20, 20, 50, 0.035);
 }
 
 .project-status-chip {

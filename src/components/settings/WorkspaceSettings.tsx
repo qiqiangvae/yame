@@ -41,7 +41,17 @@ import type {
   WorkspaceData,
   WorkspaceSettingsSection,
 } from '../../types';
-import { EmptyState, IconButton, Modal, SearchField, Spinner, Switch, TabGroup, WindowBar } from '../ui';
+import {
+  EmptyState,
+  IconButton,
+  Modal,
+  Pill,
+  SearchField,
+  Spinner,
+  Switch,
+  TabGroup,
+  WindowBar,
+} from '../ui';
 import {
   formatDate,
   revealPath,
@@ -128,10 +138,9 @@ export function WorkspaceSettings() {
             </p>
           </div>
           <div className="project-head-right">
-            <span className="project-local-pill">
-              <i />
+            <Pill tone="success" dot>
               {t('wsettings.local')}
-            </span>
+            </Pill>
           </div>
         </header>
 
@@ -882,10 +891,9 @@ function EnvironmentsSection({
                 autoComplete="off"
               />
               {draft.id && data.workspace.activeEnvironmentId === draft.id ? (
-                <span className="project-active-pill">
-                  <i />
+                <Pill tone="success" size="xs" dot>
                   {t('wsettings.env.active')}
-                </span>
+                </Pill>
               ) : null}
               <div className="project-env-head-right">
                 {draft.id && data.workspace.activeEnvironmentId !== draft.id ? (

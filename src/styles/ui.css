@@ -1149,6 +1149,31 @@
   color: var(--warning);
   background: var(--warning-bg);
 }
+.pill.accent {
+  color: var(--accent-1);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.18);
+}
+.pill.cyan {
+  color: var(--accent-2);
+  background: var(--accent-2-soft);
+  box-shadow: inset 0 0 0 1px rgba(95, 216, 255, 0.18);
+}
+/* dense variant for list rows */
+.pill.xs {
+  height: 18px;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-2xs);
+  font-size: 8.5px;
+}
+.pill-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
 
 .divider-v {
   width: 1px;

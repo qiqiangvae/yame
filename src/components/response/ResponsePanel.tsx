@@ -34,7 +34,7 @@ import {
   statusClass,
   statusLabel,
 } from '../../lib/format';
-import { EmptyState, IconButton, Kbd, MethodBadge, Spinner } from '../ui';
+import { EmptyState, IconButton, Kbd, MethodBadge, Pill, Spinner } from '../ui';
 import { ResponseBody } from './ResponseBody';
 import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
@@ -415,10 +415,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         ) : null}
 
         {!loading && assertionSummary.enabled > 0 ? (
-          <span
-            className={`response-assertion-pill ${
-              assertionSummary.failed ? 'bad' : 'ok'
-            }`}
+          <Pill
+            tone={assertionSummary.failed ? 'danger' : 'success'}
             title={t('response.assertionsSummary', {
               enabled: assertionSummary.enabled,
               passed: assertionSummary.passed,
@@ -434,7 +432,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                   passed: assertionSummary.passed,
                   total: assertionSummary.enabled,
                 })}
-          </span>
+          </Pill>
         ) : null}
 
         {loading ? (
