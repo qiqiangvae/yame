@@ -176,9 +176,9 @@ export function RequestPanel() {
     { id: 'headers', label: t('request.tab.headers'), count: headersCount },
     { id: 'body', label: t('request.tab.body'), dot: request.body.type !== 'none' },
     { id: 'auth', label: t('request.tab.auth'), dot: request.auth.type !== 'none' },
-    { id: 'docs', label: t('request.tab.docs') },
     { id: 'hooks', label: t('request.tab.hooks'), count: hooksCount },
     { id: 'assertions', label: t('request.tab.assertions'), count: assertionsCount },
+    { id: 'docs', label: t('request.tab.docs') },
   ];
 
   return (

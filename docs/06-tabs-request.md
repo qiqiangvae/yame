@@ -7,7 +7,7 @@
 ## 1. 职责
 
 - 多标签条：显示、切换、关闭、拖拽重排、新建。
-- 请求面板：名称、方法、URL、发送/取消、Params、Headers、Body、Auth、Docs。
+- 请求面板：名称、方法、URL、发送/取消、Params、Headers、Body、Auth、Hooks、Assertions、Docs。
 - 自动保存、脏状态、环境变量高亮、缺变量警告、请求校验。
 - 不实现响应面板、侧栏、设置。
 
@@ -47,7 +47,8 @@
 
 ### 3.3 子标签
 
-Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if auth.type!=none) / Docs。
+Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if auth.type!=none) / Hooks (count) / Assertions (count) / Docs。
+- 顺序按三段：组装（Params→Headers→Body→Auth）→ 行为（Hooks→Assertions）→ 说明（Docs，点得最少放最后）。
 - 计数只计 enabled 且 key 非空。
 - 下划线使用共享指示器（Motion layoutId）。
 - 标签栏右侧不放置任何控件；各区块自己的工具栏位于内容区顶部。
