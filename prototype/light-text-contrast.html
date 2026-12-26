@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 浅色主题文字对比度原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+    --radius-lg: 18px; --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+
+    /* 当前浅色主题 token（与 src/styles/tokens.css 一致） */
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, 0.72);
+    --text-3: rgba(20, 19, 29, 0.54);
+    --text-4: rgba(20, 19, 29, 0.38);
+    --line: rgba(20, 18, 40, 0.1);
+    --line-strong: rgba(20, 18, 40, 0.16);
+    --line-faint: rgba(20, 18, 40, 0.055);
+
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, 0.12);
+    --accent-faint: rgba(139, 123, 255, 0.07);
+    --accent-wash: rgba(139, 123, 255, 0.22);
+    --accent-2-wash: rgba(95, 216, 255, 0.12);
+    --accent-contrast: #0a0a14;
+
+    --card-top: rgba(255, 255, 255, 0.9);
+    --card-bottom: rgba(255, 255, 255, 0.8);
+    --field: rgba(255, 255, 255, 0.62);
+    --glass: rgba(255, 255, 255, 0.66);
+
+    --success: #0c7f4e; --success-bg: rgba(12, 150, 90, 0.11); --success-line: rgba(12, 150, 90, 0.2);
+    --danger: #b02238; --danger-bg: rgba(200, 40, 60, 0.1); --danger-line: rgba(200, 40, 60, 0.22);
+    --warning: #9a6300; --warning-bg: rgba(200, 140, 0, 0.12);
+    --info: #067b9c; --info-bg: rgba(6, 140, 180, 0.1);
+
+    --method-get: #067b9c; --method-get-bg: rgba(6, 140, 180, 0.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12, 150, 90, 0.11);
+
+    --syn-key: #5b47cf;
+    --syn-str: #0c7c58;
+    --syn-num: #a45f00;
+    --syn-bool: #b02a80;
+    --syn-punc: #7c7a94;
+    --syn-comment: rgba(20, 19, 29, 0.4);
+  }
+
+  /* 方案 A · 适度加深：次要文字达到 AA，提示文字接近 3.2:1 */
+  body[data-scene="a"] {
+    --text-2: rgba(20, 19, 29, 0.78);
+    --text-3: rgba(20, 19, 29, 0.64);
+    --text-4: rgba(20, 19, 29, 0.48);
+    --syn-punc: #6b6982;
+    --syn-comment: rgba(20, 19, 29, 0.52);
+  }
+
+  /* 方案 B · 明显加深：次要文字接近 7:1，提示文字接近 3.9:1 */
+  body[data-scene="b"] {
+    --text-2: rgba(20, 19, 29, 0.84);
+    --text-3: rgba(20, 19, 29, 0.70);
+    --text-4: rgba(20, 19, 29, 0.54);
+    --syn-punc: #5f5d75;
+    --syn-comment: rgba(20, 19, 29, 0.58);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--font-ui);
+    color: var(--text);
+    background: linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(1000px 700px at 8% 0%, var(--accent-wash), transparent 62%),
+      radial-gradient(820px 720px at 88% 104%, var(--accent-2-wash), transparent 62%);
+  }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.1), 0 16px 40px rgba(20, 20, 50, 0.14);
+  }
+  .proto-bar button {
+    height: 28px; padding: 0 12px; border: 0; border-radius: 9px;
+    font: inherit; font-size: 12px; color: var(--text-3); background: none; cursor: pointer;
+    white-space: nowrap;
+  }
+  .proto-bar button.on {
+    color: var(--text); background: rgba(20, 18, 40, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.08);
+  }
+  .proto-note {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+    padding: 4px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.78);
+    font-size: 11px; color: var(--text-3); white-space: nowrap;
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.07);
+  }
+  .proto-note b { font-weight: 600; color: var(--text-2); }
+
+  .win {
+    position: relative; z-index: 1; height: 100%;
+    padding: 62px 16px 46px;
+  }
+  .app-grid {
+    display: grid; grid-template-columns: 58px 236px minmax(0, 1fr);
+    height: 100%; min-height: 0;
+    border-radius: var(--radius-lg); overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.08), 0 24px 60px rgba(30, 30, 80, 0.12);
+  }
+
+  /* rail */
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 44px 0 12px;
+    background: linear-gradient(180deg, rgba(252, 252, 255, 0.62), rgba(248, 248, 254, 0.42));
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.7);
+  }
+  .rail-ws {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    font-size: 13px; font-weight: 650; color: #fff;
+    background: linear-gradient(145deg, #a394ff, #6547dc);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 6px 14px rgba(80, 60, 180, 0.22);
+  }
+  .rail-ws.alt { background: linear-gradient(145deg, #6fe7bd, #149e8d); }
+  .rail-ws.ghost {
+    color: var(--text-3); background: rgba(20, 20, 50, 0.04);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.07);
+  }
+
+  /* sidebar */
+  .sidebar {
+    display: flex; flex-direction: column; min-height: 0; padding: 12px 12px 10px;
+    background: linear-gradient(180deg, rgba(252, 252, 255, 0.62), rgba(248, 248, 254, 0.42));
+    border-right: 1px solid var(--line);
+  }
+  .ws-head {
+    display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px;
+    border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600; color: var(--text);
+    background: rgba(255, 255, 255, 0.5);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.06);
+  }
+  .ws-head .badge {
+    margin-left: auto; font-size: 9.5px; font-weight: 550; color: var(--text-3);
+    padding: 1px 5px; border-radius: 5px; background: rgba(20, 20, 50, 0.05);
+  }
+  .search {
+    display: flex; align-items: center; gap: 6px; height: 32px; margin-top: 10px;
+    padding: 0 9px; border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.5);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.06), inset 0 1px 2px rgba(20, 20, 60, 0.04);
+    font-size: 12px; color: var(--text-3);
+  }
+  .search kbd {
+    margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4);
+    padding: 1px 5px; border-radius: 4px; background: rgba(20, 20, 50, 0.05);
+  }
+  .sec-label {
+    display: flex; align-items: center; gap: 6px; margin: 14px 4px 5px;
+    font-size: 10px; font-weight: 650; letter-spacing: 0.04em; color: var(--text-4);
+  }
+  .sec-label .count { margin-left: auto; font-weight: 500; }
+  .tree { display: flex; flex-direction: column; gap: 1px; }
+  .tree-row {
+    display: flex; align-items: center; gap: 7px; height: 29px; padding: 0 8px;
+    border-radius: var(--radius-xs); font-size: 12px; color: var(--text-2);
+  }
+  .tree-row.collection { font-weight: 600; color: var(--text); }
+  .tree-row.active {
+    color: var(--text); background: rgba(139, 123, 255, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.18);
+  }
+  .tree-row .icon { width: 12px; text-align: center; color: var(--text-3); font-size: 10px; }
+  .tree-row .m { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .tree-row .sub { margin-left: auto; font-size: 10px; color: var(--text-4); }
+  .hist-row { height: 38px; align-items: flex-start; padding-top: 5px; }
+  .hist-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .hist-main b { font-weight: 550; font-size: 11.5px; color: var(--text-2); }
+  .hist-main span { font-size: 10px; color: var(--text-4); }
+  .sidebar-foot {
+    margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line-faint);
+    display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-4);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); flex: none; }
+
+  /* main */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 12px 10px; }
+  .tabbar { display: flex; align-items: center; gap: 6px; height: 48px; flex: none; }
+  .tab {
+    display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+    border-radius: var(--radius-sm); font-size: 12px; color: var(--text-2);
+    border: 1px solid transparent;
+  }
+  .tab.active {
+    color: var(--text); background: rgba(255, 255, 255, 0.72);
+    border-color: rgba(20, 18, 40, 0.08);
+    box-shadow: 0 4px 14px rgba(30, 30, 80, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  .tab .m { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; color: var(--method-get); }
+  .tab .m.post { color: var(--method-post); }
+  .tab .x { color: var(--text-4); font-size: 11px; }
+  .quick-open {
+    margin-left: auto; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+    border-radius: var(--radius-sm); font-size: 11px; color: var(--text-3);
+    background: rgba(255, 255, 255, 0.45); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.06);
+  }
+
+  .card {
+    border-radius: var(--radius-md);
+    background: linear-gradient(180deg, var(--card-top), var(--card-bottom));
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 14px 34px rgba(30, 30, 80, 0.07);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .request-card { flex: 0 0 46%; min-height: 250px; }
+  .response-card { flex: 1 1 0; min-height: 210px; margin-top: 8px; }
+
+  .card-head {
+    display: flex; align-items: center; gap: 9px; height: 44px; flex: none; padding: 0 14px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .card-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .card-path { font-size: 10.5px; color: var(--text-3); font-family: var(--font-mono); }
+  .card-head .right { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--text-3); }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+    border-radius: 6px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line);
+  }
+
+  .url-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; flex: none; }
+  .method-badge {
+    display: inline-flex; align-items: center; height: 34px; padding: 0 11px; border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+    color: var(--method-get); background: var(--method-get-bg);
+    box-shadow: inset 0 0 0 1px rgba(6, 140, 180, 0.18);
+  }
+  .url-field {
+    flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; padding: 0 11px;
+    border-radius: var(--radius-sm); background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 2px rgba(20, 20, 60, 0.04);
+    font-family: var(--font-mono); font-size: 12px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .url-field .ph { color: var(--text-3); }
+  .send-btn {
+    height: 34px; padding: 0 16px; border-radius: var(--radius-sm);
+    font-size: 12.5px; font-weight: 600; color: #fff;
+    background: linear-gradient(145deg, #9384ff, #6c5be8);
+    box-shadow: 0 6px 16px rgba(110, 90, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  .sub-tabs {
+    display: flex; align-items: center; gap: 2px; padding: 0 10px; flex: none;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .sub-tab {
+    position: relative; height: 32px; padding: 0 9px; display: flex; align-items: center; gap: 5px;
+    font-size: 11.5px; color: var(--text-3);
+  }
+  .sub-tab.on { color: var(--text); font-weight: 550; }
+  .sub-tab.on::after {
+    content: ''; position: absolute; left: 9px; right: 9px; bottom: -1px; height: 2px;
+    border-radius: 2px; background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  }
+  .sub-tab .cnt {
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3);
+    padding: 0 4px; border-radius: 4px; background: rgba(20, 20, 50, 0.05);
+  }
+
+  .kv { padding: 8px 12px 10px; flex: 1; min-height: 0; overflow: hidden; }
+  .kv-head, .kv-row {
+    display: grid; grid-template-columns: 1.05fr 1.45fr 0.9fr 22px; gap: 8px; align-items: center;
+  }
+  .kv-head { height: 22px; padding: 0 6px; font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--text-4); }
+  .kv-row { height: 32px; padding: 0 6px; border-radius: var(--radius-xs); }
+  .kv-row:nth-child(even) { background: rgba(20, 18, 40, 0.025); }
+  .kv-cell {
+    height: 24px; display: flex; align-items: center; padding: 0 7px;
+    border-radius: 5px; font-family: var(--font-mono); font-size: 11px;
+    color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .kv-cell.value { color: var(--text-3); }
+  .kv-cell .ph { color: var(--text-4); }
+  .kv-row .del { text-align: center; font-size: 11px; color: var(--text-4); }
+  .add-row { padding: 2px 6px 0; font-size: 10.5px; color: var(--text-3); }
+  .req-foot {
+    display: flex; align-items: center; gap: 8px; padding: 6px 14px 9px; flex: none;
+    font-size: 10px; color: var(--text-4);
+  }
+  .req-foot .spacer { flex: 1; }
+
+  .code {
+    flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 9px 14px 8px;
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.62; color: var(--text-2);
+  }
+  .ln { display: flex; gap: 12px; white-space: pre; }
+  .ln .no { width: 16px; flex: none; text-align: right; color: var(--text-4); user-select: none; }
+  .k { color: var(--syn-key); }
+  .s { color: var(--syn-str); }
+  .n { color: var(--syn-num); }
+  .b { color: var(--syn-bool); }
+  .p { color: var(--syn-punc); }
+  .c { color: var(--syn-comment); }
+
+  .assert-strip {
+    flex: none; border-top: 1px solid var(--line-faint); padding: 7px 12px 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  }
+  .assert-title { font-size: 10px; font-weight: 600; color: var(--text-3); margin-right: 2px; }
+  .assert-chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px;
+    border-radius: 6px; font-size: 10px; color: var(--text-2);
+    background: rgba(20, 18, 40, 0.035); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .assert-chip .mark { font-size: 9px; color: var(--success); }
+  .assert-chip.fail { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .assert-chip.fail .mark { color: var(--danger); }
+  .assert-chip code { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .assert-chip.fail code { color: var(--danger); }
+  .resp-foot {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px 8px;
+    font-size: 10px; color: var(--text-4);
+  }
+  .resp-foot .spacer { flex: 1; }
+
+  @media (max-width: 900px) {
+    .app-grid { grid-template-columns: 58px 190px minmax(0, 1fr); }
+    .proto-note { display: none; }
+  }
+</style>
+</head>
+<body data-scene="current">
+<div class="proto-bar" role="tablist" aria-label="场景切换">
+  <button type="button" data-scene="current" class="on">当前浅色</button>
+  <button type="button" data-scene="a">方案 A · 适度加深</button>
+  <button type="button" data-scene="b">方案 B · 明显加深</button>
+</div>
+<div class="proto-note" id="proto-note"></div>
+
+<div class="win">
+  <div class="app-grid">
+    <aside class="rail" aria-label="工作区">
+      <div class="rail-ws">Y</div>
+      <div class="rail-ws alt">S</div>
+      <div class="rail-ws ghost">+</div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws-head">Yame Demo <span class="badge">本地</span></div>
+      <div class="search">搜索请求… <kbd>⌘K</kbd></div>
+
+      <div class="sec-label">集合 <span class="count">2</span></div>
+      <div class="tree">
+        <div class="tree-row collection"><span class="icon">▾</span>用户服务</div>
+        <div class="tree-row active"><span class="icon">•</span>获取用户信息<span class="m">GET</span></div>
+        <div class="tree-row"><span class="icon">•</span>创建用户<span class="m">POST</span></div>
+        <div class="tree-row"><span class="icon">•</span>删除用户<span class="m">DEL</span></div>
+        <div class="tree-row collection"><span class="icon">▸</span>订单服务</div>
+      </div>
+
+      <div class="sec-label">历史 <span class="count">3</span></div>
+      <div class="tree">
+        <div class="tree-row hist-row">
+          <div class="hist-main"><b>获取用户信息</b><span>200 · 342 ms · 2 分钟前</span></div>
+        </div>
+        <div class="tree-row hist-row">
+          <div class="hist-main"><b>创建用户</b><span>201 · 518 ms · 10 分钟前</span></div>
+        </div>
+        <div class="tree-row hist-row">
+          <div class="hist-main"><b>获取用户信息</b><span>401 · 96 ms · 1 小时前</span></div>
+        </div>
+      </div>
+
+      <div class="sidebar-foot"><span class="dot"></span>已同步 · 刚刚</div>
+    </aside>
+
+    <main class="main">
+      <div class="tabbar">
+        <div class="tab active"><span class="m">GET</span>获取用户信息<span class="x">×</span></div>
+        <div class="tab"><span class="m post">POST</span>创建用户<span class="x">×</span></div>
+        <div class="quick-open">⌘K 快速打开</div>
+      </div>
+
+      <section class="card request-card">
+        <div class="card-head">
+          <span class="card-title">获取用户信息</span>
+          <span class="card-path">GET /api/v1/users/:id</span>
+          <div class="right"><span>未保存</span></div>
+        </div>
+        <div class="url-row">
+          <span class="method-badge">GET</span>
+          <div class="url-field">https://api.example.com/v1/users/<span class="ph">42</span></div>
+          <button class="send-btn" type="button">发送</button>
+        </div>
+        <div class="sub-tabs">
+          <div class="sub-tab">Params <span class="cnt">2</span></div>
+          <div class="sub-tab on">Headers <span class="cnt">3</span></div>
+          <div class="sub-tab">Body</div>
+          <div class="sub-tab">Auth</div>
+        </div>
+        <div class="kv">
+          <div class="kv-head"><span>Key</span><span>Value</span><span>描述</span><span></span></div>
+          <div class="kv-row">
+            <div class="kv-cell">Authorization</div>
+            <div class="kv-cell value">Bearer ••••••••••••</div>
+            <div class="kv-cell value">认证令牌</div>
+            <div class="del">×</div>
+          </div>
+          <div class="kv-row">
+            <div class="kv-cell">Accept</div>
+            <div class="kv-cell value">application/json</div>
+            <div class="kv-cell value">响应格式</div>
+            <div class="del">×</div>
+          </div>
+          <div class="kv-row">
+            <div class="kv-cell">X-Request-Id</div>
+            <div class="kv-cell value"><span class="ph">留空则自动生成</span></div>
+            <div class="kv-cell value"><span class="ph">链路追踪 ID</span></div>
+            <div class="del">×</div>
+          </div>
+          <div class="add-row">+ 添加请求头</div>
+        </div>
+        <div class="req-foot">
+          <span>环境：开发环境</span>
+          <span class="spacer"></span>
+          <span>本次运行，结束后丢弃</span>
+        </div>
+      </section>
+
+      <section class="card response-card">
+        <div class="card-head">
+          <span class="card-title">响应</span>
+          <span class="status-badge">● 200 OK</span>
+          <div class="right">
+            <span>342 ms</span>
+            <span>·</span>
+            <span>1.24 KB</span>
+          </div>
+        </div>
+        <div class="sub-tabs">
+          <div class="sub-tab on">Body</div>
+          <div class="sub-tab">Headers <span class="cnt">8</span></div>
+          <div class="sub-tab">Cookies</div>
+          <div class="sub-tab">Assertions <span class="cnt">3/4</span></div>
+        </div>
+        <div class="code">
+          <div class="ln"><span class="no">1</span><span><span class="p">{</span></span></div>
+          <div class="ln"><span class="no">2</span><span>  <span class="k">"id"</span><span class="p">:</span> <span class="n">42</span><span class="p">,</span></span></div>
+          <div class="ln"><span class="no">3</span><span>  <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span><span class="p">,</span></span></div>
+          <div class="ln"><span class="no">4</span><span>  <span class="k">"email"</span><span class="p">:</span> <span class="s">"ada@example.com"</span><span class="p">,</span></span></div>
+          <div class="ln"><span class="no">5</span><span>  <span class="k">"active"</span><span class="p">:</span> <span class="b">true</span><span class="p">,</span></span></div>
+          <div class="ln"><span class="no">6</span><span>  <span class="k">"roles"</span><span class="p">:</span> <span class="p">[</span><span class="s">"admin"</span><span class="p">,</span> <span class="s">"editor"</span><span class="p">],</span></span></div>
+          <div class="ln"><span class="no">7</span><span>  <span class="k">"lastLoginAt"</span><span class="p">:</span> <span class="s">"2026-12-26T09:12:33Z"</span></span></div>
+          <div class="ln"><span class="no">8</span><span><span class="p">}</span></span></div>
+        </div>
+        <div class="assert-strip">
+          <span class="assert-title">断言 3/4 通过</span>
+          <span class="assert-chip"><span class="mark">✓</span>状态码 <code>= 200</code></span>
+          <span class="assert-chip"><span class="mark">✓</span>响应时间 <code>&lt; 500ms</code></span>
+          <span class="assert-chip"><span class="mark">✓</span>body.id <code>= 42</code></span>
+          <span class="assert-chip fail"><span class="mark">✗</span>body.email <code>包含 @example.com</code></span>
+        </div>
+        <div class="resp-foot">
+          <span>内容类型：application/json; charset=utf-8</span>
+          <span class="spacer"></span>
+          <span>查看原始响应</span>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+  const notes = {
+    current: '<b>当前浅色</b> · text-2 .72（7.3:1） · text-3 .54（3.9:1） · text-4 .38（2.4:1）',
+    a: '<b>方案 A · 适度加深</b> · text-2 .78（9.0:1） · text-3 .64（5.5:1） · text-4 .48（3.3:1）',
+    b: '<b>方案 B · 明显加深</b> · text-2 .84（11.2:1） · text-3 .70（6.8:1） · text-4 .54（3.9:1）',
+  };
+  const note = document.getElementById('proto-note');
+  const buttons = document.querySelectorAll('.proto-bar button');
+  function setScene(scene) {
+    document.body.dataset.scene = scene;
+    buttons.forEach((btn) => btn.classList.toggle('on', btn.dataset.scene === scene));
+    note.innerHTML = notes[scene];
+  }
+  buttons.forEach((btn) => btn.addEventListener('click', () => setScene(btn.dataset.scene)));
+  setScene('current');
+</script>
+</body>
+</html>
