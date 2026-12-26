@@ -1263,14 +1263,34 @@ fn env_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
 }
 
+/// Secret values never leave the CLI unless the caller asked for them, in any
+/// command and in either output mode.
+const MASKED_SECRET: &str = "********";
+
+fn mask_secrets(env: &Environment) -> Environment {
+    let mut masked = env.clone();
+    for variable in &mut masked.variables {
+        if variable.secret {
+            variable.value = MASKED_SECRET.into();
+        }
+    }
+    masked
+}
+
 fn env_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let show_secrets = take_switch(args, "--show-secrets");
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
+    let environments: Vec<Environment> = data
+        .environments
+        .iter()
+        .map(|env| if show_secrets { env.clone() } else { mask_secrets(env) })
+        .collect();
     if globals.json {
-        return print_json(&data.environments);
+        return print_json(&environments);
     }
-    for env in &data.environments {
+    for env in &environments {
         let active = data.workspace.active_environment_id.as_deref() == Some(&env.id);
         println!(
             "{} {:<20} {:>2} vars  {}",
@@ -1294,14 +1314,7 @@ fn env_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .iter()
         .find(|item| item.name == *name || item.id == *name)
         .ok_or_else(|| format!("Environment not found: {name}"))?;
-    let mut env = env.clone();
-    if !show_secrets {
-        for variable in &mut env.variables {
-            if variable.secret {
-                variable.value = "********".into();
-            }
-        }
-    }
+    let env = if show_secrets { env.clone() } else { mask_secrets(env) };
     if globals.json {
         return print_json(&env);
     }

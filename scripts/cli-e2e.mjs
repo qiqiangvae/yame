@@ -185,6 +185,27 @@ async function main() {
     const revealed = await json([...workspace, 'env', 'show', 'Default', '--show-secrets']);
     assert.equal(revealed.variables.find((item) => item.key === 'token').value, secretValue);
 
+    // env list masks secrets like env show; only --show-secrets reveals them.
+    // Non-secret variables stay readable.
+    await json([...workspace, 'env', 'set', 'Default', 'baseUrl=https://api.test']);
+    const listedMasked = await json([...workspace, 'env', 'list']);
+    const defaultMasked = listedMasked.find((env) => env.name === 'Default');
+    assert.equal(defaultMasked.variables.find((item) => item.key === 'token').value, '********');
+    assert.equal(
+      defaultMasked.variables.find((item) => item.key === 'baseUrl').value,
+      'https://api.test',
+    );
+    assert.ok(!JSON.stringify(listedMasked).includes(secretValue), 'env list leaked a secret');
+    const listedRevealed = await json([...workspace, 'env', 'list', '--show-secrets']);
+    assert.equal(
+      listedRevealed
+        .find((env) => env.name === 'Default')
+        .variables.find((item) => item.key === 'token').value,
+      secretValue,
+    );
+    const textList = (await run([...workspace, 'env', 'list'], { json: false })).stdout;
+    assert.ok(!textList.includes(secretValue), 'env list text leaked a secret');
+
     const response = await json([...workspace, 'run', 'Demo/Inner/Ping']);
     assert.equal(response.status, 200);
     assert.match(response.bodyText, /"ok":true/);
