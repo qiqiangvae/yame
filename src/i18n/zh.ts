@@ -1475,8 +1475,6 @@ export const zh: Record<MessageKey, string> = {
   'flow.railAllOk': '全部通过',
   'flow.railElapsed': '已用 {seconds} s',
   'flow.railElapsedTotal': '用时 {seconds} s',
-  'flow.moveUp': '上移',
-  'flow.moveDown': '下移',
   'flow.assertions': '断言',
   'flow.assertionsToggle': '展开或收起断言详情',
   'flow.assertionFailed': '断言「{name}」失败：{error}',

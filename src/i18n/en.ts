@@ -1515,8 +1515,6 @@ export const en = {
   'flow.railAllOk': 'All steps passed',
   'flow.railElapsed': '{seconds} s elapsed',
   'flow.railElapsedTotal': '{seconds} s total',
-  'flow.moveUp': 'Move up',
-  'flow.moveDown': 'Move down',
   'flow.assertions': 'Assertions',
   'flow.assertionsToggle': 'Expand or collapse assertion details',
   'flow.assertionFailed': 'Assertion "{name}" failed: {error}',
