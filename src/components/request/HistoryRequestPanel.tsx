@@ -5,7 +5,7 @@ import type { HistoryEntry, KeyValue, SendRequestInput } from '../../types';
 import { getMethodClass } from '../../lib/tree';
 import { relativeTime } from '../../lib/format';
 import { bodyLanguage, isFormBodyKind, resolveRequestBodyDisplay } from '../../lib/body';
-import { CodeSurface, EmptyState, Spinner } from '../ui';
+import { CodeSurface, EmptyState, Spinner, TabGroup } from '../ui';
 import { KeyValueTable } from './KeyValueTable';
 import { useT } from '../../i18n';
 
@@ -127,42 +127,36 @@ export function HistoryRequestPanel({ entry, request }: Props) {
             </button>
           </div>
 
-          <div className="request-subtabs" role="tablist" aria-label={t('history.snapshotSections')}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'params'}
-              className={`request-subtab ${tab === 'params' ? 'on' : ''}`}
-              onClick={() => setTab('params')}
-            >
-              <span>{t('request.tab.params')}</span>
-              {params.length ? <span className="request-count">{params.length}</span> : null}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'headers'}
-              className={`request-subtab ${tab === 'headers' ? 'on' : ''}`}
-              onClick={() => setTab('headers')}
-            >
-              <span>{t('request.tab.headers')}</span>
-              {headers.length ? <span className="request-count">{countRows(headers)}</span> : null}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'body'}
-              className={`request-subtab ${tab === 'body' ? 'on' : ''}`}
-              onClick={() => setTab('body')}
-            >
-              <span>{t('request.tab.body')}</span>
-              {hasBody ? <span className="request-dot" aria-label={t('request.configured')} /> : null}
-            </button>
-            <span className="snapshot-readonly">
-              <Lock size={10} aria-hidden="true" />
-              {t('history.readonly')}
-            </span>
-          </div>
+          <TabGroup
+            className="request-subtabs"
+            ariaLabel={t('history.snapshotSections')}
+            value={tab}
+            onChange={(id) => setTab(id as SnapshotTab)}
+            items={[
+              {
+                id: 'params',
+                label: t('request.tab.params'),
+                count: params.length || undefined,
+              },
+              {
+                id: 'headers',
+                label: t('request.tab.headers'),
+                count: headers.length ? countRows(headers) : undefined,
+              },
+              {
+                id: 'body',
+                label: t('request.tab.body'),
+                dot: hasBody ? 'accent' : undefined,
+                dotLabel: hasBody ? t('request.configured') : undefined,
+              },
+            ]}
+            extra={
+              <span className="snapshot-readonly">
+                <Lock size={10} aria-hidden="true" />
+                {t('history.readonly')}
+              </span>
+            }
+          />
 
           <div className="request-content" role="tabpanel">
             {tab === 'params' ? (
