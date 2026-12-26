@@ -10,7 +10,7 @@
 - 写操作经过 storage 层：ID、slug、重命名、secret 拆分、原子写与 app 完全一致。
 - 用当前环境解析 `{{变量}}`、params 与 auth，真实发送请求并写历史。
 - 复用 app 的导入、Git 与更新实现，避免行为漂移。
-- 所有命令提供 `--json`，作为 agent 的稳定接口。
+- 除 `update download` 之外的读取与执行命令都提供 `--json`；见 §9.1 的完整清单。
 
 **非目标**
 
@@ -58,49 +58,60 @@ Collection/Folder/Request
 
 - 不带 `/` 的名称在整棵树内查找；恰好一个匹配时使用，多个匹配报错并列出完整路径。
 - 名称区分大小写；文件名（slug）不参与寻址。
-- `--json` 输出包含 `id` 与 `relPath`，需要稳定引用时使用它们。
+- `--json` 输出包含 `id`；`ls --json` 的 `NodeSummary` 只给 `type/name/path/id/method/url`，不含 `relPath`（`show --json` 才有）。需要稳定引用时用 `id`。
 - 集合、文件夹、请求都可以用 `show`；`ls` 只接受容器（根、集合、文件夹）。
 
 ## 5. 命令面
 
-| 命令 | 作用 |
-| --- | --- |
-| `ws list` | 列出工作区，标出 active |
-| `ws current` | 输出当前生效的工作区（受 `--workspace` 覆盖） |
-| `ws create <name>` | 新建工作区（含默认环境） |
-| `ws use <name\|id>` | 设为 active 工作区 |
-| `ls [path] [-r]` | 列出根集合或某个容器的子节点；`-r` 递归输出整棵子树 |
-| `show <path>` | 输出节点；默认 YAML，`--json` 输出节点 JSON |
-| `col create <name>` | 在根创建集合 |
-| `folder create <path>` | 创建文件夹，父路径必须存在 |
-| `req create <path> [--method M] [--url U]` | 创建请求，可同时写入方法与 URL |
-| `req update <path> --patch <json\|@file\|->` | 按 `RequestPatch` 更新请求 |
-| `mv <path> <parent-path>` | 移动文件夹或请求到目标容器末尾 |
-| `rm <path>` | 删除节点；集合/文件夹递归删除 |
-| `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects]` | 解析并发送请求，写历史；`<path>` 是流程时等价于 `flow run` |
-| `flow create <parent>/<name> [--steps id,id]` | 在容器下创建流程；步骤接受请求 id 或显示名路径 |
-| `flow update <path> --patch <json\|@file\|->` | 按 `FlowPatch` 更新名称与步骤 |
-| `flow run <path> [--env NAME] [--timeout MS]` | 顺序执行流程步骤，输出步骤结果与运行期变量 |
-| `history [--limit N]` | 最近的请求历史（默认 20） |
-| `env list` | 环境列表 |
-| `env show <name> [--show-secrets]` | 环境变量；secret 默认显示 `********` |
-| `env set <name> KEY=VALUE... [--secret] [--disabled]` | 按 key 更新变量 |
-| `import <file>` | Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 |
-| `git status` / `git commit [-m msg]` | 当前工作区仓库的 Git 状态与提交 |
-| `update check` | 查询 GitHub 最新 Release |
-| `update download [version asset-name asset-url]` | 下载匹配架构的 DMG；无参数时先检查 |
-| `update install <dmg>` | 挂载并安装 DMG |
+| 命令 | `--json` | 作用 |
+| --- | --- | --- |
+| `ws list` | ✓ | 列出工作区，标出 active |
+| `ws current` | ✓ | 输出当前生效的工作区（受 `--workspace` 覆盖） |
+| `ws create <name>` | ✓ | 新建工作区（含默认环境） |
+| `ws use <name\|id>` | ✓ | 设为 active 工作区 |
+| `ls [path] [-r]` | ✓ | 列出根集合或某个容器的子节点；`-r` 递归输出整棵子树 |
+| `show <path>` | ✓ | 输出节点；默认 YAML，`--json` 输出节点 JSON |
+| `col create <name>` | ✓ | 在根创建集合 |
+| `folder create <path>` | ✓ | 创建文件夹，父路径必须存在 |
+| `req create <path> [--method M] [--url U]` | ✓ | 创建请求，可同时写入方法与 URL |
+| `req update <path> --patch <json\|@file\|->` | ✓ | 按 `RequestPatch` 更新请求 |
+| `mv <path> <parent-path>` | ✓ | 移动文件夹、请求或流程到目标容器末尾（集合固定在根） |
+| `rm <path>` | ✓ | 删除节点；集合/文件夹递归删除 |
+| `run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]` | ✓ | 解析并发送请求，写历史；`<path>` 是流程时等价于 `flow run` |
+| `flow create <parent>/<name> [--steps id,id]` | ✓ | 在容器下创建流程；步骤接受请求 id 或显示名路径 |
+| `flow update <path> --patch <json\|@file\|->` | ✓ | 按 `FlowPatch` 更新名称与步骤 |
+| `flow run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]` | ✓ | 顺序执行流程步骤，遇错即停 |
+| `history [--limit N]` | ✓ | 最近的请求历史（默认 20） |
+| `env list [--show-secrets]` | ✓ | 环境列表；secret 默认掩码 |
+| `env show <name> [--show-secrets]` | ✓ | 环境变量；secret 默认显示 `********` |
+| `env set <name> KEY=VALUE... [--secret] [--disabled]` | ✓ | 按 key 更新变量 |
+| `auth status <path> [--env NAME]` | ✓ | 令牌缓存状态，不触网 |
+| `auth token <path> [--env NAME]` | ✓ | 输出有效 access token；无 `--json` 时只打印令牌本身 |
+| `cookies ls [--show-secrets]` | ✓ | 工作区 Cookie 列表；值默认掩码 |
+| `cookies rm <name> [--domain D] [--path P]` | ✓ | 删除匹配的 Cookie |
+| `cookies clear [--domain D]` | ✓ | 清空工作区（或某个域）的 Cookie |
+| `import <file>` | ✓ | Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 |
+| `git status` | ✓ | 当前工作区仓库的 Git 状态 |
+| `git commit [-m msg]` | ✓ | 提交当前工作区 |
+| `update check` | ✓ | 查询 GitHub 最新 Release |
+| `update download [version asset-name asset-url]` | ✓ | 下载匹配架构的 DMG；无参数时先检查 |
+| `update install <dmg>` | ✓ | 挂载并安装 DMG |
+
+`import` 总是新建一个集合，没有合并模式。
 
 ### 5.1 请求更新
 
-`--patch` 的 JSON 与 `show --json` 的请求节点同形，只更新提供的字段。典型工作流：
+`--patch` 的 JSON 只取 `RequestPatch` 声明的字段，未知字段直接报错（退出码 4），不会静默丢弃。典型工作流是先读、只挑要改的字段、再写回：
 
 ```bash
-yame-cli --json show "Demo/Login" | jq '.url = "{{baseUrl}}/v2/login"' > /tmp/patch.json
+yame-cli --json show "Demo/Login" > /tmp/node.json
+jq '{url: "{{baseUrl}}/v2/login"}' /tmp/node.json > /tmp/patch.json
 yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 ```
 
-`RequestPatch` 支持 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`assertions`、`disabledGlobalHookIds`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
+**不要**把 `show --json` 的整份节点直接当 patch 喂回去：`type`、`id`、`order`、`createdAt`、`relPath` 不在 `RequestPatch` 里，会被判为未知字段而整条命令失败。`RequestPatch` 的字段是 `name`、`method`、`url`、`params`、`headers`、`body`、`auth`、`docs`、`hooks`、`assertions`、`disabledGlobalHookIds`、`useCookieJar`。改 `name` 会触发文件重命名；ID 与 `createdAt` 不可变。
+
+`flow update --patch` 同理，`FlowPatch` 只有 `name` 与 `steps`。
 
 ### 5.2 run 语义
 
@@ -112,7 +123,11 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 6. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)）；断言 `expected` 只用环境变量插值。有失败断言时命令以非零退出码结束，文本模式在响应后打印断言摘要与每条结果；`--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组（未配置时为空数组）。
 7. 输出：默认打印状态行与文本 body；二进制响应打印大小与 content-type；`--json` 输出完整 `HttpResponse` 字段。
 
-单请求 `run` 不执行钩子；需要串联多步、执行 `extract` / `request` 钩子，或让断言引用 post extract 变量时用流程（见 5.3）。
+`--no-cookie-jar` 让本次执行既不发送也不记录 Cookie；见 §9.3。
+
+**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 5.3）。
+
+传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**。传输错误时断言根本不会被评估，所以两者不会混淆。
 
 ### 5.3 流程运行
 
@@ -123,12 +138,19 @@ yame-cli req update "Demo/Login" --patch @/tmp/patch.json
 3. 钩子 `script` 类型报错（无 JS 运行时）；`extract` 支持 `jsonPath` 读响应体和 `header` 读响应头，`request` 调用同工作区请求并提取。
 4. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败；流程停止，后续步骤记为 `skipped`，命令以非零退出。
 5. 不写历史记录。`--json` 输出 `{flowId, flowName, status, steps[], variables}`，每个步骤带 `requestId`、`status`、`response`、`hooks`、`assertions`、`error`、`durationMs`。
+6. 失败时 stderr 给出一行可定位的摘要，含步骤序号、步骤名与原因：
+   `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
+7. 退出码：断言失败 1，传输失败 2；两者同时存在时以 2 优先（传输失败意味着断言没有可判断的响应）。
+8. 零步骤的流程不再静默成功：文本模式打印 `Flow <name> has 0 steps`，`--json` 的 `status` 仍是 `ok`、`steps` 为空数组。
+
+`--no-cookie-jar` 与 `--no-follow-redirects` 同样适用于 `flow run`。
 
 ### 5.4 环境与 secret
 
 - `env set` 走 `set_environment_variables`，只更新指定的 key，不覆盖其他变量。
 - `--secret` 把值写入 `.secrets.yaml`，环境 YAML 中只留空值；secret 标记会按 storage 规则同步到其他含同名 key 的环境。
-- `env show` 默认把 secret 值替换为 `********`；`--show-secrets` 才输出真实值。`--json` 同样遵守该规则。
+- `env list` 与 `env show` 的掩码规则一致：secret 值替换为 `********`，`--show-secrets` 才输出真实值，`--json` 与文本模式同样遵守。非 secret 变量不受影响。
+- `env set --secret` 是**整批**开关：之后不带 `--secret` 重写同一个 key 会取消它的机密标记。
 
 ## 6. 一致性与外部变更
 
@@ -177,17 +199,51 @@ src-tauri/src/watcher.rs        数据目录监听与 yame://data-changed 事件
 src-tauri/src/storage.rs        last_write_ms 自写标记
 scripts/install-cli.mjs         开发态构建 app 并写启动脚本
 scripts/cli-e2e.mjs             真实二进制的端到端用例
-skills/yame-cli/SKILL.md        agent 使用说明（编译时嵌入 app）
+scripts/cargo-target-dir.mjs    解析 cargo 实际产物目录（尊重 CARGO_TARGET_DIR 与全局配置）
+skills/yame-cli/SKILL.md        agent 使用说明（索引，编译时嵌入 app）
+skills/yame-cli/references/*.md 按模块拆分的 agent 参考，SKILL.md 按需指向
 ```
 
 `lib.rs` 只把 `cli` 暴露为 `pub`，供 `main.rs` 分发；其余模块在 crate 内可见。
 
 ## 9. 输出与退出码
 
+### 9.1 输出
+
 - 默认输出面向人：短行、YAML 或状态摘要。
-- `--json` 输出机器可读 JSON；错误仍写 stderr。
-- 成功退出码 0；任何错误退出码 1，stderr 以 `error: ` 开头。
-- secret 值除非显式 `--show-secrets`，不会出现在任何输出中。
+- `--json` 输出机器可读 JSON；错误仍写 stderr，以 `error: ` 开头。
+- `--json` 目前覆盖 §5 表格里标 ✓ 的全部命令。没有人类文本以外的命令，也没有"只有人类文本"的命令。
+- 全局选项 `--home`、`--workspace`、`--json` 可以出现在命令的任意位置，解析时先按 token 精确匹配剥离：
+
+  ```bash
+  yame-cli ls --json                    # 等价于
+  yame-cli --json ls
+  yame-cli ls --home /tmp/yame --json   # 混用也可以
+  ```
+
+  子命令的 flag（`--env --timeout --patch --steps --method --url --limit --show-secrets --secret --disabled --domain --path --port --role`）与全局选项不重名，不会被抢占；`--patch -` 的 `-` 是独立的 token，不会被当成全局选项。
+
+### 9.2 退出码
+
+| 码 | 含义 | 典型来源 |
+| --- | --- | --- |
+| 0 | 成功 | — |
+| 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
+| 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
+| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值（`Invalid --timeout`、`Expected KEY=VALUE`）、路径找不到 |
+| 4 | 数据校验失败 | `Invalid patch JSON`、patch 里的未知字段、断言表达式/operator 非法 |
+
+实现上 `CliError` 带一个 `code`，未分类的字符串错误默认归 3；只有需要区分语义的路径才显式标注 1/2/4。`flow run` 里传输失败优先于断言失败（传输失败时断言没有可判断的响应）。
+
+### 9.3 敏感值
+
+- secret 值除非显式 `--show-secrets`，不会出现在任何输出中：`env show`、`env list`、`cookies ls` 都遵守。
+- `cookies ls` 的掩码规则与 env 不同：3 个字符以上的值显示 `••••••`，更短的值原样显示。
+- OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 会写 stdout。
+
+### 9.4 Cookie Jar
+
+工作区的 Cookie 存在 `<workspace>/.cookies.yaml`，不进 Git。`run`、`flow run` 与钩子的 `request` 子请求会自动捕获 `Set-Cookie`（含重定向跳转）并在下一次请求时发送。`--no-cookie-jar` 让本次执行既不发送也不记录。
 
 ## 10. 测试与验证
 
@@ -217,17 +273,9 @@ Settings → Agent：
 - 不写 `/usr/local/bin`，不修改 shell rc；PATH 提示只提供可复制的命令。
 - 状态由 `agent_status` 返回：CLI 启动脚本是否已安装、目标路径、版本，skill 是否安装、是否与当前版本一致。
 
-开发态用 `npm run cli:install` 构建 debug app 并写入同样的启动脚本，或直接执行 `src-tauri/target/debug/yame --cli`。
+开发态用 `npm run cli:install` 构建 debug app 并写入同样的启动脚本，或直接执行 `$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/yame --cli`（本机若设置了全局 `build.target-dir`，产物不在 `src-tauri/target`）。
 
 ## 12. 后续
 
 - 在 CLI 中执行 hooks，或明确提供跳过/包含开关。
 - 用 MCP 封装现有命令，保持 CLI 为唯一实现。
-
-## 修订记录
-
-- 2026-12-19 · 初版：命令面、寻址、run/secret/更新语义、watcher 与并发约束。
-- 2026-12-19 · 外部变更即时同步工作区列表与 active 工作区，切换前保存本地编辑。
-- 2026-12-19 · CLI 与 app 合并为单一可执行文件，设置页安装 CLI 启动脚本与可自定义目录的 skill。
-- 2026-12-19 · `run` 增加 `--no-follow-redirects`，并用 CLI 执行完整的 23 例 API 回归。
-- 2026-12-19 · 增加 `ws current` 与 `ls -r` 递归输出。
