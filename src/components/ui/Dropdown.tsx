@@ -273,6 +273,7 @@ export function Dropdown({
     </button>
   );
 
+  const hasRows = sections ? sections.some((section) => section.items.length > 0) : items.length > 0;
   const activeSection = sections?.find((section) => section.key === activeGroup) ?? sections?.[0];
   const activeIndex = sections ? Math.max(0, sections.indexOf(activeSection!)) : 0;
 
@@ -381,7 +382,7 @@ export function Dropdown({
                       );
                     })
                   : items.map((item) => renderItem(item))}
-                {emptyState ? <div className="dd-empty">{emptyState}</div> : null}
+                {emptyState && !hasRows ? <div className="dd-empty">{emptyState}</div> : null}
               </div>
 
               {footer.length ? (
