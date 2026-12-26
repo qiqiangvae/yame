@@ -11,7 +11,7 @@ import type {
   RequestDefaults,
   RequestNode,
 } from '../types';
-import { buildWireRequest } from './wire';
+import { buildWireRequest, secretVariableKeys } from './wire';
 import { queryJsonPath, stringifyJsonValue } from './jsonpath';
 import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
 
@@ -45,16 +45,7 @@ export function environmentVariables(
   return map;
 }
 
-export function secretVariableKeys(
-  environment: Environment | null | undefined,
-): Set<string> {
-  const keys = new Set<string>();
-  if (!environment) return keys;
-  for (const variable of environment.variables) {
-    if (variable.secret) keys.add(variable.key);
-  }
-  return keys;
-}
+export { secretVariableKeys };
 
 export function environmentForWire(runtime: HookRuntime): Environment | null {
   if (!runtime.environment) return null;

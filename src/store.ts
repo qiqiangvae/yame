@@ -1447,6 +1447,8 @@ export const useApp = create<AppStore>((set, get) => ({
             durationMs: 0,
           })),
           variables: {},
+          secretKeys: [],
+          secretValues: [],
           startedAt,
         },
       },

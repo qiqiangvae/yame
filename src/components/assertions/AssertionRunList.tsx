@@ -1,5 +1,6 @@
 import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react';
 import type { AssertionRun } from '../../types';
+import { maskSecretText, type VariableRenderContext } from '../request/VarRender';
 import { useT } from '../../i18n';
 
 function StateIcon({ status }: { status: AssertionRun['status'] }) {
@@ -15,11 +16,15 @@ function hasText(value: string | null | undefined): value is string {
 export function AssertionRunList({
   runs,
   compact = false,
+  ctx,
 }: {
   runs: AssertionRun[];
   compact?: boolean;
+  ctx?: VariableRenderContext;
 }) {
   const t = useT();
+  const mask = (value: string | null | undefined): string =>
+    value ? (ctx ? maskSecretText(value, ctx) : value) : '';
 
   if (compact) {
     return (
@@ -29,11 +34,11 @@ export function AssertionRunList({
           if (run.status === 'skipped') {
             values = t('assertions.disabledTag');
           } else if (hasText(run.actual) && hasText(run.expected)) {
-            values = `${run.actual} ${run.status === 'failed' ? '≠' : '='} ${run.expected}`;
+            values = `${mask(run.actual)} ${run.status === 'failed' ? '≠' : '='} ${mask(run.expected)}`;
           } else if (hasText(run.actual)) {
-            values = run.actual;
+            values = mask(run.actual);
           } else {
-            values = run.message ?? '';
+            values = mask(run.message);
           }
           return (
             <div
@@ -66,7 +71,7 @@ export function AssertionRunList({
               <span className="assertion-run-expr">{run.expression}</span>
             </div>
             {run.status === 'failed' && run.message ? (
-              <div className="assertion-run-msg">{run.message}</div>
+              <div className="assertion-run-msg">{mask(run.message)}</div>
             ) : null}
           </div>
           <div className="assertion-run-vals">
@@ -77,7 +82,7 @@ export function AssertionRunList({
                 {hasText(run.actual) ? (
                   <span className="assertion-val">
                     <b>{t('response.actual')}</b>
-                    {run.actual}
+                    {mask(run.actual)}
                   </span>
                 ) : run.status === 'failed' ? (
                   <span className="assertion-val">
@@ -93,7 +98,7 @@ export function AssertionRunList({
                 {hasText(run.expected) ? (
                   <span className="assertion-val">
                     <b>{t('response.expected')}</b>
-                    {run.expected}
+                    {mask(run.expected)}
                   </span>
                 ) : null}
               </>
