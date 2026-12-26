@@ -7,6 +7,7 @@ import { Sidebar } from './components/sidebar/Sidebar';
 import { TabBar } from './components/request/TabBar';
 import { RequestPanel } from './components/request/RequestPanel';
 import { FlowPanel } from './components/flow/FlowPanel';
+import { BatchRunDock } from './components/flow/BatchRunDock';
 import { ResponsePanel } from './components/response/ResponsePanel';
 import { CommandPalette } from './components/palette/CommandPalette';
 import { SystemSettings } from './components/settings/SystemSettings';
@@ -418,6 +419,7 @@ export default function App() {
       <WorkspaceSettings />
       <VersionPanel />
       <ToastStack />
+      <BatchRunDock />
       <ConfirmDialog />
     </div>
   );

@@ -348,6 +348,32 @@ export interface FlowRunState {
   finishedAt?: number;
 }
 
+/** One flow inside a folder batch run. */
+export type BatchRunStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped';
+
+export interface BatchRunItem {
+  flowId: string;
+  name: string;
+  /** Container names above the flow, joined with `/`. */
+  path: string;
+  status: BatchRunStatus;
+  /** First failure reported by the flow run, when `status` is `failed`. */
+  error?: string;
+  durationMs?: number;
+}
+
+/** A sequential run of every flow under one tree container. */
+export interface BatchRunState {
+  id: string;
+  containerId: string;
+  containerName: string;
+  mode: FlowRunMode;
+  status: 'running' | 'done' | 'stopped';
+  items: BatchRunItem[];
+  startedAt: number;
+  finishedAt?: number;
+}
+
 export interface EnvironmentVariable {
   key: string;
   value: string;

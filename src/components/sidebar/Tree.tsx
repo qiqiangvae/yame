@@ -24,8 +24,10 @@ import {
   Inbox,
   Layers,
   History,
+  ListChecks,
   MoreHorizontal,
   Pencil,
+  Play,
   Search,
   Trash2,
   Workflow,
@@ -122,6 +124,27 @@ function collectRequestCounts(tree: TreeNode[]): Map<string, number> {
         continue;
       }
       if (node.type === 'flow') continue;
+      const children = visit(node.children);
+      counts.set(node.id, children);
+      total += children;
+    }
+    return total;
+  };
+  visit(tree);
+  return counts;
+}
+
+/** Flow totals per container at any depth, for the batch-run menu items. */
+function collectFlowCounts(tree: TreeNode[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const visit = (nodes: TreeNode[]): number => {
+    let total = 0;
+    for (const node of nodes) {
+      if (node.type === 'flow') {
+        total += 1;
+        continue;
+      }
+      if (!isContainer(node)) continue;
       const children = visit(node.children);
       counts.set(node.id, children);
       total += children;
@@ -679,6 +702,8 @@ export function Tree({ active = true }: { active?: boolean }) {
   const moveNode = useApp((state) => state.moveNode);
   const duplicateNode = useApp((state) => state.duplicateNode);
   const askConfirm = useApp((state) => state.askConfirm);
+  const runFolderFlows = useApp((state) => state.runFolderFlows);
+  const batchRunning = useApp((state) => state.batchRun?.status === 'running');
   const dragNodeId = useApp((state) => state.dragNodeId);
   const setDragNode = useApp((state) => state.setDragNode);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
@@ -740,6 +765,8 @@ export function Tree({ active = true }: { active?: boolean }) {
     if (!unchanged) countsRef.current = next;
     return countsRef.current;
   }, [tree]);
+
+  const flowCounts = useMemo(() => collectFlowCounts(tree ?? []), [tree]);
 
   const hiddenFlaggedIds = hiddenCaseFolderIds?.[workspaceId] ?? EMPTY_IDS;
   const hidden = useMemo(
@@ -983,6 +1010,8 @@ const startMove = useCallback((node: TreeNode) => {
       const isFolder = node.type === 'folder';
       const folderHidden =
         isFolder && hidden.effectiveFolders.has(node.id);
+      const flowCount = flowCounts.get(node.id) ?? 0;
+      const batchDisabled = flowCount === 0 || batchRunning;
       return [
         {
           id: 'new-request',
@@ -1001,6 +1030,25 @@ const startMove = useCallback((node: TreeNode) => {
           label: t('tree.newFlow'),
           icon: <Workflow size={14} />,
           onSelect: () => void beginCreate(node.id, 'flow'),
+        },
+        // Batch runs are occasional, so they sit below the create actions
+        // rather than at the very top of the menu.
+        {
+          id: 'run-flows-stop',
+          label: t('tree.runFlowsStop'),
+          icon: <Play size={14} />,
+          hint: String(flowCount),
+          separator: true,
+          disabled: batchDisabled,
+          onSelect: () => void runFolderFlows(node.id, 'stop'),
+        },
+        {
+          id: 'run-flows-continue',
+          label: t('tree.runFlowsContinue'),
+          icon: <ListChecks size={14} />,
+          hint: String(flowCount),
+          disabled: batchDisabled,
+          onSelect: () => void runFolderFlows(node.id, 'continue'),
         },
         ...(isFolder
           ? [
@@ -1041,11 +1089,14 @@ const startMove = useCallback((node: TreeNode) => {
       ];
     },
     [
+      batchRunning,
       beginCreate,
       duplicateNode,
+      flowCounts,
       hidden.effectiveFolders,
       openVersionPanel,
       removeNode,
+      runFolderFlows,
       setFolderHidden,
       startMove,
       startRename,

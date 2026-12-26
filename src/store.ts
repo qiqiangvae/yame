@@ -5,6 +5,7 @@ import {
   allRequestIds,
   collectCollections,
   collectRequestIds,
+  findContainer,
   findFlow,
   findNode,
   findParentId,
@@ -12,6 +13,7 @@ import {
   firstRequest,
   isContainer,
   updateNodeInTree,
+  walkFlows,
   walkRequests,
 } from './lib/tree';
 import { buildWireRequest } from './lib/wire';
@@ -29,6 +31,8 @@ import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
   AssertionRun,
+  BatchRunItem,
+  BatchRunState,
   ChangeEntity,
   FlowNode,
   CommitOutcome,
@@ -128,6 +132,10 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const cancelledSends = new Set<string>();
 /** Flows the user stopped; checked between steps, hooks and transport calls. */
 const cancelledFlows = new Set<string>();
+/** Bumped whenever a folder batch run starts or is stopped; stale writes are dropped. */
+let batchRunToken = 0;
+/** The flow a batch was awaiting when it was stopped, so its row can settle. */
+let batchStoppedFlowId: string | null = null;
 const editVersions = new Map<string, number>();
 const bodySizes = new Map<string, number>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
@@ -180,6 +188,8 @@ export interface AppStoreState {
   hookRuns: Record<string, HookRun[]>;
   assertionRuns: Record<string, AssertionRun[]>;
   flowRuns: Record<string, FlowRunState>;
+  /** The folder batch run shown in the dock, if any. */
+  batchRun: BatchRunState | null;
     versionOpen: boolean;
   versionTab: VersionTab;
   versionFilter: VersionFilter | null;
@@ -245,6 +255,10 @@ export interface AppStoreActions {
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
   runFlow: (id: string, mode?: FlowRunMode) => Promise<void>;
   stopFlow: (id: string) => void;
+  /** Runs every flow under a collection or folder, one after another. */
+  runFolderFlows: (containerId: string, mode: FlowRunMode) => Promise<void>;
+  stopBatchRun: () => void;
+  dismissBatchRun: () => void;
   clearResponse: (id: string) => void;
 
   saveEnvironment: (env: EnvironmentInput) => Promise<Environment | null>;
@@ -431,6 +445,7 @@ export const useApp = create<AppStore>((set, get) => ({
   hookRuns: {},
   assertionRuns: {},
   flowRuns: {},
+  batchRun: null,
     versionOpen: false,
   versionTab: 'changes',
   versionFilter: null,
@@ -561,6 +576,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async switchWorkspace(id) {
     if (get().data?.workspace.id === id) return;
+    // Abandon a live batch so its loop stops writing into the new workspace.
+    if (get().batchRun?.status === 'running') get().stopBatchRun();
     await get().flushSaves();
     try {
       await api.setActiveWorkspace(id);
@@ -578,6 +595,8 @@ export const useApp = create<AppStore>((set, get) => ({
         hookRuns: {},
         assertionRuns: {},
         flowRuns: {},
+        // The batch belongs to the workspace that started it.
+        batchRun: null,
         sending: {},
         dirty: {},
         saving: {},
@@ -1388,6 +1407,200 @@ export const useApp = create<AppStore>((set, get) => ({
   stopFlow(id) {
     if (get().flowRuns[id]?.status !== 'running') return;
     cancelledFlows.add(id);
+  },
+
+  async runFolderFlows(containerId, mode) {
+    const state = get();
+    const container = state.data ? findContainer(state.data.tree, containerId) : null;
+    // One batch at a time: a second request never replaces a live run.
+    if (!container || state.batchRun?.status === 'running') return;
+    const flows = walkFlows(container.children);
+    if (!flows.length) return;
+    const containerName = container.name;
+    const runId = crypto.randomUUID();
+    const token = ++batchRunToken;
+    batchStoppedFlowId = null;
+    const fresh = () => token === batchRunToken;
+
+    const items: BatchRunItem[] = flows.map(({ flow, path }) => ({
+      flowId: flow.id,
+      name: flow.name,
+      path: [containerName, ...path].join(' / '),
+      status: 'pending',
+    }));
+    set({
+      batchRun: {
+        id: runId,
+        containerId,
+        containerName,
+        mode,
+        status: 'running',
+        items,
+        startedAt: Date.now(),
+      },
+    });
+
+    const patchItem = (index: number, patch: Partial<BatchRunItem>) => {
+      if (!fresh()) return;
+      set((current) =>
+        current.batchRun?.id === runId
+          ? {
+              batchRun: {
+                ...current.batchRun,
+                items: current.batchRun.items.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, ...patch } : item,
+                ),
+              },
+            }
+          : current,
+      );
+    };
+
+    const skipRest = (from: number) => {
+      if (!fresh()) return;
+      set((current) =>
+        current.batchRun?.id === runId
+          ? {
+              batchRun: {
+                ...current.batchRun,
+                items: current.batchRun.items.map((item, itemIndex) =>
+                  itemIndex >= from && item.status === 'pending'
+                    ? { ...item, status: 'skipped' }
+                    : item,
+                ),
+              },
+            }
+          : current,
+      );
+    };
+
+    for (let index = 0; index < items.length; index += 1) {
+      if (!fresh()) return;
+      const item = items[index];
+      const startedAt = Date.now();
+      patchItem(index, { status: 'running' });
+      // runFlow reports its own failure through a toast; a rejected promise
+      // must not abandon the rest of the batch.
+      try {
+        await get().runFlow(item.flowId, mode);
+      } catch {
+        // Handled below through the flow run state.
+      }
+      if (!fresh()) {
+        // Stopped while this flow was in flight: settle its row so the dock
+        // never shows a run that is no longer happening.
+        if (batchStoppedFlowId === item.flowId) {
+          batchStoppedFlowId = null;
+          set((current) =>
+            current.batchRun?.id === runId
+              ? {
+                  batchRun: {
+                    ...current.batchRun,
+                    items: current.batchRun.items.map((entry) =>
+                      entry.flowId === item.flowId && entry.status === 'running'
+                        ? {
+                            ...entry,
+                            status: 'failed',
+                            error: t('batch.cancelled'),
+                            durationMs: Date.now() - startedAt,
+                          }
+                        : entry,
+                    ),
+                  },
+                }
+              : current,
+          );
+        }
+        return;
+      }
+      if (!findFlow(get().data?.tree ?? [], item.flowId)) {
+        patchItem(index, {
+          status: 'failed',
+          error: t('batch.flowMissing'),
+          durationMs: Date.now() - startedAt,
+        });
+        if (mode === 'stop') {
+          skipRest(index + 1);
+          break;
+        }
+        continue;
+      }
+      const flowRun = get().flowRuns[item.flowId];
+      if (cancelledFlows.has(item.flowId)) {
+        // The flow itself was stopped before this batch got to read it.
+        patchItem(index, {
+          status: 'failed',
+          error: t('batch.cancelled'),
+          durationMs: Date.now() - startedAt,
+        });
+        if (mode === 'stop') {
+          skipRest(index + 1);
+          break;
+        }
+        continue;
+      }
+      if (flowRun?.status === 'running') {
+        // runFlow no-ops when a flow is already running elsewhere; skip it
+        // instead of stalling the whole batch on that row.
+        patchItem(index, {
+          status: 'failed',
+          error: t('batch.alreadyRunning'),
+          durationMs: Date.now() - startedAt,
+        });
+        if (mode === 'stop') {
+          skipRest(index + 1);
+          break;
+        }
+        continue;
+      }
+      if (flowRun?.status === 'failed') {
+        const failedSteps = (flowRun.steps ?? []).filter(
+          (step) => step.status === 'failed' || step.status === 'skipped',
+        );
+        patchItem(index, {
+          status: 'failed',
+          error: failedSteps.find((step) => step.error)?.error ?? t('batch.failedStep'),
+          durationMs: Date.now() - startedAt,
+        });
+        if (mode === 'stop') {
+          skipRest(index + 1);
+          break;
+        }
+        continue;
+      }
+      patchItem(index, { status: 'ok', durationMs: Date.now() - startedAt });
+    }
+
+    if (!fresh()) return;
+    set((current) =>
+      current.batchRun?.id === runId
+        ? { batchRun: { ...current.batchRun, status: 'done', finishedAt: Date.now() } }
+        : current,
+    );
+  },
+
+  stopBatchRun() {
+    const run = get().batchRun;
+    if (!run || run.status !== 'running') return;
+    batchRunToken += 1;
+    const active = run.items.find((item) => item.status === 'running');
+    batchStoppedFlowId = active?.flowId ?? null;
+    if (active) get().stopFlow(active.flowId);
+    set({
+      batchRun: {
+        ...run,
+        status: 'stopped',
+        finishedAt: Date.now(),
+        items: run.items.map((item) =>
+          item.status === 'pending' ? { ...item, status: 'skipped' } : item,
+        ),
+      },
+    });
+  },
+
+  dismissBatchRun() {
+    if (get().batchRun?.status === 'running') return;
+    set({ batchRun: null });
   },
 
   cancelRequest(id) {

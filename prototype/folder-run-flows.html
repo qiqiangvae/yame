@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 文件夹批量运行流程</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 34px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.55; color: #7b7b88; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 60px 252px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb; font-size: 12px;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --glass: rgba(26, 26, 46, .84);
+    --accent-1: #a99bff;
+    --accent-2: #5fd8ff;
+    --accent-faint: rgba(95, 216, 255, .1);
+    --success: #7ee7a8;
+    --success-bg: rgba(80, 230, 150, .12);
+    --warning: #ffd47e;
+    --danger: #ff8fa3;
+    --radius-md: 12px;
+    --radius-xs: 7px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --glass: rgba(255, 255, 255, .93);
+    --accent-1: #7b61ff;
+    --accent-2: #0d8fb5;
+    --accent-faint: rgba(13, 143, 181, .1);
+    --success: #0c7f4e;
+    --success-bg: rgba(12, 150, 90, .11);
+    --warning: #9a6300;
+    --danger: #b02238;
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .4), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .28), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+
+  /* ---------------- rail + sidebar ---------------- */
+  .rail { position: relative; z-index: 1; display: grid; align-content: start; gap: 8px; justify-items: center; padding: 14px 0; border-right: 1px solid var(--line); background: rgba(255, 255, 255, .02); }
+  .rail .dot { width: 26px; height: 26px; border-radius: 8px; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px var(--line); }
+  .rail .dot.on { background: linear-gradient(145deg, #cfc4ff, #9de9ff); box-shadow: 0 4px 12px rgba(110, 80, 255, .35); }
+
+  .side { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: rgba(18, 16, 34, .18); }
+  .window[data-theme="light"] .side { background: rgba(255, 255, 255, .3); }
+  .side-head { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--line); }
+  .side-head b { color: var(--text-2); font-weight: 600; font-size: 11.5px; }
+  .tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 6px 20px; }
+  .row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 6px; color: var(--text-2); white-space: nowrap; }
+  .row .chev { width: 12px; color: var(--text-4); font-size: 9px; }
+  .row .ico { width: 13px; height: 13px; border-radius: 3px; background: rgba(255, 255, 255, .12); flex: none; }
+  .row .ico.flow { border-radius: 50%; background: rgba(95, 216, 255, .3); }
+  .row .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .count { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4); }
+  .row.lvl1 { padding-left: 24px; }
+  .row.lvl2 { padding-left: 40px; }
+  .row.active { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .row.target { background: rgba(95, 216, 255, .16); color: var(--text); box-shadow: inset 0 0 0 1px rgba(95, 216, 255, .34); }
+  .row .flowstate { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; background: var(--text-4); }
+  .row .flowstate.ok { background: var(--success); }
+  .row .flowstate.bad { background: var(--danger); }
+
+  /* ---------------- context menu ---------------- */
+  .menu {
+    position: absolute; top: 178px; left: 176px; z-index: 6; width: 246px; padding: 5px;
+    border-radius: var(--radius-md); background: var(--glass); color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--line-strong), 0 24px 48px rgba(0, 0, 0, .45);
+    -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+    font-size: 12px;
+  }
+  .mi { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; text-align: left; color: var(--text-2); }
+  .mi:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .window[data-theme="light"] .mi:hover { background: rgba(20, 18, 40, .05); }
+  .mi .mi-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-3); }
+  .mi .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi .hint { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-4); }
+  .mi.run { color: var(--text); }
+  .mi.run .mi-ico { color: var(--accent-2); }
+  .mi.run .lbl em { font-style: normal; color: var(--text-3); }
+  .mi.run.continue .mi-ico { color: var(--success); }
+  .mi[disabled] { color: var(--text-4); pointer-events: none; }
+  .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+  /* ---------------- workspace ---------------- */
+  .main { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; }
+  .tabs { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--text-3); }
+  .tab { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 7px; background: rgba(255, 255, 255, .06); color: var(--text-2); }
+  .canvas { flex: 1; min-height: 0; padding: 22px; color: var(--text-3); }
+  .canvas h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--text-2); }
+  .canvas p { margin: 0; font-size: 11.5px; line-height: 1.7; max-width: 420px; }
+
+  /* ---------------- batch dock ---------------- */
+  .dock {
+    position: absolute; right: 14px; bottom: 38px; z-index: 5;
+    display: flex; flex-direction: column; width: 384px; max-height: 340px;
+    border-radius: var(--radius-md); background: var(--glass); color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--line-strong), 0 22px 54px rgba(0, 0, 0, .42);
+    -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+    font-size: 12px; overflow: hidden;
+  }
+  .dock.is-collapsed { width: auto; min-width: 250px; }
+  .dock-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 11px; }
+  .dock-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--accent-2); background: var(--accent-faint); font-size: 11px; }
+  .dock-icon.bad { color: var(--danger); background: rgba(255, 143, 163, .14); }
+  .dock-icon.warn { color: var(--warning); background: rgba(255, 212, 126, .14); }
+  .dock-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .dock-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .dock-title b { flex: none; font-size: 12.5px; font-weight: 600; }
+  .dock-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-3); }
+  .dock-sub { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--text-4); white-space: nowrap; }
+  .mode { flex: none; padding: 1px 6px; border-radius: 4px; color: var(--text-3); background: rgba(255, 255, 255, .06); }
+  .window[data-theme="light"] .mode { background: rgba(20, 20, 50, .05); }
+  .mode.continue { color: var(--success); background: var(--success-bg); }
+  .prog-text { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); }
+  .elapsed { flex: none; font-family: var(--font-mono); font-size: 10px; }
+  .dock-min { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text-3); font-size: 10px; }
+  .dock-min:hover { background: rgba(255, 255, 255, .08); }
+  .bar { flex: none; height: 3px; margin: 0 10px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .window[data-theme="light"] .bar { background: rgba(20, 20, 50, .08); }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); }
+  .bar.done i { background: linear-gradient(90deg, rgba(80, 230, 150, .7), var(--success)); }
+  .bar.stopped i { background: linear-gradient(90deg, rgba(255, 200, 80, .6), var(--warning)); }
+  .dock-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 6px; }
+  .brow { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: var(--radius-xs); color: var(--text-2); text-align: left; }
+  .brow:hover { background: rgba(255, 255, 255, .055); color: var(--text); }
+  .window[data-theme="light"] .brow:hover { background: rgba(20, 20, 50, .045); }
+  .brow.running { background: var(--accent-faint); }
+  .brow-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .brow-top { display: flex; align-items: center; gap: 8px; }
+  .brow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text); }
+  .brow-time { flex: none; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4); }
+  .brow-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--text-4); }
+  .brow-sub.bad { color: var(--danger); }
+  .dot { flex: none; display: grid; place-items: center; width: 14px; height: 16px; font-size: 10px; color: var(--text-4); }
+  .dot.ok { color: var(--success); }
+  .dot.failed { color: var(--danger); }
+  .dot.running { color: var(--accent-2); }
+  .dot.skipped { color: var(--text-4); }
+  .brow-state { flex: none; align-self: center; font-size: 9.5px; color: var(--text-4); }
+  .dock-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+  .dock-foot .summary { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--text-3); }
+  .dock-foot .summary.bad { color: var(--danger); }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; font-size: 11px; color: var(--text-2); background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px var(--line); }
+  .btn:hover { color: var(--text); background: rgba(255, 255, 255, .11); }
+  .btn.stop { color: var(--danger); background: rgba(255, 143, 163, .12); box-shadow: inset 0 0 0 1px rgba(255, 143, 163, .28); }
+  .statusbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4); border-top: 1px solid var(--line); }
+  .note { max-width: 1020px; margin: 14px auto 0; font-size: 11px; line-height: 1.7; color: #7b7b88; }
+  .note b { color: #4c4c58; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="head">
+  <div>
+    <h1>文件夹右键 · 批量运行流程</h1>
+    <p>右键文件夹即可一次性跑完里面（含子文件夹）的全部流程；两种模式分别对应「失败即停」与「跑完再汇总」。</p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="themeSeg">
+      <button data-theme="dark" class="on">暗色</button>
+      <button data-theme="light">亮色</button>
+    </div>
+    <div class="seg" id="sceneSeg">
+      <button data-scene="running" class="on">运行中</button>
+      <button data-scene="stopDone">遇错即停 · 完成</button>
+      <button data-scene="continueDone">不中断 · 完成</button>
+      <button data-scene="stopped">手动停止</button>
+    </div>
+  </div>
+</div>
+
+<div class="window" id="win" data-theme="dark">
+  <div class="bg"></div>
+  <div class="rail">
+    <div class="dot on"></div>
+    <div class="dot"></div>
+    <div class="dot"></div>
+  </div>
+
+  <aside class="side">
+    <div class="side-head"><b>Yame</b><span>· 工作区</span></div>
+    <div class="tree">
+      <div class="row"><span class="chev">▾</span><span class="ico"></span><span class="n">支付中心</span><span class="count">14</span></div>
+      <div class="row lvl1 active"><span class="chev">▾</span><span class="ico"></span><span class="n">用户</span><span class="count">4</span></div>
+      <div class="row lvl2 target" id="targetRow"><span class="chev">▾</span><span class="ico"></span><span class="n">回归用例</span><span class="count">8</span></div>
+      <div class="row lvl2" style="padding-left:56px"><span class="chev"></span><span class="ico flow"></span><span class="n">下单支付成功</span><span class="flowstate ok"></span></div>
+      <div class="row lvl2" style="padding-left:56px"><span class="chev"></span><span class="ico flow"></span><span class="n">余额不足</span><span class="flowstate bad"></span></div>
+      <div class="row lvl2" style="padding-left:56px"><span class="chev"></span><span class="ico flow"></span><span class="n">退款链路</span><span class="flowstate"></span></div>
+      <div class="row lvl2" style="padding-left:56px"><span class="chev"></span><span class="ico flow"></span><span class="n">重复支付幂等</span><span class="flowstate"></span></div>
+      <div class="row lvl2" style="padding-left:56px"><span class="chev"></span><span class="ico flow"></span><span class="n">多渠道回调</span><span class="flowstate"></span></div>
+      <div class="row lvl1"><span class="chev">▸</span><span class="ico"></span><span class="n">账单</span><span class="count">6</span></div>
+      <div class="row lvl1"><span class="chev">▸</span><span class="ico"></span><span class="n">网关</span><span class="count">4</span></div>
+    </div>
+  </aside>
+
+  <div class="menu" id="menu">
+    <button class="mi"><span class="mi-ico">＋</span><span class="lbl">新建请求</span><span class="hint">⌘N</span></button>
+    <button class="mi"><span class="mi-ico">▣</span><span class="lbl">新建文件夹</span></button>
+    <button class="mi"><span class="mi-ico">◈</span><span class="lbl">新建流程</span></button>
+    <div class="sep"></div>
+    <button class="mi run"><span class="mi-ico">▶</span><span class="lbl">运行流程（遇错即停）</span><span class="hint">8</span></button>
+    <button class="mi run continue"><span class="mi-ico">☰</span><span class="lbl">运行流程（不中断）</span><span class="hint">8</span></button>
+    <div class="sep"></div>
+    <button class="mi"><span class="mi-ico">◌</span><span class="lbl">隐藏用例</span></button>
+    <button class="mi"><span class="mi-ico">✎</span><span class="lbl">重命名</span><span class="hint">F2</span></button>
+    <button class="mi"><span class="mi-ico">↦</span><span class="lbl">移动到…</span></button>
+    <button class="mi"><span class="mi-ico">🗑</span><span class="lbl">删除</span></button>
+  </div>
+
+  <main class="main">
+    <div class="tabs"><span class="tab">◈ 下单支付成功</span><span>＋</span></div>
+    <div class="canvas">
+      <h2>回归用例</h2>
+      <p>批量运行时每个流程依次执行，结果写进各自的流程面板，随时点开查看断言明细。这个文件夹下面一共 8 个流程，含 1 个子文件夹。</p>
+    </div>
+    <div class="statusbar"><span>main</span><span>tsc ✓</span><span style="margin-left:auto">批量运行时就绪</span></div>
+  </main>
+
+  <aside class="dock" id="dock">
+    <header class="dock-head">
+      <span class="dock-icon" id="dockIcon">〔</span>
+      <span class="dock-main">
+        <span class="dock-title"><b>批量运行</b><span>回归用例</span></span>
+        <span class="dock-sub">
+          <span class="mode" id="dockMode">遇错即停</span>
+          <span class="prog-text" id="dockProg">0/8</span>
+          <span class="elapsed" id="dockElapsed">0.0 s</span>
+        </span>
+      </span>
+      <button class="dock-min" title="收起">⌄</button>
+    </header>
+    <div class="bar" id="dockBar"><i style="width:0%"></i></div>
+    <div class="dock-list" id="dockList"></div>
+    <footer class="dock-foot" id="dockFoot"></footer>
+  </aside>
+</div>
+
+<div class="note">
+  <b>状态说明：</b>运行中的行高亮当前流程；失败行直接给出首个失败步骤的报错；点击任意行会打开该流程面板，断言、钩子、耗时都在里面。<b>遇错即停</b>模式下第一个失败的流程之后全部标记为「跳过」，<b>不中断</b>模式则把剩余流程全部跑完再汇总。
+</div>
+
+<script>
+  const flows = [
+    { name: '下单支付成功', path: '回归用例' },
+    { name: '余额不足', path: '回归用例' },
+    { name: '退款链路', path: '回归用例 / 退款' },
+    { name: '重复支付幂等', path: '回归用例' },
+    { name: '多渠道回调', path: '回归用例 / 回调' },
+    { name: '订单关单', path: '回归用例' },
+    { name: '账单对账', path: '回归用例 / 回调' },
+    { name: '分账结算', path: '回归用例' },
+  ];
+
+  const scenes = {
+    running: {
+      mode: 'stop', status: 'running', elapsed: '6.4 s',
+      rows: [
+        { s: 'ok', ms: '312 ms' },
+        { s: 'ok', ms: '188 ms' },
+        { s: 'ok', ms: '640 ms' },
+        { s: 'running', ms: '' },
+        { s: 'pending' }, { s: 'pending' }, { s: 'pending' }, { s: 'pending' },
+      ],
+    },
+    stopDone: {
+      mode: 'stop', status: 'failed', elapsed: '1.9 s',
+      rows: [
+        { s: 'ok', ms: '312 ms' },
+        { s: 'failed', ms: '204 ms', err: '断言失败 · body.code 期望 PAY_BALANCE_NOT_ENOUGH' },
+        { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' },
+      ],
+    },
+    continueDone: {
+      mode: 'continue', status: 'failed', elapsed: '4.7 s',
+      rows: [
+        { s: 'ok', ms: '312 ms' },
+        { s: 'failed', ms: '204 ms', err: '断言失败 · body.code 期望 PAY_BALANCE_NOT_ENOUGH' },
+        { s: 'ok', ms: '488 ms' },
+        { s: 'ok', ms: '150 ms' },
+        { s: 'failed', ms: '721 ms', err: '钩子失败 · 提取 access_token 为空' },
+        { s: 'ok', ms: '96 ms' },
+        { s: 'ok', ms: '355 ms' },
+        { s: 'failed', ms: '902 ms', err: '请求超时 · 30 s' },
+      ],
+    },
+    stopped: {
+      mode: 'continue', status: 'stopped', elapsed: '2.6 s',
+      rows: [
+        { s: 'ok', ms: '312 ms' },
+        { s: 'ok', ms: '188 ms' },
+        { s: 'failed', ms: '1.1 s', err: '已手动停止' },
+        { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' }, { s: 'skipped' },
+      ],
+    },
+  };
+
+  const icons = { ok: '✓', failed: '✕', running: '◌', skipped: '–', pending: '○' };
+  const labels = { ok: '通过', failed: '失败', running: '运行中', skipped: '跳过', pending: '待运行' };
+  let scene = 'running';
+
+  function render() {
+    const data = scenes[scene];
+    const dock = document.getElementById('dock');
+    const list = document.getElementById('dockList');
+    const foot = document.getElementById('dockFoot');
+    const counts = { ok: 0, failed: 0, skipped: 0, pending: 0, running: 0 };
+    data.rows.forEach((r) => { counts[r.s] += 1; });
+
+    document.getElementById('dockMode').textContent = data.mode === 'continue' ? '不中断' : '遇错即停';
+    document.getElementById('dockMode').className = 'mode ' + data.mode;
+    document.getElementById('dockProg').textContent =
+      `${counts.ok + counts.failed + counts.skipped}/${data.rows.length}`;
+    document.getElementById('dockElapsed').textContent = data.elapsed;
+
+    const settled = counts.ok + counts.failed + counts.skipped;
+    const icon = document.getElementById('dockIcon');
+    if (data.status === 'running') { icon.textContent = '〔'; icon.className = 'dock-icon'; }
+    else if (data.status === 'stopped') { icon.textContent = '–'; icon.className = 'dock-icon warn'; }
+    else if (counts.failed) { icon.textContent = '✕'; icon.className = 'dock-icon bad'; }
+    else { icon.textContent = '✓'; icon.className = 'dock-icon'; }
+
+    const bar = document.getElementById('dockBar');
+    bar.className = 'bar ' + (data.status === 'running' ? '' : data.status === 'stopped' ? 'stopped' : 'done');
+    bar.querySelector('i').style.width = `${Math.round((settled / data.rows.length) * 100)}%`;
+
+    list.innerHTML = data.rows.map((r, i) => `
+      <button class="brow ${r.s}">
+        <span class="dot ${r.s}">${icons[r.s]}</span>
+        <span class="brow-body">
+          <span class="brow-top">
+            <span class="brow-name">${flows[i].name}</span>
+            <span class="brow-time">${r.ms || ''}</span>
+          </span>
+          <span class="brow-sub ${r.err ? 'bad' : ''}">${r.err || flows[i].path}</span>
+        </span>
+        <span class="brow-state">${labels[r.s]}</span>
+      </button>`).join('');
+
+    if (data.status === 'running') {
+      foot.innerHTML = `<button class="btn stop">✕ 停止</button>`;
+    } else {
+      const summary = `${data.rows.length} 个流程 · ${counts.ok} 通过 · ${counts.failed} 失败 · ${counts.skipped} 跳过 · 用时 ${data.elapsed}`;
+      foot.innerHTML = `<span class="summary ${counts.failed ? 'bad' : ''}">${summary}</span><button class="btn">关闭</button>`;
+    }
+    dock.classList.toggle('is-collapsed', false);
+    if (data.status === 'stopped') document.getElementById('targetRow').classList.remove('target');
+  }
+
+  document.getElementById('themeSeg').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    document.querySelectorAll('#themeSeg button').forEach((b) => b.classList.toggle('on', b === button));
+    document.getElementById('win').dataset.theme = button.dataset.theme;
+  });
+
+  document.getElementById('sceneSeg').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    document.querySelectorAll('#sceneSeg button').forEach((b) => b.classList.toggle('on', b === button));
+    scene = button.dataset.scene;
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>
