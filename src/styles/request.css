@@ -1464,9 +1464,19 @@
   padding: 14px 18px 16px;
 }
 
+/* The type switch stays reachable while the OAuth panel scrolls: without it a
+   long form pushes 无/Bearer/… off the top and there is no way back. */
 .auth-editor .segmented {
   flex: none;
   align-self: flex-start;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 4px 0;
+  /* Same glass the panel itself sits on, so scrolling content passes behind it. */
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  border-radius: var(--radius-md);
 }
 
 .auth-editor .empty-state {

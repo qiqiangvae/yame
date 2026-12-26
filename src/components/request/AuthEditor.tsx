@@ -694,9 +694,18 @@ interface AuthEditorProps {
 
 export function AuthEditor({ auth, env, update, workspaceId }: AuthEditorProps) {
   const t = useT();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Switching the auth type swaps in a panel of a different height; without
+  // this the browser keeps the old scroll offset and the type switch scrolls
+  // out of sight, which reads as "can't switch back".
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = 0;
+  }, [auth.type]);
 
   return (
-    <div className="auth-editor">
+    <div className="auth-editor" ref={scrollRef}>
       <Segmented
         value={auth.type}
         options={AUTH_TYPES.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
