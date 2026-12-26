@@ -271,6 +271,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     status,
     steps: steps.map((step) => ({ ...step })),
     variables: Object.fromEntries(runtime.variables),
+    secretKeys: [...runtime.secretKeys],
   });
 
   onUpdate(snapshot('running'));

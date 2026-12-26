@@ -1036,3 +1036,56 @@
 .tree-row.flow .tree-name {
   font-weight: 550;
 }
+
+/* ---------- variable rendering ---------- */
+
+.flow-step-sub .var-render {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-response-url,
+.flow-request-url {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flow-response-url .var-render,
+.flow-request-url .var-render {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-var .v {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flow-var .v .var-render {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-request-header {
+  cursor: pointer;
+}
+
+.flow-request-header .v {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flow-request-header .v .var-render {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

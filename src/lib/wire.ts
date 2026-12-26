@@ -23,6 +23,16 @@ export function enabledVariables(env: Environment | null | undefined): Map<strin
   return map;
 }
 
+export function enabledSecretKeys(env: Environment | null | undefined): Set<string> {
+  const keys = new Set<string>();
+  if (!env) return keys;
+  for (const variable of env.variables) {
+    if (!variable.enabled || !variable.key || !variable.secret) continue;
+    keys.add(variable.key);
+  }
+  return keys;
+}
+
 export function interpolate(
   text: string,
   variables: Map<string, string>,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,7 +15,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useApp } from '../../store';
+import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { formatBytes } from '../../lib/format';
 import { isFormBodyKind, resolveRequestBodyDisplay } from '../../lib/body';
@@ -27,6 +27,13 @@ import {
 import { buildCurlCommand, copyToClipboard } from '../response/responseUtils';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { RequestPicker } from '../hooks/RequestPicker';
+import {
+  SecretMaskedText,
+  VariableText,
+  maskSecretText,
+  type VariableRenderContext,
+} from '../request/VarRender';
+import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
 import { CodeSurface, IconButton, MethodBadge, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type {
@@ -72,6 +79,39 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const stopFlow = useApp((state) => state.stopFlow);
   const updateFlow = useApp((state) => state.updateFlow);
   const toast = useApp((state) => state.toast);
+  const env = useApp((state) => activeEnvironmentOf(state));
+  const revealedSecrets = useApp((state) => state.revealedSecrets);
+  const toggleSecretVisibility = useApp((state) => state.toggleSecretVisibility);
+  const envId = env?.id ?? '';
+  const toggleReveal = useCallback(
+    (key: string) => toggleSecretVisibility(envId, key),
+    [envId, toggleSecretVisibility],
+  );
+  const envCtx = useMemo<VariableRenderContext>(
+    () => ({
+      envId,
+      variables: enabledVariables(env),
+      secretKeys: enabledSecretKeys(env),
+      revealed: revealedSecrets,
+      toggleReveal,
+    }),
+    [envId, env, revealedSecrets, toggleReveal],
+  );
+  const runCtx = useMemo<VariableRenderContext>(() => {
+    const secretKeys = enabledSecretKeys(env);
+    for (const key of run?.secretKeys ?? []) secretKeys.add(key);
+    const variables = new Map<string, string>();
+    if (run) {
+      for (const [key, value] of Object.entries(run.variables)) variables.set(key, value);
+    }
+    return {
+      envId,
+      variables,
+      secretKeys,
+      revealed: revealedSecrets,
+      toggleReveal,
+    };
+  }, [envId, env, run?.variables, run?.secretKeys, revealedSecrets, toggleReveal]);
   const [selected, setSelected] = useState(0);
   const [paneTab, setPaneTab] = useState<'request' | 'response'>('response');
   const [hooksCollapsed, setHooksCollapsed] = useState(() => {
@@ -482,7 +522,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                           : stepRun?.status === 'skipped'
                             ? t('flow.skipped')
                             : request
-                              ? request.url
+                              ? <VariableText value={request.url} ctx={envCtx} mode="template" eye={false} />
                               : t('flow.requestMissing', { id: step.requestId })}
                     </span>
                   </span>
@@ -595,7 +635,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                         <MethodBadge method={selectedRequest.method} size="xs" />
                       ) : null}
                       <span className="flow-response-url">
-                        {selectedStep.response.finalUrl}
+                        <SecretMaskedText value={selectedStep.response.finalUrl} ctx={runCtx} />
                       </span>
                       <span className="flow-head-spacer" />
                       <span
@@ -738,6 +778,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                             request={sentRequest}
                             status={selectedStep?.status ?? 'idle'}
                             toast={toast}
+                            ctx={runCtx}
                           />
                         ) : selectedStep?.response ? (
                           <FlowResponseView
@@ -764,7 +805,13 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                             {Object.entries(run.variables).map(([key, value]) => (
                               <div className="flow-var" key={key}>
                                 <span className="k">{key}</span>
-                                <span className={value ? 'v' : 'v muted'}>{value || '—'}</span>
+                                <span className={value ? 'v' : 'v muted'}>
+                                  {value ? (
+                                    <VariableText value={`{{${key}}}`} ctx={runCtx} />
+                                  ) : (
+                                    '—'
+                                  )}
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -790,10 +837,12 @@ function FlowRequestView({
   request,
   status,
   toast,
+  ctx,
 }: {
   request: SendRequestInput | null;
   status: FlowStepRun['status'];
   toast: ReturnType<typeof useApp.getState>['toast'];
+  ctx: VariableRenderContext;
 }) {
   const t = useT();
   if (!request) {
@@ -818,15 +867,17 @@ function FlowRequestView({
       </div>
     );
   }
-  return <FlowRequestContent request={request} toast={toast} />;
+  return <FlowRequestContent request={request} toast={toast} ctx={ctx} />;
 }
 
 function FlowRequestContent({
   request,
   toast,
+  ctx,
 }: {
   request: SendRequestInput;
   toast: ReturnType<typeof useApp.getState>['toast'];
+  ctx: VariableRenderContext;
 }) {
   const t = useT();
   const [pretty, setPretty] = useState(true);
@@ -900,18 +951,26 @@ function FlowRequestContent({
               ? field.fileName || field.filePath || t('request.binaryMissing')
               : field.value;
           return (
-            <button
+            <div
               key={`${field.key}-${index}`}
-              type="button"
+              role="button"
+              tabIndex={0}
               className="flow-request-header"
-              title={`${field.key}: ${value}`}
+              title={`${field.key}: ${maskSecretText(value, ctx)}`}
               onClick={() =>
                 void copy(`${field.key}: ${value}`, t('response.headerCopied'))
               }
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                void copy(`${field.key}: ${value}`, t('response.headerCopied'));
+              }}
             >
               <span className="k">{field.key}</span>
-              <span className="v">{value || '—'}</span>
-            </button>
+              <span className="v">
+                {value ? <SecretMaskedText value={value} ctx={ctx} /> : '—'}
+              </span>
+            </div>
           );
         })}
       </div>
@@ -932,8 +991,8 @@ function FlowRequestContent({
     <div className="flow-request-view">
       <div className="flow-request-line">
         <MethodBadge method={request.method} size="xs" />
-        <span className="flow-request-url" title={request.url}>
-          {request.url}
+        <span className="flow-request-url" title={maskSecretText(request.url, ctx)}>
+          <SecretMaskedText value={request.url} ctx={ctx} />
         </span>
       </div>
       <div className="flow-request-section flow-request-headers-block">
@@ -944,21 +1003,36 @@ function FlowRequestContent({
         {headers.length ? (
           <div className="flow-request-headers">
             {headers.map((header, index) => (
-              <button
+              <div
                 key={`${header.key}-${index}`}
-                type="button"
+                role="button"
+                tabIndex={0}
                 className="flow-request-header"
-                title={`${header.key}: ${header.value}`}
+                title={`${header.key.trim()}: ${maskSecretText(header.value, ctx)}`}
                 onClick={() =>
                   void copy(
                     `${header.key.trim()}: ${header.value}`,
                     t('response.headerCopied'),
                   )
                 }
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  void copy(
+                    `${header.key.trim()}: ${header.value}`,
+                    t('response.headerCopied'),
+                  );
+                }}
               >
                 <span className="k">{header.key.trim()}</span>
-                <span className="v">{header.value || '—'}</span>
-              </button>
+                <span className="v">
+                  {header.value ? (
+                    <SecretMaskedText value={header.value} ctx={ctx} />
+                  ) : (
+                    '—'
+                  )}
+                </span>
+              </div>
             ))}
           </div>
         ) : (

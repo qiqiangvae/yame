@@ -299,6 +299,8 @@ export interface FlowRunState {
   steps: FlowStepRun[];
   /** Variables as they stood at the end of the run; never persisted. */
   variables: Record<string, string>;
+  /** Variable keys marked secret by the environment or by hooks during the run. */
+  secretKeys: string[];
   startedAt?: number;
   finishedAt?: number;
 }

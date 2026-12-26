@@ -1,85 +1,20 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Environment } from '../../types';
-import { enabledVariables } from '../../lib/wire';
+import {
+  SecretEyeButton,
+  renderVariables,
+  useVariableContext,
+  type VariableRenderContext,
+} from './VarRender';
 import { useT } from '../../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
 
-interface RenderedUrl {
-  text: string;
-  nodes: ReactNode;
-}
-
-function renderTemplate(value: string, variables: Map<string, string>): RenderedUrl {
-  if (!value) return { text: '', nodes: '\u200b' };
-  const nodes: ReactNode[] = [];
-  let text = '';
-  let last = 0;
-  let key = 0;
-  const regex = new RegExp(VAR_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(value))) {
-    if (match.index > last) {
-      const literal = value.slice(last, match.index);
-      nodes.push(literal);
-      text += literal;
-    }
-    nodes.push(
-      <span key={`v${key++}`} className={`url-var ${variables.has(match[1]) ? '' : 'unknown'}`}>
-        {match[0]}
-      </span>,
-    );
-    text += match[0];
-    last = regex.lastIndex;
-  }
-  const tail = value.slice(last);
-  nodes.push(tail || '\u200b');
-  text += tail;
-  return { text, nodes };
-}
-
-function renderResolved(value: string, variables: Map<string, string>): RenderedUrl {
-  if (!value) return { text: '', nodes: '\u200b' };
-  const nodes: ReactNode[] = [];
-  let text = '';
-  let last = 0;
-  let key = 0;
-  const regex = new RegExp(VAR_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(value))) {
-    if (match.index > last) {
-      const literal = value.slice(last, match.index);
-      nodes.push(literal);
-      text += literal;
-    }
-    if (variables.has(match[1])) {
-      const resolved = variables.get(match[1]) ?? '';
-      nodes.push(
-        <span key={`v${key++}`} className="url-var-resolved">
-          {resolved}
-        </span>,
-      );
-      text += resolved;
-    } else {
-      nodes.push(
-        <span key={`v${key++}`} className="url-var unknown">
-          {match[0]}
-        </span>,
-      );
-      text += match[0];
-    }
-    last = regex.lastIndex;
-  }
-  const tail = value.slice(last);
-  nodes.push(tail || '\u200b');
-  text += tail;
-  return { text, nodes };
-}
-
-/* Maps a caret index in the resolved text back to the template, so clicking the
-   displayed URL puts the caret where the user pointed. A click inside a
-   resolved value snaps to the nearer end of its `{{variable}}`. */
-function templateIndex(raw: string, variables: Map<string, string>, resolvedIndex: number): number {
+function templateIndex(
+  raw: string,
+  ctx: VariableRenderContext,
+  resolvedIndex: number,
+): number {
   const regex = new RegExp(VAR_RE.source, 'g');
   let rawPos = 0;
   let resolvedPos = 0;
@@ -90,8 +25,10 @@ function templateIndex(raw: string, variables: Map<string, string>, resolvedInde
     if (resolvedIndex <= resolvedPos + literalLength) return rawPos + (resolvedIndex - resolvedPos);
     resolvedPos += literalLength;
     rawPos += literalLength;
-    const known = variables.has(match[1]);
-    const piece = known ? (variables.get(match[1]) ?? '') : match[0];
+    const name = match[1];
+    const known = ctx.variables.has(name);
+    const revealed = known && (!ctx.secretKeys.has(name) || Boolean(ctx.revealed[`${ctx.envId}:${name}`]));
+    const piece = known ? (revealed ? (ctx.variables.get(name) ?? '') : '••••••') : match[0];
     if (resolvedIndex <= resolvedPos + piece.length) {
       if (!known) return match.index + (resolvedIndex - resolvedPos);
       return resolvedIndex - resolvedPos > piece.length / 2
@@ -120,9 +57,15 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
   const pendingCaret = useRef<number | null>(null);
   const [focused, setFocused] = useState(false);
 
-  const variables = useMemo(() => enabledVariables(env), [env]);
-  const template = useMemo(() => renderTemplate(value, variables), [value, variables]);
-  const resolved = useMemo(() => renderResolved(value, variables), [value, variables]);
+  const ctx = useVariableContext(env);
+  const template = useMemo(
+    () => renderVariables(value, { mode: 'template', ctx }),
+    [value, ctx],
+  );
+  const resolved = useMemo(
+    () => renderVariables(value, { mode: 'resolved', ctx }),
+    [value, ctx],
+  );
   const shown = focused ? template : resolved;
 
   const syncScroll = () => {
@@ -133,7 +76,7 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
 
   useEffect(() => {
     syncScroll();
-  }, [shown.text]);
+  }, [shown.plain]);
 
   useLayoutEffect(() => {
     const caret = pendingCaret.current;
@@ -168,7 +111,7 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
       }}
     >
       <div className="url-text">
-        <div className="url-highlight" aria-hidden="true">
+        <div className="url-highlight">
           <span ref={trackRef} className="url-highlight-inner">
             {shown.nodes}
           </span>
@@ -176,15 +119,15 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
         <input
           ref={inputRef}
           className="url-input"
-          value={shown.text}
+          value={shown.plain}
           onChange={(event) => onChange(event.target.value)}
           onScroll={syncScroll}
           onMouseDown={(event) => {
-            if (focused || event.button !== 0 || shown.text === value) return;
+            if (focused || event.button !== 0 || shown.plain === value) return;
             const resolvedIndex = resolvedIndexAt(event.clientX, event.clientY);
             if (resolvedIndex == null) return;
             event.preventDefault();
-            pendingCaret.current = templateIndex(value, variables, resolvedIndex);
+            pendingCaret.current = templateIndex(value, ctx, resolvedIndex);
             inputRef.current?.focus();
           }}
           onFocus={() => {
@@ -206,6 +149,9 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
           aria-label={t('url.aria')}
         />
       </div>
+      {template.secretKeys.length ? (
+        <SecretEyeButton ctx={ctx} keys={template.secretKeys} />
+      ) : null}
     </div>
   );
 }

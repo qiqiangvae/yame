@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  AlertTriangle,
   MoreHorizontal,
   Plus,
   Save,
@@ -11,7 +10,6 @@ import {
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { missingVariables } from '../../lib/wire';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -85,11 +83,6 @@ export function RequestPanel() {
     window.addEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
     return () => window.removeEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
   }, []);
-
-  const missing = useMemo(
-    () => missingVariables(request?.url ?? '', env),
-    [request?.url, env],
-  );
 
   const patch = (next: RequestPatch) => {
     if (!request) return;
@@ -267,18 +260,6 @@ export function RequestPanel() {
         </div>
       </div>
 
-      {missing.length ? (
-        <div className="request-url-warning" role="status">
-          <AlertTriangle size={11} />
-          <span>
-            {t('request.unknownVariable', {
-              count: missing.length,
-              names: missing.map((name) => `"${name}"`).join(', '),
-            })}
-          </span>
-        </div>
-      ) : null}
-
       <div className="request-subtabs" role="tablist" aria-label={t('request.sections')}>
         {tabs.map((tab) => (
           <button
@@ -313,6 +294,7 @@ export function RequestPanel() {
             makeRow={() => ({ key: '', value: '', enabled: true })}
             noun={t('kv.noun.param')}
             emptyLabel={t('request.paramsEmpty')}
+            env={env}
           />
         ) : null}
 
@@ -323,6 +305,7 @@ export function RequestPanel() {
             makeRow={() => ({ key: '', value: '', enabled: true })}
             noun={t('kv.noun.header')}
             emptyLabel={t('request.headersEmpty')}
+            env={env}
           />
         ) : null}
 
@@ -339,6 +322,7 @@ export function RequestPanel() {
             </div>
             <BodyEditor
               request={request}
+              env={env}
               updateBody={(body) => patch({ body })}
             />
           </div>
@@ -347,6 +331,7 @@ export function RequestPanel() {
         {editorTab === 'auth' ? (
           <AuthEditor
             auth={request.auth}
+            env={env}
             update={(authPatch) => patch({ auth: { ...request.auth, ...authPatch } })}
           />
         ) : null}
