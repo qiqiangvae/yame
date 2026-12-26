@@ -15,7 +15,6 @@ const MENU_MAX_HEIGHT = 340;
 /** Row metrics, mirrored from ui.css — only used to place the menu before it mounts. */
 const ITEM_HEIGHT = 30;
 const GROUP_HEAD_HEIGHT = 22;
-const GROUP_NAV_HEIGHT = 24;
 const SEARCH_HEIGHT = 38;
 const MENU_CHROME = 12;
 
@@ -51,8 +50,6 @@ interface DropdownProps {
   };
   /** Pinned below a separator, outside the scroll area. */
   footerItems?: DropdownItem[];
-  /** Shows a "current group · i/n" row that opens a jump list. Needs `sections`. */
-  groupNav?: boolean;
   align?: 'left' | 'right';
   width?: number | 'trigger';
   className?: string;
@@ -65,7 +62,6 @@ export function Dropdown({
   sections,
   search,
   footerItems,
-  groupNav,
   align = 'left',
   width = 190,
   className = '',
@@ -84,8 +80,6 @@ export function Dropdown({
   const { mounted, closing } = useExitPresence(open);
 
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
-  const [navOpen, setNavOpen] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<string | null>(null);
 
   const footer = footerItems ?? [];
 
@@ -97,7 +91,6 @@ export function Dropdown({
    *  it to the window top. */
   const estimateHeight = useCallback(() => {
     let height = MENU_CHROME;
-    if (groupNav) height += GROUP_NAV_HEIGHT;
     if (search) height += SEARCH_HEIGHT;
     if (sections) {
       for (const section of sections) {
@@ -109,7 +102,7 @@ export function Dropdown({
     }
     if (footer.length) height += footer.length * ITEM_HEIGHT + 11;
     return Math.min(height, MENU_MAX_HEIGHT);
-  }, [footer.length, groupNav, items.length, search, sections]);
+  }, [footer.length, items.length, search, sections]);
 
   useLayoutEffect(() => {
     if (!open || !anchorRef.current) return;
@@ -141,43 +134,8 @@ export function Dropdown({
     // menu keeps the estimate-based position until the next scroll or resize.
   }, [open, mounted, align, width, estimateHeight]);
 
-  /** The scroll area reports which group sits at the top, for the nav row. */
-  const syncActiveGroup = useCallback(() => {
-    const scroller = scrollRef.current;
-    if (!scroller || !sections) return;
-    const heads = [...scroller.querySelectorAll<HTMLElement>('[data-group-head]')];
-    if (!heads.length) {
-      setActiveGroup(sections[0]?.key ?? null);
-      return;
-    }
-    const top = scroller.scrollTop;
-    let current = heads[0].dataset.groupHead ?? null;
-    for (const head of heads) {
-      if (head.offsetTop - scroller.offsetTop <= top + 1) current = head.dataset.groupHead ?? current;
-      else break;
-    }
-    setActiveGroup(current);
-  }, [sections]);
-
-  const jumpToGroup = useCallback(
-    (key: string) => {
-      const scroller = scrollRef.current;
-      if (!scroller) return;
-      const head = scroller.querySelector<HTMLElement>(`[data-group-head="${key}"]`);
-      if (!head) return;
-      setNavOpen(false);
-      scroller.scrollTo({
-        top: Math.max(0, head.offsetTop - scroller.offsetTop - (groupNav ? GROUP_NAV_HEIGHT : 0)),
-        behavior: 'smooth',
-      });
-      setActiveGroup(key);
-    },
-    [groupNav],
-  );
-
   useEffect(() => {
     if (!open) {
-      setNavOpen(false);
       setClosedGroups(new Set());
       return;
     }
@@ -189,11 +147,6 @@ export function Dropdown({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        // The group jump list is its own layer: Esc closes it first.
-        if (navOpen) {
-          setNavOpen(false);
-          return;
-        }
         setOpen(false);
         return;
       }
@@ -241,11 +194,7 @@ export function Dropdown({
       document.removeEventListener('keydown', onKeyDown, true);
       window.clearTimeout(timer);
     };
-  }, [open, navOpen]);
-
-  useEffect(() => {
-    syncActiveGroup();
-  }, [syncActiveGroup, mounted]);
+  }, [open]);
 
   const renderItem = (item: DropdownItem) => (
     <button
@@ -274,8 +223,6 @@ export function Dropdown({
   );
 
   const hasRows = sections ? sections.some((section) => section.items.length > 0) : items.length > 0;
-  const activeSection = sections?.find((section) => section.key === activeGroup) ?? sections?.[0];
-  const activeIndex = sections ? Math.max(0, sections.indexOf(activeSection!)) : 0;
 
   return (
     <>
@@ -307,46 +254,9 @@ export function Dropdown({
                 </label>
               ) : null}
 
-              {groupNav && sections ? (
-                <div className="dd-nav">
-                  <button
-                    type="button"
-                    className="dd-nav-cur"
-                    aria-haspopup="listbox"
-                    aria-expanded={navOpen}
-                    onClick={() => setNavOpen((value) => !value)}
-                  >
-                    <span className="dd-nav-name">{activeSection?.label || '—'}</span>
-                    <span className="dd-nav-pos">
-                      {activeIndex + 1}/{sections.length}
-                    </span>
-                    <span className="dd-nav-total">{activeSection?.items.length ?? 0} 个</span>
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </button>
-                  {navOpen ? (
-                    <div className="dd-nav-pop" role="listbox" aria-label="跳转到分组">
-                      {sections.map((section) => (
-                        <button
-                          key={section.key}
-                          type="button"
-                          role="option"
-                          aria-selected={section.key === activeGroup}
-                          className={`dd-nav-row ${section.key === activeGroup ? 'on' : ''}`}
-                          onClick={() => jumpToGroup(section.key)}
-                        >
-                          <span className="dd-nav-name">{section.label}</span>
-                          <span className="dd-nav-n">{section.items.length}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
               <div
                 ref={scrollRef}
                 className="dd-scroll"
-                onScroll={sections ? syncActiveGroup : undefined}
               >
                 {sections
                   ? sections.map((section) => {
