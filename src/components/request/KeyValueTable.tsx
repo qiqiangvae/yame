@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Plus, X } from 'lucide-react';
-import type { KeyValue } from '../../types';
+import type { Environment, KeyValue } from '../../types';
 import { EXIT_MS, motionMs } from '../../lib/motion';
+import { VariableInput } from './VarRender';
 import { useT } from '../../i18n';
 
 interface KeyValueTableProps<T extends KeyValue> {
@@ -13,6 +14,7 @@ interface KeyValueTableProps<T extends KeyValue> {
   keyPlaceholder?: string;
   valuePlaceholder?: string;
   readOnly?: boolean;
+  env?: Environment | null;
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -26,7 +28,9 @@ export function KeyValueTable<T extends KeyValue>({
   keyPlaceholder,
   valuePlaceholder,
   readOnly = false,
+  env,
 }: KeyValueTableProps<T>) {
+  const variableAware = env !== undefined;
   const t = useT();
   const keyLabel = keyPlaceholder ?? t('kv.key');
   const valueLabel = valuePlaceholder ?? t('kv.value');
@@ -168,31 +172,61 @@ export function KeyValueTable<T extends KeyValue>({
             >
               {row.enabled ? <Check size={10} strokeWidth={3} /> : null}
             </button>
-            <input
-              className="kv-input kv-key"
-              data-kv-row={id}
-              value={row.key}
-              placeholder={keyLabel}
-              readOnly={readOnly}
-              onChange={(event) => updateRow(index, { key: event.target.value })}
-              onKeyDown={readOnly ? undefined : handleKeyDown}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              aria-label={t('kv.keyAria', { noun, index: index + 1 })}
-            />
-            <input
-              className="kv-input kv-value"
-              value={row.value}
-              placeholder={valueLabel}
-              readOnly={readOnly}
-              onChange={(event) => updateRow(index, { value: event.target.value })}
-              onKeyDown={readOnly ? undefined : handleKeyDown}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              aria-label={t('kv.valueAria', { noun, index: index + 1 })}
-            />
+            {variableAware ? (
+              <VariableInput
+                className="kv"
+                inputClassName="kv-key"
+                dataKvRow={id}
+                value={row.key}
+                env={env}
+                onChange={(key) => updateRow(index, { key })}
+                onKeyDown={readOnly ? undefined : handleKeyDown}
+                placeholder={keyLabel}
+                readOnly={readOnly}
+                ariaLabel={t('kv.keyAria', { noun, index: index + 1 })}
+              />
+            ) : (
+              <input
+                className="kv-input kv-key"
+                data-kv-row={id}
+                value={row.key}
+                placeholder={keyLabel}
+                readOnly={readOnly}
+                onChange={(event) => updateRow(index, { key: event.target.value })}
+                onKeyDown={readOnly ? undefined : handleKeyDown}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                aria-label={t('kv.keyAria', { noun, index: index + 1 })}
+              />
+            )}
+            {variableAware ? (
+              <VariableInput
+                className="kv"
+                inputClassName="kv-value"
+                dataKvRow={id}
+                value={row.value}
+                env={env}
+                onChange={(value) => updateRow(index, { value })}
+                onKeyDown={readOnly ? undefined : handleKeyDown}
+                placeholder={valueLabel}
+                readOnly={readOnly}
+                ariaLabel={t('kv.valueAria', { noun, index: index + 1 })}
+              />
+            ) : (
+              <input
+                className="kv-input kv-value"
+                value={row.value}
+                placeholder={valueLabel}
+                readOnly={readOnly}
+                onChange={(event) => updateRow(index, { value: event.target.value })}
+                onKeyDown={readOnly ? undefined : handleKeyDown}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                aria-label={t('kv.valueAria', { noun, index: index + 1 })}
+              />
+            )}
             {readOnly ? null : (
               <button
                 type="button"

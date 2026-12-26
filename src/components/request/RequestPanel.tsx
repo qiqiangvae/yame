@@ -91,6 +91,11 @@ export function RequestPanel() {
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
+  const missing = useMemo(
+    () => missingVariables(request?.url ?? '', env),
+    [request?.url, env],
+  );
+
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -106,11 +111,6 @@ export function RequestPanel() {
     window.addEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
     return () => window.removeEventListener(REQUEST_NAME_FOCUS_EVENT, onFocusName);
   }, []);
-
-  const missing = useMemo(
-    () => missingVariables(request?.url ?? '', env),
-    [request?.url, env],
-  );
 
   const patch = (next: RequestPatch) => {
     if (!request) return;
@@ -336,6 +336,7 @@ export function RequestPanel() {
             makeRow={() => ({ key: '', value: '', enabled: true })}
             noun={t('kv.noun.param')}
             emptyLabel={t('request.paramsEmpty')}
+            env={env}
           />
         ) : null}
 
@@ -351,8 +352,10 @@ export function RequestPanel() {
               makeRow={() => ({ key: '', value: '', enabled: true })}
               noun={t('kv.noun.header')}
               emptyLabel={t('request.headersEmpty')}
+              env={env}
             />
           </>
+
         ) : null}
 
         {editorTab === 'body' ? (
@@ -368,6 +371,7 @@ export function RequestPanel() {
             </div>
             <BodyEditor
               request={request}
+              env={env}
               updateBody={(body) => patch({ body })}
             />
           </div>
@@ -376,6 +380,7 @@ export function RequestPanel() {
         {editorTab === 'auth' ? (
           <AuthEditor
             auth={request.auth}
+            env={env}
             update={(authPatch) => patch({ auth: { ...request.auth, ...authPatch } })}
           />
         ) : null}
