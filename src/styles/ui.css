@@ -1024,6 +1024,30 @@
   background: rgba(20, 20, 50, 0.07);
 }
 
+/* count — the little number next to a tab, tree row or section title */
+
+.count-pill {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.055);
+  border-radius: var(--radius-2xs);
+  padding: 1px 4px;
+}
+
+.count-quiet {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+
+[data-theme='light'] .count-pill {
+  background: rgba(20, 20, 50, 0.05);
+}
+
 /* tab组 — underline tab strip, used by the request editor and environment groups */
 
 .tab-group {
@@ -1065,35 +1089,21 @@
   color: var(--text);
 }
 
-.tab-group-item.is-muted {
-  opacity: 0.4;
-}
-
-.tab-group-count {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 1.35;
-  color: var(--text-3);
-  background: rgba(255, 255, 255, 0.055);
-  border-radius: var(--radius-2xs);
-  padding: 1px 4px;
-}
-
-.tab-group-item.on .tab-group-count {
+.tab-group-item.on .count-pill {
   color: #c9c2ff;
   background: rgba(139, 123, 255, 0.14);
 }
 
-[data-theme='light'] .tab-group-count {
-  background: rgba(20, 20, 50, 0.05);
-}
-
-[data-theme='light'] .tab-group-item.on .tab-group-count {
+[data-theme='light'] .tab-group-item.on .count-pill {
   color: #5747c9;
   background: rgba(120, 95, 255, 0.12);
 }
 
-.tab-group-dot {
+.tab-group-item.is-muted {
+  opacity: 0.4;
+}
+
+.tab-group-item.on [data-theme='light'] [data-theme='light'] .tab-group-item.on .tab-group-dot {
   width: 4px;
   height: 4px;
   flex: none;

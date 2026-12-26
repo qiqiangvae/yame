@@ -160,14 +160,7 @@
   opacity: 1;
 }
 
-.palette-tab-count {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-3);
-  opacity: 0.85;
-}
-
-.palette-tab[aria-selected='true'] .palette-tab-count {
+.palette-tab[aria-selected='true'] .count-quiet {
   color: #c8c0ff;
   opacity: 1;
 }
@@ -463,7 +456,7 @@
     inset 0 1px 0 #fff;
 }
 
-[data-theme='light'] .palette-tab[aria-selected='true'] .palette-tab-count {
+[data-theme='light'] .palette-tab[aria-selected='true'] .count-quiet {
   color: #5a45c9;
 }
 

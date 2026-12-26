@@ -736,13 +736,9 @@
   color: var(--text-3);
 }
 
+/* Look comes from .count-quiet (ui.css); this only places it. */
 .tree-count {
   margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: var(--text-3);
 }
 
 .tree-row {

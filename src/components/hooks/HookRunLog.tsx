@@ -132,7 +132,7 @@ export function HookRunLog({
             <i className="post" />
             {t('hooks.log.postHooks')} <b>{ms(summary.postMs)}</b>
           </span>
-          <span className="hook-log-count">
+          <span className="hook-log-count count-quiet">
             {t('hooks.log.summary', { count: executed, ms: Math.round(summary.hookMs) })}
           </span>
         </div>

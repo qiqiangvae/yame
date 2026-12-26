@@ -110,7 +110,7 @@ export function WorkspaceHooksSection({
           <span className={`hooks-phase ${timing}`}>
             {timing === 'pre' ? t('hooks.pre') : t('hooks.post')}
           </span>
-          <span className="whooks-group-count">
+          <span className="whooks-group-count count-quiet">
             {t('wsettings.hooks.countHooks', { count: group.length })}
           </span>
         </div>

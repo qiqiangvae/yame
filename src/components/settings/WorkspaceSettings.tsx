@@ -160,9 +160,9 @@ export function WorkspaceSettings() {
                   <Icon size={14} />
                   <span>{t(item.labelKey)}</span>
                   {item.id === 'environments' ? (
-                    <span className="project-nav-count">{environmentCount}</span>
+                    <span className="project-nav-count count-quiet">{environmentCount}</span>
                   ) : item.id === 'hooks' ? (
-                    <span className="project-nav-count">{data.hooks?.length ?? 0}</span>
+                    <span className="project-nav-count count-quiet">{data.hooks?.length ?? 0}</span>
                   ) : null}
                 </button>
               );
@@ -821,7 +821,7 @@ function EnvironmentsSection({
                   <span className="project-env-tab-name">
                     {unsavedDraft?.name.trim() || t('wsettings.env.new')}
                   </span>
-                  <span className="project-env-tab-count">
+                  <span className="project-env-tab-count count-quiet">
                     {unsavedDraft?.rows.length ?? 0}
                   </span>
                 </button>
@@ -840,7 +840,7 @@ function EnvironmentsSection({
                   >
                     <span className="project-env-tab-name">{environment.name}</span>
                     {variable ? <span className="project-env-tab-hit">{variable}</span> : null}
-                    <span className="project-env-tab-count">{environment.variables.length}</span>
+                    <span className="project-env-tab-count count-quiet">{environment.variables.length}</span>
                   </button>
                 );
               })}

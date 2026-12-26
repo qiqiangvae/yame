@@ -299,15 +299,6 @@
   font-weight: 600;
 }
 
-.hooks-count {
-  padding: 1px 5px;
-  border-radius: var(--radius-2xs);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-3);
-  background: rgba(255, 255, 255, 0.06);
-}
-
 .hooks-scope {
   margin-left: auto;
   font-size: 9px;
@@ -810,11 +801,6 @@
   margin-bottom: 7px;
 }
 
-.whooks-group-count {
-  font-size: 10px;
-  color: var(--text-4);
-}
-
 .whooks-row {
   margin-bottom: 6px;
 }
@@ -826,7 +812,6 @@
 }
 
 /* ---------------- run log ---------------- */
-
 
 .hook-log {
   flex: 1;
@@ -942,13 +927,6 @@
   color: var(--text-2);
 }
 
-.hook-log-count {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-4);
-}
-
 .hook-log-body {
   flex: 1;
   min-height: 0;
@@ -970,6 +948,11 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-4);
+}
+
+/* Look comes from .count-quiet (ui.css); this only places it. */
+.hook-log-count {
+  margin-left: auto;
 }
 
 .hook-log-row {

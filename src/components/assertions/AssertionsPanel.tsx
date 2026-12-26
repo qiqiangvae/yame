@@ -211,7 +211,7 @@ export function AssertionsPanel({ request, onPatch }: AssertionsPanelProps) {
       <aside className="assertions-aside">
         <div className="assertions-aside-head">
           <span>{t('assertions.builtinTitle')}</span>
-          <span className="assertions-aside-count">{BUILTIN_EXPRESSIONS.length}</span>
+          <span className="assertions-aside-count count-pill">{BUILTIN_EXPRESSIONS.length}</span>
         </div>
         <p className="assertions-aside-hint">{t('assertions.builtinHint')}</p>
         <div className="assertions-builtin-list">

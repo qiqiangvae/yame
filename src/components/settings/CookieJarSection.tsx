@@ -477,7 +477,7 @@ export function CookieJarSection({ data }: { data: WorkspaceData }) {
                       }
                     />
                     <span className="cj-domain">{domain}</span>
-                    <span className="cj-count">{t('cookieJar.count', { count: items.length })}</span>
+                    <span className="cj-count count-pill">{t('cookieJar.count', { count: items.length })}</span>
                     <button
                       type="button"
                       className="cj-clear-domain"

@@ -1,6 +1,5 @@
 import type { CookieJarReport, KeyValue } from '../types';
-
-export const COOKIE_MASK = '••••••';
+import { MASK } from './mask';
 
 export interface RequestHeaderRow {
   key: string;
@@ -56,7 +55,7 @@ export function maskCookieHeader(
     .map((pair) => {
       const separator = pair.indexOf('=');
       const name = separator >= 0 ? pair.slice(0, separator) : pair;
-      return secrets.has(name) ? `${name}=${COOKIE_MASK}` : pair;
+      return secrets.has(name) ? `${name}=${MASK}` : pair;
     })
     .join('; ');
 }
