@@ -25,7 +25,7 @@ import {
   type HookRuntime,
 } from './hooks';
 import { findRequest } from './tree';
-import { buildWireRequest } from './wire';
+import { buildWireRequest, resolveOAuthAuthInput } from './wire';
 
 export function cloneRequestDraft(request: RequestNode): RequestNode {
   return {
@@ -170,9 +170,26 @@ export async function runRequestWithHooks(
     return outcome;
   }
 
+  let oauthToken: string | null = null;
+  if (draft.auth.type === 'oauth2') {
+    try {
+      const token = await api.oauthEnsureToken(
+        resolveOAuthAuthInput(draft.auth, environmentForWire(runtime), runtime.workspaceId),
+      );
+      oauthToken = token.accessToken;
+    } catch (error) {
+      outcome.aborted = { message: error instanceof Error ? error.message : String(error) };
+      return outcome;
+    }
+    if (isCancelled()) {
+      outcome.cancelled = true;
+      return outcome;
+    }
+  }
+
   let built;
   try {
-    built = buildWireRequest(draft, environmentForWire(runtime), defaults);
+    built = buildWireRequest(draft, environmentForWire(runtime), defaults, { oauthToken });
   } catch (error) {
     outcome.aborted = { message: error instanceof Error ? error.message : String(error) };
     return outcome;

@@ -7,6 +7,7 @@
  * internals exist. It is never used by the packaged app.
  */
 import fixtureJson from './fixture.json';
+import { defaultOAuth2Config } from '../lib/auth';
 import {
   findNode,
   findParentId,
@@ -212,6 +213,7 @@ function defaultRequest(id: string, name: string): RequestNode {
       key: '',
       value: '',
       addTo: 'header',
+      oauth2: defaultOAuth2Config(),
     },
     docs: '',
     hooks: [],
@@ -932,6 +934,21 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return { response, history: clone(entry) };
     }
     case 'cancel_request':
+      return null;
+    case 'oauth_token_status':
+      return null;
+    case 'oauth_authorize':
+    case 'oauth_exchange':
+    case 'oauth_refresh':
+    case 'oauth_ensure_token':
+      return {
+        accessToken: 'mock-access-token',
+        refreshToken: 'mock-refresh-token',
+        tokenType: 'Bearer',
+        expiresAt: Date.now() + 3_600_000,
+        scope: null,
+      };
+    case 'oauth_cancel':
       return null;
     case 'save_export_file':
       return true;

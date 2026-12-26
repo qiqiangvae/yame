@@ -717,6 +717,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
             WireOverrides {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
+                ..Default::default()
             },
         )
         .await;
@@ -733,15 +734,26 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> Result<(), St
         ),
         None => wire::active_environment(&data),
     };
+    let mut overrides = WireOverrides {
+        timeout_ms: timeout,
+        follow_redirects: no_redirects.then_some(false),
+        ..Default::default()
+    };
+    if request.auth.auth_type == "oauth2" {
+        overrides.oauth_token = crate::oauth::ensure_token_for_auth(
+            &state,
+            &data.workspace.id,
+            &request.auth,
+            &wire::env_variables(env),
+        )
+        .await?;
+    }
     let (input, missing) = wire::build_send_input(
         request,
         env,
         &state.config(),
         &request.id,
-        WireOverrides {
-            timeout_ms: timeout,
-            follow_redirects: no_redirects.then_some(false),
-        },
+        overrides,
     )?;
     if !missing.is_empty() {
         eprintln!("unresolved variables: {}", missing.join(", "));
@@ -941,6 +953,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> Result<(), Strin
         WireOverrides {
             timeout_ms: timeout,
             follow_redirects: no_redirects.then_some(false),
+            ..Default::default()
         },
     )
     .await

@@ -10,6 +10,7 @@ mod http;
 mod importer;
 mod jsonpath;
 mod models;
+mod oauth;
 #[cfg(test)]
 mod parity;
 mod state;
@@ -310,6 +311,12 @@ pub fn run() {
             commands::http::cancel_request,
             commands::http::save_export_file,
             commands::http::write_dev_export,
+            commands::oauth::oauth_authorize,
+            commands::oauth::oauth_exchange,
+            commands::oauth::oauth_refresh,
+            commands::oauth::oauth_ensure_token,
+            commands::oauth::oauth_token_status,
+            commands::oauth::oauth_cancel,
             commands::version::version_changes,
             commands::version::version_sensitive,
             commands::version::version_commit,

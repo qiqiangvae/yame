@@ -252,6 +252,66 @@ pub struct RequestBody {
     pub file_name: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OAuth2Config {
+    pub grant_type: String,
+    pub token_url: String,
+    pub authorization_url: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub scope: String,
+    pub redirect_uri: String,
+    pub redirect_port: u16,
+    pub client_auth: String,
+}
+
+impl Default for OAuth2Config {
+    fn default() -> Self {
+        Self {
+            grant_type: "authorization_code".into(),
+            token_url: String::new(),
+            authorization_url: String::new(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            scope: String::new(),
+            redirect_uri: "http://127.0.0.1:53682/callback".into(),
+            redirect_port: 53682,
+            client_auth: "client_secret_post".into(),
+        }
+    }
+}
+
+impl OAuth2Config {
+    /// Fills legacy/partial YAML with the same defaults the TypeScript side uses.
+    pub fn normalized(mut self) -> Self {
+        self.grant_type = match self.grant_type.trim().to_ascii_lowercase().as_str() {
+            "authorization_code" => "authorization_code",
+            "client_credentials" => "client_credentials",
+            "refresh_token" => "refresh_token",
+            "password" => "password",
+            _ => "authorization_code",
+        }
+        .into();
+        self.client_auth = if self.client_auth.trim().eq_ignore_ascii_case("client_secret_basic") {
+            "client_secret_basic".into()
+        } else {
+            "client_secret_post".into()
+        };
+        if self.redirect_port == 0 {
+            self.redirect_port = 53682;
+        }
+        if self.redirect_uri.trim().is_empty() {
+            self.redirect_uri = format!("http://127.0.0.1:{}/callback", self.redirect_port);
+        }
+        self
+    }
+
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AuthConfig {
@@ -263,6 +323,8 @@ pub struct AuthConfig {
     pub key: String,
     pub value: String,
     pub add_to: String,
+    #[serde(default, skip_serializing_if = "OAuth2Config::is_default")]
+    pub oauth2: OAuth2Config,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

@@ -328,6 +328,7 @@ async fn public_api_regression() {
         let overrides = WireOverrides {
             timeout_ms: case.timeout_ms,
             follow_redirects: case.follow_redirects,
+            ..Default::default()
         };
         let (input, missing) =
             match wire::build_send_input(request, env, &config, &request_id, overrides) {

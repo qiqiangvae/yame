@@ -15,6 +15,7 @@ import {
   walkRequests,
 } from './lib/tree';
 import { buildWireRequest } from './lib/wire';
+import { normalizeAuthConfig, normalizeWorkspaceAuth } from './lib/auth';
 import {
   environmentForWire,
   environmentVariables,
@@ -570,7 +571,7 @@ export const useApp = create<AppStore>((set, get) => ({
       });
       applyLanguage(config.language);
       applyTheme(config.theme);
-      const ws = boot.activeWorkspace;
+      const ws = boot.activeWorkspace ? normalizeWorkspaceAuth(boot.activeWorkspace) : null;
       const saved = ws ? config.ui.tabs[ws.workspace.id] : undefined;
       const resolved = ws
         ? resolveWorkspaceTabs(ws, saved)
@@ -664,7 +665,7 @@ export const useApp = create<AppStore>((set, get) => ({
     await get().flushSaves();
     try {
       await api.setActiveWorkspace(id);
-      const data = await api.loadWorkspace(id);
+      const data = normalizeWorkspaceAuth(await api.loadWorkspace(id));
       const saved = get().config.ui.tabs[id];
       const resolved = resolveWorkspaceTabs(data, saved);
       set((state) => ({
@@ -785,7 +786,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const workspaceId = get().data?.workspace.id;
     if (!workspaceId) return;
     try {
-      const data = await api.loadWorkspace(workspaceId);
+      const data = normalizeWorkspaceAuth(await api.loadWorkspace(workspaceId));
       const ids = allRequestIds(data.tree);
       const historyTabs = { ...get().historyTabs };
       for (const entry of data.history) {
@@ -1020,12 +1021,16 @@ export const useApp = create<AppStore>((set, get) => ({
       );
       const latestVersion = editVersions.get(id) ?? 0;
       const unchanged = latestVersion === version;
+      const savedNode =
+        saved.type === 'request'
+          ? { ...saved, auth: normalizeAuthConfig(saved.auth) }
+          : saved;
       set((current) => ({
         saving: { ...current.saving, [id]: false },
         dirty: { ...current.dirty, [id]: !unchanged },
         data:
           current.data && unchanged
-            ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => saved) }
+            ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => savedNode) }
             : current.data,
       }));
       if (!unchanged) scheduleRequestSave(get, id);

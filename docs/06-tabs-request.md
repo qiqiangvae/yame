@@ -84,12 +84,14 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 
 ### 3.6 Auth
 
-- 类型：None / Bearer / Basic / API Key，以 Segmented 放在内容区首行、左对齐；字段区固定 440px 宽。
+- 类型：None / Bearer / Basic / API Key / OAuth 2.0，以 Segmented 放在内容区首行、左对齐；普通字段区 440px 宽，OAuth 2.0 面板 480px 宽。
 - Bearer：Token 密码输入 + 显示/隐藏。
 - Basic：Username / Password（密码可显示）。
 - API Key：Key / Value / Add to（Header/Query 下拉）。
+- OAuth 2.0：授权类型（`authorization_code` PKCE S256 / `client_credentials` / `refresh_token` / 可选 `password`）、Authorization URL、Token URL、Client ID、Client Secret（密码输入 + 显示/隐藏）、Scope、Redirect URI（默认 `http://127.0.0.1:53682/callback`）与端口、客户端认证方式（`client_secret_post` / `client_secret_basic`）、`refresh_token` 授权类型的刷新令牌输入；「获取 Token」/「刷新」按钮与 token 状态卡片（有效+剩余时间 / 已过期 / 等待浏览器授权+取消 / 刷新失败错误）。
+- 授权码模式由后端监听本地回环端口并用系统浏览器打开授权页；token 获取/刷新全部经 Tauri 命令，不在前端直接 fetch。
 - 字段下方一行简短说明（信息图标 + 实际注入位置），不再是独立卡片。
-- 所有字段纳入自动保存。
+- 所有字段纳入自动保存；token 只存内存与 `.secrets.yaml`，不进请求 YAML。
 
 ### 3.7 Docs（可选，v1 保留）
 

@@ -2054,6 +2054,32 @@ fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
     write_yaml(&ws_dir.join(".secrets.yaml"), secrets)
 }
 
+/// OAuth token cache lives in `.secrets.yaml` under reserved `oauth2:<hash>`
+/// sections, next to environment secrets. Callers must hold `fs_lock`.
+pub(crate) fn read_oauth_secret(
+    ws_dir: &Path,
+    key: &str,
+) -> Result<Option<BTreeMap<String, String>>, String> {
+    Ok(read_secrets(ws_dir)?.remove(key))
+}
+
+pub(crate) fn write_oauth_secret(
+    ws_dir: &Path,
+    key: &str,
+    values: Option<BTreeMap<String, String>>,
+) -> Result<(), String> {
+    let mut secrets = read_secrets(ws_dir)?;
+    match values {
+        Some(values) if !values.is_empty() => {
+            secrets.insert(key.to_string(), values);
+        }
+        _ => {
+            secrets.remove(key);
+        }
+    }
+    write_secrets(ws_dir, &secrets)
+}
+
 /// Secret is a property of the variable key rather than of one environment:
 /// once a key is secret anywhere, every environment that defines it keeps its
 /// value in `.secrets.yaml`. `variables` belongs to `env_id` and is
@@ -2648,6 +2674,7 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
     } else {
         "header".into()
     };
+    file.auth.oauth2 = file.auth.oauth2.normalized();
     file.hooks = normalize_hooks(file.hooks);
     file.assertions = normalize_assertions(file.assertions);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
@@ -2744,6 +2771,7 @@ fn normalize_auth_type(auth_type: &str) -> String {
         "bearer" => "bearer",
         "basic" => "basic",
         "apikey" => "apiKey",
+        "oauth2" => "oauth2",
         _ => "none",
     }
     .to_string()
@@ -4537,5 +4565,37 @@ mod tests {
         assert!(find_node(&reloaded.tree, "Purchase").is_none());
 
         fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn legacy_request_without_oauth2_fields_gets_defaults() {
+        let legacy = RequestFile {
+            id: "req_legacy".into(),
+            name: "Legacy OAuth".into(),
+            method: "GET".into(),
+            url: "https://api.test/oauth".into(),
+            auth: serde_yaml::from_str("type: oauth2\n").unwrap(),
+            ..Default::default()
+        };
+        let normalized = normalize_request(legacy);
+        assert_eq!(normalized.auth.auth_type, "oauth2");
+        assert_eq!(normalized.auth.oauth2.grant_type, "authorization_code");
+        assert_eq!(normalized.auth.oauth2.redirect_port, 53682);
+        assert_eq!(
+            normalized.auth.oauth2.redirect_uri,
+            "http://127.0.0.1:53682/callback"
+        );
+        assert_eq!(normalized.auth.oauth2.client_auth, "client_secret_post");
+
+        let default_file = RequestFile {
+            id: "req_plain".into(),
+            name: "Plain".into(),
+            method: "GET".into(),
+            url: "https://api.test".into(),
+            auth: default_auth(),
+            ..Default::default()
+        };
+        let yaml = serde_yaml::to_string(&default_file).unwrap();
+        assert!(!yaml.contains("oauth2:"), "default oauth2 block should not dirty legacy YAML");
     }
 }

@@ -49,6 +49,7 @@ for (const item of cases.wire) {
     item.request as RequestNode,
     item.env as Environment,
     item.defaults as RequestDefaults,
+    { oauthToken: item.oauthToken ?? null },
   );
   assert.equal(built.input.method, item.expected.method, `${item.name}: method`);
   assert.equal(built.finalUrl, item.expected.url, `${item.name}: url`);

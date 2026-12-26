@@ -86,12 +86,16 @@ mod tests {
             )
             .expect("config");
             let variables = wire::env_variables(env.as_ref());
+            let overrides = WireOverrides {
+                oauth_token: item["oauthToken"].as_str().map(str::to_string),
+                ..Default::default()
+            };
             let (input, missing) = wire::build_send_input_with_variables(
                 &request,
                 &variables,
                 &config,
                 "req_parity",
-                WireOverrides::default(),
+                overrides,
             )
             .expect("wire request");
             let expected = &item["expected"];

@@ -370,6 +370,8 @@ export function RequestPanel() {
           <AuthEditor
             auth={request.auth}
             update={(authPatch) => patch({ auth: { ...request.auth, ...authPatch } })}
+            workspaceId={data?.workspace.id ?? ''}
+            environment={env}
           />
         ) : null}
 

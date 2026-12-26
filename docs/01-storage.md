@@ -23,7 +23,7 @@
     workspace.yaml           # id, name, createdAt, order, color, hooks
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
-    .secrets.yaml            # envId -> { variableKey: plainValue }（永不进 Git）
+    .secrets.yaml            # envId -> { variableKey: plainValue }；另有 oauth2:<hash> -> token 缓存（永不进 Git）
     collections/<collection-slug>/
       collection.yaml        # id, name, description, order, createdAt
       <folder-slug>/
@@ -89,7 +89,7 @@ createdAt: 2026-12-19T00:00:00Z
 
 - `params` 是 URL 的附加查询参数（前端合并），`url` 不强制拆分。
 - 所有字段读入时做默认值归一化，缺失字段不报错。
-- `body.type` 非法时回退 `none`；`auth.type` 非法时回退 `none`。
+- `body.type` 非法时回退 `none`；`auth.type` 非法时回退 `none`。旧请求缺少 `auth.oauth2` 时按默认 OAuth 2.0 配置补齐（`authorization_code`、`client_secret_post`、`http://127.0.0.1:53682/callback`），且默认值不写回磁盘以免产生无意义 diff。
 
 ### 钩子
 
@@ -117,6 +117,7 @@ variables:
 - 读取环境时按 `envId + key` 从 `.secrets.yaml` 合并真实值返回前端；前端负责掩码。
 - 删除变量时同时删除对应 secret；其他环境中的同名 key 不受影响。
 - `.secrets.yaml` 必须已在工作区仓库的 `.gitignore` 中；仓库初始化时写入，缺失时补写。
+- OAuth 2.0 的 access token / refresh token / `expiresAt` 存在 `.secrets.yaml` 的 `oauth2:<配置指纹>` 段，不写入请求 YAML 或 `workspace.yaml`；内存缓存与磁盘缓存同读同写。
 
 ### history.yaml
 

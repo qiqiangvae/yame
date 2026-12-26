@@ -11,7 +11,7 @@ import type {
   RequestDefaults,
   RequestNode,
 } from '../types';
-import { buildWireRequest } from './wire';
+import { buildWireRequest, resolveOAuthAuthInput } from './wire';
 import { queryJsonPath, stringifyJsonValue } from './jsonpath';
 import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
 
@@ -377,7 +377,14 @@ export async function executeHook({
       const target = runtime.allRequests.find((item) => item.id === targetId);
       if (!target) throw new Error(t('hooks.requestMissing'));
       const environment = environmentForWire(runtime);
-      const built = buildWireRequest(target, environment, runtime.defaults);
+      let oauthToken: string | null = null;
+      if (target.auth.type === 'oauth2') {
+        const token = await api.oauthEnsureToken(
+          resolveOAuthAuthInput(target.auth, environment, runtime.workspaceId),
+        );
+        oauthToken = token.accessToken;
+      }
+      const built = buildWireRequest(target, environment, runtime.defaults, { oauthToken });
       const result = await api.sendRequest(null, null, {
         ...built.input,
         requestId: `hook_${hook.id}_${Date.now()}`,

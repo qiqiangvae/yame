@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — OAuth 2.0 认证面板原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb; --text-2:rgba(238,238,250,.74); --text-3:rgba(238,238,250,.52); --text-4:rgba(238,238,250,.32);
+    --line:rgba(255,255,255,.09); --line-strong:rgba(255,255,255,.14);
+    --card:rgba(16,16,28,.72); --card-2:rgba(24,24,42,.72); --field:rgba(3,3,10,.32);
+    --accent-1:#8b7bff; --accent-2:#5fd8ff; --accent-faint:rgba(139,123,255,.22);
+    --green:#7ee7a8; --green-bg:rgba(80,230,150,.12); --green-line:rgba(80,230,150,.28);
+    --amber:#ffd47e; --amber-bg:rgba(255,200,80,.12); --amber-line:rgba(255,200,80,.28);
+    --red:#ff9daa; --red-bg:rgba(255,105,125,.12); --red-line:rgba(255,105,125,.3);
+    --radius:10px; --radius-sm:7px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    font-family:var(--font-ui); -webkit-font-smoothing:antialiased; color:var(--text);
+    background:
+      radial-gradient(900px 600px at 12% 0%, rgba(120,88,255,.28), transparent 62%),
+      radial-gradient(800px 560px at 92% 12%, rgba(45,205,255,.16), transparent 62%),
+      radial-gradient(720px 620px at 68% 108%, rgba(255,96,190,.13), transparent 62%),
+      #08080f;
+    padding:32px 24px 56px;
+  }
+  body.light{
+    color:#1c1c2a;
+    background:
+      radial-gradient(900px 600px at 12% 0%, rgba(139,123,255,.16), transparent 62%),
+      radial-gradient(800px 560px at 92% 12%, rgba(95,216,255,.16), transparent 62%),
+      #f4f4fa;
+    --text:#1c1c2a; --text-2:rgba(28,28,46,.76); --text-3:rgba(28,28,46,.54); --text-4:rgba(28,28,46,.34);
+    --line:rgba(20,18,40,.11); --line-strong:rgba(20,18,40,.18);
+    --card:rgba(255,255,255,.82); --card-2:rgba(255,255,255,.74); --field:rgba(20,20,50,.04);
+    --green:#15835b; --green-bg:rgba(40,190,120,.13); --green-line:rgba(40,190,120,.3);
+    --amber:#94630a; --amber-bg:rgba(255,180,40,.16); --amber-line:rgba(220,150,20,.32);
+    --red:#b23b4e; --red-bg:rgba(255,105,125,.13); --red-line:rgba(225,80,100,.32);
+  }
+  .topbar{max-width:1120px;margin:0 auto 18px;display:flex;flex-wrap:wrap;align-items:center;gap:16px}
+  .brand{font-size:13px;font-weight:650;letter-spacing:.01em}
+  .brand span{color:var(--text-3);font-weight:500}
+  .switches{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .switch-group{display:flex;align-items:center;gap:6px}
+  .switch-label{font-size:10px;color:var(--text-3);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+  .seg{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+  .seg button{height:24px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--text-3);
+    font:inherit;font-size:10.5px;cursor:pointer;white-space:nowrap;transition:all .16s ease}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{color:var(--text);font-weight:600;background:var(--card-2);box-shadow:0 1px 4px rgba(0,0,0,.22),inset 0 0 0 1px var(--line-strong)}
+  body.light .seg button.on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.13),inset 0 0 0 1px rgba(20,18,40,.06)}
+  .stage{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:minmax(0,760px) minmax(240px,1fr);gap:24px;align-items:start}
+  .panel{border-radius:18px;overflow:hidden;background:linear-gradient(180deg,var(--card-2),var(--card));
+    box-shadow:0 24px 70px rgba(0,0,0,.38),0 0 0 1px var(--line)}
+  body.light .panel{box-shadow:0 22px 58px rgba(20,20,50,.11),0 0 0 1px var(--line)}
+  .panel-head{padding:14px 18px 4px;display:flex;align-items:center;gap:10px}
+  .doc-name{font-size:13px;font-weight:650}
+  .doc-path{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .tabs{display:flex;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--text-3)}
+  .tab{position:relative;padding:9px 0 10px}
+  .tab.on{color:var(--text);font-weight:600}
+  .tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent-1),var(--accent-2))}
+  .auth-body{padding:14px 18px 18px;display:flex;flex-direction:column;gap:14px}
+  .auth-types{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);align-self:flex-start;max-width:100%;overflow-x:auto}
+  .auth-types span{height:24px;display:flex;align-items:center;padding:0 10px;border-radius:6px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .auth-types .on{color:var(--text);font-weight:600;background:var(--card-2);box-shadow:0 1px 4px rgba(0,0,0,.2),inset 0 0 0 1px var(--line-strong)}
+  body.light .auth-types .on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.12)}
+  .auth-fields{width:480px;max-width:100%;display:flex;flex-direction:column;gap:12px}
+  .field{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .field > label,.field .lab{font-size:10px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3)}
+  .field-row{display:flex;gap:10px;align-items:flex-start;min-width:0}
+  .field-row > .field:first-child{flex:1 1 auto}
+  .input{height:32px;display:flex;align-items:center;padding:0 10px;border-radius:var(--radius-sm);
+    border:1px solid var(--line);background:var(--field);color:var(--text);
+    font-family:var(--font-mono);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .input.placeholder{color:var(--text-4)}
+  .input.focus{border-color:var(--accent-1);box-shadow:0 0 0 3px var(--accent-faint)}
+  .secret{position:relative}
+  .secret .input{padding-right:34px}
+  .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;border:0;border-radius:5px;background:none;color:var(--text-3);display:grid;place-items:center}
+  .dropdown{height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;border-radius:var(--radius-sm);
+    border:1px solid var(--line);background:var(--field);font-size:11px;color:var(--text-2)}
+  .dropdown svg{opacity:.6}
+  .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--field);color:var(--text-2);
+    font:inherit;font-size:11px;font-weight:550;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+  .btn:hover{border-color:var(--line-strong);color:var(--text)}
+  .btn.primary{border:0;color:#090914;font-weight:650;background:linear-gradient(135deg,var(--accent-1),var(--accent-2));box-shadow:0 4px 14px rgba(110,105,255,.26)}
+  body.light .btn.primary{color:#fff}
+  .btn.danger{color:var(--red);border-color:var(--red-line);background:var(--red-bg)}
+  .btn[disabled]{opacity:.5;cursor:default}
+  .status{border-radius:var(--radius);border:1px solid var(--line);background:var(--field);padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
+  .status-dot{width:8px;height:8px;border-radius:50%;margin-top:4px;flex:none;background:var(--text-4)}
+  .status.ok{border-color:var(--green-line);background:var(--green-bg)}
+  .status.ok .status-dot{background:var(--green);box-shadow:0 0 8px rgba(80,230,150,.7)}
+  .status.wait{border-color:var(--amber-line);background:var(--amber-bg)}
+  .status.wait .status-dot{background:var(--amber);box-shadow:0 0 8px rgba(255,200,80,.6)}
+  .status.err{border-color:var(--red-line);background:var(--red-bg)}
+  .status.err .status-dot{background:var(--red)}
+  .status-main{min-width:0;flex:1}
+  .status-title{font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{font-size:9.5px;font-weight:650;letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:1px solid currentColor}
+  .status.ok .pill{color:var(--green)}
+  .status.wait .pill{color:var(--amber)}
+  .status.err .pill{color:var(--red)}
+  .status-detail{font-size:10.5px;line-height:1.55;color:var(--text-3);margin-top:3px;word-break:break-word}
+  .status-detail code{font-family:var(--font-mono);font-size:10px;color:var(--text-2);background:var(--field);padding:1px 4px;border-radius:4px}
+  .progress{height:3px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+  .progress i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent-1),var(--accent-2))}
+  .spinner{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--amber-line);border-top-color:var(--amber);animation:spin 1s linear infinite;flex:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .note{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--text-3);font-size:10.5px;line-height:1.55}
+  .note svg{flex:none;margin-top:1px;color:var(--accent-1)}
+  .notes{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:14px;background:var(--card);
+    box-shadow:0 12px 36px rgba(0,0,0,.16),0 0 0 1px var(--line)}
+  .notes h3{margin:0 0 2px;font-size:11.5px;font-weight:650}
+  .notes p,.notes li{margin:0;color:var(--text-3);font-size:10.5px;line-height:1.6}
+  .notes ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+  .notes code{font-family:var(--font-mono);font-size:10px;color:var(--text-2)}
+  .hidden{display:none !important}
+  @media(max-width:900px){.stage{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">OAuth 2.0 认证面板 <span>· 原型</span></div>
+    <div class="switches">
+      <div class="switch-group">
+        <span class="switch-label">场景</span>
+        <div class="seg" id="scenario-switch">
+          <button data-scenario="valid" class="on">已获取</button>
+          <button data-scenario="expired">已过期</button>
+          <button data-scenario="waiting">授权中</button>
+          <button data-scenario="refresh-error">刷新失败</button>
+          <button data-scenario="client">客户端凭据</button>
+        </div>
+      </div>
+      <div class="switch-group">
+        <span class="switch-label">主题</span>
+        <div class="seg" id="theme-switch">
+          <button data-theme="dark" class="on">深色</button>
+          <button data-theme="light">浅色</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="doc-name">创建订单</span>
+        <span class="doc-path">Shop / Orders / 创建订单</span>
+      </div>
+      <div class="tabs">
+        <span class="tab">参数</span>
+        <span class="tab">请求头</span>
+        <span class="tab">请求体</span>
+        <span class="tab on">认证</span>
+        <span class="tab">文档</span>
+      </div>
+      <div class="auth-body">
+        <div class="auth-types" aria-label="认证类型">
+          <span>无</span><span>Bearer</span><span>Basic</span><span>API Key</span>
+          <span class="on">OAuth 2.0</span>
+        </div>
+
+        <div class="auth-fields">
+          <div class="field">
+            <span class="lab">授权类型</span>
+            <div class="dropdown">
+              <span id="grant-label">Authorization Code (PKCE)</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </div>
+          </div>
+
+          <div class="field" id="authorize-url-field">
+            <label>授权 URL</label>
+            <div class="input">https://id.example.com/oauth2/authorize</div>
+          </div>
+
+          <div class="field">
+            <label>Token URL</label>
+            <div class="input">https://id.example.com/oauth2/token</div>
+          </div>
+
+          <div class="field">
+            <label>Client ID</label>
+            <div class="input">yame-desktop</div>
+          </div>
+
+          <div class="field">
+            <label>Client Secret</label>
+            <div class="secret">
+              <div class="input placeholder">••••••••••••••••••••</div>
+              <button class="eye" type="button" aria-label="显示客户端密钥">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field" id="scope-field">
+            <label>Scope</label>
+            <div class="input">orders:read orders:write</div>
+          </div>
+
+          <div class="field-row" id="redirect-fields">
+            <div class="field">
+              <label>重定向 URI</label>
+              <div class="input">http://127.0.0.1:53682/callback</div>
+            </div>
+            <div class="field" style="flex:0 0 112px;width:112px">
+              <label>端口</label>
+              <div class="input">53682</div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>客户端认证</label>
+            <div class="dropdown" style="width:188px">
+              <span>client_secret_post</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="btn primary" id="primary-btn" type="button">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+              <span id="primary-label">获取 Token</span>
+            </button>
+            <button class="btn" id="refresh-btn" type="button">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+              刷新
+            </button>
+            <button class="btn danger hidden" id="cancel-btn" type="button">取消</button>
+          </div>
+
+          <!-- 状态：有效 -->
+          <div class="status ok" id="status-valid">
+            <span class="status-dot"></span>
+            <div class="status-main">
+              <div class="status-title">Token 有效 <span class="pill">ACCESS TOKEN</span> <span style="font-family:var(--font-mono);font-weight:500;color:var(--green)">剩余 59 分 42 秒</span></div>
+              <div class="status-detail">已获取 2026-12-26 14:32 · 到期 2026-12-26 15:32 · <code>Bearer eyJhbGci…</code></div>
+              <div class="progress"><i style="width:99%"></i></div>
+            </div>
+          </div>
+
+          <!-- 状态：过期 -->
+          <div class="status err hidden" id="status-expired">
+            <span class="status-dot"></span>
+            <div class="status-main">
+              <div class="status-title">Token 已过期 <span class="pill">EXPIRED</span></div>
+              <div class="status-detail">到期时间 2026-12-26 13:10。发送请求时会自动刷新；也可以手动点击「刷新」。</div>
+            </div>
+          </div>
+
+          <!-- 状态：等待授权 -->
+          <div class="status wait hidden" id="status-waiting">
+            <span class="spinner"></span>
+            <div class="status-main">
+              <div class="status-title">等待浏览器授权 <span class="pill">LISTENING</span></div>
+              <div class="status-detail">已在系统浏览器打开授权页，正在监听 <code>http://127.0.0.1:53682/callback</code>。完成授权后会自动返回此窗口。</div>
+            </div>
+          </div>
+
+          <!-- 状态：刷新失败 -->
+          <div class="status err hidden" id="status-refresh-error">
+            <span class="status-dot"></span>
+            <div class="status-main">
+              <div class="status-title">刷新失败 <span class="pill">REFRESH FAILED</span></div>
+              <div class="status-detail">Token 刷新被拒绝（HTTP 400 · <code>invalid_grant</code>）：refresh token 已失效或被撤销，请重新获取 Token。</div>
+            </div>
+          </div>
+
+          <!-- 状态：无 token（客户端凭据未获取） -->
+          <div class="status hidden" id="status-empty">
+            <span class="status-dot"></span>
+            <div class="status-main">
+              <div class="status-title">尚未获取 Token</div>
+              <div class="status-detail">点击「获取 Token」向 Token URL 请求 access token。</div>
+            </div>
+          </div>
+
+          <p class="note">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+            <span>发送请求时将 access token 以 <strong>Authorization: Bearer &lt;access_token&gt;</strong> 注入请求头；临近过期时自动刷新。</span>
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <aside class="notes">
+      <h3>原型说明</h3>
+      <ul>
+        <li>表单沿用现有 Auth 面板的字段密度与 32px 输入高度，宽度略增至 480px 以容纳 URL 与回调配置。</li>
+        <li>三种必选 grant：<code>authorization_code</code>（PKCE S256）、<code>client_credentials</code>、<code>refresh_token</code>；可选 password。</li>
+        <li>授权码模式点击「获取 Token」后，由后端监听本地回环端口并打开系统浏览器；等待期间显示取消按钮。</li>
+        <li>Token 状态直接展示在后端可读的 <code>expiresAt</code> 上：有效时显示剩余时间，过期/刷新失败给出明确状态与错误码。</li>
+        <li>顶部按钮切换不同场景与浅/深主题，不依赖 URL 参数。</li>
+      </ul>
+    </aside>
+  </div>
+
+<script>
+  const scenarioSwitch = document.getElementById('scenario-switch');
+  const themeSwitch = document.getElementById('theme-switch');
+  const grantLabel = document.getElementById('grant-label');
+  const authorizeUrlField = document.getElementById('authorize-url-field');
+  const scopeField = document.getElementById('scope-field');
+  const redirectFields = document.getElementById('redirect-fields');
+  const primaryBtn = document.getElementById('primary-btn');
+  const primaryLabel = document.getElementById('primary-label');
+  const refreshBtn = document.getElementById('refresh-btn');
+  const cancelBtn = document.getElementById('cancel-btn');
+
+  const statusIds = ['status-valid','status-expired','status-waiting','status-refresh-error','status-empty'];
+
+  function showScenario(name) {
+    statusIds.forEach(id => document.getElementById(id).classList.add('hidden'));
+    cancelBtn.classList.add('hidden');
+    primaryBtn.disabled = false;
+    refreshBtn.disabled = false;
+
+    if (name === 'valid') {
+      document.getElementById('status-valid').classList.remove('hidden');
+      grantLabel.textContent = 'Authorization Code (PKCE)';
+      authorizeUrlField.classList.remove('hidden');
+      scopeField.classList.remove('hidden');
+      redirectFields.classList.remove('hidden');
+      primaryLabel.textContent = '重新获取 Token';
+      refreshBtn.classList.remove('hidden');
+    } else if (name === 'expired') {
+      document.getElementById('status-expired').classList.remove('hidden');
+      grantLabel.textContent = 'Authorization Code (PKCE)';
+      authorizeUrlField.classList.remove('hidden');
+      scopeField.classList.remove('hidden');
+      redirectFields.classList.remove('hidden');
+      primaryLabel.textContent = '获取 Token';
+      refreshBtn.classList.remove('hidden');
+    } else if (name === 'waiting') {
+      document.getElementById('status-waiting').classList.remove('hidden');
+      grantLabel.textContent = 'Authorization Code (PKCE)';
+      authorizeUrlField.classList.remove('hidden');
+      scopeField.classList.remove('hidden');
+      redirectFields.classList.remove('hidden');
+      primaryLabel.textContent = '等待授权…';
+      primaryBtn.disabled = true;
+      refreshBtn.disabled = true;
+      cancelBtn.classList.remove('hidden');
+    } else if (name === 'refresh-error') {
+      document.getElementById('status-refresh-error').classList.remove('hidden');
+      grantLabel.textContent = 'Refresh Token';
+      authorizeUrlField.classList.add('hidden');
+      scopeField.classList.add('hidden');
+      redirectFields.classList.add('hidden');
+      primaryLabel.textContent = '获取 Token';
+      refreshBtn.classList.remove('hidden');
+    } else if (name === 'client') {
+      document.getElementById('status-empty').classList.remove('hidden');
+      grantLabel.textContent = 'Client Credentials';
+      authorizeUrlField.classList.add('hidden');
+      scopeField.classList.remove('hidden');
+      redirectFields.classList.add('hidden');
+      primaryLabel.textContent = '获取 Token';
+      refreshBtn.classList.add('hidden');
+    }
+  }
+
+  scenarioSwitch.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-scenario]');
+    if (!btn) return;
+    scenarioSwitch.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    showScenario(btn.dataset.scenario);
+  });
+
+  themeSwitch.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-theme]');
+    if (!btn) return;
+    themeSwitch.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    document.body.classList.toggle('light', btn.dataset.theme === 'light');
+  });
+</script>
+</body>
+</html>

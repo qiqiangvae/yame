@@ -30,6 +30,8 @@ import type {
   ImportSummary,
   FlowPatch,
   MoveNodeInput,
+  OAuthRequestInput,
+  OAuthToken,
   SaveEnvironmentInput,
   SendRequestInput,
   SendResult,
@@ -106,6 +108,17 @@ export const api = {
   ) => invoke<SendResult>('send_request', { workspaceId, requestName, input }),
   cancelRequest: (requestId: string) =>
     invoke<void>('cancel_request', { requestId }),
+  oauthAuthorize: (input: OAuthRequestInput) =>
+    invoke<OAuthToken>('oauth_authorize', { input }),
+  oauthExchange: (input: OAuthRequestInput) =>
+    invoke<OAuthToken>('oauth_exchange', { input }),
+  oauthRefresh: (input: OAuthRequestInput) =>
+    invoke<OAuthToken>('oauth_refresh', { input }),
+  oauthEnsureToken: (input: OAuthRequestInput) =>
+    invoke<OAuthToken>('oauth_ensure_token', { input }),
+  oauthTokenStatus: (input: OAuthRequestInput) =>
+    invoke<OAuthToken | null>('oauth_token_status', { input }),
+  oauthCancel: (flowId: string) => invoke<void>('oauth_cancel', { flowId }),
   saveExportFile: (
     defaultName: string,
     filterName: string,

@@ -152,7 +152,27 @@ export interface RequestBody {
   fileName?: string;
 }
 
-export type AuthType = 'none' | 'bearer' | 'basic' | 'apiKey';
+export type AuthType = 'none' | 'bearer' | 'basic' | 'apiKey' | 'oauth2';
+
+export type OAuthGrantType =
+  | 'authorization_code'
+  | 'client_credentials'
+  | 'refresh_token'
+  | 'password';
+
+export type OAuthClientAuth = 'client_secret_post' | 'client_secret_basic';
+
+export interface OAuth2Config {
+  grantType: OAuthGrantType;
+  tokenUrl: string;
+  authorizationUrl: string;
+  clientId: string;
+  clientSecret: string;
+  scope: string;
+  redirectUri: string;
+  redirectPort: number;
+  clientAuth: OAuthClientAuth;
+}
 
 export interface AuthConfig {
   type: AuthType;
@@ -162,6 +182,24 @@ export interface AuthConfig {
   key: string;
   value: string;
   addTo: 'header' | 'query';
+  oauth2: OAuth2Config;
+}
+
+export interface OAuthRequestInput {
+  workspaceId: string;
+  config: OAuth2Config;
+  username: string;
+  password: string;
+  flowId?: string;
+  refreshToken?: string;
+}
+
+export interface OAuthToken {
+  accessToken: string;
+  refreshToken: string | null;
+  tokenType: string;
+  expiresAt: number | null;
+  scope: string | null;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';

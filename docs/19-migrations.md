@@ -59,7 +59,7 @@
 
 - **config.yaml 缺省字段**：`models.rs` 的 `#[serde(default)]` 默认值（`language`、`appIcon`、`theme.background`、`backgroundScrim`、`backgroundBlur`、`ui.*` 等）；`load_config` 与 `default_config_value` 深合并默认值；测试 `models::config_tests::legacy_config_without_*`。新增配置字段时继续沿用。
 - **config.yaml 未知字段保留**：`patch_config` 与 `write_config_file` 通过 `deep_merge` 保留未知键，向前兼容；`write_config_file` 对 `ui.activeEnvironmentIds` 整表覆盖，保证删除条目能落盘。
-- **请求/集合/目录/流程/环境文件缺省字段**：`read_yaml_or_default` + 各 `normalize_*`（`normalize_request`、`normalize_hooks`、`normalize_assertions`、`normalize_body_type`、`normalize_auth_type`）；旧请求文件缺少 `assertions` / `hooks` / `disabledGlobalHookIds` 按空数组读取（见 `docs/17-assertions.md`）。
+- **请求/集合/目录/流程/环境文件缺省字段**：`read_yaml_or_default` + 各 `normalize_*`（`normalize_request`、`normalize_hooks`、`normalize_assertions`、`normalize_body_type`、`normalize_auth_type`、`OAuth2Config::normalized`）；旧请求文件缺少 `assertions` / `hooks` / `disabledGlobalHookIds` 按空数组读取（见 `docs/17-assertions.md`）。旧请求缺少 `auth.oauth2` 时由 serde default 补齐默认 OAuth 2.0 配置，默认段不序列化回写；前端由 `src/lib/auth.ts::normalizeAuthConfig` 归一化。
 - **YAML 未知字段忽略**：serde 反序列化默认忽略未知字段，因此历史提交/旧文件里的 `updatedAt`、旧 `activeEnvironmentId` 不会报错；这是 serde 行为，无独立代码可删。
 - **前端缺省兜底**：`src/store.ts::boot` 对 `boot.config` 缺失的 `language`、`appIcon`、`updates`、`agent` 做默认值兜底；`src/dev/mockBackend.ts` 对旧 fixture 补 `hooks` / `history.hasSnapshot`；`src/i18n/index.ts` 首次渲染前从 `localStorage` 读取语言（config 加载后以 config 为准）。
 - **Git 仓库自愈**：`git.rs::ensure_workspace_repo` 每次启动补齐 `.gitignore` 必需条目（`GITIGNORE_ENTRIES`）、缺省 `user.name` / `user.email`、无提交时创建初始提交；`ensure_repo` 对每个工作区重复执行是幂等的。
