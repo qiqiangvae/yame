@@ -2974,13 +2974,25 @@ fn normalize_assertions(assertions: Vec<Assertion>) -> Vec<Assertion> {
                 assertion.name = "Untitled assertion".into();
             }
             assertion.expression = assertion.expression.trim().to_string();
-            assertion.operator = assertion.operator.trim().to_lowercase();
+            assertion.operator = canonical_operator(&assertion.operator);
             if assertion.operator.is_empty() {
                 assertion.operator = "equals".into();
             }
             assertion
         })
         .collect()
+}
+
+/// Operators are camelCase (`notExists`); an all-lowercase copy would not
+/// match the evaluator's comparisons.
+fn canonical_operator(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "notexists" => "notExists",
+        "notequals" => "notEquals",
+        "notcontains" => "notContains",
+        other => return other.to_string(),
+    }
+    .to_string()
 }
 
 fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
@@ -5430,5 +5442,29 @@ mod tests {
         };
         let yaml = serde_yaml::to_string(&default_file).unwrap();
         assert!(!yaml.contains("oauth2:"), "default oauth2 block should not dirty legacy YAML");
+    }
+
+    #[test]
+    fn assertion_operator_case_is_canonicalized() {
+        let request = RequestFile {
+            assertions: vec![
+                Assertion { operator: "notExists".into(), ..Default::default() },
+                Assertion { operator: " NOTEXISTS ".into(), ..Default::default() },
+                Assertion { operator: "notequals".into(), ..Default::default() },
+                Assertion { operator: "notContains".into(), ..Default::default() },
+                Assertion { operator: "equals".into(), ..Default::default() },
+                Assertion { operator: "bogus".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let operators: Vec<_> = normalize_request(request)
+            .assertions
+            .into_iter()
+            .map(|assertion| assertion.operator)
+            .collect();
+        assert_eq!(
+            operators,
+            ["notExists", "notExists", "notEquals", "notContains", "equals", "bogus"]
+        );
     }
 }

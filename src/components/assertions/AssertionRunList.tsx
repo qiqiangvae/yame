@@ -1,5 +1,6 @@
 import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react';
-import type { AssertionRun } from '../../types';
+import type { Assertion, AssertionRun } from '../../types';
+import { expectedFromActual } from '../../lib/assertions';
 import { maskSecretText, type VariableRenderContext } from '../request/VarRender';
 import { useT } from '../../i18n';
 
@@ -17,14 +18,42 @@ export function AssertionRunList({
   runs,
   compact = false,
   ctx,
+  assertions = [],
+  onUseActual,
 }: {
   runs: AssertionRun[];
   compact?: boolean;
   ctx?: VariableRenderContext;
+  assertions?: Assertion[];
+  onUseActual?: (assertion: Assertion, expected: string) => void;
 }) {
   const t = useT();
   const mask = (value: string | null | undefined): string =>
     value ? (ctx ? maskSecretText(value, ctx) : value) : '';
+
+  // The fix target: the assertion behind a failed row, and the expected text
+  // that would replace its current one with this run's actual value.
+  const fixOf = (run: AssertionRun) => {
+    if (!onUseActual || run.status !== 'failed') return null;
+    const assertion = assertions.find((item) => item.id === run.assertionId);
+    if (!assertion) return null;
+    const expected = expectedFromActual(assertion, run.actual);
+    return expected === null ? null : { assertion, expected };
+  };
+  const useActualButton = (run: AssertionRun) => {
+    const fix = fixOf(run);
+    if (!fix || !onUseActual) return null;
+    return (
+      <button
+        type="button"
+        className="assertion-use-actual"
+        title={t('response.useActualTitle')}
+        onClick={() => onUseActual(fix.assertion, fix.expected)}
+      >
+        {t('response.useActual')}
+      </button>
+    );
+  };
 
   if (compact) {
     return (
@@ -51,6 +80,7 @@ export function AssertionRunList({
               <span className="assertion-compact-name">{run.name}</span>
               <span className="assertion-compact-expr">{run.expression}</span>
               <span className="assertion-compact-vals">{values}</span>
+              {useActualButton(run)}
             </div>
           );
         })}
@@ -104,6 +134,7 @@ export function AssertionRunList({
               </>
             )}
           </div>
+          {useActualButton(run)}
         </div>
       ))}
     </div>

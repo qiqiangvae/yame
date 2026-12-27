@@ -45,6 +45,7 @@ import {
   type ContextMenuState,
 } from '../sidebar/ContextMenu';
 import type {
+  Assertion,
   FlowNode,
   FlowRunMode,
   FlowStepRun,
@@ -87,6 +88,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const runFlow = useApp((state) => state.runFlow);
   const stopFlow = useApp((state) => state.stopFlow);
   const updateFlow = useApp((state) => state.updateFlow);
+  const updateRequest = useApp((state) => state.updateRequest);
   const toast = useApp((state) => state.toast);
   const openRequest = useApp((state) => state.openRequest);
   const env = useApp((state) => activeEnvironmentOf(state));
@@ -444,6 +446,15 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const selectedRuns = selectedStep?.hooks ?? [];
   const selectedAssertions = selectedStep?.assertions ?? [];
   const selectedAssertionStats = assertionStats(selectedAssertions);
+  const useActual = (assertion: Assertion, expected: string) => {
+    if (!selectedRequest) return;
+    updateRequest(selectedRequest.id, {
+      assertions: selectedRequest.assertions.map((item) =>
+        item.id === assertion.id ? { ...item, expected } : item,
+      ),
+    });
+    toast('success', t('response.useActualSaved', { name: assertion.name }));
+  };
   const assertCollapsedDefault = selectedAssertionStats.failed === 0;
   const assertFailKey = `${selected}:${assertCollapsedDefault ? 'ok' : 'fail'}`;
   const assertOpen = !assertCollapsed;
@@ -950,7 +961,13 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                         </span>
                       </button>
                       {assertOpen ? (
-                        <AssertionRunList runs={selectedAssertions} ctx={runCtx} compact />
+                        <AssertionRunList
+                          runs={selectedAssertions}
+                          ctx={runCtx}
+                          compact
+                          assertions={selectedRequest?.assertions}
+                          onUseActual={useActual}
+                        />
                       ) : null}
                     </div>
                   ) : null}

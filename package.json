@@ -22,7 +22,8 @@
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs",
     "test:find": "node scripts/find-test.mjs",
-    "test:docs": "node scripts/check-docs.mjs"
+    "test:docs": "node scripts/check-docs.mjs",
+    "test:curl": "node scripts/curl-test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

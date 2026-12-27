@@ -6,6 +6,7 @@ import { WorkspaceRail } from './components/sidebar/WorkspaceRail';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { TabBar } from './components/request/TabBar';
 import { RequestPanel } from './components/request/RequestPanel';
+import { CurlPasteDialog } from './components/request/CurlPasteDialog';
 import { FlowPanel } from './components/flow/FlowPanel';
 import { BatchRunDock } from './components/flow/BatchRunDock';
 import { ResponsePanel } from './components/response/ResponsePanel';
@@ -490,6 +491,7 @@ export default function App() {
       <ToastStack />
       <BatchRunDock />
       <ConfirmDialog />
+      <CurlPasteDialog />
     </div>
   );
 }

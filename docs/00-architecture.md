@@ -15,7 +15,7 @@
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、cURL 导入导出、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
 
 ## 2. 技术栈
 

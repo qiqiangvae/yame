@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { queryJsonPath, stringifyJsonValue } from '../src/lib/jsonpath';
-import { evaluateAssertions } from '../src/lib/assertions';
+import { evaluateAssertions, expectedFromActual } from '../src/lib/assertions';
 import { buildWireRequest } from '../src/lib/wire';
 import { runFlow } from '../src/lib/flow';
 import type {
@@ -42,6 +42,39 @@ for (const item of cases.assertions.cases) {
   };
   const [run] = evaluateAssertions([assertion], assertionResponse, assertionVariables);
   assert.equal(run.status, item.status, `assertion ${item.expression} ${item.operator}`);
+}
+
+// "Use actual value": strings lose the display quotes, numbers and booleans
+// keep their literal form, and only operators with a comparable expected show it.
+assert.equal(expectedFromActual({ operator: 'equals' }, '"PAID"'), 'PAID');
+assert.equal(expectedFromActual({ operator: 'equals' }, '42'), '42');
+assert.equal(expectedFromActual({ operator: 'equals' }, 'true'), 'true');
+assert.equal(expectedFromActual({ operator: 'notEquals' }, '"a"'), 'a');
+assert.equal(expectedFromActual({ operator: 'exists' }, '"a"'), null);
+assert.equal(expectedFromActual({ operator: 'gt' }, '1'), null);
+
+for (const [expression, wrong] of [
+  ['json("$.code")', '7'],
+  ['json("$.data.status")', 'PENDING'],
+] as const) {
+  const assertion: Assertion = {
+    id: 'ast_fix',
+    name: 'test',
+    enabled: true,
+    expression,
+    operator: 'equals',
+    expected: wrong,
+  };
+  const [failed] = evaluateAssertions([assertion], assertionResponse, assertionVariables);
+  assert.equal(failed.status, 'failed', `fix target ${expression}`);
+  const expected = expectedFromActual(assertion, failed.actual);
+  assert.notEqual(expected, null, `fix target ${expression}: expected`);
+  const [fixed] = evaluateAssertions(
+    [{ ...assertion, expected: expected! }],
+    assertionResponse,
+    assertionVariables,
+  );
+  assert.equal(fixed.status, 'ok', `fix target ${expression}: resend`);
 }
 
 for (const item of cases.wire) {

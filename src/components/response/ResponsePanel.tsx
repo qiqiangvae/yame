@@ -50,13 +50,14 @@ import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
 import { requestAuthFocus } from '../request/events';
 import { useT } from '../../i18n';
-import type { HistoryEntry, Hook, HttpResponse } from '../../types';
+import type { Assertion, HistoryEntry, Hook, HttpResponse } from '../../types';
 
 type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
 const NO_HOOKS: Hook[] = [];
+const NO_ASSERTIONS: Assertion[] = [];
 
 export function ResponsePanel() {
   const activeTabId = useApp((state) => state.activeTabId);
@@ -76,6 +77,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         method: request?.method ?? '',
         url: request?.url ?? '',
         hooks: request?.hooks ?? NO_HOOKS,
+        assertions: request?.assertions ?? NO_ASSERTIONS,
         workspaceHooks: state.data?.hooks ?? NO_HOOKS,
       };
     }),
@@ -106,9 +108,23 @@ function ResponseView({ tabId }: { tabId: string | null }) {
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
   const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
+  const updateRequest = useApp((state) => state.updateRequest);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const env = useApp((state) => activeEnvironmentOf(state));
   const secretCtx = useVariableContext(env);
+
+  const useActual = (assertion: Assertion, expected: string) => {
+    if (!tabId) return;
+    updateRequest(tabId, {
+      assertions: target.assertions.map((item) =>
+        item.id === assertion.id ? { ...item, expected } : item,
+      ),
+    });
+    toast('success', t('response.useActualSaved', { name: assertion.name }), {
+      label: t('response.staleResend'),
+      onClick: () => void sendRequest(tabId),
+    });
+  };
 
   const allHooks = [...target.workspaceHooks, ...target.hooks];
   const status = responseState?.status ?? 'idle';
@@ -837,7 +853,12 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       {t('response.assertionsNote')}
                     </span>
                   </div>
-                  <AssertionRunList runs={assertionRuns} ctx={secretCtx} />
+                  <AssertionRunList
+                    runs={assertionRuns}
+                    ctx={secretCtx}
+                    assertions={target.assertions}
+                    onUseActual={useActual}
+                  />
                 </div>
               ) : (
                 <EmptyState
