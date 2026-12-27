@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Environment } from '../../types';
+import type { Environment, KeyValue } from '../../types';
 import {
   SecretEyeButton,
   renderVariables,
@@ -7,6 +7,7 @@ import {
   useVariableContext,
 } from './VarRender';
 import { useT } from '../../i18n';
+import { splitUrlQuery } from '../../lib/urlQuery';
 
 interface UrlFieldProps {
   value: string;
@@ -14,9 +15,18 @@ interface UrlFieldProps {
   placeholder?: string;
   onChange: (value: string) => void;
   onEnter: () => void;
+  /** A paste that carried a query string: URL without it, plus the params to append. */
+  onSplitPaste?: (url: string, params: KeyValue[]) => void;
 }
 
-export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFieldProps) {
+export function UrlField({
+  value,
+  env,
+  placeholder,
+  onChange,
+  onEnter,
+  onSplitPaste,
+}: UrlFieldProps) {
   const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const trackRef = useRef<HTMLSpanElement>(null);
@@ -87,6 +97,18 @@ export function UrlField({ value, env, placeholder, onChange, onEnter }: UrlFiel
           className="url-input"
           value={shown.plain}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={(event) => {
+            if (!onSplitPaste) return;
+            const pasted = event.clipboardData.getData('text');
+            if (!pasted.includes('?')) return;
+            const start = event.currentTarget.selectionStart ?? 0;
+            const end = event.currentTarget.selectionEnd ?? 0;
+            const next = `${shown.plain.slice(0, start)}${pasted}${shown.plain.slice(end)}`;
+            const split = splitUrlQuery(next);
+            if (!split) return;
+            event.preventDefault();
+            onSplitPaste(split.url, split.params);
+          }}
           onScroll={syncScroll}
           onMouseDown={(event) => {
             if (focused || event.button !== 0 || shown.plain === value) return;

@@ -261,6 +261,9 @@ export function RequestPanel() {
           value={request.url}
           env={env}
           onChange={(url) => patch({ url })}
+          onSplitPaste={(url, params) =>
+            patch({ url, params: [...request.params, ...params] })
+          }
           onEnter={() => void sendRequest(request.id)}
         />
         <div className="url-actions">
