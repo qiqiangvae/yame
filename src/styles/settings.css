@@ -2253,6 +2253,7 @@
 }
 
 .project-env-row:hover .project-row-delete,
+.project-env-row:focus-within .project-row-delete,
 .project-row-delete:focus-visible {
   opacity: 1;
 }

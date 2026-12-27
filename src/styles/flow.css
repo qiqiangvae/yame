@@ -510,11 +510,17 @@
   gap: 6px;
   margin-top: 3px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--text-4);
+}
+
+/* The container is a flex row, so the ellipsis has to live on the text box. */
+.flow-step-sub-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .flow-step.failed .flow-step-sub {
