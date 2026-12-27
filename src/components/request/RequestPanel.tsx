@@ -7,12 +7,15 @@ import {
   Plus,
   Save,
   Send,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { missingVariables } from '../../lib/wire';
+import { buildWireRequest, missingVariables } from '../../lib/wire';
+import { buildCurlCommand } from '../../lib/curl';
+import { copyToClipboard } from '../response/responseUtils';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner, TabGroup } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -74,6 +77,13 @@ export function RequestPanel() {
   const newRequest = useApp((state) => state.newRequest);
   const openCurlPaste = useApp((state) => state.openCurlPaste);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const toast = useApp((state) => state.toast);
+  const defaults = useApp((state) => state.config.request);
+  const cookieJar = useApp((state) =>
+    state.activeTabId
+      ? (state.responses[state.activeTabId]?.response?.cookieJar ?? null)
+      : null,
+  );
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
@@ -115,6 +125,33 @@ export function RequestPanel() {
   const patch = (next: RequestPatch) => {
     if (!request) return;
     updateRequest(request.id, next);
+  };
+
+  // The request as it would leave right now: variables resolved against the
+  // active environment. Hooks never run here, and the jar only contributes the
+  // cookies a previous send of this same request already collected.
+  const copyCurl = async () => {
+    if (!request) return;
+    const built = buildWireRequest(request, env, defaults);
+    const jarCookie = cookieJar && cookieJar.scope !== 'off' ? cookieJar.sent : null;
+    try {
+      await copyToClipboard(buildCurlCommand(built.input, jarCookie));
+    } catch (error) {
+      toast('error', t('response.copyFailed', { error: String(error) }));
+      return;
+    }
+    if (built.missing.length) {
+      toast(
+        'info',
+        t('request.curlMissing', {
+          names: built.missing.map((name) => `"${name}"`).join(', '),
+        }),
+      );
+    } else if (request.auth.type === 'oauth2') {
+      toast('info', t('request.curlOAuth'));
+    } else {
+      toast('success', t('request.curlCopied'));
+    }
   };
 
   const handleDelete = async () => {
@@ -300,6 +337,12 @@ export function RequestPanel() {
           onEnter={() => void sendRequest(request.id)}
         />
         <div className="url-actions">
+          <IconButton
+            label={t('request.copyCurl')}
+            title={hooksCount ? t('request.copyCurlNoHooks') : t('request.copyCurl')}
+            icon={<Terminal size={14} />}
+            onClick={() => void copyCurl()}
+          />
           <button
             type="button"
             className={`send-btn ${sending ? 'cancel' : ''}`}

@@ -45,6 +45,12 @@
   - Send 渐变（accent1→accent2），文字深色，含纸飞机图标。
   - loading 态：按钮变为 `Cancel`（红色调或描边）、内嵌 spinner；再次点击调用 cancel。
   - 禁用条件：URL 为空（仍允许点击但 toast 提示）；发送中禁用重复发送。
+- 复制为 cURL：Send 左侧的终端图标按钮，不需要先发送。内容用 `buildWireRequest` 按当前激活环境解析出的 URL、headers（含 auth 生成的 `Authorization` / API key）、body 拼装；三条边界必须在提示里说明清楚，不能让人误以为等同于响应栏那份：
+  - 预请求钩子不执行，脚本对 header / body 的改动不体现在这里（有钩子时按钮 title 追加「不含预请求钩子的改动」）。
+  - Cookie jar 只有该请求此前发送过、且 `scope !== 'off'` 时才带上首跳的 `Cookie` 头；没发过则不带。
+  - OAuth 2.0 的令牌由后端换发，复制出来不含 `Authorization`，toast 提示令牌需自行补上。
+  - 变量未解析完时照常复制，toast 里列出未解析的变量名。
+  - 响应栏的 Copy cURL 是另一回事：它取本次实际发出的 wire 请求（`sentRequest`），钩子与 jar 的最终结果都在里面，见 `docs/07-response.md`。
 - 未保存状态：输入后 600ms 自动保存（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；显示 `Saving…` → `Saved`；失败 toast + 保持 dirty。
 
 ### 3.3 子标签
