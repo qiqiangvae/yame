@@ -81,6 +81,12 @@ pub const LOCK_FILE: &str = ".write.lock";
 /// [`is_write_conflict`] instead of matching the text.
 pub const WRITE_CONFLICT: &str = "write-conflict";
 
+/// Prefixes of [`RequestOps`] failures. The CLI maps them to exit codes:
+/// both are "your data is wrong", but a predicate that does not hit exactly
+/// one assertion gets its own code because re-reading the request is the fix.
+pub const OPS_INVALID: &str = "ops-invalid: ";
+pub const OPS_NO_MATCH: &str = "ops-no-match: ";
+
 /// What this process believes each file contains: the hash of the bytes it
 /// last read or wrote. `None` means we read it and it did not exist.
 static KNOWN_HASHES: LazyLock<Mutex<HashMap<PathBuf, Option<u64>>>> =
@@ -1548,9 +1554,31 @@ pub fn update_request_with_hint(
     let node = {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
-        update_request_inner(&ws_dir, request_id, rel_path, patch)?
+        update_request_inner(&ws_dir, request_id, rel_path, RequestEdit::Patch(patch))?
     };
     Ok(node)
+}
+
+/// Applies a [`RequestOps`] edit under the same lock and baseline check as a
+/// full patch. Only the named lists change; an ops failure writes nothing.
+pub fn update_request_ops_with_hint(
+    state: &AppState,
+    workspace_id: &str,
+    request_id: &str,
+    rel_path: Option<&str>,
+    ops: RequestOps,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        update_request_inner(&ws_dir, request_id, rel_path, RequestEdit::Ops(ops))?
+    };
+    Ok(node)
+}
+
+enum RequestEdit {
+    Patch(RequestPatch),
+    Ops(RequestOps),
 }
 
 fn hinted_request_file(
@@ -1591,7 +1619,7 @@ fn update_request_inner(
     ws_dir: &Path,
     request_id: &str,
     rel_path: Option<&str>,
-    patch: RequestPatch,
+    edit: RequestEdit,
 ) -> Result<TreeNode, String> {
     let (old_path, mut file) = match rel_path
         .and_then(|rel_path| hinted_request_file(ws_dir, request_id, rel_path))
@@ -1614,6 +1642,46 @@ fn update_request_inner(
         file.id = request_id.to_string();
     }
 
+    match edit {
+        RequestEdit::Patch(patch) => apply_request_patch(&mut file, patch),
+        RequestEdit::Ops(ops) => apply_request_ops(&mut file, &ops)?,
+    }
+
+    file = normalize_request(file);
+
+    let parent = old_path
+        .parent()
+        .ok_or_else(|| "Invalid request path".to_string())?;
+    let target = unique_path_except(parent, &slugify(&file.name), REQUEST_SUFFIX, Some(&old_path));
+    let serialized = serde_yaml::to_string(&file)
+        .map_err(|e| format!("Failed to serialize {}: {e}", target.display()))?;
+    // Avoid rewriting identical content when a save is a no-op.
+    let unchanged = target == old_path
+        && fs::read_to_string(&old_path)
+            .map(|current| current == serialized)
+            .unwrap_or(false);
+    if !unchanged {
+        let rel = relative_path(ws_dir, &target);
+        let next_text = committed_request_text(ws_dir, &rel, &file).unwrap_or(serialized);
+        if target != old_path {
+            // A rename writes a path this process has no baseline for. The file
+            // being replaced is the one whose baseline we hold, so it is checked
+            // here instead.
+            check_baseline(&old_path)?;
+        }
+        write_file(&target, &next_text, !scope_is_forced())?;
+        if target != old_path {
+            remove_file(&old_path)?;
+        }
+    }
+
+    Ok(TreeNode::Request(request_node(
+        file,
+        relative_path(ws_dir, &target),
+    )))
+}
+
+fn apply_request_patch(file: &mut RequestFile, patch: RequestPatch) {
     if let Some(name) = patch.name {
         let trimmed = name.trim();
         if !trimmed.is_empty() {
@@ -1656,39 +1724,161 @@ fn update_request_inner(
     if let Some(timeout_ms) = patch.timeout_ms {
         file.timeout_ms = timeout_ms;
     }
+}
 
-    file = normalize_request(file);
+fn ops_invalid(message: impl std::fmt::Display) -> String {
+    format!("{OPS_INVALID}{message}")
+}
 
-    let parent = old_path
-        .parent()
-        .ok_or_else(|| "Invalid request path".to_string())?;
-    let target = unique_path_except(parent, &slugify(&file.name), REQUEST_SUFFIX, Some(&old_path));
-    let serialized = serde_yaml::to_string(&file)
-        .map_err(|e| format!("Failed to serialize {}: {e}", target.display()))?;
-    // Avoid rewriting identical content when a save is a no-op.
-    let unchanged = target == old_path
-        && fs::read_to_string(&old_path)
-            .map(|current| current == serialized)
-            .unwrap_or(false);
-    if !unchanged {
-        let rel = relative_path(ws_dir, &target);
-        let next_text = committed_request_text(ws_dir, &rel, &file).unwrap_or(serialized);
-        if target != old_path {
-            // A rename writes a path this process has no baseline for. The file
-            // being replaced is the one whose baseline we hold, so it is checked
-            // here instead.
-            check_baseline(&old_path)?;
+fn apply_request_ops(file: &mut RequestFile, ops: &RequestOps) -> Result<(), String> {
+    if ops.params.is_none() && ops.headers.is_none() && ops.assertions.is_none() {
+        return Err(ops_invalid("nothing to change: name params, headers or assertions"));
+    }
+    if let Some(params) = &ops.params {
+        apply_key_value_ops(&mut file.params, params, "param", false)?;
+    }
+    if let Some(headers) = &ops.headers {
+        apply_key_value_ops(&mut file.headers, headers, "header", true)?;
+    }
+    if let Some(assertions) = &ops.assertions {
+        apply_assertion_ops(&mut file.assertions, assertions)?;
+    }
+    Ok(())
+}
+
+/// Header names are compared case-insensitively (HTTP), params exactly.
+/// Removing a key that is not there is an error so a typo does not pass as a
+/// no-op; removing a key that appears several times removes every copy.
+fn apply_key_value_ops(
+    list: &mut Vec<KeyValue>,
+    ops: &KeyValueOps,
+    noun: &str,
+    case_insensitive: bool,
+) -> Result<(), String> {
+    let same = |left: &str, right: &str| {
+        if case_insensitive {
+            left.eq_ignore_ascii_case(right)
+        } else {
+            left == right
         }
-        write_file(&target, &next_text, !scope_is_forced())?;
-        if target != old_path {
-            remove_file(&old_path)?;
+    };
+    for key in &ops.remove {
+        if key.trim().is_empty() {
+            return Err(ops_invalid(format!("{noun}s.remove: empty key")));
+        }
+        if !list.iter().any(|item| same(&item.key, key)) {
+            return Err(ops_invalid(format!("{noun}s.remove: no {noun} named `{key}`")));
         }
     }
+    for key in &ops.remove {
+        list.retain(|item| !same(&item.key, key));
+    }
+    for entry in &ops.append {
+        if entry.key.trim().is_empty() {
+            return Err(ops_invalid(format!("{noun}s.append: empty key")));
+        }
+        if list.iter().any(|item| same(&item.key, &entry.key)) {
+            return Err(ops_invalid(format!(
+                "{noun}s.append: `{}` already exists; remove it first",
+                entry.key
+            )));
+        }
+        list.push(entry.clone());
+    }
+    Ok(())
+}
 
-    Ok(TreeNode::Request(request_node(
-        file,
-        relative_path(ws_dir, &target),
-    )))
+fn apply_assertion_ops(assertions: &mut Vec<Assertion>, ops: &AssertionOps) -> Result<(), String> {
+    if ops.replace.is_empty() {
+        return Err(ops_invalid("assertions.replace is empty"));
+    }
+    for replace in &ops.replace {
+        let predicate = &replace.matches;
+        if predicate.id.is_none()
+            && predicate.name.is_none()
+            && predicate.expression.is_none()
+            && predicate.operator.is_none()
+        {
+            return Err(ops_invalid(
+                "assertions.replace: match needs at least one of id, name, expression, operator",
+            ));
+        }
+        let hits: Vec<usize> = assertions
+            .iter()
+            .enumerate()
+            .filter(|(_, assertion)| assertion_matches(assertion, predicate))
+            .map(|(index, _)| index)
+            .collect();
+        let [index] = hits.as_slice() else {
+            return Err(format!(
+                "{OPS_NO_MATCH}assertions.replace: {} assertions match {}; expected exactly 1",
+                hits.len(),
+                describe_match(predicate)
+            ));
+        };
+        apply_assertion_change(&mut assertions[*index], &replace.change);
+    }
+    Ok(())
+}
+
+fn assertion_matches(assertion: &Assertion, predicate: &AssertionMatch) -> bool {
+    let field = |expected: &Option<String>, actual: &str| {
+        expected.as_deref().map_or(true, |value| value == actual)
+    };
+    field(&predicate.id, &assertion.id)
+        && field(&predicate.name, &assertion.name)
+        && field(&predicate.expression, &assertion.expression)
+        && field(&predicate.operator, &assertion.operator)
+}
+
+fn describe_match(predicate: &AssertionMatch) -> String {
+    let mut parts = Vec::new();
+    if let Some(value) = &predicate.id {
+        parts.push(format!("id={value:?}"));
+    }
+    if let Some(value) = &predicate.name {
+        parts.push(format!("name={value:?}"));
+    }
+    if let Some(value) = &predicate.expression {
+        parts.push(format!("expression={value:?}"));
+    }
+    if let Some(value) = &predicate.operator {
+        parts.push(format!("operator={value:?}"));
+    }
+    parts.join(", ")
+}
+
+/// Partial: only the fields the caller names change, so replacing one
+/// `expected` value does not need the rest of the assertion echoed back.
+/// Runs an ops edit over a JSON request body, for the golden fixtures in
+/// `parity.rs`; no file is touched.
+#[cfg(test)]
+pub(crate) fn apply_ops_json(
+    request: &serde_json::Value,
+    ops: RequestOps,
+) -> Result<serde_json::Value, String> {
+    let mut file: RequestFile = serde_json::from_value(request.clone())
+        .map_err(|e| format!("invalid request fixture: {e}"))?;
+    apply_request_ops(&mut file, &ops)?;
+    serde_json::to_value(&file).map_err(|e| e.to_string())
+}
+
+fn apply_assertion_change(assertion: &mut Assertion, change: &AssertionChange) {
+    if let Some(name) = &change.name {
+        assertion.name = name.clone();
+    }
+    if let Some(enabled) = change.enabled {
+        assertion.enabled = enabled;
+    }
+    if let Some(expression) = &change.expression {
+        assertion.expression = expression.clone();
+    }
+    if let Some(operator) = &change.operator {
+        assertion.operator = operator.clone();
+    }
+    if let Some(expected) = &change.expected {
+        assertion.expected = expected.clone();
+    }
 }
 
 pub fn update_flow(
@@ -1770,7 +1960,7 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
                 name: Some(name.to_string()),
                 ..Default::default()
             };
-            update_request_inner(ws_dir, node_id, None, patch)
+            update_request_inner(ws_dir, node_id, None, RequestEdit::Patch(patch))
         }
         TreeNode::Flow(_) => {
             let patch = FlowPatch {
@@ -3667,6 +3857,163 @@ mod tests {
         assert!(forced.contains("Renamed by app"), "{forced}");
         assert!(forced.contains(&app_url), "{forced}");
 
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    /// Adding one header must touch only that header: the file an ops edit
+/// leaves behind is byte-identical to the file the equivalent full patch
+/// (same resulting list) leaves behind.
+    #[test]
+    fn an_ops_edit_writes_the_same_bytes_as_the_equivalent_patch() {
+        let state = test_state("ops-bytes");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples_id = match find_node(&data.tree, "Examples").unwrap() {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+        let created = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id),
+                node_type: "request".into(),
+                name: "Big".into(),
+            },
+        )
+        .unwrap();
+        let req_id = request_id(&created);
+        let rel_path = match &created {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+        let accept = KeyValue {
+            key: "X-A".into(),
+            value: "1".into(),
+            enabled: true,
+            description: None,
+        };
+        let trace = KeyValue {
+            key: "X-Trace".into(),
+            value: "cli".into(),
+            enabled: true,
+            description: None,
+        };
+        let raw: String = (0..250).map(|n| format!("\"field{n}\": {n},\n")).collect();
+        update_request_with_hint(
+            &state,
+            &ws_id,
+            &req_id,
+            Some(&rel_path),
+            RequestPatch {
+                headers: Some(vec![accept.clone()]),
+                body: Some(RequestBody {
+                    body_type: "json".into(),
+                    raw,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let path = Path::new(&data.data_dir).join(&rel_path);
+
+        update_request_ops_with_hint(
+            &state,
+            &ws_id,
+            &req_id,
+            Some(&rel_path),
+            RequestOps {
+                headers: Some(KeyValueOps {
+                    append: vec![trace.clone()],
+                    remove: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let ops_bytes = fs::read_to_string(&path).unwrap();
+        assert!(ops_bytes.lines().count() > 200, "fixture body is too small");
+
+        // Undo the header, then apply it the way a full patch would.
+        let patch_headers = |headers: Vec<KeyValue>| RequestPatch {
+            headers: Some(headers),
+            ..Default::default()
+        };
+        update_request_with_hint(
+            &state,
+            &ws_id,
+            &req_id,
+            Some(&rel_path),
+            patch_headers(vec![accept.clone()]),
+        )
+        .unwrap();
+        update_request_with_hint(
+            &state,
+            &ws_id,
+            &req_id,
+            Some(&rel_path),
+            patch_headers(vec![accept, trace]),
+        )
+        .unwrap();
+
+        assert_eq!(ops_bytes, fs::read_to_string(&path).unwrap());
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn an_ops_edit_refuses_a_file_changed_since_it_was_read() {
+        let state = test_state("ops-conflict");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples_id = match find_node(&data.tree, "Examples").unwrap() {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+        let created = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id),
+                node_type: "request".into(),
+                name: "Shared".into(),
+            },
+        )
+        .unwrap();
+        let req_id = request_id(&created);
+        let rel_path = match &created {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+        load_workspace(&state, &ws_id).unwrap();
+
+        let path = Path::new(&data.data_dir).join(&rel_path);
+        let outside = format!("{}# changed outside\n", fs::read_to_string(&path).unwrap());
+        fs::write(&path, &outside).unwrap();
+
+        let error = update_request_ops_with_hint(
+            &state,
+            &ws_id,
+            &req_id,
+            Some(&rel_path),
+            RequestOps {
+                headers: Some(KeyValueOps {
+                    append: vec![KeyValue {
+                        key: "X-Trace".into(),
+                        value: "cli".into(),
+                        enabled: true,
+                        description: None,
+                    }],
+                    remove: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(is_write_conflict(&error), "{error}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), outside);
         fs::remove_dir_all(&state.root).unwrap();
     }
 

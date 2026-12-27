@@ -6,13 +6,29 @@ mod tests {
     use crate::assertions;
     use crate::jsonpath;
     use crate::models::{
-        AppConfig, Assertion, Environment, FlowNode, HttpResponse, RequestNode, WorkspaceData,
+        AppConfig, Assertion, Environment, FlowNode, HttpResponse, RequestNode, RequestOps,
+        WorkspaceData,
     };
     use crate::wire::{self, WireOverrides};
     use serde_json::Value;
     use std::collections::HashMap;
 
     const CASES: &str = include_str!("../../e2e/parity/cases.json");
+
+    /// Serializing a request writes `description: null`; the fixtures leave
+    /// absent optional fields out.
+    fn strip_nulls(value: &Value) -> Value {
+        match value {
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .filter(|(_, value)| !value.is_null())
+                    .map(|(key, value)| (key.clone(), strip_nulls(value)))
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(items.iter().map(strip_nulls).collect()),
+            other => other.clone(),
+        }
+    }
 
     fn cases() -> Value {
         serde_json::from_str(CASES).expect("valid parity cases")
@@ -132,6 +148,46 @@ mod tests {
                 .map(|value| value.as_str().unwrap_or_default().to_string())
                 .collect();
             assert_eq!(missing, expected_missing, "{name}: missing");
+        }
+    }
+
+    /// `--ops` is Rust-only (no TypeScript twin), but its semantics belong in
+    /// the shared fixture so the error classes and list rules are pinned next
+    /// to the rest of the request behaviour.
+    #[test]
+    fn request_ops_match_shared_cases() {
+        let cases = cases();
+        let fixture = &cases["requestOps"];
+        let base = &fixture["base"];
+        for item in fixture["cases"].as_array().expect("request ops cases") {
+            let name = item["name"].as_str().unwrap_or_default();
+            let ops: RequestOps = serde_json::from_value(item["ops"].clone()).expect("ops");
+            let request = item.get("request").unwrap_or(base);
+            let result = crate::storage::apply_ops_json(request, ops);
+            match item["error"].as_str() {
+                Some(kind) => {
+                    let error = result.err().unwrap_or_else(|| panic!("{name}: expected {kind}"));
+                    let prefix = match kind {
+                        "invalid" => crate::storage::OPS_INVALID,
+                        "no-match" => crate::storage::OPS_NO_MATCH,
+                        other => panic!("{name}: unknown fixture error {other}"),
+                    };
+                    assert!(error.starts_with(prefix), "{name}: {error}");
+                }
+                None => {
+                    let value = result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let expected = &item["expected"];
+                    for field in ["headers", "params", "assertions"] {
+                        if !expected[field].is_null() {
+                            assert_eq!(
+                                strip_nulls(&value[field]),
+                                strip_nulls(&expected[field]),
+                                "{name}: {field}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 
