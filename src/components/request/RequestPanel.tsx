@@ -15,7 +15,15 @@ import { findRequest, nodePathNames } from '../../lib/tree';
 import { buildWireRequest, missingVariables } from '../../lib/wire';
 import { buildCurlCommand } from '../../lib/curl';
 import { copyToClipboard } from '../response/responseUtils';
-import { Dropdown, EmptyState, IconButton, Segmented, Spinner, TabGroup } from '../ui';
+import {
+  Dropdown,
+  EmptyState,
+  IconButton,
+  PinButton,
+  Segmented,
+  Spinner,
+  TabGroup,
+} from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
 import { KeyValueTable } from './KeyValueTable';
@@ -288,6 +296,7 @@ export function RequestPanel() {
             icon={<Terminal size={14} />}
             onClick={() => void copyCurl()}
           />
+          <PinButton id={request.id} />
           <Dropdown
             align="right"
             width={186}
