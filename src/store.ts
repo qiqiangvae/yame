@@ -180,6 +180,7 @@ interface Overlays {
   workspaceSettings: boolean;
   workspaceSettingsSection: WorkspaceSettingsSection;
   newWorkspace: boolean;
+  curlPaste: { open: boolean; parentId: string | null };
 }
 
 export interface AppStoreState {
@@ -281,7 +282,10 @@ export interface AppStoreActions {
   closeAllTabs: () => void;
   setActiveTab: (id: string) => void;
   reorderTabs: (ids: string[]) => void;
-  newRequest: () => Promise<void>;
+  newRequest: (
+    patch?: RequestPatch,
+    parentId?: string | null,
+  ) => Promise<TreeNode | null>;
 
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
@@ -348,6 +352,8 @@ export interface AppStoreActions {
   closeWorkspaceSettings: () => void;
   setWorkspaceSettingsSection: (section: WorkspaceSettingsSection) => void;
   setNewWorkspaceOpen: (open: boolean) => void;
+  openCurlPaste: (parentId?: string | null) => void;
+  closeCurlPaste: () => void;
 }
 
 export type AppStore = AppStoreState & AppStoreActions;
@@ -746,6 +752,7 @@ export const useApp = create<AppStore>((set, get) => ({
     workspaceSettings: false,
     workspaceSettingsSection: 'general',
     newWorkspace: false,
+    curlPaste: { open: false, parentId: null },
   },
   cursor: null,
   dragNodeId: null,
@@ -1375,10 +1382,10 @@ export const useApp = create<AppStore>((set, get) => ({
     get().persistTabs();
   },
 
-  async newRequest() {
+  async newRequest(patch, parentIdArg) {
     const data = get().data;
-    if (!data) return;
-    let parentId = get().config.ui.lastFolderId;
+    if (!data) return null;
+    let parentId = parentIdArg ?? get().config.ui.lastFolderId;
     const parent = parentId ? findNode(data.tree, parentId) : null;
     if (!parent || !isContainer(parent)) {
       parentId = rootFolders(data.tree)[0]?.id ?? null;
@@ -1387,8 +1394,23 @@ export const useApp = create<AppStore>((set, get) => ({
       const folder = await get().createNode(null, 'folder', t('new.myFolder'));
       parentId = folder?.id ?? null;
     }
-    if (!parentId) return;
-    await get().createNode(parentId, 'request', t('new.request'));
+    if (!parentId) return null;
+    // A request created into an explicitly chosen folder must not stay hidden
+    // behind that folder's "hide cases" view.
+    if (typeof parentIdArg === 'string' && parentId === parentIdArg) {
+      const flagged = get().config.ui.hiddenCaseFolderIds?.[data.workspace.id] ?? [];
+      if (flagged.length > 0) {
+        const path = new Set<string>();
+        for (let id: string | null = parentId; id; id = findParentId(data.tree, id)) path.add(id);
+        const next = flagged.filter((id) => !path.has(id));
+        if (next.length !== flagged.length) {
+          get().patchConfig({ ui: { hiddenCaseFolderIds: { [data.workspace.id]: next } } });
+        }
+      }
+    }
+    const node = await get().createNode(parentId, 'request', t('new.request'));
+    if (node && patch) get().updateRequest(node.id, patch);
+    return node;
   },
 
   async sendRequest(id) {
@@ -2604,5 +2626,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setNewWorkspaceOpen(open) {
     set((state) => ({ overlays: { ...state.overlays, newWorkspace: open } }));
+  },
+  openCurlPaste(parentId = null) {
+    set((state) => ({
+      overlays: { ...state.overlays, curlPaste: { open: true, parentId } },
+    }));
+  },
+  closeCurlPaste() {
+    set((state) => ({ overlays: { ...state.overlays, curlPaste: { open: false, parentId: null } } }));
   },
 }));

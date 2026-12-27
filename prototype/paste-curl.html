@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 粘贴 cURL 原型</title>
+<style>
+  :root{
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",system-ui,sans-serif;
+    --font-mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
+    --text:#f5f5fb;--text-2:rgba(238,238,250,.74);--text-3:rgba(238,238,250,.52);--text-4:rgba(238,238,250,.36);
+    --line:rgba(255,255,255,.085);--line-strong:rgba(255,255,255,.14);--line-faint:rgba(255,255,255,.045);
+    --accent-1:#8b7bff;--accent-2:#5fd8ff;--accent-soft:rgba(139,123,255,.16);--accent-faint:rgba(139,123,255,.09);
+    --glass-bg-strong:rgba(26,26,46,.9);--field-bg:rgba(3,3,10,.3);
+    --get:#7fe6ff;--get-bg:rgba(56,217,255,.11);
+    --post:#9de8a8;--post-bg:rgba(110,230,140,.1);
+    --danger:#ff8fa3;--danger-bg:rgba(255,105,125,.1);--danger-line:rgba(255,105,125,.28);
+    --success:#7ee7a8;
+  }
+  *{box-sizing:border-box}
+  button,input,textarea{font:inherit;color:inherit}
+  button{background:none;border:0;padding:0;cursor:pointer}
+  body{
+    margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:16px;
+    padding:28px 0 48px;font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(900px 640px at 16% 0%,rgba(120,88,255,.26),transparent 62%),
+      radial-gradient(800px 600px at 92% 14%,rgba(45,205,255,.16),transparent 62%),
+      linear-gradient(158deg,#0c0c19 0%,#080810 46%,#0a0914 100%);
+  }
+  .head{width:1080px;display:flex;align-items:baseline;justify-content:space-between;gap:20px}
+  .head h1{margin:0;font-size:14px;font-weight:620}
+  .head p{margin:0;font-size:11.5px;color:var(--text-3)}
+  .states{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .states button{height:30px;padding:0 12px;border-radius:8px;font-size:11.5px;color:var(--text-3);border:1px solid transparent}
+  .states button:hover{color:var(--text-2);background:rgba(255,255,255,.05)}
+  .states button.on{color:var(--text);background:var(--accent-soft);border-color:rgba(139,123,255,.28)}
+
+  .window{position:relative;width:1080px;height:680px;flex:none;border-radius:22px;overflow:hidden;
+    display:grid;grid-template-columns:286px minmax(0,1fr);color:var(--text);background:#0a0a13;
+    box-shadow:0 40px 110px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.12),inset 0 1px 0 rgba(255,255,255,.14)}
+  .ambient{position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:
+      radial-gradient(700px 500px at 6% 0%,rgba(120,88,255,.34),transparent 62%),
+      radial-gradient(680px 520px at 96% 8%,rgba(45,205,255,.17),transparent 62%),
+      radial-gradient(640px 560px at 62% 104%,rgba(255,96,190,.12),transparent 62%)}
+  .rail{position:relative;z-index:2;width:60px;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:58px;gap:12px;
+    background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015))}
+  .ava{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-size:13px;font-weight:650;color:#221a46;
+    background:linear-gradient(145deg,#d3c8ff,#8f7bff);box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+  .ava.sub{width:28px;height:28px;border-radius:9px;font-size:11px;color:#16202c;background:linear-gradient(145deg,#cfe6ff,#7fb0ff);opacity:.72}
+  .side{position:absolute;left:60px;top:0;bottom:0;width:226px;display:flex;flex-direction:column;
+    border-right:1px solid var(--line);background:linear-gradient(180deg,rgba(40,34,80,.24),rgba(30,25,60,.12))}
+  .side-head{display:flex;align-items:center;gap:9px;padding:60px 12px 10px}
+  .mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#17132c;
+    background:linear-gradient(145deg,#cfc4ff,#9de9ff);box-shadow:inset 0 1px 0 #fff}
+  .wname b{display:block;font-size:12.5px;font-weight:650;line-height:1.15}
+  .wname span{display:block;font-size:10px;color:var(--text-3);margin-top:2px}
+  .search{display:flex;align-items:center;gap:7px;margin:2px 10px 8px;height:28px;padding:0 9px;border-radius:8px;
+    background:rgba(14,11,40,.26);border:1px solid rgba(255,255,255,.09);color:var(--text-3);font-size:11.5px}
+  .search .kbd{margin-left:auto;font-family:var(--font-mono);font-size:9px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.08)}
+  .tabs{display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--line-faint);height:32px;font-size:11.5px;color:var(--text-3);gap:14px}
+  .tabs b{position:relative;color:var(--text);font-weight:600;padding:8px 0}
+  .tabs b::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent-2),var(--accent-1))}
+  .tabs .plus{margin-left:auto;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);background:rgba(255,255,255,.05)}
+  .tree{padding:4px 6px;flex:1;overflow:hidden}
+  .tnode{position:relative;display:flex;align-items:center;gap:7px;height:28px;padding:0 7px;border-radius:7px;
+    font-size:12px;color:var(--text-2);white-space:nowrap}
+  .tnode .ico{width:13px;height:13px;flex:none;color:var(--text-3);stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .tnode.col{height:29px;font-weight:600;color:var(--text-2)}
+  .tnode.fold{padding-left:22px}
+  .tnode.req{height:27px;padding-left:38px;font-size:11.5px;color:var(--text-2)}
+  .tnode.req .method{width:30px;flex:none;text-align:center;font-family:var(--font-mono);font-size:7.5px;font-weight:700;
+    padding:2px 0;border-radius:4px;color:var(--get);background:var(--get-bg)}
+  .tnode.req .method.post{color:var(--post);background:var(--post-bg)}
+  .tnode .chev{width:11px;height:11px;color:var(--text-3)}
+  .tnode.on{color:var(--text);background:linear-gradient(90deg,var(--accent-soft),rgba(95,216,255,.04) 78%);
+    box-shadow:inset 0 0 0 1px var(--line-faint),inset 0 1px 0 rgba(255,255,255,.1)}
+  .tnode.on::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;
+    background:linear-gradient(180deg,var(--accent-2),var(--accent-1))}
+  .tnode.ctx{background:rgba(255,255,255,.055);color:var(--text)}
+  .tnode.fresh{animation:arrive .5s ease both}
+  @keyframes arrive{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+  .main{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;padding:14px 16px 16px 16px}
+  .tabbar{height:36px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line-faint);margin:-14px -16px 12px;padding:0 12px}
+  .tab{height:26px;display:inline-flex;align-items:center;gap:7px;padding:0 9px;border-radius:7px;font-size:11.5px;color:var(--text-2);background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .tab .dot{width:6px;height:6px;border-radius:50%;background:var(--post)}
+  .tab .x{color:var(--text-4);font-size:12px}
+  .tabbar .plus{margin-left:2px;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--text-3)}
+  .frame{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(25,25,43,.62),rgba(11,11,21,.68));
+    box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 rgba(255,255,255,.08)}
+  .reqhead{height:46px;display:flex;align-items:center;gap:8px;padding:0 13px;border-bottom:1px solid var(--line-faint)}
+  .method-badge{height:26px;padding:0 8px;display:inline-flex;align-items:center;border-radius:7px;font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--post);background:var(--post-bg);box-shadow:inset 0 0 0 1px rgba(110,230,140,.2)}
+  .reqname{font-size:13px;font-weight:600;color:var(--text)}
+  .reqpath{font-size:10.5px;color:var(--text-3)}
+  .save{margin-left:auto;font-size:10px;color:var(--text-4)}
+  .send{height:28px;padding:0 12px;border-radius:7px;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#0a0a14;background:linear-gradient(135deg,#b9b0ff,#7fe6ff)}
+  .reqbody{padding:14px;display:flex;flex-direction:column;gap:12px}
+  .urlrow{display:flex;gap:7px}
+  .field{height:32px;flex:1;display:flex;align-items:center;padding:0 10px;border-radius:8px;font-family:var(--font-mono);font-size:11px;color:var(--text-2);background:var(--field-bg);box-shadow:inset 0 0 0 1px var(--line)}
+  .section{display:flex;align-items:center;gap:14px;padding:0 2px;font-size:11.5px;color:var(--text-3)}
+  .section b{color:var(--text);font-weight:600;position:relative;padding:6px 0}
+  .section b::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent-2),var(--accent-1))}
+  .section .count{font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .editor{flex:1;min-height:120px;border-radius:9px;background:var(--field-bg);box-shadow:inset 0 0 0 1px var(--line);padding:12px 14px;font-family:var(--font-mono);font-size:11px;line-height:1.75;color:var(--text-2);white-space:pre-wrap;overflow:hidden}
+  .editor .k{color:#9ecbff}.editor .s{color:#a8e6b4}.editor .n{color:#ffd08a}
+  .empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px;text-align:center}
+  .orb{width:62px;height:62px;border-radius:16px;display:grid;place-items:center;margin-bottom:8px;color:var(--accent-2);
+    background:radial-gradient(circle at 30% 20%,rgba(255,255,255,.18),transparent 60%),linear-gradient(145deg,var(--accent-soft),rgba(95,216,255,.1));
+    box-shadow:inset 0 0 0 1px var(--line-strong),0 14px 36px rgba(0,0,0,.22)}
+  .orb svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .empty h3{margin:0;font-size:13.5px;font-weight:600}
+  .empty p{margin:2px 0 0;max-width:350px;font-size:11.5px;line-height:1.5;color:var(--text-3)}
+  .empty-actions{margin-top:12px;display:flex;gap:8px}
+
+  .btn{height:30px;padding:0 13px;border-radius:8px;font-size:11.5px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .btn .ico{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .btn.ghost{color:var(--text-2);border:1px solid var(--line)}
+  .btn.ghost:hover{color:var(--text);background:rgba(255,255,255,.05)}
+  .btn.primary{color:#0a0a14;background:linear-gradient(135deg,#b9b0ff,#7fe6ff);font-weight:600}
+  .btn.primary:hover{filter:brightness(1.06)}
+  .btn.primary:disabled{opacity:.4;cursor:default;filter:none}
+
+  /* context menu */
+  .menu{position:absolute;z-index:20;width:204px;padding:5px;border-radius:11px;display:none;
+    background:var(--glass-bg-strong);border:1px solid var(--line-strong);
+    box-shadow:0 22px 60px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(31px) saturate(1.44);backdrop-filter:blur(31px) saturate(1.44)}
+  .mi{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px;
+    font-size:11.5px;color:var(--text-2);text-align:left;white-space:nowrap}
+  .mi:hover{color:var(--text);background:rgba(255,255,255,.06)}
+  .mi.hl{color:var(--text);background:rgba(139,123,255,.13);box-shadow:inset 0 0 0 1px rgba(139,123,255,.22)}
+  .mi .ico{width:14px;height:14px;color:var(--text-3);stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .mi.hl .ico{color:var(--accent-2)}
+  .mi .hint{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-4)}
+  .sep{height:1px;margin:4px 5px;background:var(--line-faint)}
+
+  /* modal */
+  .backdrop{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(4,4,10,.48);
+    -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  .modal{width:560px;display:flex;flex-direction:column;border-radius:18px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(30,30,50,.97),rgba(16,16,30,.98));
+    border:1px solid var(--line-strong);box-shadow:0 34px 90px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.12)}
+  .mhead{display:flex;align-items:flex-start;gap:12px;padding:15px 15px 12px 18px;border-bottom:1px solid var(--line-faint)}
+  .mhead h2{margin:0;font-size:14px;font-weight:620}
+  .mhead p{margin:4px 0 0;font-size:11px;color:var(--text-3)}
+  .x{margin-left:auto;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+  .x:hover{color:var(--text);background:rgba(255,255,255,.07)}
+  .mbody{padding:14px 16px 6px}
+  .paste{width:100%;height:164px;resize:none;outline:none;border-radius:10px;padding:11px 12px;
+    font-family:var(--font-mono);font-size:11px;line-height:1.7;color:var(--text);background:var(--field-bg);
+    box-shadow:inset 0 0 0 1px var(--line);border:0;white-space:pre-wrap}
+  .paste::placeholder{color:var(--text-4)}
+  .paste:focus{box-shadow:inset 0 0 0 1px rgba(139,123,255,.55),0 0 0 3px var(--accent-faint)}
+  .paste.bad{box-shadow:inset 0 0 0 1px var(--danger-line),0 0 0 3px rgba(255,105,125,.08)}
+  .error{display:flex;align-items:flex-start;gap:7px;margin-top:9px;font-size:11px;line-height:1.5;color:var(--danger)}
+  .error svg{width:13px;height:13px;flex:none;margin-top:1px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .error code{font-family:var(--font-mono);font-size:10.5px;padding:1px 4px;border-radius:4px;background:var(--danger-bg)}
+  .mnote{margin:9px 2px 0;font-size:10.5px;color:var(--text-4)}
+  .mfoot{display:flex;align-items:center;gap:8px;padding:11px 14px;border-top:1px solid var(--line-faint);background:rgba(0,0,0,.12);margin-top:10px}
+  .spacer{flex:1}
+  .toast{position:absolute;z-index:40;left:50%;bottom:22px;transform:translateX(-50%);display:none;align-items:center;gap:8px;
+    height:32px;padding:0 12px;border-radius:9px;font-size:11.5px;color:var(--text-2);
+    background:rgba(22,24,36,.94);box-shadow:0 12px 36px rgba(0,0,0,.4),inset 0 0 0 1px var(--line)}
+  .toast .dot{width:6px;height:6px;border-radius:50%;background:var(--success)}
+
+  .hintbar{width:1080px;margin:0;font-size:11px;line-height:1.6;color:var(--text-3)}
+  .hintbar b{color:var(--text-2);font-weight:600}
+
+  [data-state="menu"] .menu{display:block}
+  [data-state="success"] .toast{display:flex}
+  [data-state="menu"] .backdrop,[data-state="empty"] .backdrop,[data-state="success"] .backdrop{display:none}
+  [data-state="dialog"] .menu,[data-state="error"] .menu{display:none}
+  [data-state="dialog"] .main-empty,[data-state="error"] .main-empty{display:none}
+  [data-state="dialog"] .request-view,[data-state="error"] .request-view{display:none}
+  [data-state="menu"] .request-view,[data-state="empty"] .request-view{display:none}
+  [data-state="success"] .modal,[data-state="success"] .backdrop{display:none}
+  [data-state="success"] .main-empty{display:none}
+  .main-empty,.request-view{display:none}
+  [data-state="menu"] .main-empty,[data-state="empty"] .main-empty{display:flex}
+  [data-state="success"] .request-view{display:flex}
+  .tabbar{display:none}
+  [data-state="success"] .tabbar{display:flex}
+  .fresh-row{display:none}
+  [data-state="success"] .fresh-row{display:flex}
+  .error-line{display:none}
+  [data-state="error"] .error-line{display:flex}
+  [data-state="error"] .mnote{display:none}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>粘贴 cURL 直接新建请求</h1>
+      <p>侧栏文件夹菜单与请求空态两个入口，共用同一个粘贴对话框</p>
+    </div>
+    <div class="states" role="tablist" aria-label="原型状态">
+      <button class="on" data-set="menu">① 文件夹菜单</button>
+      <button data-set="empty">② 请求空态</button>
+      <button data-set="dialog">③ 粘贴对话框</button>
+      <button data-set="error">④ 不认识的参数</button>
+      <button data-set="success">⑤ 解析成功</button>
+    </div>
+  </div>
+
+  <div class="window" data-state="menu">
+    <div class="ambient"></div>
+    <div class="rail">
+      <div class="ava">Y</div>
+      <div class="ava sub">A</div>
+    </div>
+
+    <div class="side">
+      <div class="side-head">
+        <div class="mark">Y</div>
+        <div class="wname"><b>API Workspace</b><span>本地 · main</span></div>
+      </div>
+      <div class="search">
+        <svg class="ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        搜索请求
+        <span class="kbd">⌘K</span>
+      </div>
+      <div class="tabs"><b>Requests</b><span>History</span><span class="plus">+</span></div>
+      <div class="tree">
+        <div class="tnode col">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+          <span>Public APIs</span>
+        </div>
+        <div class="tnode req"><span class="method">GET</span><span>List users</span></div>
+        <div class="tnode req"><span class="method post">POST</span><span>Create user</span></div>
+        <div class="tnode fold ctx">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+          <span>Orders</span>
+        </div>
+        <div class="tnode req fresh-row"><span class="method post">POST</span><span>New request</span></div>
+        <div class="tnode col">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+          <span>Internal</span>
+        </div>
+        <div class="tnode req"><span class="method">GET</span><span>Health</span></div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="tabbar">
+        <span class="tab"><span class="dot"></span>New request<span class="x">×</span></span>
+        <span class="plus">+</span>
+      </div>
+
+      <div class="empty main-empty">
+        <div class="orb">
+          <svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        </div>
+        <h3>打开一个请求或按 ⌘T</h3>
+        <p>从侧边栏选择请求，或直接粘贴一条 cURL 生成。</p>
+        <div class="empty-actions">
+          <button class="btn primary">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            新建请求
+          </button>
+          <button class="btn ghost">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M15 2H9a2 2 0 0 0-2 2v2"/><path d="M11 14h10"/><path d="M11 18h10"/><rect x="3" y="6" width="12" height="14" rx="2"/></svg>
+            从 cURL 粘贴
+          </button>
+        </div>
+      </div>
+
+      <div class="frame request-view">
+        <div class="reqhead">
+          <span class="method-badge">POST</span>
+          <span class="reqname">New request</span>
+          <span class="reqpath">Public APIs / Orders</span>
+          <span class="save">已保存</span>
+          <button class="send">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+            Send
+          </button>
+        </div>
+        <div class="reqbody">
+          <div class="urlrow">
+            <span class="method-badge">POST</span>
+            <div class="field">https://api.example.com/orders</div>
+          </div>
+          <div class="section">
+            <span>Params <span class="count">0</span></span>
+            <span>Headers <span class="count">3</span></span>
+            <span>Body <span class="count">1</span></span>
+            <span>Auth <span class="count">none</span></span>
+          </div>
+          <div class="editor"><span class="k">"orderId"</span>: <span class="s">"A-1024"</span>,
+<span class="k">"amount"</span>: <span class="n">128</span>,
+<span class="k">"note"</span>: <span class="s">"来自 Chrome 的 cURL"</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ① folder context menu -->
+    <div class="menu" style="left:148px;top:280px">
+      <button class="mi">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        新建请求
+      </button>
+      <button class="mi hl">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M15 2H9a2 2 0 0 0-2 2v2"/><path d="M11 14h10"/><path d="M11 18h10"/><rect x="3" y="6" width="12" height="14" rx="2"/></svg>
+        从 cURL 粘贴
+      </button>
+      <button class="mi">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M12 11v6"/><path d="M9 14h6"/></svg>
+        新建文件夹
+      </button>
+      <div class="sep"></div>
+      <button class="mi">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        重命名
+        <span class="hint">F2</span>
+      </button>
+      <button class="mi">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+        删除
+      </button>
+    </div>
+
+    <!-- ③④ paste dialog -->
+    <div class="backdrop">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="从 cURL 粘贴">
+        <div class="mhead">
+          <div>
+            <h2>从 cURL 粘贴</h2>
+            <p>粘贴 curl 命令，解析成一条可编辑的请求。</p>
+          </div>
+          <button class="x" aria-label="关闭">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m18 6-12 12"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="mbody">
+          <textarea class="paste" spellcheck="false">curl 'https://api.example.com/orders' \
+  -H 'accept: application/json' \
+  -H 'content-type: application/json' \
+  -H 'authorization: Basic YWRhOnMzY3JldA==' \
+  --data-raw '{"orderId":"A-1024","amount":128,"note":"来自 Chrome 的 cURL"}' \
+  --compressed</textarea>
+          <div class="error error-line">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
+            <span>无法解析：不支持的参数 <code>--form</code></span>
+          </div>
+          <p class="mnote">支持 -X / -H / -d / --data-urlencode / -u / -b / --compressed，多行续行与 $'…' 引号也可识别。</p>
+        </div>
+        <div class="mfoot">
+          <span class="spacer"></span>
+          <button class="btn ghost">取消</button>
+          <button class="btn primary">解析并新建</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast"><span class="dot"></span>已从 cURL 新建请求</div>
+  </div>
+
+  <p class="hintbar">
+    <b>入口：</b>文件夹右键菜单紧挨「新建请求」；请求列空态在「新建请求」旁。粘贴成功后直接打开新请求并进入自动保存，树里按当前文件夹新增一行。
+  </p>
+
+<script>
+  const windowEl = document.querySelector('.window');
+  const buttons = [...document.querySelectorAll('.states button')];
+  const paste = document.querySelector('.paste');
+  const sample = paste.value;
+  const broken = "curl 'https://api.example.com/orders' \\\n  --form 'attachment=@/tmp/orders.csv' \\\n  --compressed";
+  buttons.forEach((button) => {
+    button.addEventListener('click', () => {
+      buttons.forEach((item) => item.classList.toggle('on', item === button));
+      const state = button.dataset.set;
+      windowEl.dataset.state = state;
+      paste.value = state === 'error' ? broken : sample;
+      paste.classList.toggle('bad', state === 'error');
+      const fresh = windowEl.querySelector('.fresh-row');
+      fresh.classList.toggle('on', state === 'success');
+    });
+  });
+</script>
+</body>
+</html>

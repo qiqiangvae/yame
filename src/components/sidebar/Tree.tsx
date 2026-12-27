@@ -15,6 +15,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  ClipboardPaste,
   Copy,
   Eye,
   EyeOff,
@@ -732,6 +733,7 @@ export function Tree({ active = true }: { active?: boolean }) {
   const activeTabId = useApp((state) => state.activeTabId);
   const openRequest = useApp((state) => state.openRequest);
   const createNode = useApp((state) => state.createNode);
+  const openCurlPaste = useApp((state) => state.openCurlPaste);
   const renameNode = useApp((state) => state.renameNode);
   const deleteNode = useApp((state) => state.deleteNode);
   const moveNode = useApp((state) => state.moveNode);
@@ -1052,6 +1054,12 @@ export function Tree({ active = true }: { active?: boolean }) {
           onSelect: () => void beginCreate(node.id, 'request'),
         },
         {
+          id: 'paste-curl',
+          label: t('curl.paste'),
+          icon: <ClipboardPaste size={14} />,
+          onSelect: () => openCurlPaste(node.id),
+        },
+        {
           id: 'new-folder',
           label: t('tree.newFolder'),
           icon: <FolderPlus size={14} />,
@@ -1117,6 +1125,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       duplicateNode,
       flowCounts,
       hidden.effectiveFolders,
+      openCurlPaste,
       openVersionPanel,
       removeNode,
       runFolderFlows,
