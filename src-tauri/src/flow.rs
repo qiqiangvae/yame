@@ -551,7 +551,7 @@ fn writes_summary(writes: &[FlowVariableWrite]) -> String {
 mod oauth_hook_tests {
     use super::*;
     use crate::cookies::CookieScope;
-    use crate::models::{AppConfig, Hook, OAuth2Config, WorkspaceData, WorkspaceMeta};
+    use crate::models::{AppConfig, Hook, OAuth2Config, WorkspaceData};
     use crate::state::{AppState, GitRuntime};
     use std::collections::HashMap;
     use std::io::{Read, Write};

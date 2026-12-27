@@ -1485,7 +1485,7 @@ mod redirect_jar_tests {
                     "",
                 )
             } else {
-                respond("200 OK", "", &request)
+                respond("200 OK", "", request)
             }
         });
 
@@ -1528,7 +1528,7 @@ mod redirect_jar_tests {
                     "",
                 )
             } else {
-                respond("200 OK", "", &request)
+                respond("200 OK", "", request)
             }
         });
 
@@ -1603,7 +1603,7 @@ mod redirect_jar_tests {
 
     #[tokio::test]
     async fn manual_cookie_header_disables_the_jar() {
-        let (base, server) = start_server(1, |request| respond("200 OK", "", &request));
+        let (base, server) = start_server(1, |request| respond("200 OK", "", request));
         let state = AppState::new();
         let response = execute(
             &state,
@@ -1639,7 +1639,7 @@ mod redirect_jar_tests {
             respond(
                 "200 OK",
                 "Set-Cookie: sid=1; Path=/\r\n",
-                &request,
+                request,
             )
         });
         let state = AppState::new();

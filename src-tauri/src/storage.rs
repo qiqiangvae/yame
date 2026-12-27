@@ -2202,7 +2202,7 @@ pub fn delete_environment(
             .find(|(_, file)| file.id == env_id)
             .ok_or_else(|| format!("Environment not found: {env_id}"))?;
         let deleted_order = deleted.order;
-        remove_file(&path)?;
+        remove_file(path)?;
 
         let mut secrets = read_secrets(&ws_dir)?;
         secrets.remove(env_id);
