@@ -33,6 +33,7 @@ import {
   signatureOfWireInput,
 } from './lib/responseStaleness';
 import { applyTheme, nextThemeMode } from './lib/theme';
+import { isWriteConflict } from './lib/writeConflict';
 import { applyLanguage, t } from './i18n';
 import type {
   AppConfig,
@@ -471,6 +472,121 @@ function scheduleRequestSave(get: () => AppStore, id: string, delayMs = 600) {
   );
 }
 
+function cancelRequestSave(id: string) {
+  const timer = saveTimers.get(id);
+  if (timer) clearTimeout(timer);
+  saveTimers.delete(id);
+}
+
+/** Requests the user is deciding about, and those they answered "keep mine" on. */
+const conflictedRequests = new Set<string>();
+
+interface SaveResult {
+  /** The CLI wrote the file after this app last read it. */
+  conflict: boolean;
+}
+
+/**
+ * Writes one request with what the store holds right now. Returns `conflict`
+ * instead of raising when the CLI got to the file first; the caller decides.
+ */
+async function saveRequest(
+  id: string,
+  force: boolean,
+): Promise<SaveResult | null> {
+  const get = () => useApp.getState();
+  const state = get();
+  const workspaceId = state.data?.workspace.id;
+  if (!workspaceId) return null;
+  const request = state.data ? findRequest(state.data.tree, id) : null;
+  if (!request || state.saving[id]) return null;
+  const version = editVersions.get(id) ?? 0;
+  useApp.setState((current) => ({ saving: { ...current.saving, [id]: true } }));
+  try {
+    const saved = await api.updateRequest(
+      workspaceId,
+      id,
+      {
+        name: request.name,
+        method: request.method,
+        url: request.url,
+        params: request.params,
+        headers: request.headers,
+        body: request.body,
+        auth: request.auth,
+        docs: request.docs,
+        hooks: request.hooks ?? [],
+        assertions: request.assertions ?? [],
+        disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
+        useCookieJar: request.useCookieJar !== false,
+      },
+      request.relPath,
+      force,
+    );
+    const latestVersion = editVersions.get(id) ?? 0;
+    // The forced save is the user's decision; whatever they typed while the
+    // dialog was open is still a later edit. Loading the same node that is
+    // already open is a no-op, so the node has to be replaced either way.
+    const unchanged = latestVersion === version;
+    const savedNode =
+      saved.type === 'request'
+        ? { ...saved, auth: normalizeAuthConfig(saved.auth) }
+        : saved;
+    conflictedRequests.delete(id);
+    useApp.setState((current) => ({
+      saving: { ...current.saving, [id]: false },
+      dirty: { ...current.dirty, [id]: !unchanged },
+      data: current.data
+        ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => savedNode) }
+        : current.data,
+    }));
+    if (!unchanged) scheduleRequestSave(get, id);
+    queueGitRefresh(get);
+    return { conflict: false };
+  } catch (error) {
+    useApp.setState((current) => ({
+      saving: { ...current.saving, [id]: false },
+      dirty: { ...current.dirty, [id]: true },
+    }));
+    if (isWriteConflict(error)) return { conflict: true };
+    get().toast('error', t('toast.saveRequest', { name: request.name, error: String(error) }));
+    return null;
+  }
+}
+
+/**
+ * The CLI wrote `id` after this app last read it. Stop the autosave loop and
+ * ask: reload (drop the local edit) or force (overwrite the file). Both
+ * answers clear the conflict, so the prompt appears once, not every 600ms.
+ */
+async function resolveRequestConflict(get: () => AppStore, id: string): Promise<void> {
+  cancelRequestSave(id);
+  const request = get().data ? findRequest(get().data!.tree, id) : null;
+  if (!request) return;
+  conflictedRequests.add(id);
+  try {
+    const keep = await get().askConfirm({
+      title: t('conflict.request.title', { name: request.name }),
+      message: t('conflict.request.message'),
+      confirmLabel: t('conflict.keep'),
+      cancelLabel: t('conflict.reload'),
+    });
+    if (!get().data) return;
+    if (!keep) {
+      // Dropped the local edit; the disk copy is what the user keeps.
+      await get().reloadWorkspace();
+      return;
+    }
+    // A forced write cannot conflict; a real failure was already toasted by the
+    // save path, and the request stays dirty so the next edit retries it.
+    await saveRequest(id, true);
+  } finally {
+    conflictedRequests.delete(id);
+  }
+  // Anything typed while the dialog was open has no timer left behind it.
+  if (get().dirty[id]) scheduleRequestSave(get, id);
+}
+
 function indexBodySizes(tree: TreeNode[]) {
   for (const node of tree) {
     if (node.type === 'request') {
@@ -892,12 +1008,18 @@ export const useApp = create<AppStore>((set, get) => ({
           active = first.id;
         }
       }
+      // The tree just became the disk copy, so every pending edit is gone.
+      // Leaving `dirty` set would make flushSaves write those stale edits back
+      // over what was just loaded — and the baseline is fresh, so nothing stops it.
+      for (const id of Object.keys(get().dirty)) cancelRequestSave(id);
       set((state) => ({
         data,
         tabs,
         activeTabId: active,
         previewTabId: preview,
         historyTabs,
+        dirty: {},
+        saving: {},
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? data.workspace : w,
         ),
@@ -1077,7 +1199,7 @@ export const useApp = create<AppStore>((set, get) => ({
     // Editing a preview means the user wants to keep it; don't let the next
     // single click replace the tab and lose sight of their edits.
     if (get().previewTabId === id) get().promoteTab(id);
-    editVersions.set(id, (editVersions.get(id) ?? 0) + 1);
+      editVersions.set(id, (editVersions.get(id) ?? 0) + 1);
     if (patch.body) bodySizes.set(id, patch.body.raw?.length ?? 0);
     // Very large bodies are expensive to serialise and write; save them less
     // aggressively while the user keeps typing.
@@ -1085,56 +1207,11 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   async saveRequestNow(id) {
-    const state = get();
-    const workspaceId = state.data?.workspace.id;
-    if (!workspaceId) return;
-    const request = state.data ? findRequest(state.data.tree, id) : null;
-    if (!request || state.saving[id]) return;
-    const version = editVersions.get(id) ?? 0;
-    set((current) => ({ saving: { ...current.saving, [id]: true } }));
-    try {
-      const saved = await api.updateRequest(
-        workspaceId,
-        id,
-        {
-          name: request.name,
-          method: request.method,
-          url: request.url,
-          params: request.params,
-          headers: request.headers,
-          body: request.body,
-          auth: request.auth,
-          docs: request.docs,
-          hooks: request.hooks ?? [],
-          assertions: request.assertions ?? [],
-          disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
-          useCookieJar: request.useCookieJar !== false,
-        },
-        request.relPath,
-      );
-      const latestVersion = editVersions.get(id) ?? 0;
-      const unchanged = latestVersion === version;
-      const savedNode =
-        saved.type === 'request'
-          ? { ...saved, auth: normalizeAuthConfig(saved.auth) }
-          : saved;
-      set((current) => ({
-        saving: { ...current.saving, [id]: false },
-        dirty: { ...current.dirty, [id]: !unchanged },
-        data:
-          current.data && unchanged
-            ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => savedNode) }
-            : current.data,
-      }));
-      if (!unchanged) scheduleRequestSave(get, id);
-      queueGitRefresh(get);
-    } catch (error) {
-      set((current) => ({
-        saving: { ...current.saving, [id]: false },
-        dirty: { ...current.dirty, [id]: true },
-      }));
-      get().toast('error', t('toast.saveRequest', { name: request.name, error: String(error) }));
-    }
+    // The user is already looking at the conflict dialog; a second autosave
+    // would stack another one on top of it.
+    if (conflictedRequests.has(id)) return;
+    const saved = await saveRequest(id, false);
+    if (saved?.conflict) await resolveRequestConflict(get, id);
   },
 
   async flushSaves() {
@@ -1146,7 +1223,13 @@ export const useApp = create<AppStore>((set, get) => ({
     const ids = Object.keys(get().dirty).filter(
       (id) => get().dirty[id] && findRequest(tree, id),
     );
-    await Promise.all(ids.map((id) => get().saveRequestNow(id)));
+    // Requests the user is already deciding about would queue a second prompt
+    // for the same answer; the decision itself retries or drops them.
+    await Promise.all(
+      ids
+        .filter((id) => !conflictedRequests.has(id))
+        .map((id) => get().saveRequestNow(id)),
+    );
   },
 
   openRequest(id, pinned = false) {
