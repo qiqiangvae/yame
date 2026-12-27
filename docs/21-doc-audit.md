@@ -64,6 +64,7 @@ grep -rn "<旧术语>" docs skills website README.md README.zh-CN.md
 | 日期 | 范围 | 结论 |
 | --- | --- | --- |
 | 2026-12-27 | 新增本手册，首轮全量 | 修复 3 处：`commands/files.rs` 已并入 `commands/http.rs`、构建产物路径仍写 `src-tauri/target`（实际在 `~/.cache/cargo-target`）、中文 README 缺 UI 设计文档索引 |
+| 2026-12-27 | 发版 v0.8.0 前全量 | 修 docs/13-import.md 两处措辞：Postman 的 collection 层级与已删除的 Yame collection 层撞词；其余与代码一致 |
 
 ## 6. 常见失效点
 

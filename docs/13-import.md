@@ -59,8 +59,8 @@
 - 根文件夹名：`info.name`；`item` 递归为文件夹与请求。
 - URL：优先 `url.raw`；有 `url.query` 时从 raw 去掉查询串并把 query 写入 Params；无 raw 时由 protocol / host / port / path 拼接；`url.variable` 用于替换 `:key`。
 - Headers、Body：`raw`（json/xml/text）、`urlencoded`、`formdata`（file 保留）、`file` → binary、`graphql` → text；`disabled` 转为 `enabled: false`。
-- 认证：Bearer / Basic / API Key；collection → folder → request 继承；`noauth` 显式清除。
-- 环境：collection 的 `variable` 导入为名为 `<根文件夹名> variables` 的环境，供 `{{var}}` 解析。
+- 认证：Bearer / Basic / API Key；按 Postman 的 collection → item 层级继承；`noauth` 显式清除。
+- 环境：Postman collection 的 `variable` 导入为名为 `<根文件夹名> variables` 的环境，供 `{{var}}` 解析。
 
 ### 4.3 OpenAPI 3 / Swagger 2.0
 
