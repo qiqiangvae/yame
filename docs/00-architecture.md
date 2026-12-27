@@ -12,12 +12,13 @@
 - REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key / OAuth 2.0）。
 - 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
+- Cookie Jar：每个工作区一份，自动捕获与发送，可按请求关闭并手工管理（见 [模块 01 · 存储](01-storage.md)）。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
 - 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并在根级新建一个文件夹，写入其中的文件夹、请求与环境。
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、Insomnia / HAR 导入、代理设置。
 
 ## 2. 技术栈
 
@@ -154,7 +155,20 @@ interface HttpResponse {
   size: number; timeMs: number; headerTimeMs: number;
   finalUrl: string;
   truncated: boolean;
+  cookies: string[];                       // 原始 Set-Cookie
+  cookieJar: CookieJarReport | null;       // scope / sent / hops / writes / persisted / truncated / error
   error: { kind: 'network'|'timeout'|'cancelled'|'invalid'; message: string } | null;
+}
+
+interface CookieJarReport {
+  scope: string;                    // ws_xxx | ephemeral | off
+  sent: string | null;              // 首跳实际发送的 Cookie 头
+  secretNames: string[];
+  hops: { url: string; status: number; cookieHeader: string | null; setCookieCount: number; redirected: boolean }[];
+  writes: { name: string; domain: string; path: string; action: 'stored'|'updated'|'removed'|'rejected'; reason: string | null }[];
+  persisted: boolean;
+  truncated: boolean;
+  error: string | null;
 }
 ```
 

@@ -9,7 +9,7 @@
 两套设置界面：
 
 1. **系统设置**（⌘, / 左下齿轮 / 命令面板）：General、Appearance、Requests、Agent、Shortcuts、About。
-2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Import、Version control、Danger zone。
+2. **项目设置**（工作空间 `···` / 环境 chip Manage / Git chip）：General、Environments、Cookies、Import、Hooks、Version control、Danger zone。
 
 两套均为居中玻璃窗口 / Sheet，覆盖在应用上；点击遮罩或 Esc 关闭；打开时焦点进入，关闭后恢复。样式参照 `prototype/index.html` 的 `.settings-window` 与 `.project-sheet`。
 
@@ -89,11 +89,22 @@
 - 机密提示与 Resolved preview 跟在变量表之后、同在卡片的滚动区里；Resolved preview 使用当前 active env + 示例 `{{baseUrl}}` 显示解析结果（可静态示例，或读取最后一个请求的真实 URL；优先真实请求）。
 - 环境切换（active）即时影响请求发送与 URL 解析。
 
+### Cookies
+- 工作区 Cookie Jar 的管理页；文件位置、字段与合并写规则见 [模块 01 · 存储](01-storage.md) §4「Cookie jar」。
+- 顶部说明 jar 路径（可复制）、`Clear all`；按 domain 分组的可折叠列表，显示 name / value / path / 过期时间与 HttpOnly / Secure / SameSite / Secret 标记；`Show all values` 统一揭示 secret。
+- 搜索同时匹配 name、domain、path；`Prune expired` 只在有过期项时出现，删除数量即当前过期条数。
+- 每条可复制值、单条删除；`Add` 以当前分组 domain 预填，校验 name 非空、domain 形如主机名、path 以 `/` 开头。手工新增的 `source` 为 `manual`。
+- 分组头与 `Clear all` 都先确认，确认文案带将删除的条数；清空按 domain 只删该域。
+- 底部固定提示每工作区上限（`config.cookies.limitPerWorkspace`，默认 500，超出按最久未用淘汰）与 Secure 的 localhost 例外。
+
 ### Import
 - 选择 Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 导出文件（`.json` / `.yaml` / `.yml`），后端自动识别格式。
 - 选中后显示文件名，可重新选择；点击 `Import` 后在工作区根级新建一个文件夹，并在其中写入文件夹、请求与环境。
 - 完成后就地显示请求 / 文件夹 / 环境数量（来自 `ImportSummary.containers`）；失败就地显示错误，不写入部分数据（解析先于写盘）。
 - 与工作区已有的同名文件夹自动加后缀，不覆盖已有数据。详见 [模块 13 · 导入](13-import.md)。
+
+### Hooks
+- 工作区级钩子的列表与编辑：新增、删除、启停、调整顺序、选择请求范围。字段、脚本沙箱与执行时机见 [模块 12 · 钩子](12-hooks.md)。
 
 ### Version control
 - 每个工作区是独立 Git 仓库；本页只展示和操作当前工作区，不涉及其他工作区。

@@ -56,10 +56,19 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
   - Params / Headers：底部 `+ Add` 按钮（见 3.4）。
   - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）。
   - Auth：类型 Segmented（内容区首行）。
+  - Headers 顶部常驻 Cookie Jar 条（见 3.3.1）。
 - 内容区高度自适应；请求面板整体高度由主控 split 控制（`base.css` 最小 230px）。
 - 响应区折叠成 41px 细条时（无响应、或用户手动折叠），请求面板占满剩余高度，正文区不再被空态挤占；Hooks / Assertions 子标签的「加高」规则（`max(--split, .58)`）只在响应区展开时生效。
 
-### 3.3.1 历史快照面板
+### 3.3.1 Cookie Jar 条
+
+- 位置：Headers 子标签顶部，紧贴 header 表格；Manage 打开项目设置的 Cookies 页。
+- 开关写 `request.useCookieJar`（缺省视为开）；关闭时整条显示灰色 `Cookie Jar is off`，仍可打开 Manage。
+- 请求里有 enabled 的 `Cookie` 头时显示 `manual override` 提示：本次请求既不发送也不写入 jar，开关隐藏。
+- URL 未解析完（仍含 `{{var}}`）时显示等待提示；预览为空时整条隐藏。
+- 有匹配 cookie 时显示将发送的 `Cookie` 头（secret 值掩码，可一键揭示）与条数；点开 popover 分「发送 / 不发送」两组，不发送组标注原因（domain / path / secure / expired / invalid-char）。预览走 `preview_cookie_header`，与真正发送使用同一套匹配规则。
+
+### 3.3.2 历史快照面板
 
 - 请求区只读：名称、方法、URL 静态显示；无保存/删除/更多操作。
 - 子标签为 Params / Headers / Body，均为只读表格或代码区；右侧显示锁标记与「只读」。
@@ -109,6 +118,7 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
   - auth 注入。
   - 未解析变量保留原文。
 - 调用 `store.sendRequest(request.id)`；store 负责 IPC、响应、历史、toast。
+- Cookie Jar 由后端在发送时接管：`request.useCookieJar === false` 或已带 enabled 的 `Cookie` 头则本次完全不碰 jar；否则自动附带匹配的 cookie 并记录响应里的 `Set-Cookie`（见 [模块 02 · 请求引擎](02-http-engine.md) §4）。
 - 请求记录在历史中的 URL 使用解析后的最终 URL。
 
 ## 5. 交互细节

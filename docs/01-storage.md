@@ -17,13 +17,15 @@
 ~/.yame/
   config.yaml
   README.md
+  backgrounds/               # 自定义背景图（bg_<12 hex>.<ext>，见模块 04）
   workspaces/<ws-slug>/
     .git/                    # 该工作区独享的仓库
-    .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、*.tmp、.DS_Store
+    .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、**/.cookies.yaml、*.tmp、.DS_Store
     workspace.yaml           # id, name, createdAt, order, color, hooks
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
     .secrets.yaml            # envId -> { variableKey: plainValue }；另有 oauth2:<hash> -> token 缓存（永不进 Git）
+    .cookies.yaml            # Cookie Jar（永不进 Git，0600）
     tree/<folder-slug>/
       folder.yaml            # id, name, description, order, createdAt
       <folder-slug>/
@@ -174,6 +176,36 @@ variables:
 - OAuth 2.0 配置新增 `accessTokenPath` / `refreshTokenPath` / `tokenTypePath` / `expiresInPath`（响应字段映射）。旧文件缺少这四个字段时按空字符串补齐，语义等同标准顶层键（`access_token` / `refresh_token` / `token_type` / `expires_in`），且空值不产生额外 diff。
 - `oauth` 钩子在 `*.req.yaml` / `workspace.yaml` 的 `hooks:` 里使用同一份 `oauth2:` 配置，另有 `variable:` 指定写入的环境变量；`type: oauth` 的时机固定为 `pre`，`oauth2` 为默认配置时不写回磁盘。
 
+### Cookie jar（.cookies.yaml）
+
+```yaml
+version: 1
+updatedAt: 2026-12-27T00:00:00Z
+cookies:
+  - name: session
+    value: abc123
+    domain: example.com
+    hostOnly: true        # 没有 Domain 属性时为 true
+    path: /
+    expiresAt: null       # null = 会话 cookie
+    httpOnly: true
+    secure: true
+    sameSite: lax         # strict | lax | none | null
+    secret: true          # UI 掩码偏好；捕获时取 httpOnly
+    source: response      # response | manual | import
+    createdAt: 2026-12-27T00:00:00Z
+    lastUsedAt: 2026-12-27T00:00:00Z
+    origin: { requestId: req_xxx, requestName: "Login" }  # 捕获来源，可缺省
+```
+
+- 每个工作区一份，位于 `<ws>/.cookies.yaml`，权限 0600，永不进 Git；启动时若在 `.gitignore` 中缺失会补写。
+- 唯一键是 `name + domain + path`；写入时整份原子替换。文件损坏时改名为 `.cookies.yaml.corrupt-<时间戳>` 留档，下次写入从空 jar 开始。
+- 保存走「重读磁盘 → 套用本次增量 → 写回」的合并写，整段在全局写锁内，但**不做基线校验**：高频发送不应因另一个进程写过 jar 而互相打断（见 §3.5）。
+- 每个工作区上限 `config.cookies.limitPerWorkspace`（默认 500），超出时按 `lastUsedAt` 淘汰最久未用的；淘汰不报错。
+- `config.cookies.sessionPolicy` 为 `clearOnQuit` 时，应用启动清掉所有 `expiresAt` 为空的会话 cookie；`keep` 保留。
+- 读取时过滤过期项；过期项在下一次写入或手工「清理过期」时从磁盘消失。
+- 管理命令 `list_cookies` / `save_cookie` / `delete_cookies` / `clear_cookies` / `preview_cookie_header` 直接读写这份文件；`preview_cookie_header` 用与发送相同的匹配规则返回「将发送 / 被排除」两组，不写盘。
+
 ### history.yaml
 
 ```yaml
@@ -197,30 +229,7 @@ history:
 
 ## 5. 命令
 
-### 主控已注册、需要实现
-
-```rust
-bootstrap() -> Bootstrap
-patch_config(patch: serde_json::Value) -> AppConfig
-load_workspace(workspace_id: String) -> WorkspaceData
-create_workspace(name: String) -> WorkspaceMeta
-rename_workspace(workspace_id: String, name: String) -> WorkspaceMeta
-delete_workspace(workspace_id: String) -> ()
-set_active_workspace(workspace_id: String) -> WorkspaceMeta
-create_node(input: CreateNodeInput) -> TreeNode
-update_request(workspace_id: String, request_id: String, rel_path: Option<String>, patch: RequestPatch) -> RequestNode
-rename_node(workspace_id: String, node_id: String, name: String) -> TreeNode
-delete_node(workspace_id: String, node_id: String) -> ()
-move_node(input: MoveNodeInput) -> ()
-save_environment(input: SaveEnvironmentInput) -> Environment
-delete_environment(workspace_id: String, env_id: String) -> Option<String> // 新 active env
-set_active_environment(workspace_id: String, env_id: Option<String>) -> ()
-add_history(workspace_id: String, entry: HistoryInput) -> HistoryEntry
-read_history_snapshot(workspace_id: String, id: String) -> Option<HistorySnapshot>
-clear_history(workspace_id: String) -> ()
-```
-
-具体 DTO 见 `models.rs`（已冻结）。
+存储相关命令的完整清单见 [模块 00 · IPC 命令清单](00-architecture.md#6-ipc-命令清单)，DTO 见 `models.rs`（已冻结）。下面只写这些命令共用的存储行为。
 
 ### 行为细则
 
