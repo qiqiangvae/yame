@@ -129,6 +129,10 @@ pub struct UiConfig {
     pub hidden_workspace_ids: Vec<String>,
     /// Folder ids whose request nodes are hidden from the tree, per workspace.
     pub hidden_case_folder_ids: HashMap<String, Vec<String>>,
+    /// Request/flow ids pinned to the top of the tree, per workspace, in order.
+    pub pinned_node_ids: HashMap<String, Vec<String>>,
+    /// Whether the pinned block is folded.
+    pub pinned_collapsed: bool,
     /// Active environment id per workspace; local to this machine, not synced with Git.
     pub active_environment_ids: HashMap<String, String>,
 }
@@ -145,6 +149,8 @@ impl Default for UiConfig {
             last_folder_id: None,
             hidden_workspace_ids: Vec::new(),
             hidden_case_folder_ids: HashMap::new(),
+            pinned_node_ids: HashMap::new(),
+            pinned_collapsed: false,
             active_environment_ids: HashMap::new(),
         }
     }

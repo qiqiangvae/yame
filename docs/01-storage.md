@@ -107,6 +107,8 @@ ui:
   lastFolderId: null
   treeExpanded: {}
   hiddenCaseFolderIds: {}   # workspaceId -> folder ids whose requests are hidden (local view state)
+  pinnedNodeIds: {}         # workspaceId -> request/flow ids pinned to the top of the tree
+  pinnedCollapsed: false    # pinned block folded
   activeEnvironmentIds: {}  # workspaceId -> envId（本机当前环境，不进 Git）
 ```
 

@@ -30,6 +30,7 @@ import {
   Pencil,
   Play,
   Search,
+  Star,
   Trash2,
   Workflow,
 } from 'lucide-react';
@@ -107,6 +108,9 @@ interface SearchHit {
   path: string[];
 }
 
+/** A pinned node with the folder trail it lives in, for the row breadcrumb. */
+type PinnedHit = SearchHit;
+
 interface EditingState {
   id: string;
   draft: string;
@@ -163,6 +167,32 @@ function collectSearchHits(tree: TreeNode[], needle: string): SearchHit[] {
     }
   };
   visit(tree, [], false);
+  return hits;
+}
+
+/**
+ * Pinned nodes in the order they were pinned. Ids that no longer resolve — a
+ * deleted request, a folder that somehow got pinned — are dropped silently;
+ * the config keeps them until the next toggle rewrites the list.
+ */
+function collectPinnedHits(tree: TreeNode[], ids: string[]): PinnedHit[] {
+  if (ids.length === 0) return [];
+  const found = new Map<string, PinnedHit>();
+  const visit = (nodes: TreeNode[], trail: string[]) => {
+    for (const node of nodes) {
+      if (node.type === 'request' || node.type === 'flow') {
+        found.set(node.id, { node, path: trail });
+      } else if (isContainer(node)) {
+        visit(node.children, [...trail, node.name]);
+      }
+    }
+  };
+  visit(tree, []);
+  const hits: PinnedHit[] = [];
+  for (const id of ids) {
+    const hit = found.get(id);
+    if (hit) hits.push(hit);
+  }
   return hits;
 }
 
@@ -382,6 +412,11 @@ interface TreeContextValue {
   callbacks: TreeCallbacks;
   /** The single row allowed to sit in the tab order (roving tabindex). */
   rovingTarget: string | null;
+  /**
+   * True while the pinned block is on screen. A pinned node then has two rows,
+   * and only the top one holds the tab stop.
+   */
+  pinnedVisible: boolean;
   setRoving: (id: string) => void;
   activeTabId: string | null;
   editing: EditingState | null;
@@ -390,6 +425,7 @@ interface TreeContextValue {
   expanded: Set<string>;
   counts: Map<string, number>;
   hidden: HiddenCaseState;
+  pinned: Set<string>;
 }
 
 function MoreButton({
@@ -555,6 +591,7 @@ interface RequestRowProps {
 }
 
 const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProps) {
+  const t = useT();
   const active = node.id === ctx.activeTabId;
   const isEditing = ctx.editing?.id === node.id;
   const drop =
@@ -570,7 +607,11 @@ const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProp
       role="treeitem"
       aria-level={depth + 1}
       aria-selected={active}
-      tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
       onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
@@ -604,6 +645,16 @@ const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProp
           {node.name}
         </span>
       )}
+      {ctx.pinned.has(node.id) ? (
+        <span
+          className="tree-pin-mark"
+          role="img"
+          aria-label={t('tree.pinnedBadge')}
+          title={t('tree.pinnedBadge')}
+        >
+          <Star size={11} fill="currentColor" />
+        </span>
+      ) : null}
       <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
     </div>
   );
@@ -616,6 +667,7 @@ interface FlowRowProps {
 }
 
 const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
+  const t = useT();
   const active = node.id === ctx.activeTabId;
   const isEditing = ctx.editing?.id === node.id;
   const drop =
@@ -631,7 +683,11 @@ const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
       role="treeitem"
       aria-level={depth + 1}
       aria-selected={active}
-      tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
       onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
@@ -665,10 +721,109 @@ const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
           {node.name}
         </span>
       )}
+      {ctx.pinned.has(node.id) ? (
+        <span
+          className="tree-pin-mark"
+          role="img"
+          aria-label={t('tree.pinnedBadge')}
+          title={t('tree.pinnedBadge')}
+        >
+          <Star size={11} fill="currentColor" />
+        </span>
+      ) : null}
       <MoreButton node={node} onMore={ctx.callbacks.openMoreMenu} />
     </div>
   );
 });
+
+/**
+ * The pinned block: a flat shortcut list above the folders. It is read-only —
+ * rows open, unpin and show their menu, but there is no drop target, no
+ * inline rename and no creating into it.
+ */
+function PinnedBlock({
+  hits,
+  collapsed,
+  ctx,
+  onToggleCollapsed,
+}: {
+  hits: PinnedHit[];
+  collapsed: boolean;
+  ctx: TreeContextValue;
+  onToggleCollapsed: () => void;
+}) {
+  const t = useT();
+  const togglePinnedNode = useApp((state) => state.togglePinnedNode);
+  if (hits.length === 0) return null;
+  return (
+    <div className="pinned-block">
+      <button
+        type="button"
+        className="pinned-head"
+        aria-expanded={!collapsed}
+        onClick={onToggleCollapsed}
+      >
+        <span className="pinned-chev" aria-hidden="true">
+          {collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+        </span>
+        <span>{t('tree.pinned')}</span>
+        <span className="tree-count count-quiet">{hits.length}</span>
+      </button>
+      {collapsed ? null : (
+        <div className="pinned-list">
+          {hits.map(({ node, path }) => {
+            const active = node.id === ctx.activeTabId;
+            const trail = path.join(' / ');
+            // Only the innermost folder fits next to the name; the full trail
+            // stays in the tooltip.
+            const breadcrumb = path[path.length - 1] ?? '';
+            return (
+              <div
+                key={node.id}
+                className={`tree-row pinned-row ${node.type} ${active ? 'is-active' : ''}`}
+                style={{ '--depth': 0 } as CSSProperties}
+                role="treeitem"
+                aria-level={1}
+                aria-selected={active}
+                tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+                onFocus={() => ctx.setRoving(node.id)}
+                data-tree-row
+                data-node-id={node.id}
+                title={trail ? `${node.name} — ${trail}` : node.name}
+                onClick={() => ctx.callbacks.openRequest(node.id)}
+                onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
+                onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
+              >
+                {node.type === 'flow' ? (
+                  <span className="tree-search-flow" aria-hidden="true">
+                    <Workflow size={13} className="tree-node-icon tree-flow-icon" />
+                  </span>
+                ) : (
+                  <MethodBadge method={node.method} size="xs" className="tree-method" />
+                )}
+                <span className="tree-name">{node.name}</span>
+                {breadcrumb ? <span className="tree-path">{breadcrumb}</span> : null}
+                <button
+                  type="button"
+                  className="pinned-unpin"
+                  title={t('tree.unpin')}
+                  aria-label={t('tree.unpinFor', { name: node.name })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    togglePinnedNode(node.id);
+                  }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <Star size={12} fill="currentColor" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface SearchRowProps {
   hit: SearchHit;
@@ -687,7 +842,11 @@ const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
       role="treeitem"
       aria-level={1}
       aria-selected={active}
-      tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
       onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
@@ -753,6 +912,10 @@ export function Tree({ active = true }: { active?: boolean }) {
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const treeExpanded = useApp((state) => state.config.ui.treeExpanded);
   const hiddenCaseFolderIds = useApp((state) => state.config.ui.hiddenCaseFolderIds);
+  const pinnedNodeIds = useApp((state) => state.config.ui.pinnedNodeIds);
+  const pinnedCollapsed = useApp((state) => state.config.ui.pinnedCollapsed);
+  const togglePinnedNode = useApp((state) => state.togglePinnedNode);
+  const setPinnedCollapsed = useApp((state) => state.setPinnedCollapsed);
   const patchConfig = useApp((state) => state.patchConfig);
 
   const hasTree = Boolean(tree);
@@ -814,6 +977,13 @@ export function Tree({ active = true }: { active?: boolean }) {
   }, [tree]);
 
   const flowCounts = useMemo(() => collectFlowCounts(tree ?? []), [tree]);
+
+  const pinnedFlaggedIds = pinnedNodeIds?.[workspaceId] ?? EMPTY_IDS;
+  const pinnedSet = useMemo(() => new Set(pinnedFlaggedIds), [pinnedFlaggedIds]);
+  const pinnedHits = useMemo(
+    () => collectPinnedHits(tree ?? [], pinnedFlaggedIds),
+    [tree, pinnedFlaggedIds],
+  );
 
   const hiddenFlaggedIds = hiddenCaseFolderIds?.[workspaceId] ?? EMPTY_IDS;
   const hidden = useMemo(
@@ -985,12 +1155,27 @@ export function Tree({ active = true }: { active?: boolean }) {
     [askConfirm, deleteNode, t],
   );
 
+  const pinItem = useCallback(
+    (node: TreeNode): ContextMenuItem => {
+      const pinnedNow = pinnedSet.has(node.id);
+      return {
+        id: 'pin',
+        label: pinnedNow ? t('tree.unpin') : t('tree.pin'),
+        icon: <Star size={14} fill={pinnedNow ? 'currentColor' : 'none'} />,
+        onSelect: () => togglePinnedNode(node.id),
+      };
+    },
+    [pinnedSet, t, togglePinnedNode],
+  );
+
   const buildMenu = useCallback(
     (node: TreeNode): ContextMenuItem[] => {
       if (node.type === 'flow') {
         return [
+          pinItem(node),
           {
             id: 'rename',
+            separator: true,
             label: t('tree.rename'),
             icon: <Pencil size={14} />,
             hint: 'F2',
@@ -1028,8 +1213,10 @@ export function Tree({ active = true }: { active?: boolean }) {
       }
       if (node.type === 'request') {
         return [
+          pinItem(node),
           {
             id: 'rename',
+            separator: true,
             label: t('tree.rename'),
             icon: <Pencil size={14} />,
             hint: 'F2',
@@ -1151,6 +1338,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       openVersionPanel,
       removeNode,
       runFolderFlows,
+      pinItem,
       setFolderHidden,
       startMove,
       startRename,
@@ -1411,6 +1599,9 @@ export function Tree({ active = true }: { active?: boolean }) {
       expanded,
       counts,
       hidden,
+      pinned: pinnedSet,
+      // Search replaces the tree wholesale, so the pinned block is off screen then.
+      pinnedVisible: !searchMode && pinnedHits.length > 0 && !pinnedCollapsed,
     }),
     [
       activeTabId,
@@ -1421,7 +1612,11 @@ export function Tree({ active = true }: { active?: boolean }) {
       editing,
       expanded,
       hidden,
+      pinnedCollapsed,
+      pinnedHits,
+      pinnedSet,
       rovingTarget,
+      searchMode,
     ],
   );
 
@@ -1521,6 +1716,12 @@ export function Tree({ active = true }: { active?: boolean }) {
           </div>
         ) : (
           <div className="tree" role="tree" aria-label={t('tree.folders')}>
+            <PinnedBlock
+              hits={pinnedHits}
+              collapsed={pinnedCollapsed}
+              ctx={ctx}
+              onToggleCollapsed={() => setPinnedCollapsed(!pinnedCollapsed)}
+            />
             {rootFolders(tree ?? []).map((node) => (
               <ContainerRow key={node.id} node={node} depth={0} ctx={ctx} />
             ))}

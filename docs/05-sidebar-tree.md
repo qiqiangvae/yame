@@ -29,6 +29,7 @@
 - Search：占位符 `Search requests and flows`，没有快捷键提示（`⌘K` 打开命令面板）；输入即时过滤树（匹配请求名、URL、文件夹名、流程名；大小写不敏感）。Esc 清空。搜索结果平铺展示，带路径面包屑；请求行显示 method 徽标，流程行显示流程图标。隐藏文件夹中的请求和流程同样会被搜索到。
 - Segmented：Requests / History。切换只改变侧栏内容，不改变主区。
 - Tree（flex 1，可滚动；`role="tree"`）：
+  - 顶部先是一段**固定区**（见 3.2），下面才是文件夹列表；固定区为空时整段不渲染，搜索态下也不显示（搜索结果平铺占满列表）。
   - 根级直接就是文件夹列表，没有额外的分组行，也没有分组计数。
   - Folder 行（缩进 16/层、chevron、`Folder` 图标、名称、子项数、hover `···`）。根级文件夹与嵌套文件夹视觉完全一致，没有根级专用图标，也没有按索引循环的色相。文件夹计数只在项目设置 → General 里显示（`N 个文件夹`）。
   - Request 行（缩进同样按 `depth × 16px`，method 徽标 32px、名称、hover `···`）；选中态：渐变底 + 左侧发光条；点击打开标签。
@@ -38,7 +39,18 @@
   - 版本历史入口是环境 chip 右侧的版本 chip：`版本历史 · N 项更改待快照`（无变更时为 `版本历史 · 没有待保存的更改`），点击打开版本面板；侧栏不单独显示 Git 分支。
 - 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 284。
 
-### 3.2 树操作
+### 3.2 固定区
+
+把常用的请求/流程放到树顶，一条点击直达，不用先展开文件夹。它是**快捷方式列表，不是第二个容器**：节点不会被移动，仍留在原文件夹里，树里对应行显示一颗常亮的小星（`role="img"`，aria `已固定到顶部`）。
+
+- 入口只有一处：请求/流程行（含固定区自己）右键或 hover `···` 菜单的第一项——`固定到顶部` / `取消固定`。文件夹没有这一项。
+- 数据是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.pinnedNodeIds`（`{ workspaceId: nodeId[] }`，顺序即插入顺序，新的追加在末尾），不写入工作区内容、不进入 Git。折叠状态是全局的一个 `ui.pinnedCollapsed`。
+- 行：method 徽标（流程为流程图标）+ 名称 + 文件夹路径尾注（`账户 / 子目录`，hover 时让位给右侧的取消固定按钮）；名称先省略，路径后省略。点击打开标签；右键菜单与树里的行一致。
+- 折叠头：`固定` + 条数，点击折叠/展开，`aria-expanded` 同步。
+- 只读：固定区不接受拖拽落点、不做内联重命名、不能在这里新建；排序就是固定的顺序，不支持拖动重排。
+- 悬空 id（请求被删、被移动成文件夹等）在渲染时静默跳过，配置里留到下一次固定/取消时被重写。
+
+### 3.3 树操作
 
 - 新建：侧栏 `+`、空状态按钮、文件夹右键菜单或 hover `···` 都走同一个内联入口 —— 直接创建节点后展开父级并进入内联重命名（请求与流程创建后可直接打开）。没有「先弹命名对话框」的路径。
   - 侧栏 `+` 总是新建**根级文件夹**。
@@ -57,7 +69,7 @@
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态；文件夹命中时其下所有请求与流程都会出现在结果里。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。
 
-### 3.3 History
+### 3.4 History
 
 - 列表按时间倒序：method 徽标、URL（单行省略）、状态码、耗时、相对时间。
 - 点击打开只读快照标签：不定位、不修改原接口用例；同一历史已打开时聚焦已有标签。没有快照的旧记录提示不可用。
@@ -70,11 +82,11 @@
 ## 4. 状态来源
 
 只通过 store：
-- `config`（sidebarWidth、ui.lastFolderId、ui.treeExpanded、ui.hiddenCaseFolderIds、theme）
+- `config`（sidebarWidth、ui.lastFolderId、ui.treeExpanded、ui.hiddenCaseFolderIds、ui.pinnedNodeIds、ui.pinnedCollapsed、theme）
 - `workspaces`、`data.tree`、`data.environments`、`data.workspace.activeEnvironmentId`
 - `tabs`、`activeTabId`
 - `versionChanges`（`store.refreshGit()`）
-- actions：`switchWorkspace`、`createWorkspace`、`renameWorkspace`、`deleteWorkspace`、`createNode`、`renameNode`、`deleteNode`、`moveNode`、`openRequest`、`setActiveWorkspace`、`setActiveEnvironment`、`openWorkspaceSettings`、`openSystemSettings`、`toast`、`confirm`。
+- actions：`switchWorkspace`、`createWorkspace`、`renameWorkspace`、`deleteWorkspace`、`createNode`、`renameNode`、`deleteNode`、`moveNode`、`togglePinnedNode`、`setPinnedCollapsed`、`openRequest`、`setActiveWorkspace`、`setActiveEnvironment`、`openWorkspaceSettings`、`openSystemSettings`、`toast`、`confirm`。
 
 不要直接 `invoke`；不要修改 store/type 文件。
 

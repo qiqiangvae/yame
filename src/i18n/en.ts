@@ -401,6 +401,11 @@ export const en = {
   'tree.hiddenCasesHint':
     '{count, plural, one {# request hidden} other {# requests hidden}}',
   'tree.showHiddenCases': 'Show hidden requests',
+  'tree.pinned': 'Pinned',
+  'tree.pin': 'Pin to top',
+  'tree.unpin': 'Unpin',
+  'tree.unpinFor': 'Unpin {name}',
+  'tree.pinnedBadge': 'Pinned to top',
   'tree.empty.noWorkspace': 'No workspace open',
   'tree.empty.noWorkspaceDesc': 'Create a workspace in the rail to start building requests.',
   'tree.empty.newWorkspace': 'New workspace',

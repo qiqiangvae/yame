@@ -61,6 +61,14 @@ export interface UiConfig {
   hiddenWorkspaceIds: string[];
   /** Folder ids whose request nodes are hidden in the tree, per workspace. Local view state only. */
   hiddenCaseFolderIds: Record<string, string[]>;
+  /**
+   * Requests and flows pinned to the top of the tree, per workspace, in the
+   * order they were pinned. A shortcut list, not a second container: nothing
+   * is moved, and the node keeps its place in the folder tree.
+   */
+  pinnedNodeIds: Record<string, string[]>;
+  /** Whether the pinned block at the top of the tree is folded. */
+  pinnedCollapsed: boolean;
   /** Active environment id per workspace; local to this machine, not synced with Git. */
   activeEnvironmentIds: Record<string, string>;
 }
