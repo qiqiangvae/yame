@@ -16,7 +16,7 @@
 | OpenAPI 3.x | `.json` / `.yaml` / `.yml` |
 | Swagger 2.0 | `.json` / `.yaml` / `.yml` |
 
-单条 cURL 不走导入流程：侧栏文件夹菜单或请求空态提供「从 cURL 粘贴」，由 `src/lib/curl.ts` 解析成一条普通请求（method、URL、headers、body、Basic 认证）；不认识的参数直接报错，不静默丢弃。
+单条 cURL 不走导入流程：侧栏文件夹菜单或请求空态提供「从 cURL 粘贴」，由 `src/lib/curl.ts` 解析成一条普通请求（method、URL、headers、body、Basic 认证）；不认识的参数直接报错，不静默丢弃。同一个 `src/lib/curl.ts` 也提供反向的 `buildCurlCommand`（把已解析的 wire 请求拼成 curl 命令），响应栏与请求面板的「复制为 cURL」都用它。
 
 ## 2. 流程
 

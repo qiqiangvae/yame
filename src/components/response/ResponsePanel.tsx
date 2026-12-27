@@ -40,11 +40,11 @@ import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
 import { ResponseTiming } from './ResponseTiming';
 import {
-  buildCurlCommand,
   collectResponseCookies,
   copyToClipboard,
   timingSummary,
 } from './responseUtils';
+import { buildCurlCommand } from '../../lib/curl';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
 import { requestAuthFocus } from '../request/events';
