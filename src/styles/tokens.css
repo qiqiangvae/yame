@@ -102,6 +102,10 @@
   --scroll-thumb: rgba(255, 255, 255, 0.14);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.24);
   --selection: rgba(139, 123, 255, 0.36);
+  /* Find-in-body hits: every match, then the current one. */
+  --find-hit: rgba(255, 204, 84, 0.17);
+  --find-current: rgba(255, 146, 26, 0.52);
+  --find-current-ring: rgba(255, 190, 90, 0.95);
   --shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.38);
   --shadow-window: 0 60px 140px rgba(0, 0, 0, 0.68);
   --backdrop-dim: rgba(4, 4, 10, 0.46);
@@ -166,6 +170,9 @@
   --scroll-thumb: rgba(20, 20, 50, 0.16);
   --scroll-thumb-hover: rgba(20, 20, 50, 0.28);
   --selection: rgba(120, 95, 255, 0.22);
+  --find-hit: rgba(255, 178, 38, 0.26);
+  --find-current: rgba(255, 138, 0, 0.46);
+  --find-current-ring: rgba(205, 110, 0, 0.95);
   --shadow-panel: 0 24px 50px rgba(30, 30, 80, 0.13);
   --shadow-window: 0 60px 140px rgba(30, 30, 80, 0.3);
   --backdrop-dim: rgba(235, 235, 248, 0.46);

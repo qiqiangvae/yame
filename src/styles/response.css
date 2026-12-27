@@ -240,6 +240,86 @@
   background: rgba(120, 95, 255, 0.12);
 }
 
+/* ---------------- find bar ---------------- */
+
+.response-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--line-faint);
+  background: rgba(0, 0, 0, 0.13);
+  animation: response-find-in var(--dur-fast) var(--ease-out);
+}
+
+[data-theme='light'] .response-find {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+@keyframes response-find-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.response-find > .lucide {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--text-4);
+}
+
+.response-find-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.response-find-input::placeholder {
+  color: var(--text-4);
+}
+
+.response-find-count {
+  flex: none;
+  padding: 0 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.response-find-count.no-hit {
+  color: var(--danger);
+}
+
+.response-find-divider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 1px;
+  background: var(--line);
+}
+
+.response-find .icon-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
 /* ---------------- body shell ---------------- */
 
 /* Wraps tabs + body so a fresh response can fade its whole stage in over the

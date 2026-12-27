@@ -62,6 +62,12 @@
   - 其它 → 十六进制/大小提示 + Save。
 - `truncated: true` → 顶部黄色提示条 `Response truncated at 10 MB`。
 - 大文本：CodeArea 虚拟化不要求；限制高度与滚动。10MB 文本渲染可能卡顿，先用 `content-visibility` / 只渲染前 1MB？Rust 已截断；仍需注意。使用 `<pre>` 显示，避免逐行 React 节点爆炸（行号可仅对 ≤ 5000 行显示）。
+- 正文查找：成功响应的正文页签支持 ⌘F。查找条贴在页签行下方、正文之上，只在有文本正文时出现；Esc 关闭。
+  - 搜索对象是**当前显示的文本**：Pretty 与 Raw 都按屏幕上那份内容匹配，切换模式后计数按新文本重算；大小写不敏感、非重叠子串，没有额外选项。
+  - 计数 `n/N`；一次最多收集 500 个命中，超出显示 `n/500+`（见 `src/lib/find.ts` 的 `shortcut:` 注释）。
+  - 全部命中画在 CodeArea 的 pre 内一层绝对定位的色带上（`--find-hit`），当前项用更重的底色 + 描边（`--find-current`）；色带参与 pre 的滚动，所以行号、Wrap、悬浮滚动条的行为不变，换行时高亮跟着折行。
+  - 当前项在打开、改词、按 Enter / ⇧Enter 或点上下按钮时滚入视野；只有切换命中时用平滑滚动，打字时瞬时，`prefers-reduced-motion` / `data-motion='reduced'` 下都是瞬时。
+  - 关闭时清掉全部高亮，并把正文滚动位置还原到打开前；查找不修改正文。
 - 复制：复制当前显示文本（Pretty 后），toast；二进制无复制。
 - Save：调用 `api.saveExportFile(defaultName, filterName, extensions, content, isBase64)`；Rust 侧弹出保存对话框（默认文件名 `response-<status>-<timestamp>.json/.txt/.bin`）并原子写入，路径不经过 WebView。
 - Clear：清空当前响应状态（不删除历史）**并把该标签折叠成细条**——用户点清除的意图就是要回请求区的空间；历史快照标签不显示清空，关闭标签即释放内存。
@@ -107,6 +113,7 @@ Details 栏的简版 Timing 只展示主请求的等待 / 下载 / 总耗时，�
 
 - GET / POST / 4xx / 5xx / 网络错误 / 超时 / 取消 六种状态显示正确。
 - JSON pretty/raw、wrap、复制、另存、清空正确；另存的文件内容与显示一致。
+- ⌘F 查找：Pretty / Raw 计数与高亮一致，当前项可循坏切换并滚入视野；Esc 后高亮消失、滚动位置回到打开前；换行模式下高亮仍贴合折行后的文本。
 - 图片响应预览；10MB 截断提示。
 - Headers 重复项与 Cookies 解析正确；Timing 与总耗时一致（不伪造阶段）。
 - 切换标签时每个响应互不串台；发送中切换回来仍是 loading。
