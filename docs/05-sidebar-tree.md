@@ -28,6 +28,7 @@
 - Header：工作空间色块 + 名称（没有副标题；未打开工作区时名称下显示 `No workspace open`）。整块按钮带 chevron，打开工作空间切换菜单（列出全部工作空间 + New workspace）；右侧齿轮图标按钮打开工作区设置。
 - Search：占位符 `Search requests and flows`，没有快捷键提示（`⌘K` 打开命令面板）；输入即时过滤树（匹配请求名、URL、文件夹名、流程名；大小写不敏感）。Esc 清空。搜索结果平铺展示，带路径面包屑；请求行显示 method 徽标，流程行显示流程图标。隐藏文件夹中的请求和流程同样会被搜索到。
 - Segmented：Requests / History。切换只改变侧栏内容，不改变主区。
+- 搜索框与 Segmented 是浮在内容区上方的头部：不占布局高度、不画底色；树与历史列表占满整块高度滚动，滚上去的行从它们下面穿过并渐隐（同 [16-flow.md](16-flow.md) 的步骤表头，避免两层玻璃叠出色差）。数值见 §5。
 - Tree（flex 1，可滚动；`role="tree"`）：
   - 顶部先是一段**固定区**（见 3.2），下面才是文件夹列表；固定区为空时整段不渲染，搜索态下也不显示（搜索结果平铺占满列表）。
   - 根级直接就是文件夹列表，没有额外的分组行，也没有分组计数。
@@ -97,7 +98,7 @@
 - 树行高 29–30px；选中渐变 `rgba(accent1,.22) → transparent`；左侧 2px 光条。
 - 展开/折叠：grid-template-rows 或 height 动画 180ms；reduce motion 直接切换。
 - 方法徽标颜色使用 `--method-get/post/put/patch/delete` token。
-- 滚动区使用 mask-image 顶部/底部渐隐（可选）。
+- 搜索 + Segmented 浮在内容区上方（`.sidebar-chrome`，绝对定位、`z-index: 3`、无底色）；树列表 `.tree-scroll` 与历史列表 `.history-list` 占满整块高度，用 `padding-top` 让出头部（`--sidebar-chrome-h: 82px`），并以 `mask-image` 从顶部渐隐到头部下沿 10px 处（0 → .07@26 → .17@54 → .36@82 → 1@93），底部 18px 渐隐；空状态加同样的顶部内边距保持视觉居中。
 - 侧栏 hover 才显示 `···`；键盘 focus 时也显示。
 
 ## 6. 验收

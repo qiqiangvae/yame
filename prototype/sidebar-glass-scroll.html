@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 侧边栏滚动 · 同 flow 渐隐</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    padding: 18px 22px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #10111c;
+    color: #f5f5fb;
+    -webkit-font-smoothing: antialiased;
+  }
+  html[data-theme='light'] body { background: #eceef6; color: #14131e; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  .top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; margin-bottom: 6px; }
+  .top h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .top .sp { flex: 1; }
+  .ctrl { display: flex; align-items: center; gap: 6px; }
+  .ctrl > span { font-size: 11px; color: rgba(238, 238, 250, .52); margin-right: 2px; }
+  html[data-theme='light'] .ctrl > span { color: rgba(20, 19, 29, .6); }
+  .seg { display: flex; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  html[data-theme='light'] .seg { background: rgba(20, 18, 40, .05); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; color: rgba(238, 238, 250, .56); }
+  html[data-theme='light'] .seg button { color: rgba(20, 19, 29, .6); }
+  .seg button.on { color: #f5f5fb; background: rgba(139, 123, 255, .34); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+  html[data-theme='light'] .seg button.on { color: #14131e; background: rgba(139, 123, 255, .22); }
+  .hint { margin: 0 0 18px; font-size: 11.5px; line-height: 1.5; color: rgba(238, 238, 250, .56); max-width: 880px; }
+  html[data-theme='light'] .hint { color: rgba(20, 19, 29, .62); }
+
+  .stage { display: flex; flex-wrap: wrap; gap: 34px; align-items: flex-start; }
+  .pane { width: 300px; }
+  .cap { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; font-size: 12px; font-weight: 600; }
+  .cap span { font-size: 10.5px; font-weight: 450; color: rgba(238, 238, 250, .5); }
+  html[data-theme='light'] .cap span { color: rgba(20, 19, 29, .55); }
+  .cap .tag { margin-left: auto; font-size: 9.5px; font-weight: 650; letter-spacing: .06em; padding: 2px 6px; border-radius: 5px; }
+  .cap .tag.old { background: rgba(255, 255, 255, .08); color: rgba(238, 238, 250, .56); }
+  .cap .tag.new { background: rgba(139, 123, 255, .2); color: #c9c0ff; }
+  html[data-theme='light'] .cap .tag.old { background: rgba(20, 18, 40, .07); color: rgba(20, 19, 29, .55); }
+  html[data-theme='light'] .cap .tag.new { background: rgba(139, 123, 255, .16); color: #5a47d6; }
+
+  /* ---------------- mock window ---------------- */
+  .mock {
+    position: relative; width: 300px; height: 610px;
+    border-radius: 16px; overflow: hidden; isolation: isolate;
+    box-shadow: 0 26px 60px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 255, 255, .1);
+    background:
+      radial-gradient(420px 320px at 8% -6%, #7a63ff 0%, transparent 62%),
+      radial-gradient(380px 300px at 96% 16%, #2a9df4 0%, transparent 58%),
+      radial-gradient(460px 380px at 42% 108%, #c4568f 0%, transparent 62%),
+      #1b1c31;
+  }
+  html[data-theme='light'] .mock {
+    box-shadow: 0 22px 50px rgba(40, 40, 80, .2), 0 0 0 1px rgba(20, 20, 50, .08);
+    background:
+      radial-gradient(420px 320px at 8% -6%, #a99cff 0%, transparent 62%),
+      radial-gradient(380px 300px at 96% 16%, #7cc6ff 0%, transparent 58%),
+      radial-gradient(460px 380px at 42% 108%, #ff9ec4 0%, transparent 62%),
+      #e6e8f3;
+  }
+
+  .side {
+    position: relative; z-index: 2;
+    width: 286px; height: 100%;
+    display: flex; flex-direction: column; min-height: 0;
+    padding: 10px 16px 12px;
+    background: linear-gradient(180deg, rgba(22, 22, 38, .44), rgba(12, 12, 22, .26));
+    border-right: 1px solid rgba(255, 255, 255, .085);
+    box-shadow: inset -1px 0 0 rgba(0, 0, 0, .12);
+    -webkit-backdrop-filter: blur(31px) saturate(1.44);
+    backdrop-filter: blur(31px) saturate(1.44);
+  }
+  html[data-theme='light'] .side {
+    background: linear-gradient(180deg, rgba(252, 252, 255, .62), rgba(248, 248, 254, .42));
+    border-right-color: rgba(20, 18, 40, .1);
+    box-shadow: inset -1px 0 0 rgba(255, 255, 255, .4);
+  }
+
+  .head { display: flex; align-items: center; gap: 6px; height: 42px; flex: none; }
+  .ws { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 38px; padding-right: 4px; }
+  .mark { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, #cfc4ff, #9de9ff);
+    box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(110, 80, 255, .3); }
+  .wname { min-width: 0; line-height: 1.15; }
+  .wname b { display: block; font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wname span { display: block; font-size: 10.5px; margin-top: 2px; color: var(--t3); }
+  .ws chev { margin-left: auto; }
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .iconbtn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--t3); flex: none; }
+
+  .search { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 9px;
+    border-radius: 8px; background: rgba(3, 3, 10, .3); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, .14);
+    color: var(--t3); font-size: 11px; }
+  html[data-theme='light'] .search { background: rgba(20, 20, 50, .04); box-shadow: none; }
+  .search .kbd { margin-left: auto; font-family: var(--mono); font-size: 9.5px; padding: 1px 4px; border-radius: 4px;
+    background: rgba(255, 255, 255, .07); color: var(--t3); }
+  html[data-theme='light'] .search .kbd { background: rgba(20, 20, 50, .06); }
+
+  .tabsrow { display: flex; align-items: center; gap: 8px; }
+  .tabs { flex: 1; display: flex; height: 28px; border-bottom: 1px solid var(--line); }
+  .tabs button { position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 550; color: var(--t3); }
+  .tabs button.on { color: var(--t); }
+  .underline { position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px;
+    background: var(--accent-1); }
+  .addbtn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    color: var(--t3); background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  html[data-theme='light'] .addbtn { background: rgba(20, 20, 50, .045); }
+
+  .tree { display: flex; flex-direction: column; }
+  .row { display: flex; align-items: center; gap: 7px; height: 29px; flex: none; padding: 0 7px;
+    border-radius: 8px; font-size: 12.5px; color: var(--t2); white-space: nowrap; }
+  .row.folder { height: 30px; font-weight: 560; padding-left: calc(4px + var(--d, 0) * 16px); }
+  .row.req { padding-left: calc(4px + var(--d, 0) * 16px); color: var(--t2); }
+  .row .chev { width: 11px; height: 11px; color: var(--t3); flex: none; }
+  .row .name { overflow: hidden; text-overflow: ellipsis; }
+  .row .path { margin-left: auto; font-size: 10.5px; color: var(--t3); flex: none; }
+  .row.on { color: var(--t); background: linear-gradient(90deg, rgba(139, 123, 255, .26), rgba(95, 216, 255, .04) 80%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .method { width: 32px; flex: none; text-align: center; font-family: var(--mono); font-size: 7.5px; font-weight: 700;
+    letter-spacing: .04em; padding: 2px 0; border-radius: 4px; }
+  .get { color: #7fe6ff; background: rgba(56, 217, 255, .13); }
+  .post { color: #8ef0b0; background: rgba(80, 230, 150, .14); }
+  .put { color: #ffd47e; background: rgba(255, 200, 80, .14); }
+  .patch { color: #d7a8ff; background: rgba(190, 120, 255, .14); }
+  .del { color: #ff9daa; background: rgba(255, 105, 125, .14); }
+  html[data-theme='light'] .get { color: #067b9c; background: rgba(6, 140, 180, .1); }
+  html[data-theme='light'] .post { color: #0c7f4e; background: rgba(12, 150, 90, .11); }
+  html[data-theme='light'] .put { color: #9a6300; background: rgba(200, 140, 0, .12); }
+  html[data-theme='light'] .patch { color: #6f3bb8; background: rgba(130, 80, 200, .11); }
+  html[data-theme='light'] .del { color: #b02238; background: rgba(200, 40, 60, .1); }
+
+  .foot { flex: none; padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .env { height: 36px; border-radius: 8px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    font-size: 11.5px; color: var(--t2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .03));
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, .08); }
+  html[data-theme='light'] .env { background: rgba(255, 255, 255, .6); box-shadow: inset 0 0 0 1px rgba(20, 18, 40, .1); }
+  .env .dot { width: 5px; height: 5px; border-radius: 50%; background: #7ee7a8; margin-left: auto; }
+  .git { display: flex; align-items: center; gap: 6px; padding: 0 2px; height: 16px; font-size: 10px; color: var(--t3); }
+
+  /* ---------------- 现状 ---------------- */
+  .current .search { margin-top: 12px; flex: none; }
+  .current .tabsrow { margin-top: 12px; flex: none; }
+  .current .content { flex: 1; min-height: 0; margin-top: 10px; display: flex; flex-direction: column; }
+  .current .tree-scroll {
+    flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 0 6px;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 18px), transparent 100%);
+  }
+
+  /* ---------------- 改后 ---------------- */
+  .next .body { position: relative; flex: 1; min-height: 0; }
+  .next .chrome { position: absolute; inset: 0 0 auto 0; z-index: 3; padding-top: 12px; pointer-events: none; }
+  .next .chrome > * { pointer-events: auto; }
+  .next .chrome .tabsrow { margin-top: 12px; }
+  .next .tree-scroll {
+    position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+    padding: 100px 0 6px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, .07) 26px, rgba(0, 0, 0, .17) 54px, rgba(0, 0, 0, .36) 82px, #000 100px, #000 calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, .07) 26px, rgba(0, 0, 0, .17) 54px, rgba(0, 0, 0, .36) 82px, #000 100px, #000 calc(100% - 18px), transparent 100%);
+  }
+  /* 只是原型里的标记：当前滚动的那块用细虚线描出来，方便看边界，正式做不加 */
+  .mark-scroll { outline: 1px dashed rgba(95, 216, 255, .18); outline-offset: -1px; }
+
+  :root {
+    --t: #f5f5fb; --t2: rgba(238, 238, 250, .74); --t3: rgba(238, 238, 250, .52);
+    --line: rgba(255, 255, 255, .085); --line-faint: rgba(255, 255, 255, .045);
+    --accent-1: #8b7bff;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  html[data-theme='light'] {
+    --t: #14131e; --t2: rgba(20, 19, 29, .84); --t3: rgba(20, 19, 29, .7);
+    --line: rgba(20, 18, 40, .1); --line-faint: rgba(20, 18, 40, .055);
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>侧边栏滚动 · 做成 flow 那种渐隐</h1>
+  <div class="sp"></div>
+  <div class="ctrl">
+    <span>场景</span>
+    <div class="seg" id="sceneSeg">
+      <button type="button" data-scene="top" class="on">顶部</button>
+      <button type="button" data-scene="scrolled">滚动中</button>
+      <button type="button" data-scene="search">搜索态</button>
+      <button type="button" data-scene="history">历史</button>
+    </div>
+  </div>
+  <div class="ctrl">
+    <span>主题</span>
+    <div class="seg" id="themeSeg">
+      <button type="button" data-theme-btn="dark" class="on">暗</button>
+      <button type="button" data-theme-btn="light">亮</button>
+    </div>
+  </div>
+</div>
+<p class="hint">左：现在列表止于标签栏下面，滚到边界就被硬切（只留 10px 渐隐）。右：照 flow 的写法，搜索与标签栏变成浮在列表上方的头，列表占满整块高度往上滚，在头部下方渐隐到底（不另画底板，避免两层玻璃叠出色差）。两边列表可手动滚，会同步联动。</p>
+
+<div class="stage">
+  <section class="pane">
+    <div class="cap">现状 <span>列表在标签下被裁断</span><i class="tag old">BEFORE</i></div>
+    <div class="mock current">
+      <aside class="side">
+        <div class="head">
+          <div class="ws">
+            <span class="mark">Y</span>
+            <span class="wname"><b>yame playground</b><span>Playground workspace</span></span>
+            <svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <button class="iconbtn"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V10a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+        </div>
+        <label class="search">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>搜索请求</span>
+          <span class="kbd">⌘K</span>
+        </label>
+        <div class="tabsrow">
+          <div class="tabs">
+            <button class="on" data-tab="requests">请求<i class="underline"></i></button>
+            <button data-tab="history">历史</button>
+          </div>
+          <button class="addbtn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+        <div class="content">
+          <div class="tree-scroll mark-scroll"><div class="tree"></div></div>
+        </div>
+        <div class="foot">
+          <div class="env"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3s6 6.2 6 10.4A6 6 0 0 1 6 13.4C6 9.2 12 3 12 3Z"/></svg><b>Local</b><span style="color:var(--t3);font-size:10.5px">12 个变量</span><span class="dot"></span></div>
+          <div class="git"><span style="color:#7ee7a8">● 已同步</span><span>·</span><span>v14</span></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="cap">改后 <span>搜索 + 标签浮在滚动列表上</span><i class="tag new">AFTER</i></div>
+    <div class="mock next">
+      <aside class="side">
+        <div class="head">
+          <div class="ws">
+            <span class="mark">Y</span>
+            <span class="wname"><b>yame playground</b><span>Playground workspace</span></span>
+            <svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <button class="iconbtn"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.55-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V10a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+        </div>
+        <div class="body">
+          <div class="chrome">
+            <label class="search">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>搜索请求</span>
+              <span class="kbd">⌘K</span>
+            </label>
+            <div class="tabsrow">
+              <div class="tabs">
+                <button class="on" data-tab="requests">请求<i class="underline"></i></button>
+                <button data-tab="history">历史</button>
+              </div>
+              <button class="addbtn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+            </div>
+          </div>
+          <div class="tree-scroll mark-scroll"><div class="tree"></div></div>
+        </div>
+        <div class="foot">
+          <div class="env"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3s6 6.2 6 10.4A6 6 0 0 1 6 13.4C6 9.2 12 3 12 3Z"/></svg><b>Local</b><span style="color:var(--t3);font-size:10.5px">12 个变量</span><span class="dot"></span></div>
+          <div class="git"><span style="color:#7ee7a8">● 已同步</span><span>·</span><span>v14</span></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<script>
+  const folderIcon = '<svg class="ico" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+  const chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  const right = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
+
+  const treeData = [
+    { folder: '用户', open: true, kids: [
+      ['GET', '获取当前用户'], ['POST', '创建用户'], ['GET', '用户列表'], ['PATCH', '更新用户资料'],
+    ]},
+    { folder: '订单', open: true, kids: [
+      ['GET', '订单列表'], ['POST', '下单'], ['GET', '订单详情'], ['PATCH', '更新订单'], ['DELETE', '取消订单'],
+    ]},
+    { folder: '支付', open: true, kids: [
+      ['POST', '发起支付'], ['GET', '支付状态'], ['POST', '退款'],
+    ]},
+    { folder: '认证', open: true, kids: [
+      ['POST', '登录'], ['POST', '刷新令牌'], ['POST', '退出'],
+    ]},
+    { folder: '商品', kids: [
+      ['GET', '商品列表'], ['GET', '商品详情'], ['PUT', '更新库存'],
+    ]},
+    { folder: 'Webhook', kids: [
+      ['POST', '接收回调'],
+    ]},
+    { folder: '文件', kids: [
+      ['POST', '上传文件'], ['GET', '下载文件'],
+    ]},
+    { folder: '报表', kids: [
+      ['GET', '日报'], ['GET', '月报'], ['GET', '导出 CSV'],
+    ]},
+    { folder: '测试', kids: [
+      ['GET', '慢响应'], ['GET', '404 示例'], ['GET', '500 示例'],
+    ]},
+  ];
+
+  const mclass = (m) => m === 'DELETE' ? 'del' : m.toLowerCase();
+  const reqRow = (m, name, depth, on) =>
+    '<div class="row req' + (on ? ' on' : '') + '" style="--d:' + depth + '"><span class="method ' + mclass(m) + '">' + m + '</span><span class="name">' + name + '</span></div>';
+
+  function renderTree() {
+    let html = '';
+    treeData.forEach((f) => {
+      html += '<div class="row folder" style="--d:0">' + (f.open ? chev : right) + folderIcon + '<span class="name">' + f.folder + '</span></div>';
+      if (f.open) f.kids.forEach(([m, n], i) => { html += reqRow(m, n, 1, f.folder === '用户' && i === 0); });
+    });
+    return html;
+  }
+
+  function renderSearch() {
+    const hits = [
+      ['GET', '获取当前用户', '用户'], ['POST', '创建用户', '用户'], ['GET', '用户列表', '用户'],
+      ['PATCH', '更新用户资料', '用户'], ['POST', '登录', '认证'], ['GET', '商品列表', '商品'],
+    ];
+    let html = '<div class="row folder" style="--d:0;color:var(--t3);font-size:10px;letter-spacing:.09em;text-transform:uppercase;height:24px;font-weight:600">搜索结果' + '<span style="margin-left:auto;font-family:var(--mono);font-size:10px">' + hits.length + '</span></div>';
+    hits.forEach(([m, n, p], i) => {
+      html += '<div class="row req' + (i === 0 ? ' on' : '') + '" style="--d:0;min-height:40px;height:auto;padding-top:5px;padding-bottom:5px">' +
+        '<span class="method ' + mclass(m) + '">' + m + '</span><span class="name">' + n + '</span><span class="path">' + p + '</span></div>';
+    });
+    return html;
+  }
+
+  function renderHistory() {
+    const items = [
+      ['GET', '/api/users/me', '刚刚'], ['POST', '/api/orders', '2 分钟前'], ['GET', '/api/orders?page=2', '6 分钟前'],
+      ['POST', '/api/payments', '12 分钟前'], ['GET', '/api/payments/pay_31', '12 分钟前'], ['POST', '/api/auth/login', '20 分钟前'],
+      ['GET', '/api/products', '1 小时前'], ['PUT', '/api/products/12/stock', '1 小时前'], ['POST', '/api/files', '2 小时前'],
+      ['GET', '/api/reports/daily', '3 小时前'], ['POST', '/api/webhooks/stripe', '5 小时前'], ['DELETE', '/api/orders/44', '昨天'],
+      ['GET', '/api/users/me', '昨天'], ['POST', '/api/auth/refresh', '昨天'], ['GET', '/api/health', '昨天'],
+    ];
+    let html = '<div class="row folder" style="--d:0;color:var(--t3);font-size:10px;letter-spacing:.09em;text-transform:uppercase;height:24px;font-weight:600">今天<span style="margin-left:auto;font-family:var(--mono);font-size:10px">' + items.length + '</span></div>';
+    items.forEach(([m, path, when], i) => {
+      html += '<div class="row req' + (i === 0 ? ' on' : '') + '" style="--d:0"><span class="method ' + mclass(m) + '">' + m + '</span><span class="name" style="font-family:var(--mono);font-size:11px">' + path + '</span><span class="path">' + when + '</span></div>';
+    });
+    return html;
+  }
+
+  const trees = [...document.querySelectorAll('.mock .tree')];
+  const scrollers = [...document.querySelectorAll('.mock .tree-scroll')];
+  let scene = 'top';
+
+  function applyScene() {
+    trees.forEach((t) => {
+      t.innerHTML = scene === 'search' ? renderSearch() : scene === 'history' ? renderHistory() : renderTree();
+    });
+    document.querySelectorAll('.tabs button').forEach((b) => {
+      const on = (scene === 'history') === (b.dataset.tab === 'history');
+      b.classList.toggle('on', on);
+      if (on && !b.querySelector('.underline')) b.insertAdjacentHTML('beforeend', '<i class="underline"></i>');
+      if (!on) b.querySelector('.underline')?.remove();
+    });
+    const target = scene === 'scrolled' ? 132 : 0;
+    scrollers.forEach((s) => { s.scrollTop = target; });
+  }
+
+  let syncing = false;
+  scrollers.forEach((s) => {
+    s.addEventListener('scroll', () => {
+      if (syncing) return;
+      syncing = true;
+      scrollers.forEach((o) => { if (o !== s) o.scrollTop = s.scrollTop; });
+      if (scene === 'top' && s.scrollTop > 0) setScene('scrolled', false);
+      syncing = false;
+    });
+  });
+
+  function setScene(next, reset = true) {
+    scene = next;
+    document.querySelectorAll('#sceneSeg button').forEach((b) => b.classList.toggle('on', b.dataset.scene === next));
+    if (reset) applyScene();
+  }
+
+  document.getElementById('sceneSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) setScene(b.dataset.scene);
+  });
+
+  document.getElementById('themeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    document.documentElement.dataset.theme = b.dataset.themeBtn;
+    document.querySelectorAll('#themeSeg button').forEach((x) => x.classList.toggle('on', x === b));
+  });
+
+  applyScene();
+</script>
+</body>
+</html>
