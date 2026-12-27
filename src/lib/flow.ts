@@ -268,6 +268,8 @@ export interface RunFlowOptions {
   defaults: RequestDefaults;
   workspaceId: string;
   runMode?: FlowRunMode;
+  /** Index of the first step to execute; earlier steps are marked skipped. */
+  fromIndex?: number;
   onUpdate: (state: FlowRunState) => void;
   isCancelled?: () => boolean;
 }
@@ -291,16 +293,21 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
     persist: async () => {},
   };
 
-  const steps: FlowStepRun[] = flow.steps.map((step) => ({
+  const fromIndex = Math.max(0, Math.min(options.fromIndex ?? 0, flow.steps.length));
+  const steps: FlowStepRun[] = flow.steps.map((step, index) => ({
     requestId: step.requestId,
     requestName:
       findRequest(data.tree, step.requestId)?.name ?? step.requestId,
-    status: 'idle',
+    status: index < fromIndex ? 'skipped' : 'idle',
     sentRequest: null,
     response: null,
     hooks: [],
     assertions: [],
     durationMs: 0,
+    error:
+      index < fromIndex
+        ? t('flow.skippedBeforeStart', { index: fromIndex + 1 })
+        : undefined,
   }));
 
   // Secret values are remembered across the whole run: a hook may replace a
@@ -328,7 +335,7 @@ export async function runFlow(options: RunFlowOptions): Promise<FlowRunState> {
   let failed = false;
   let halted = false;
 
-  for (let index = 0; index < flow.steps.length; index += 1) {
+  for (let index = fromIndex; index < flow.steps.length; index += 1) {
     const step = steps[index];
     if (halted || isCancelled()) {
       step.status = 'skipped';
