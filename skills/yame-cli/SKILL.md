@@ -64,9 +64,9 @@ argv. Everything else belongs to the command.
 
 **Exit codes** — branch on these, not on stderr text:
 
-| 0 | 1 | 2 | 3 | 4 |
-| --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch JSON, unknown patch field, bad assertion) |
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins.
@@ -78,7 +78,7 @@ Read the reference before using a group you have not used in this session.
 | Command | Reference |
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
-| `req update --patch` (params, headers, body, auth, docs, cookie jar) | [references/requests.md](references/requests.md) |
+| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |

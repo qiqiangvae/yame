@@ -622,9 +622,68 @@ where
     Option::<u64>::deserialize(deserializer).map(|value| Some(value.filter(|ms| *ms > 0)))
 }
 
+/// CLI-only incremental edit. Unlike [`RequestPatch`] it names only the lists
+/// it touches and only the operations inside them, so a caller adding one
+/// header does not have to round-trip a whole request file.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct RequestOps {
+    pub params: Option<KeyValueOps>,
+    pub headers: Option<KeyValueOps>,
+    pub assertions: Option<AssertionOps>,
+}
+
+/// `remove` names keys; `append` adds entries at the end. Removing first means
+/// a remove+append pair can replace a value in one call.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct KeyValueOps {
+    pub append: Vec<KeyValue>,
+    pub remove: Vec<String>,
+}
+
+/// Each entry replaces exactly one assertion; zero or several matches is a
+/// match error, not a silent pick.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AssertionOps {
+    pub replace: Vec<AssertionReplace>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AssertionReplace {
+    #[serde(rename = "match")]
+    pub matches: AssertionMatch,
+    /// Partial: absent fields keep the assertion's current value.
+    #[serde(rename = "with")]
+    pub change: AssertionChange,
+}
+
+/// Every present field must equal the assertion's field; at least one is
+/// required so an empty predicate cannot match by accident.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AssertionMatch {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub expression: Option<String>,
+    pub operator: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AssertionChange {
+    pub name: Option<String>,
+    pub enabled: Option<bool>,
+    pub expression: Option<String>,
+    pub operator: Option<String>,
+    pub expected: Option<String>,
+}
+
 #[cfg(test)]
 mod patch_tests {
-    use super::RequestPatch;
+    use super::{RequestOps, RequestPatch};
 
     fn parse(json: &str) -> RequestPatch {
         serde_json::from_str(json).unwrap()
@@ -644,6 +703,24 @@ mod patch_tests {
     #[test]
     fn a_value_sets_the_override() {
         assert_eq!(parse(r#"{"timeoutMs":60000}"#).timeout_ms, Some(Some(60_000)));
+    }
+
+    #[test]
+    fn ops_reject_unknown_fields_like_a_patch() {
+        let error = serde_json::from_str::<RequestOps>(r#"{"header":{"append":[]}}"#).unwrap_err();
+        assert!(error.to_string().contains("unknown field `header`"), "{error}");
+    }
+
+    #[test]
+    fn ops_parse_the_match_and_with_keywords() {
+        let ops: RequestOps = serde_json::from_str(
+            r#"{"assertions":{"replace":[{"match":{"name":"ok"},"with":{"expected":"1"}}]}}"#,
+        )
+        .unwrap();
+        let replace = &ops.assertions.unwrap().replace[0];
+        assert_eq!(replace.matches.name.as_deref(), Some("ok"));
+        assert_eq!(replace.change.expected.as_deref(), Some("1"));
+        assert_eq!(replace.change.enabled, None);
     }
 }
 
