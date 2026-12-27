@@ -926,7 +926,7 @@
 
 .tree-row .tree-method {
   width: 42px;
-  font-size: 8.5px;
+  font-size: 9px;
   padding: 2px 3px;
 }
 
@@ -1209,7 +1209,7 @@
 .history-row .history-method {
   width: 42px;
   margin-top: 2px;
-  font-size: 8.5px;
+  font-size: 9px;
   padding: 2px 3px;
 }
 
@@ -1508,6 +1508,12 @@
   align-items: center;
   gap: 5px;
   margin-left: auto;
+  min-width: 0;
+}
+
+/* `text-overflow` does nothing on the flex container itself: the text needs
+   its own box so a long status ends in an ellipsis instead of a hard cut. */
+.git-state-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

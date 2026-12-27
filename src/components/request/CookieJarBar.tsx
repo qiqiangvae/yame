@@ -68,7 +68,9 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
   useEffect(() => {
     if (!popoverOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPopoverOpen(false);
+      if (event.key !== 'Escape') return;
+      setPopoverOpen(false);
+      anchorRef.current?.focus();
     };
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -77,6 +79,9 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
+    // The popover holds a read-only summary, so focus it as a whole rather
+    // than letting focus stay behind it.
+    popoverRef.current?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onDown);
@@ -149,6 +154,8 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
       ? createPortal(
           <div
             ref={popoverRef}
+            id="jar-popover"
+            tabIndex={-1}
             className="jar-popover"
             role="dialog"
             aria-label={t('cookieJar.bar.previewAria')}
@@ -161,7 +168,7 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
                   <div className="jar-pop-item" key={`${item.name}-${item.path}`}>
                     <div className="jar-pop-main">
                       <div className="jar-pop-name">
-                        {item.name}
+                        <span className="jar-pop-name-text">{item.name}</span>
                         <span className="jar-pop-value">
                           = {item.secret && !revealed ? MASK : item.value}
                         </span>
@@ -196,7 +203,9 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
                 {preview.excluded.map((item) => (
                   <div className="jar-pop-item" key={`${item.name}-${item.path}-${item.reason}`}>
                     <div className="jar-pop-main">
-                      <div className="jar-pop-name">{item.name}</div>
+                      <div className="jar-pop-name">
+                        <span className="jar-pop-name-text">{item.name}</span>
+                      </div>
                       <div className="jar-pop-meta">
                         <span>{item.domain}</span>
                         <span className="sep">·</span>
@@ -227,7 +236,9 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
             ref={anchorRef}
             type="button"
             className="jar-bar-link"
+            aria-haspopup="dialog"
             aria-expanded={popoverOpen}
+            aria-controls={popoverOpen ? 'jar-popover' : undefined}
             onClick={() => setPopoverOpen((open) => !open)}
           >
             {t('cookieJar.bar.view')}
@@ -243,7 +254,9 @@ export function CookieJarBar({ request, onManage }: CookieJarBarProps) {
             ref={anchorRef}
             type="button"
             className="jar-bar-chip"
+            aria-haspopup="dialog"
             aria-expanded={popoverOpen}
+            aria-controls={popoverOpen ? 'jar-popover' : undefined}
             title={t('cookieJar.bar.previewAria')}
             onClick={() => setPopoverOpen((open) => !open)}
           >

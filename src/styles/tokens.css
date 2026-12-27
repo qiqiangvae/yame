@@ -84,6 +84,8 @@
   --method-put: #ffd47e;
   --method-patch: #d7a8ff;
   --method-delete: #ff9daa;
+  --tag-script: #b3a7ff;
+  --tag-extract: #8ef0b0;
   --method-other: #b7b7c8;
   --method-get-bg: rgba(56, 217, 255, 0.11);
   --method-post-bg: rgba(80, 230, 150, 0.12);
@@ -152,6 +154,8 @@
   --method-put: #9a6300;
   --method-patch: #7d3fc4;
   --method-delete: #b02238;
+  --tag-script: #5b47cf;
+  --tag-extract: #0c7c58;
   --method-other: #5f5f72;
   --method-get-bg: rgba(6, 140, 180, 0.1);
   --method-post-bg: rgba(12, 150, 90, 0.11);

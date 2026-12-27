@@ -123,11 +123,7 @@ export function HistoryList() {
                   compareBase?.id === entry.id ? 'is-compare-base' : ''
                 }`}
                 onContextMenu={(event) => openRowMenu(entry, event)}
-                title={
-                  entry.hasSnapshot
-                    ? `${t('history.openSnapshot')} · ${t('history.compare')}`
-                    : t('history.snapshotUnavailable')
-                }
+                title={`${entry.method} ${entry.url}`}
                 aria-label={
                   entry.status
                     ? t('history.entryAria', {
