@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -30,6 +37,7 @@ import type {
   BackgroundMode,
   SettingsSection,
   ThemeMode,
+  UpdateStatus,
 } from '../../types';
 import { Kbd, SearchField, Switch, WindowBar } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
@@ -689,48 +697,32 @@ function AppearanceSection() {
   );
 }
 
+/** Download sizes as B / KB / MB, one decimal from KB up (3.4 MB). */
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+}
+
+/** "3.4 / 8.4 MB", or just the downloaded half when the total is unknown. */
+function formatProgress(progress: UpdateStatus['progress']): string {
+  if (!progress) return formatBytes(0);
+  if (!progress.total) return formatBytes(progress.downloaded);
+  return `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`;
+}
+
 function GeneralSection() {
   const t = useT();
   const root = useApp((state) => state.root);
   const language = useApp((state) => state.config.language);
   const autoDownload = useApp((state) => state.config.updates.autoDownload);
   const patchConfig = useApp((state) => state.patchConfig);
-  const update = useApp((state) => state.update);
-  const checkUpdate = useApp((state) => state.checkUpdate);
   const downloadUpdate = useApp((state) => state.downloadUpdate);
-  const installUpdate = useApp((state) => state.installUpdate);
+  const updatePhase = useApp((state) => state.update.phase);
   const effectiveLocale = resolveLocale(language);
-  const updateVersion = update.info?.latestVersion ?? '';
-  const updateBusy = update.phase === 'checking' || update.phase === 'downloading';
-  const updateStatus =
-    update.phase === 'checking'
-      ? { label: t('settings.update.checking'), tone: '' }
-      : update.phase === 'downloading'
-        ? { label: t('settings.update.downloading'), tone: '' }
-        : update.phase === 'available'
-          ? {
-              label: t('settings.update.available', { version: updateVersion }),
-              tone: 'warn',
-            }
-          : update.phase === 'downloaded'
-            ? { label: t('settings.update.downloaded'), tone: 'success' }
-            : update.phase === 'error'
-              ? { label: t('settings.update.failed'), tone: 'danger' }
-              : { label: t('settings.update.upToDate'), tone: 'success' };
-  const updateAction =
-    update.phase === 'downloaded'
-      ? { label: t('settings.update.install'), run: () => void installUpdate() }
-      : update.phase === 'available'
-        ? { label: t('settings.update.download'), run: () => void downloadUpdate() }
-        : updateBusy
-          ? {
-              label:
-                update.phase === 'checking'
-                  ? t('settings.update.checking')
-                  : t('settings.update.downloading'),
-              run: () => {},
-            }
-          : { label: t('settings.update.check'), run: () => void checkUpdate(true) };
 
   const languageChoices: { id: LanguagePreference; label: string }[] = [
     { id: 'system', label: t('settings.language.system') },
@@ -816,28 +808,12 @@ function GeneralSection() {
                 label={t('settings.update.autoDownload')}
                 onChange={(checked) => {
                   patchConfig({ updates: { autoDownload: checked } });
-                  if (checked && update.phase === 'available') void downloadUpdate();
+                  if (checked && updatePhase === 'available') void downloadUpdate();
                 }}
               />
             </div>
           </div>
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <b>{t('settings.update.current')}</b>
-              <span>Yame {update.info?.currentVersion ?? __APP_VERSION__}</span>
-            </div>
-            <div className="settings-row-control">
-              <span className={`pill ${updateStatus.tone}`}>{updateStatus.label}</span>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={updateBusy}
-                onClick={updateAction.run}
-              >
-                {updateAction.label}
-              </button>
-            </div>
-          </div>
+          <UpdateRow />
         </div>
       </section>
 
@@ -858,6 +834,150 @@ function GeneralSection() {
         </div>
         <p className="settings-hint">{t('settings.dataFolderHint')}</p>
       </section>
+    </div>
+  );
+}
+
+/**
+ * The "current version" row: one explanatory line on the left and the action
+ * that matches the updater phase on the right. Download state lives in that
+ * line and in one progress bar, never in a status pill plus a button.
+ */
+function UpdateRow() {
+  const t = useT();
+  const update = useApp((state) => state.update);
+  const checkUpdate = useApp((state) => state.checkUpdate);
+  const downloadUpdate = useApp((state) => state.downloadUpdate);
+  const cancelUpdate = useApp((state) => state.cancelUpdate);
+  const installUpdate = useApp((state) => state.installUpdate);
+  const current = update.info?.currentVersion ?? __APP_VERSION__;
+  const version = update.info?.latestVersion ?? '';
+  const progress = update.progress;
+  const percent =
+    progress && progress.total
+      ? Math.max(0, Math.min(100, Math.round((progress.downloaded / progress.total) * 100)))
+      : 0;
+  const bytes = formatProgress(progress);
+
+  let hint: ReactNode;
+  let controls: ReactNode;
+
+  switch (update.phase) {
+    case 'checking':
+      hint = t('settings.update.checking');
+      controls = (
+        <button type="button" className="btn btn-subtle" disabled>
+          {t('settings.update.checking')}
+        </button>
+      );
+      break;
+    case 'available':
+      hint = t('settings.update.available', { current, version });
+      controls = (
+        <button type="button" className="btn btn-ghost" onClick={() => void downloadUpdate()}>
+          {t('settings.update.download')}
+        </button>
+      );
+      break;
+    case 'downloading':
+      hint = t('settings.update.downloading', { version, progress: bytes });
+      controls = (
+        <>
+          <ProgressMeter percent={percent} />
+          <button type="button" className="btn btn-subtle" onClick={() => void cancelUpdate()}>
+            {t('settings.update.cancel')}
+          </button>
+        </>
+      );
+      break;
+    case 'downloaded':
+      hint = t('settings.update.ready', { version });
+      controls = (
+        <>
+          <button type="button" className="btn btn-primary" onClick={() => void installUpdate()}>
+            {t('settings.update.restart')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={() => useApp.setState({ overlays: { ...useApp.getState().overlays, settings: false } })}
+          >
+            {t('settings.update.later')}
+          </button>
+        </>
+      );
+      break;
+    case 'error':
+      hint = (
+        <span className="update-hint-danger">
+          {t('settings.update.failed', { error: update.error ?? '' })}
+        </span>
+      );
+      controls = (
+        <>
+          <ProgressMeter percent={0} stalled />
+          <button type="button" className="btn btn-ghost" onClick={() => void downloadUpdate()}>
+            {t('settings.update.retry')}
+          </button>
+        </>
+      );
+      break;
+    default:
+      hint = t('settings.update.upToDate', { version: current });
+      controls = (
+        <button type="button" className="btn btn-subtle" onClick={() => void checkUpdate(true)}>
+          {t('settings.update.check')}
+        </button>
+      );
+  }
+
+  // A stalled download keeps the bar frozen in amber with its last value, says
+  // why, and offers the same download action again.
+  if (update.stalled && update.phase === 'downloading') {
+    hint = (
+      <span className="update-hint-warning">
+        {t('settings.update.stalled', {
+          seconds: update.stalledSeconds ?? 10,
+          progress: bytes,
+        })}
+      </span>
+    );
+    controls = (
+      <>
+        <ProgressMeter percent={percent} stalled />
+        <button type="button" className="btn btn-ghost" onClick={() => void downloadUpdate()}>
+          {t('settings.update.resume')}
+        </button>
+      </>
+    );
+  }
+
+  return (
+    <div className="settings-row">
+      <div className="settings-row-text">
+        <b>{t('settings.update.current')}</b>
+        <span>{hint}</span>
+      </div>
+      <div className="settings-row-control update-row-control">{controls}</div>
+    </div>
+  );
+}
+
+/** The 116×6 track from `prototype/update-flow.html`, plus its percentage. */
+function ProgressMeter({ percent, stalled = false }: { percent: number; stalled?: boolean }) {
+  return (
+    <div className="update-progress">
+      <div
+        className={`update-track ${stalled ? 'is-stalled' : ''}`}
+        style={{ '--p': `${percent}%` } as CSSProperties}
+        role="progressbar"
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <i />
+      </div>
+      <span className={`update-pct ${stalled ? 'is-stalled' : ''}`}>{percent}%</span>
     </div>
   );
 }

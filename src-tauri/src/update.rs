@@ -12,7 +12,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicBool, Ordering as AtomicOrdering},
+        OnceLock,
+    },
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
@@ -20,6 +23,12 @@ use tokio::io::AsyncWriteExt;
 const RELEASES_URL: &str =
     "https://api.github.com/repos/qiqiangvae/yame/releases?per_page=100";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Progress callbacks are throttled: at most one per interval or one per
+/// threshold of downloaded bytes, whichever comes first.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
+const PROGRESS_BYTES: u64 = 256 * 1024;
+/// Set by [`cancel`], checked once per downloaded chunk.
+static CANCEL: AtomicBool = AtomicBool::new(false);
 /// Release signing public key. The matching private key lives outside the
 /// repository and is used by `scripts/sign-update.mjs`.
 const UPDATE_PUBLIC_KEY: &str = "l2S93Ua+TzY8nUUcuze5ijr0hiyZjvwiNgnhiYNHscA=";
@@ -34,6 +43,8 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
     /// Set when the matching installer already exists on disk.
     pub downloaded_path: Option<String>,
+    /// Release notes of the selected release (may be empty).
+    pub notes: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -108,6 +119,7 @@ struct SelectedRelease {
     version: semver::Version,
     asset_name: String,
     asset_url: String,
+    notes: Option<String>,
 }
 
 /// Picks the highest published release (stable or prerelease) that has a
@@ -148,10 +160,17 @@ fn select_release(releases: &[serde_json::Value]) -> Option<SelectedRelease> {
             version.cmp_precedence(&current.version) == Ordering::Greater
         });
         if replace {
+            let notes = release
+                .get("body")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|body| !body.is_empty())
+                .map(str::to_string);
             best = Some(SelectedRelease {
                 version,
                 asset_name: name,
                 asset_url: url,
+                notes,
             });
         }
     }
@@ -197,8 +216,9 @@ pub async fn check(root: &Path, current_version: &str) -> Result<UpdateInfo, Str
         latest_version: selected.as_ref().map(|release| release.version.to_string()),
         available,
         asset_name: selected.as_ref().map(|release| release.asset_name.clone()),
-        asset_url: selected.map(|release| release.asset_url),
+        asset_url: selected.as_ref().map(|release| release.asset_url.clone()),
         downloaded_path,
+        notes: selected.and_then(|release| release.notes),
     })
 }
 
@@ -241,12 +261,105 @@ fn verify_file_signature(dmg: &Path, signature: &str) -> Result<(), String> {
     verify_signature(&data, signature)
 }
 
+fn notes_path(root: &Path, version: &str) -> PathBuf {
+    root.join("updates").join(version).join("notes.md")
+}
+
+fn read_notes(root: &Path, version: &str) -> Option<String> {
+    let text = fs::read_to_string(notes_path(root, version)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// Release notes for `version`: the local cache written by [`download`] when
+/// present, otherwise the GitHub release body, which is cached on the way out.
+pub async fn notes(root: &Path, version: &str) -> Result<String, String> {
+    if !safe_segment(version) {
+        return Err("Invalid update version".into());
+    }
+    if let Some(cached) = read_notes(root, version) {
+        return Ok(cached);
+    }
+    let url = format!("https://api.github.com/repos/qiqiangvae/yame/releases/tags/v{version}");
+    let response = client()?
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .header(reqwest::header::USER_AGENT, "Yame-Update")
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach GitHub: {e}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("No release notes found for version {version}"));
+    }
+    if !response.status().is_success() {
+        return Err(format!(
+            "GitHub returned {} for release notes",
+            response.status()
+        ));
+    }
+    let release: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Could not read release notes: {e}"))?;
+    let body = release
+        .get("body")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|body| !body.is_empty())
+        .ok_or_else(|| format!("Release {version} has no notes"))?
+        .to_string();
+
+    let path = notes_path(root, version);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create update folder: {e}"))?;
+    }
+    fs::write(&path, &body).map_err(|e| format!("Could not cache release notes: {e}"))?;
+    Ok(body)
+}
+
+/// Asks a running [`download`] to stop. The partial `.part` file is kept so
+/// the next download resumes with a `Range` request.
+pub fn cancel() {
+    CANCEL.store(true, AtomicOrdering::SeqCst);
+}
+
+fn cancelled(cancel_flag: &AtomicBool) -> bool {
+    cancel_flag.load(AtomicOrdering::SeqCst)
+}
+
 pub async fn download(
     root: &Path,
     version: &str,
     asset_name: &str,
     asset_url: &str,
+    notes: Option<&str>,
+    on_progress: impl Fn(u64, Option<u64>),
 ) -> Result<String, String> {
+    download_with_cancel(
+        root,
+        version,
+        asset_name,
+        asset_url,
+        notes,
+        &CANCEL,
+        on_progress,
+    )
+    .await
+}
+
+/// The body of [`download`], with the cancellation flag passed in so tests can
+/// interrupt a transfer without touching the process-wide state.
+async fn download_with_cancel(
+    root: &Path,
+    version: &str,
+    asset_name: &str,
+    asset_url: &str,
+    notes: Option<&str>,
+    cancel_flag: &AtomicBool,
+    on_progress: impl Fn(u64, Option<u64>),
+) -> Result<String, String> {
+    cancel_flag.store(false, AtomicOrdering::SeqCst);
     if !safe_segment(version) || !safe_segment(asset_name) {
         return Err("Invalid update target".into());
     }
@@ -273,33 +386,78 @@ pub async fn download(
         .map_err(|e| format!("Could not create update folder: {e}"))?;
 
     let part = dir.join(format!("{asset_name}.part"));
-    let response = client()?
+    let resume_at = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    let mut request = client()?
         .get(url)
-        .header(reqwest::header::USER_AGENT, "Yame-Update")
+        .header(reqwest::header::USER_AGENT, "Yame-Update");
+    if resume_at > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={resume_at}-"));
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| format!("Could not download the update: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!("Download failed with status {}", response.status()));
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("Download failed with status {status}"));
     }
+    // A server that ignores the range answers 200 with the whole body, so the
+    // partial file has to start over. 206 means the bytes continue where the
+    // previous download stopped.
+    let resume = resume_at > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
+    let already = if resume { resume_at } else { 0 };
+    let total = response
+        .content_length()
+        .map(|length| length.saturating_add(already));
+    let mut downloaded = already;
+    on_progress(downloaded, total);
 
     let mut response = response;
-    let mut file = tokio::fs::File::create(&part)
-        .await
-        .map_err(|e| format!("Could not write the update: {e}"))?;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| format!("Download interrupted: {e}"))?
-    {
+    let mut file = if resume {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&part)
+            .await
+            .map_err(|e| format!("Could not write the update: {e}"))?
+    } else {
+        tokio::fs::File::create(&part)
+            .await
+            .map_err(|e| format!("Could not write the update: {e}"))?
+    };
+    let mut last_bytes = downloaded;
+    let mut last_sent = std::time::Instant::now();
+    loop {
+        if cancelled(cancel_flag) {
+            drop(file);
+            return Err("update cancelled".into());
+        }
+        let chunk = response
+            .chunk()
+            .await
+            .map_err(|e| format!("Download interrupted: {e}"))?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        if cancelled(cancel_flag) {
+            drop(file);
+            return Err("update cancelled".into());
+        }
         file.write_all(&chunk)
             .await
             .map_err(|e| format!("Could not write the update: {e}"))?;
+        downloaded += chunk.len() as u64;
+        if downloaded - last_bytes >= PROGRESS_BYTES || last_sent.elapsed() >= PROGRESS_INTERVAL
+        {
+            on_progress(downloaded, total);
+            last_bytes = downloaded;
+            last_sent = std::time::Instant::now();
+        }
     }
     file.flush()
         .await
         .map_err(|e| format!("Could not write the update: {e}"))?;
     drop(file);
+    on_progress(downloaded, total);
 
     let signature = client()?
         .get(signature_url)
@@ -319,6 +477,9 @@ pub async fn download(
     fs::write(&sig_path, signature)
         .map_err(|e| format!("Could not save the update signature: {e}"))?;
     fs::rename(&part, &path).map_err(|e| format!("Could not finish the download: {e}"))?;
+    if let Some(notes) = notes.map(str::trim).filter(|body| !body.is_empty()) {
+        let _ = fs::write(notes_path(root, version), notes);
+    }
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -399,6 +560,17 @@ fn install_dmg(dmg: &Path) -> InstallResult {
         let _ = fs::remove_dir_all(&backup);
 
         run(Command::new("ditto").arg(&source).arg(&stage))?;
+        // The package is not notarized; its Ed25519 signature was verified
+        // before mounting, so the quarantine flag only makes Gatekeeper refuse
+        // the swapped-in bundle on the next launch ("the app disappeared").
+        let cleared = run(
+            Command::new("xattr")
+                .args(["-dr", "com.apple.quarantine"])
+                .arg(&stage),
+        );
+        if let Err(error) = cleared {
+            eprintln!("[yame] could not clear the quarantine flag: {error}");
+        }
         fs::rename(&target, &backup).map_err(|e| format!("Could not replace the app: {e}"))?;
         if let Err(error) = fs::rename(&stage, &target) {
             let _ = fs::rename(&backup, &target);

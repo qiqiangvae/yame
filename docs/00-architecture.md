@@ -219,7 +219,8 @@ interface RemoteStatus {
 | `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
 | `version_push` | 备份到远端 | 03 |
 | `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
-| `update_check` / `update_download` / `update_install` / `update_restart` | 检查、下载、安装更新并重启 | 08 |
+| `update_check` / `update_download` / `update_cancel` / `update_install` / `update_restart` | 检查、下载（发出 `yame://update-progress` 进度事件）、取消并保留 `.part` 续传、安装更新并重启 | 08 |
+| `update_notes` / `update_menu_state` | 读缓存或拉取并缓存更新日志 markdown；按更新阶段改写 Yame 菜单里 `check-update` 项的文案与可用状态 | 08 |
 | `agent_status` / `install_cli` / `uninstall_cli` / `install_skill` / `uninstall_skill` | agent 集成：CLI 与 skill 的安装状态 | 08/14 |
 | `dev_flags` | 读取 `YAME_*` QA 环境变量，供 E2E 驱动初始界面状态 | 主控/10 |
 
