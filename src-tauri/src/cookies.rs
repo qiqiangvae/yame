@@ -813,7 +813,7 @@ pub fn persist(
                 updated_at: Some(now_string(now)),
                 cookies: merged,
             },
-            mtime: dir.as_deref().map(|dir| file_mtime(&jar_path(dir))).flatten(),
+            mtime: dir.as_deref().and_then(|dir| file_mtime(&jar_path(dir))),
         },
     );
     Ok(())
@@ -1381,7 +1381,7 @@ mod tests {
         let scope = CookieScope::Workspace(workspace_id.clone());
 
         let sid = record("sid", "api.example.com", "/", None);
-        persist(&state, &scope, &[sid.clone()], &[], Utc::now()).unwrap();
+        persist(&state, &scope, std::slice::from_ref(&sid), &[], Utc::now()).unwrap();
 
         let dir = crate::storage::workspace_dir(&state, &workspace_id).unwrap();
         assert!(jar_path(&dir).is_file());
