@@ -24,9 +24,24 @@
 //! file. Internal DTOs (`RequestFile`, `ContainerFile`, …) only contain the
 //! fields that are persisted; API-only fields such as `type`, `relPath`
 //! and `children` never reach the disk.
+//!
+//! Two mechanisms keep the app and `yame-cli` from losing each other's edits,
+//! and both are invisible to callers:
+//!
+//! * [`write_guard`] takes one data-root-wide lock — a `Mutex` for threads of
+//!   this process, `flock` on `<root>/.write.lock` for other processes. It is
+//!   re-entrant per thread, because one write (moving a node) rewrites several
+//!   files. It brackets every write entry point, not [`atomic_write`]: the
+//!   unit that has to stay consistent is the command, not the file.
+//! * [`KNOWN_HASHES`] records the content hash of every file this process read
+//!   or wrote. [`atomic_write`] re-reads the file first and refuses with a
+//!   [`WRITE_CONFLICT`] error when the disk no longer matches what we last saw
+//!   — another process wrote in between, so the caller's data is stale. A
+//!   scope of [`WriteScope::Force`] skips that check, which is what the user
+//!   picks when they choose to keep their edit.
 
 use crate::models::*;
-use crate::state::AppState;
+use crate::state::{AppState, WriteScope};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashMap};
@@ -34,7 +49,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
@@ -56,12 +71,50 @@ const DEFAULT_BASE_URL: &str = "http://localhost:8080";
 
 const SELF_WRITE_WINDOW_MS: u64 = 10_000;
 
+/// Lock file at the data root. It is never renamed (unlike the files it
+/// guards, whose `atomic_write` replaces the inode), and it lives outside every
+/// workspace so no Git repository ever sees it.
+pub const LOCK_FILE: &str = ".write.lock";
+
+/// Prefix of the error [`atomic_write`] returns when the file on disk is not
+/// the one this process last read. Callers compare with
+/// [`is_write_conflict`] instead of matching the text.
+pub const WRITE_CONFLICT: &str = "write-conflict";
+
+/// What this process believes each file contains: the hash of the bytes it
+/// last read or wrote. `None` means we read it and it did not exist.
+static KNOWN_HASHES: LazyLock<Mutex<HashMap<PathBuf, Option<u64>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// Paths written by this process, with the hash of the content we wrote.
 /// The watcher ignores an event only when the file still matches one of these
 /// writes; a CLI overwrite of the same path has different content and still
 /// triggers a reload.
 static SELF_WRITES: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Serialises the data root between threads of this process; the file lock
+/// does the same between processes. Both are held for as long as one write
+/// entry point runs.
+static WRITE_LOCK: LazyLock<Mutex<Option<(std::thread::ThreadId, fs::File)>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+thread_local! {
+    /// Nesting depth of `write_guard` on this thread. Only the outermost guard
+    /// touches the mutex and the file lock.
+    static WRITE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Lock files flocked by guards still alive on this thread, so a second
+    /// data root cannot deadlock against the first.
+    static HELD_LOCKS: std::cell::RefCell<Vec<PathBuf>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
+/// Holds one write for the lifetime of the guard. Dropping the outermost guard
+/// releases the file lock and the mutex, including on an error path.
+pub struct WriteGuard {
+    _private: (),
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -74,6 +127,195 @@ fn content_hash(bytes: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     hasher.finish()
+}
+
+/* ------------------------------------------------------------------ */
+/* process-wide write lock                                             */
+/* ------------------------------------------------------------------ */
+
+/// Cross-process and cross-thread mutual exclusion for one write command.
+/// Re-entrant: nested calls on the same thread return immediately.
+/// Takes the data-root write lock; callers outside storage (cookies, Git
+/// setup, a restore) bracket one logical write with it.
+pub(crate) fn write_guard(root: &Path) -> Result<WriteGuard, String> {
+    let depth = WRITE_DEPTH.with(|depth| depth.get());
+    if depth > 0 {
+        WRITE_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        return Ok(WriteGuard { _private: () });
+    }
+    let lock_path = root.join(LOCK_FILE);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("Failed to open {}: {e}", lock_path.display()))?;
+    let mut held = WRITE_LOCK
+        .lock()
+        .map_err(|_| "Storage is busy; please retry".to_string())?;
+    // A guard taken through a closure on another thread (a test helper) leaves
+    // the depth at 0 here while this thread already owns the lock.
+    let owned_here = held
+        .as_ref()
+        .is_some_and(|(owner, _)| *owner == std::thread::current().id());
+    if !owned_here {
+        flock_exclusive(&file)
+            .map_err(|e| format!("Failed to lock {}: {e}", lock_path.display()))?;
+    }
+    *held = Some((std::thread::current().id(), file));
+    HELD_LOCKS.with(|locks| locks.borrow_mut().push(lock_path));
+    WRITE_DEPTH.with(|depth| depth.set(1));
+    Ok(WriteGuard { _private: () })
+}
+
+impl Drop for WriteGuard {
+    fn drop(&mut self) {
+        let depth = WRITE_DEPTH.with(|depth| depth.get());
+        if depth > 1 {
+            WRITE_DEPTH.with(|depth| depth.set(depth.get() - 1));
+            return;
+        }
+        WRITE_DEPTH.with(|depth| depth.set(0));
+        SCOPE.with(|scope| scope.set(false));
+        HELD_LOCKS.with(|locks| locks.borrow_mut().pop());
+        let mut held = match WRITE_LOCK.lock() {
+            Ok(held) => held,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some((_, file)) = held.take() {
+            let _ = flock_shared_release(&file);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn flock_exclusive(file: &fs::File) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    loop {
+        // SAFETY: `file` owns the descriptor for the duration of the call.
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn flock_shared_release(file: &fs::File) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: `file` owns the descriptor for the duration of the call.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(unix))]
+fn flock_exclusive(_file: &fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn flock_shared_release(_file: &fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// True when `error` is the baseline conflict produced by [`atomic_write`],
+/// i.e. the file changed on disk since this process read it.
+pub fn is_write_conflict(error: &str) -> bool {
+    error.starts_with(WRITE_CONFLICT)
+}
+
+/// The file a conflict error names, for the message shown to the user.
+pub fn conflict_path(error: &str) -> Option<&str> {
+    let rest = error.strip_prefix(WRITE_CONFLICT)?;
+    let (path, _) = rest.trim_start_matches(": ").split_once(" was ")?;
+    (!path.is_empty()).then_some(path)
+}
+
+/* ------------------------------------------------------------------ */
+/* baseline check                                                      */
+/* ------------------------------------------------------------------ */
+
+fn known_hash(path: &Path) -> Option<Option<u64>> {
+    KNOWN_HASHES
+        .lock()
+        .ok()
+        .and_then(|hashes| hashes.get(path).copied())
+}
+
+fn remember_hash(path: &Path, hash: Option<u64>) {
+    if let Ok(mut hashes) = KNOWN_HASHES.lock() {
+        hashes.insert(path.to_path_buf(), hash);
+    }
+}
+
+fn forget_hash(path: &Path) {
+    if let Ok(mut hashes) = KNOWN_HASHES.lock() {
+        hashes.remove(path);
+    }
+}
+
+fn disk_hash(path: &Path) -> Option<u64> {
+    fs::read(path).ok().map(|bytes| content_hash(&bytes))
+}
+
+/// Records the baseline a later write is checked against.
+///
+/// Only the first read of a file in this process counts. A save re-reads its
+/// file right before writing, and if that read moved the baseline, a change
+/// made by another process in between would be adopted instead of reported.
+fn note_read(path: &Path, bytes: Option<&[u8]>) {
+    if known_hash(path).is_some() {
+        return;
+    }
+    remember_hash(path, bytes.map(content_hash));
+}
+
+/// Drops the baselines under `root`, so the next reads become the reference.
+///
+/// Called when a workspace is reloaded from disk on purpose: after that the
+/// in-memory copy is the disk, so nothing of ours can be lost by a write.
+/// Scoped to one root so loading another workspace cannot widen the window.
+pub(crate) fn reset_baselines(root: &Path) {
+    if let Ok(mut hashes) = KNOWN_HASHES.lock() {
+        hashes.retain(|path, _| !path.starts_with(root));
+    }
+}
+
+/// Refuses to write when the file is no longer what this process last saw.
+/// An unread file is written as-is: nothing of ours can be lost by it.
+fn stale(path: &Path) -> bool {
+    match known_hash(path) {
+        // Never read here: there is no copy of ours to lose.
+        None => false,
+        Some(known) => known != disk_hash(path),
+    }
+}
+
+fn conflict_error(path: &Path) -> String {
+    format!(
+        "{WRITE_CONFLICT}: {} was changed by another process since it was read",
+        path.display()
+    )
+}
+
+/// Refuses a write whose baseline moved, unless the caller forced it.
+fn check_baseline(path: &Path) -> Result<(), String> {
+    if !scope_is_forced() && stale(path) {
+        return Err(conflict_error(path));
+    }
+    Ok(())
 }
 
 fn mark_write(path: &Path, bytes: &[u8]) {
@@ -114,6 +356,7 @@ pub fn init(state: &AppState) -> Result<(), String> {
 }
 
 fn ensure_layout(state: &AppState) -> Result<(), String> {
+    let _guard = lock_fs(state)?;
     fs::create_dir_all(&state.root)
         .map_err(|e| format!("Failed to create data directory {}: {e}", state.root.display()))?;
     fs::create_dir_all(state.root.join("workspaces"))
@@ -482,6 +725,7 @@ pub fn save_workspace_hooks(
 pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceData, String> {
     let record = find_workspace(state, workspace_id)?
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    reset_baselines(&record.dir);
     let config = state.config();
     let tree = scan_tree(&record.dir)?;
     let environments = load_environments(&record.dir)?;
@@ -1423,10 +1667,15 @@ fn update_request_inner(
     if !unchanged {
         let rel = relative_path(ws_dir, &target);
         let next_text = committed_request_text(ws_dir, &rel, &file).unwrap_or(serialized);
-        atomic_write(&target, &next_text)?;
         if target != old_path {
-            fs::remove_file(&old_path)
-                .map_err(|e| format!("Failed to remove old request file: {e}"))?;
+            // A rename writes a path this process has no baseline for. The file
+            // being replaced is the one whose baseline we hold, so it is checked
+            // here instead.
+            check_baseline(&old_path)?;
+        }
+        write_file(&target, &next_text, !scope_is_forced())?;
+        if target != old_path {
+            remove_file(&old_path)?;
         }
     }
 
@@ -1475,10 +1724,13 @@ fn update_flow_inner(ws_dir: &Path, flow_id: &str, patch: FlowPatch) -> Result<T
         .parent()
         .ok_or_else(|| "Invalid flow path".to_string())?;
     let target = unique_path_except(parent, &slugify(&file.name), FLOW_SUFFIX, Some(&old_path));
+    if target != old_path {
+        // A rename writes a path this process has no baseline for.
+        check_baseline(&old_path)?;
+    }
     write_yaml(&target, &file)?;
     if target != old_path {
-        fs::remove_file(&old_path)
-            .map_err(|e| format!("Failed to remove old flow file: {e}"))?;
+        remove_file(&old_path)?;
     }
     Ok(TreeNode::Flow(flow_node(
         file,
@@ -1562,14 +1814,7 @@ pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Resul
                 fs::remove_dir_all(&path)
                     .map_err(|e| format!("Failed to delete node: {e}"))?;
             }
-            TreeNode::Request(_) => {
-                fs::remove_file(&path)
-                    .map_err(|e| format!("Failed to delete request: {e}"))?;
-            }
-            TreeNode::Flow(_) => {
-                fs::remove_file(&path)
-                    .map_err(|e| format!("Failed to delete flow: {e}"))?;
-            }
+            TreeNode::Request(_) | TreeNode::Flow(_) => remove_file(&path)?,
         }
     }
     Ok(())
@@ -1770,6 +2015,12 @@ fn save_environment_inner(
     let (stored_variables, secret_values) = split_variables(variables);
     file.variables = stored_variables;
 
+    // Checked before anything is written: a rename writes a path this process
+    // has no baseline for, and a half-applied save is worse than a conflict.
+    if let Some(old) = old_path.as_deref() {
+        check_baseline(old)?;
+    }
+
     if secret_values.is_empty() {
         secrets.remove(&file.id);
     } else {
@@ -1786,8 +2037,7 @@ fn save_environment_inner(
     write_yaml(&target, &file)?;
     if let Some(old) = old_path {
         if old != target {
-            fs::remove_file(&old)
-                .map_err(|e| format!("Failed to remove old environment file: {e}"))?;
+            remove_file(&old)?;
         }
     }
 
@@ -1952,7 +2202,7 @@ pub fn delete_environment(
             .find(|(_, file)| file.id == env_id)
             .ok_or_else(|| format!("Environment not found: {env_id}"))?;
         let deleted_order = deleted.order;
-        fs::remove_file(path).map_err(|e| format!("Failed to delete environment: {e}"))?;
+        remove_file(&path)?;
 
         let mut secrets = read_secrets(&ws_dir)?;
         secrets.remove(env_id);
@@ -2078,7 +2328,7 @@ fn write_secrets(ws_dir: &Path, secrets: &SecretStore) -> Result<(), String> {
 }
 
 /// OAuth token cache lives in `.secrets.yaml` under reserved `oauth2:<hash>`
-/// sections, next to environment secrets. Callers must hold `fs_lock`.
+/// sections, next to environment secrets.
 pub(crate) fn read_oauth_secret(
     ws_dir: &Path,
     key: &str,
@@ -2086,21 +2336,25 @@ pub(crate) fn read_oauth_secret(
     Ok(read_secrets(ws_dir)?.remove(key))
 }
 
-pub(crate) fn write_oauth_secret(
-    ws_dir: &Path,
+/// Runs `write` against the token section of `.secrets.yaml` while holding the
+/// write lock. OAuth tokens refresh from the HTTP path, not from a command, so
+/// the caller can only wrap a closure here.
+pub(crate) fn with_oauth_secret(
+    state: &AppState,
+    workspace_id: &str,
     key: &str,
-    values: Option<BTreeMap<String, String>>,
+    write: impl FnOnce(&mut BTreeMap<String, String>) -> bool,
 ) -> Result<(), String> {
-    let mut secrets = read_secrets(ws_dir)?;
-    match values {
-        Some(values) if !values.is_empty() => {
+    let ws_dir = workspace_dir(state, workspace_id)?;
+    with_write_lock(state, || {
+        let mut secrets = read_secrets(&ws_dir)?;
+        let mut values = secrets.remove(key).unwrap_or_default();
+        let keep = write(&mut values);
+        if keep && !values.is_empty() {
             secrets.insert(key.to_string(), values);
         }
-        _ => {
-            secrets.remove(key);
-        }
-    }
-    write_secrets(ws_dir, &secrets)
+        write_secrets(&ws_dir, &secrets)
+    })
 }
 
 /// Secret is a property of the variable key rather than of one environment:
@@ -2937,11 +3191,16 @@ fn relative_path(root: &Path, path: &Path) -> String {
 }
 
 fn read_yaml_opt<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            note_read(path, None);
+            return Ok(None);
+        }
         Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
     };
+    note_read(path, Some(&bytes));
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     if text.trim().is_empty() {
         return Ok(None);
     }
@@ -2957,15 +3216,20 @@ fn read_yaml_or_default<T: DeserializeOwned + Default>(path: &Path) -> Result<T,
 fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let text = serde_yaml::to_string(value)
         .map_err(|e| format!("Failed to serialize {}: {e}", path.display()))?;
-    atomic_write(path, &text)
+    write_file(path, &text, !scope_is_forced())
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            note_read(path, None);
+            return Ok(None);
+        }
         Err(error) => return Err(format!("Failed to read {}: {error}", path.display())),
     };
+    note_read(path, Some(&bytes));
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     if text.trim().is_empty() {
         return Ok(None);
     }
@@ -2977,7 +3241,17 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let text = serde_json::to_string(value)
         .map_err(|e| format!("Failed to serialize {}: {e}", path.display()))?;
-    atomic_write(path, &text)
+    write_file(path, &text, !scope_is_forced())
+}
+
+/// Writes through a temp file and a rename. `strict` re-reads the file first
+/// and fails with [`WRITE_CONFLICT`] when another process changed it after we
+/// read it; the caller passes `false` only for the user's forced save.
+fn write_file(path: &Path, contents: &str, strict: bool) -> Result<(), String> {
+    if strict && stale(path) {
+        return Err(conflict_error(path));
+    }
+    atomic_write(path, contents)
 }
 
 fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
@@ -3006,14 +3280,61 @@ fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
         return Err(format!("Failed to save {}: {e}", path.display()));
     }
     mark_write(path, contents.as_bytes());
+    remember_hash(path, Some(content_hash(contents.as_bytes())));
     Ok(())
 }
 
-fn lock_fs(state: &AppState) -> Result<MutexGuard<'_, ()>, String> {
-    state
-        .fs_lock
-        .lock()
-        .map_err(|_| "Storage is busy; please retry".to_string())
+/// Removes a file this process owned, so a later re-creation is not treated as
+/// a conflict against the deleted content.
+fn remove_file(path: &Path) -> Result<(), String> {
+    forget_hash(path);
+    fs::remove_file(path).map_err(|e| format!("Failed to delete {}: {e}", path.display()))
+}
+
+/// Brackets every write entry point: takes the data-root lock (this process and
+/// every other one) and switches the write scope from `state`.
+fn lock_fs(state: &AppState) -> Result<WriteGuard, String> {
+    let guard = write_guard(&state.root)?;
+    SCOPE.with(|scope| scope.set(state.write_scope() == WriteScope::Force));
+    Ok(guard)
+}
+
+thread_local! {
+    /// Set by `lock_fs` for the write currently running; `atomic_write` reads
+    /// it so no signature had to grow a `force` flag.
+    static SCOPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn scope_is_forced() -> bool {
+    SCOPE.with(|scope| scope.get())
+}
+
+/// For writes that start outside a storage entry point (an OAuth token refresh
+/// during a request). Inside storage, callers use [`lock_fs`] directly.
+pub(crate) fn with_write_lock<T>(
+    state: &AppState,
+    write: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = lock_fs(state)?;
+    write()
+}
+
+/// For a file another module writes with its own temp-file code (the cookie
+/// jar): records the bytes as the current baseline, so the next read through
+/// `read_yaml_opt` does not look like somebody else's edit.
+pub(crate) fn remember_written(path: &Path, contents: &str) {
+    remember_hash(path, Some(content_hash(contents.as_bytes())));
+}
+
+/// Records `contents` as the baseline after such a write.
+pub(crate) fn remember_replace(path: &Path, contents: &[u8]) {
+    remember_hash(path, Some(content_hash(contents)));
+}
+
+/// Deletes a file whose content this process does not track (Git moves and
+/// removes files that were just checked out).
+pub(crate) fn forget(path: &Path) {
+    forget_hash(path);
 }
 
 const README_CONTENT: &str = "\
@@ -3051,6 +3372,276 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn write_guard_is_reentrant_on_one_thread() {
+        let dir = temp_dir("lock-reentrant");
+        let outer = write_guard(&dir).unwrap();
+        // Nested writes inside one command must not deadlock on the lock.
+        let inner = write_guard(&dir).unwrap();
+        drop(inner);
+        drop(outer);
+        // And the lock is free again afterwards.
+        drop(write_guard(&dir).unwrap());
+        assert!(dir.join(LOCK_FILE).is_file());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_guard_serialises_threads() {
+        // Threads of one process contend on the mutex; the file lock covers
+        // other processes (see `a_second_process_waits_for_the_lock`).
+        let dir = temp_dir("lock-threads");
+        let order = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let held = write_guard(&dir).unwrap();
+        let worker = {
+            let dir = dir.clone();
+            let order = order.clone();
+            std::thread::spawn(move || {
+                let _guard = write_guard(&dir).unwrap();
+                order.lock().unwrap().push("worker");
+            })
+        };
+        order.lock().unwrap().push("holder");
+        drop(held);
+        worker.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), vec!["holder", "worker"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The real cross-process check: while a child process holds the lock, a
+    /// thread in this process stays blocked; it proceeds once the child exits.
+    #[test]
+    fn a_second_process_waits_for_the_lock() {
+        let dir = temp_dir("lock-process");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "storage::tests::hold_lock_child"])
+            .env("YAME_LOCK_CHILD_DIR", &dir)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let marker = dir.join("child-holds");
+        let start = std::time::Instant::now();
+        while !marker.is_file() {
+            assert!(start.elapsed().as_secs() < 15, "the child never took the lock");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let locked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker = {
+            let dir = dir.clone();
+            let locked = locked.clone();
+            std::thread::spawn(move || {
+                let guard = write_guard(&dir).unwrap();
+                locked.store(true, Ordering::SeqCst);
+                guard
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(
+            !locked.load(Ordering::SeqCst),
+            "the write proceeded while another process held the lock"
+        );
+        child.wait().unwrap();
+        let guard = worker.join().unwrap();
+        assert!(locked.load(Ordering::SeqCst));
+        drop(guard);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Child half of `a_second_process_waits_for_the_lock`; ignored by default
+    /// so the ordinary test run does not take the lock of a shared home.
+    #[test]
+    #[ignore = "helper process for a_second_process_waits_for_the_lock"]
+    fn hold_lock_child() {
+        let dir = PathBuf::from(std::env::var("YAME_LOCK_CHILD_DIR").unwrap());
+        let _guard = write_guard(&dir).unwrap();
+        fs::write(dir.join("child-holds"), "1").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn unread_files_are_written_without_a_baseline() {
+        let dir = temp_dir("baseline-first");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1" })).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("req_1"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_then_written_file_accepts_the_next_write() {
+        let dir = temp_dir("baseline-same");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1" })).unwrap();
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        write_yaml(&path, &json!({ "id": "req_2" })).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("req_2"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_external_write_between_read_and_write_is_a_conflict() {
+        let dir = temp_dir("baseline-conflict");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap();
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        // Another process (the CLI) rewrites the file in the meantime.
+        fs::write(&path, "id: req_1\nurl: from-cli\n").unwrap();
+        let error = write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap_err();
+        assert!(is_write_conflict(&error), "{error}");
+        assert_eq!(conflict_path(&error), Some(path.to_str().unwrap()));
+        // The other process's content survives: nothing was overwritten.
+        assert_eq!(fs::read_to_string(&path).unwrap(), "id: req_1\nurl: from-cli\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_forced_write_keeps_the_local_edit() {
+        let dir = temp_dir("baseline-force");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap();
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        fs::write(&path, "id: req_1\nurl: from-cli\n").unwrap();
+        SCOPE.with(|scope| scope.set(true));
+        write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap();
+        SCOPE.with(|scope| scope.set(false));
+        assert!(fs::read_to_string(&path).unwrap().contains("mine"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+        /// A failed write must not leave the looser scope behind for the next one.
+    #[test]
+    fn a_forced_write_restores_the_strict_scope_on_error() {
+        let state = test_state("scope-reset");
+        let error = state
+            .with_write_scope(WriteScope::Force, || Err::<(), _>("boom".into()))
+            .unwrap_err();
+        assert_eq!(error, "boom");
+        assert_eq!(state.write_scope(), WriteScope::Strict);
+        fs::remove_dir_all(&state.root).ok();
+    }
+
+    #[test]
+    fn rereading_does_not_clear_a_conflict() {
+        let dir = temp_dir("baseline-reread");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap();
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        fs::write(&path, "id: req_1\nurl: from-cli\n").unwrap();
+        assert!(write_yaml(&path, &json!({ "url": "mine" })).is_err());
+
+        // A save re-reads its own file before writing. That read must not adopt
+        // the other process's content as the baseline, or the write would land.
+        let current: serde_json::Value = read_yaml_opt(&path).unwrap().unwrap();
+        assert_eq!(current["url"], json!("from-cli"));
+        let error = write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap_err();
+        assert!(is_write_conflict(&error), "{error}");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "id: req_1\nurl: from-cli\n"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reload_resets_the_baseline() {
+        let dir = temp_dir("baseline-reset");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1", "url": "mine" })).unwrap();
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        fs::write(&path, "id: req_1\nurl: from-cli\n").unwrap();
+        assert!(write_yaml(&path, &json!({ "url": "mine" })).is_err());
+
+        // Reloading adopts what is on disk, so the next write goes through.
+        reset_baselines(&dir);
+        let _: Option<serde_json::Value> = read_yaml_opt(&path).unwrap();
+        write_yaml(&path, &json!({ "id": "req_1", "url": "merged" })).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("merged"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The app saves its whole snapshot of a request. When the CLI rewrote that
+    /// file after the workspace was loaded, the save must be refused instead of
+    /// writing the snapshot over the newer content.
+    #[test]
+    fn an_app_save_after_a_cli_write_is_a_conflict() {
+        let state = test_state("app-vs-cli");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples_id = match find_node(&data.tree, "Examples").unwrap() {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => unreachable!(),
+        };
+        let created = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id),
+                node_type: "request".into(),
+                name: "Shared".into(),
+            },
+        )
+        .unwrap();
+        let req_id = request_id(&created);
+        let rel_path = match &created {
+            TreeNode::Request(node) => node.rel_path.clone(),
+            _ => unreachable!(),
+        };
+
+        // The app loads the workspace; that read is its baseline.
+        load_workspace(&state, &ws_id).unwrap();
+
+        // The app's copy of the request, before the CLI touches the file.
+        let path = Path::new(&data.data_dir).join(&rel_path);
+        let mut value: serde_yaml::Value =
+            serde_yaml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let app_url = value["url"].as_str().unwrap().to_string();
+
+        // The CLI rewrites the same request on disk, behind the app's back.
+        value["url"] = serde_yaml::Value::String("{{baseUrl}}/from-cli".into());
+        fs::write(&path, serde_yaml::to_string(&value).unwrap()).unwrap();
+
+        // A save sends every field, so the stale URL would be written back.
+        let patch = || RequestPatch {
+            name: Some("Renamed by app".into()),
+            url: Some(app_url.clone()),
+            ..Default::default()
+        };
+        let error =
+            update_request_with_hint(&state, &ws_id, &req_id, Some(&rel_path), patch()).unwrap_err();
+        assert!(is_write_conflict(&error), "{error}");
+
+        // The CLI's URL and the old name both survive: the app wrote nothing.
+        let after = fs::read_to_string(&path).unwrap();
+        assert!(after.contains("/from-cli"), "{after}");
+        assert!(!after.contains("Renamed by app"), "{after}");
+
+        // Keeping the local edit goes through and overwrites.
+        state
+            .with_write_scope(WriteScope::Force, || {
+                update_request_with_hint(&state, &ws_id, &req_id, Some(&rel_path), patch())
+            })
+            .unwrap();
+        let renamed = Path::new(&data.data_dir).join("tree/examples/renamed-by-app.req.yaml");
+        let forced = fs::read_to_string(&renamed).unwrap();
+        assert!(forced.contains("Renamed by app"), "{forced}");
+        assert!(forced.contains(&app_url), "{forced}");
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn a_file_removed_here_does_not_conflict_when_recreated() {
+        let dir = temp_dir("baseline-remove");
+        let path = dir.join("request.yaml");
+        write_yaml(&path, &json!({ "id": "req_1" })).unwrap();
+        remove_file(&path).unwrap();
+        write_yaml(&path, &json!({ "id": "req_2" })).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("req_2"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3197,9 +3788,9 @@ mod tests {
             root: temp_dir(tag),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 
@@ -3835,6 +4426,8 @@ mod tests {
             fs::read_to_string(&request_path).unwrap()
         );
         fs::write(&request_path, &legacy).unwrap();
+        // Committed outside the app: reload so the saves below start clean.
+        reset_baselines(&ws_dir);
         let run_git = |args: &[&str]| {
             let status = std::process::Command::new("git")
                 .args(args)
@@ -3904,6 +4497,8 @@ mod tests {
         raw["agent"]["skillsDir"] = json!("~/agents/skills");
         raw["futureFeature"] = json!({ "enabled": true });
         fs::write(&config_path, serde_yaml::to_string(&raw).unwrap()).unwrap();
+        // Edited outside this process: loading it again is what moves the baseline.
+        reset_baselines(&state.root);
 
         let config = load_config(&state.root).unwrap();
         assert_eq!(config.agent.skills_dir, "~/.agents/skills");
@@ -4020,6 +4615,8 @@ mod tests {
             serde_yaml::to_string(&workspace_raw).unwrap(),
         )
         .unwrap();
+        // A hand edit outside the app: reload before the migration saves.
+        reset_baselines(&state.root);
         let mut config_raw: serde_json::Value =
             serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
         config_raw["ui"]
@@ -4190,6 +4787,8 @@ mod tests {
             serde_yaml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
         raw["futureFeature"] = json!({ "enabled": true });
         fs::write(&config_path, serde_yaml::to_string(&raw).unwrap()).unwrap();
+        // Written by someone else: pick the file up before saving over it.
+        reset_baselines(&state.root);
 
         let updated = patch_config(&state, json!({ "theme": { "mode": "light" } })).unwrap();
         assert_eq!(updated.theme.mode, "light");

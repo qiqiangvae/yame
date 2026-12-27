@@ -54,6 +54,9 @@ pub fn ensure_repo(state: &AppState) -> Result<(), String> {
         return Err("Git command not found; version control is unavailable".into());
     }
 
+    // Repository setup writes .gitignore and an initial commit into every
+    // workspace; it must not interleave with a save from the other process.
+    let _guard = crate::storage::write_guard(&state.root)?;
     for record in crate::storage::list_workspaces(&state.root)? {
         ensure_workspace_repo(&record.dir)?;
     }
@@ -690,9 +693,9 @@ u UU N... 100644 100644 100644 100644 1111 2222 3333 conflict.yaml
             root: root.clone(),
             config: std::sync::Mutex::new(crate::models::AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         };
         ensure_repo(&state).unwrap();
 

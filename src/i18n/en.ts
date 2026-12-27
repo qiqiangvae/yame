@@ -44,6 +44,12 @@ export const en = {
   'common.confirm': 'Confirm',
   'confirm.typePre': 'Type',
   'confirm.typePost': 'to confirm',
+  'conflict.request.title': '“{name}” changed on disk',
+  'conflict.request.message': 'The CLI saved this request after your edit.',
+  'conflict.reload': 'Reload and discard my edit',
+  'conflict.keep': 'Keep my edit',
+  'conflict.environment.title': '“{name}” changed on disk',
+  'conflict.environment.message': 'The CLI saved this environment after your edit.',
   'toast.dismiss': 'Dismiss notification',
 
   'time.justNow': 'just now',

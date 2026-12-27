@@ -668,6 +668,7 @@ fn write_jar(dir: &Path, cookies: &[CookieRecord], now: DateTime<Utc>) -> Result
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to save {}: {error}", path.display()));
     }
+    crate::storage::remember_written(&path, &text);
     Ok(())
 }
 
@@ -765,6 +766,9 @@ pub fn persist(
     if writes.is_empty() && removed.is_empty() {
         return Ok(());
     }
+    // Read-modify-write of a shared file: another process must not slip
+    // between the read below and the write further down.
+    let _guard = crate::storage::write_guard(&state.root)?;
     let dir = match scope {
         CookieScope::Workspace(id) => Some(crate::storage::workspace_dir(state, id)?),
         _ => None,
@@ -835,26 +839,28 @@ fn mutate<F, T>(state: &AppState, workspace_id: &str, apply: F) -> Result<T, Str
 where
     F: FnOnce(&mut Vec<CookieRecord>) -> T,
 {
-    let dir = crate::storage::workspace_dir(state, workspace_id)?;
-    let now = Utc::now();
-    let mut warning = None;
-    let mut records = load_disk_jar(&dir, &mut warning).cookies;
-    let outcome = apply(&mut records);
-    canonical_sort(&mut records);
-    write_jar(&dir, &records, now)?;
-    let mut cache = lock_cache(state);
-    cache.insert(
-        workspace_id.to_string(),
-        crate::state::CachedJar {
-            jar: CookieJarFile {
-                version: 1,
-                updated_at: Some(now_string(now)),
-                cookies: records,
+    crate::storage::with_write_lock(state, || {
+        let dir = crate::storage::workspace_dir(state, workspace_id)?;
+        let now = Utc::now();
+        let mut warning = None;
+        let mut records = load_disk_jar(&dir, &mut warning).cookies;
+        let outcome = apply(&mut records);
+        canonical_sort(&mut records);
+        write_jar(&dir, &records, now)?;
+        let mut cache = lock_cache(state);
+        cache.insert(
+            workspace_id.to_string(),
+            crate::state::CachedJar {
+                jar: CookieJarFile {
+                    version: 1,
+                    updated_at: Some(now_string(now)),
+                    cookies: records,
+                },
+                mtime: file_mtime(&jar_path(&dir)),
             },
-            mtime: file_mtime(&jar_path(&dir)),
-        },
-    );
-    Ok(outcome)
+        );
+        Ok(outcome)
+    })
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1362,9 +1368,9 @@ mod tests {
             root: root.clone(),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         };
 
         let state = make_state();

@@ -71,13 +71,22 @@ export const api = {
     invoke<Hook[]>('save_workspace_hooks', { input: { workspaceId, hooks } }),
 
   createNode: (input: CreateNodeInput) => invoke<TreeNode>('create_node', { input }),
+  // `force` is the answer to the conflict prompt: write over what another
+  // process (the CLI) put on disk instead of refusing.
   updateRequest: (
     workspaceId: string,
     requestId: string,
     patch: unknown,
     relPath?: string,
+    force = false,
   ) =>
-    invoke<TreeNode>('update_request', { workspaceId, requestId, relPath, patch }),
+    invoke<TreeNode>('update_request', {
+      workspaceId,
+      requestId,
+      relPath,
+      patch,
+      force,
+    }),
   updateFlow: (workspaceId: string, flowId: string, patch: FlowPatch) =>
     invoke<TreeNode>('update_flow', { workspaceId, flowId, patch }),
   renameNode: (workspaceId: string, nodeId: string, name: string) =>

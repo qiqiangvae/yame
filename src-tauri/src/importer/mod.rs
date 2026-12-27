@@ -422,9 +422,9 @@ mod tests {
             root: root.clone(),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         };
         storage::init(&state).unwrap();
         let workspace = storage::create_workspace(&state, "Import test").unwrap();
@@ -468,9 +468,9 @@ mod tests {
             root: root.clone(),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         };
         storage::init(&state).unwrap();
         let workspace = storage::create_workspace(&state, "Env import").unwrap();

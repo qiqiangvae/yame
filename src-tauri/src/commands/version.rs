@@ -3,7 +3,7 @@ use crate::models::{
     RemoteStatus, RestoreOutcome, RestorePreview, SensitiveFinding, SnapshotInfo, UpdateOutcome,
     UpdatePreview, UpdateResolution,
 };
-use crate::state::AppState;
+use crate::state::{AppState, WriteScope};
 use crate::version;
 use tauri::State;
 
@@ -64,7 +64,13 @@ pub fn version_restore(
     hash: String,
     force: bool,
 ) -> Result<RestoreOutcome, String> {
-    version::restore(&state, &workspace_id, &hash, force)
+    // A restore replaces the files this process knows about wholesale, so it
+    // writes in force scope: the baseline check exists to protect edits the
+    // user is still holding, and the restore dialog already asked about
+    // discarding them.
+    state.with_write_scope(WriteScope::Force, || {
+        version::restore(&state, &workspace_id, &hash, force)
+    })
 }
 
 #[tauri::command(async)]
@@ -77,14 +83,16 @@ pub fn version_restore_file(
     target_path: String,
     force: bool,
 ) -> Result<RestoreOutcome, String> {
-    version::restore_file(
-        &state,
-        &workspace_id,
-        &hash,
-        &source_path,
-        &target_path,
-        force,
-    )
+    state.with_write_scope(WriteScope::Force, || {
+        version::restore_file(
+            &state,
+            &workspace_id,
+            &hash,
+            &source_path,
+            &target_path,
+            force,
+        )
+    })
 }
 
 #[tauri::command(async)]

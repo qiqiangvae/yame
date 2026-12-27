@@ -1556,9 +1556,9 @@ mod redirect_jar_tests {
             root,
             config: Mutex::new(crate::models::AppConfig::default()),
             cancels: Mutex::new(HashMap::new()),
-            fs_lock: Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 

@@ -33,6 +33,8 @@ Exit codes:
   2  transport failed (connection, DNS, timeout, TLS)
   3  usage error (unknown command or option, missing or invalid argument)
   4  data error (invalid patch JSON, unknown patch field, bad assertion)
+  5  write conflict (the file changed on disk after this command read it;
+     nothing was written — re-read it, or pass --force to keep your change)
 
 Workspaces:
   ws list
@@ -48,7 +50,9 @@ Tree:
   show <path>                     print a request, folder or flow
   folder create <path>            a bare name creates a root-level folder
   req create <path> [--method M] [--url U]
-  req update <path> --patch <json|@file|->
+  req update <path> --patch <json|@file|-> [--force]
+                                  --force writes over a change another process (the app) made
+                                  to the same file instead of exiting 5
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
                                   is called \"{name} copy\"
@@ -157,35 +161,65 @@ Updates:
 struct CliError {
     message: String,
     code: i32,
+    /// Written to stderr as a JSON object in `--json` mode; absent for errors
+    /// whose only useful form is the sentence.
+    json: Option<serde_json::Value>,
 }
 
 impl CliError {
     fn usage(message: impl Into<String>) -> Self {
-        Self { message: message.into(), code: 3 }
+        Self { message: message.into(), code: 3, json: None }
     }
 
     fn assertion(message: impl Into<String>) -> Self {
-        Self { message: message.into(), code: 1 }
+        Self { message: message.into(), code: 1, json: None }
     }
 
     fn transport(message: impl Into<String>) -> Self {
-        Self { message: message.into(), code: 2 }
+        Self { message: message.into(), code: 2, json: None }
     }
 
     fn data(message: impl Into<String>) -> Self {
-        Self { message: message.into(), code: 4 }
+        Self { message: message.into(), code: 4, json: None }
+    }
+
+    /// Exit 5: the file changed on disk since this command read it, so the
+    /// write was refused instead of silently dropping the other edit.
+    fn conflict(path: Option<&str>) -> Self {
+        let path = path.map(str::to_string);
+        let message = match &path {
+            Some(path) => format!(
+                "{path} was changed by another process (the app or another CLI run); \
+                 nothing was written. Read it again with `yame-cli show`, then repeat the change."
+            ),
+            None => "The data changed on disk after this command read it; nothing was written. \
+                     Read it again, then repeat the change."
+                .to_string(),
+        };
+        let json = serde_json::json!({
+            "error": "write-conflict",
+            "message": message,
+            "path": path,
+            "hint": "read it again, then repeat the change",
+        });
+        Self { message, code: 5, json: Some(json) }
     }
 }
 
+/// Turns a storage conflict into exit 5 and leaves every other message as the
+/// usage error it already was.
 impl From<String> for CliError {
     fn from(message: String) -> Self {
+        if storage::is_write_conflict(&message) {
+            return Self::conflict(storage::conflict_path(&message));
+        }
         Self::usage(message)
     }
 }
 
 impl From<&str> for CliError {
     fn from(message: &str) -> Self {
-        Self::usage(message)
+        Self::from(message.to_string())
     }
 }
 
@@ -218,8 +252,14 @@ pub fn is_cli_invocation() -> bool {
 }
 
 pub fn run_cli() {
+    let json = cli_args().iter().any(|arg| arg == "--json");
     if let Err(error) = run() {
-        eprintln!("error: {}", error.message);
+        match (&error.json, json) {
+            // `--json` callers parse stderr too; a sentence would force them
+            // back to matching text.
+            (Some(payload), true) => eprintln!("{}", serde_json::to_string(payload).unwrap_or_default()),
+            _ => eprintln!("error: {}", error.message),
+        }
         std::process::exit(error.code);
     }
 }
@@ -370,6 +410,15 @@ fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
     false
 }
 
+/// `--force` on a write command: keep my change even though another process
+/// touched the file since this command read it. Same override as the app's
+/// conflict dialog. It is not a global option because `version restore` has
+/// its own `--force` with a different meaning, so each write command takes it
+/// before `positionals`.
+fn take_force(args: &mut Vec<String>) -> bool {
+    take_switch(args, "--force")
+}
+
 fn positionals(args: Vec<String>) -> Result<Vec<String>, String> {
     if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-') && *arg != "-") {
         return Err(format!("Unknown option: {unknown}"));
@@ -380,6 +429,23 @@ fn positionals(args: Vec<String>) -> Result<Vec<String>, String> {
 /* ------------------------------------------------------------------ */
 /* context                                                             */
 /* ------------------------------------------------------------------ */
+
+/// Runs one write with the scope `--force` asks for.
+fn with_scope<T>(
+    state: &AppState,
+    force: bool,
+    write: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let scope = if force {
+        crate::state::WriteScope::Force
+    } else {
+        crate::state::WriteScope::Strict
+    };
+    state.set_write_scope(scope);
+    let result = write();
+    state.set_write_scope(crate::state::WriteScope::Strict);
+    result
+}
 
 fn open_state(globals: &Globals) -> AppState {
     if let Some(home) = &globals.home {
@@ -909,6 +975,7 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let patch_source = take_value(args, "--patch")?
         .ok_or("Usage: yame-cli req update <path> --patch <json|@file|->")?;
+    let force = take_force(args);
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli req update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
@@ -920,13 +987,15 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let TreeNode::Request(request) = node else {
         return Err(CliError::usage(format!("{path} is not a request")));
     };
-    let updated = storage::update_request_with_hint(
-        &state,
-        &data.workspace.id,
-        &request.id,
-        Some(&request.rel_path),
-        patch,
-    )?;
+    let updated = with_scope(&state, force, || {
+        storage::update_request_with_hint(
+            &state,
+            &data.workspace.id,
+            &request.id,
+            Some(&request.rel_path),
+            patch,
+        )
+    })?;
     print_node(globals, &updated)
 }
 
@@ -1622,10 +1691,11 @@ async fn print_flow_run(
         }
     }
     if result.status != "ok" {
-        return Err(CliError {
-            message: flow_failure_summary(&result),
-            code: flow_failure_code(&result),
-        });
+        // The run result already went to stdout; stderr stays the one sentence
+        // callers have always matched on.
+        let mut error = CliError::data(flow_failure_summary(&result));
+        error.code = flow_failure_code(&result);
+        return Err(error);
     }
     Ok(())
 }

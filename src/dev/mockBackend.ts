@@ -733,6 +733,13 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return clone(node);
     }
     case 'update_request': {
+      // Set from the console or a browser test to exercise the save-conflict
+      // dialog without a second process racing the file.
+      const conflict = window as unknown as Record<string, unknown>;
+      if (conflict.__YAME_CONFLICT_NEXT_UPDATE__) {
+        conflict.__YAME_CONFLICT_NEXT_UPDATE__ = false;
+        throw 'write-conflict: tree/examples/list-posts.req.yaml was changed by another process since it was read';
+      }
       const request = findRequest(args.requestId);
       if (!request || !store.activeWorkspace) throw new Error('Request not found');
       const updated = { ...request, ...args.patch };

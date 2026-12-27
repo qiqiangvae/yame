@@ -1,5 +1,5 @@
 use crate::models::*;
-use crate::state::AppState;
+use crate::state::{AppState, WriteScope};
 use crate::storage;
 use tauri::State;
 
@@ -82,6 +82,8 @@ pub fn create_node(
     storage::create_node(&state, input)
 }
 
+/// Saves one request. `force` is the user's answer to the conflict prompt:
+/// "keep my edit" writes over whatever another process put on disk.
 #[tauri::command(async)]
 pub fn update_request(
     state: State<'_, AppState>,
@@ -89,14 +91,22 @@ pub fn update_request(
     request_id: String,
     rel_path: Option<String>,
     patch: RequestPatch,
+    force: Option<bool>,
 ) -> Result<TreeNode, String> {
-    storage::update_request_with_hint(
-        &state,
-        &workspace_id,
-        &request_id,
-        rel_path.as_deref(),
-        patch,
-    )
+    let scope = if force.unwrap_or(false) {
+        WriteScope::Force
+    } else {
+        WriteScope::Strict
+    };
+    state.with_write_scope(scope, || {
+        storage::update_request_with_hint(
+            &state,
+            &workspace_id,
+            &request_id,
+            rel_path.as_deref(),
+            patch,
+        )
+    })
 }
 
 #[tauri::command(async)]
@@ -143,6 +153,11 @@ pub fn duplicate_request(
     storage::duplicate_request(&state, &workspace_id, &request_id, &name)
 }
 
+/// Saves one environment. Unlike a request save this takes no `force`: the
+/// environment editor merges per variable key and cannot be sent back to the
+/// user mid-typing, so `storage::save_environment_inner` resolves a baseline
+/// change by taking the disk copy's value for every key this save does not
+/// touch, and the editor adopts the result it gets back.
 #[tauri::command(async)]
 pub fn duplicate_flow(
     state: State<'_, AppState>,
