@@ -81,7 +81,7 @@
 - `docs/` 设计文档。
 - `prototype/` 交互原型与截图。
 - `README.md`：安装、开发、构建、数据目录、快捷键、截图。
-- `npm run tauri:build` 产物（`src-tauri/target/release/bundle/macos/Yame.app`）。
+- `npm run tauri:build` 产物（`~/.cache/cargo-target/release/bundle/macos/Yame.app`）。
 - 最终截图：深色主界面、浅色、命令面板、系统设置、项目设置（放进 `docs/screenshots/`）。
 
 ## 6. 已知风险
@@ -99,7 +99,7 @@
 - Rust：`cargo check` 0 error / 0 warning；`cargo test --lib` **42 passed, 0 failed**
   （storage 13、http 19、git 10）。
 - 打包：`npm run tauri:build -- --bundles app` 成功。
-  - 产物：`src-tauri/target/release/bundle/macos/Yame.app`（16.87 MiB）。
+  - 产物：`~/.cache/cargo-target/release/bundle/macos/Yame.app`（16.87 MiB）。
 - 真实启动：使用全新 `YAME_HOME=/tmp/yame-fresh-final` 启动 release 应用：
   - 自动生成 Playground / Examples / Default 环境；
   - 每个工作区目录初始化独立仓库并产生 initial commit；

@@ -20,7 +20,8 @@
     "test:headers": "node scripts/request-headers-test.mjs",
     "test:envgroups": "node scripts/environment-groups-test.mjs",
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
-    "test:stale": "node scripts/response-stale-test.mjs"
+    "test:stale": "node scripts/response-stale-test.mjs",
+    "test:docs": "node scripts/check-docs.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

@@ -13,6 +13,8 @@
 
 ## 2. 工作区准备
 
+分支命名、合并方式与清理规则见 [docs/20-branching.md](docs/20-branching.md)；发布分支固定为 `release/vX.Y.Z`（预发布同样命名，如 `release/v0.8.0-beta.1`）。
+
 `main` 是稳定分支，所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
 
 ```bash
@@ -61,6 +63,7 @@ grep -rn "OLD_VERSION" package.json package-lock.json src-tauri/Cargo.toml src-t
 
 ## 5. 更新文档与官网
 
+- 发布前做一次全量文档巡检：`npm run test:docs` 通过（索引、版本号、路径引用），再按 [docs/21-doc-audit.md](docs/21-doc-audit.md) 人工核对事实与归属。发版是巡检的两个固定时机之一，不做就等于把失效文档发给用户。
 - `README.md` / `README.zh-CN.md`：功能列表、验证命令、文档索引；中英文保持同步。
 - `website/index.html`：
   - 顶部 `hero-meta` 和底部 `download-meta` 的版本号；
