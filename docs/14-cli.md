@@ -19,7 +19,7 @@ yame（唯一可执行文件）
         └─> storage / http / git / importer / wire / update
 ```
 
-- **同一二进制**：CLI 是 `src-tauri/src/cli.rs`，由 `main.rs` 按 `argv[0]` / `--cli` 分发；CLI 与 app 共享同一份存储、HTTP、导入、Git 与更新代码，安装包里只有一个可执行文件，不额外增加体积。写操作在进程内由 `storage::fs_lock` 串行化，跨进程只有原子写兜底，没有跨进程锁（见 §6）。
+- **同一二进制**：CLI 是 `src-tauri/src/cli.rs`，由 `main.rs` 按 `argv[0]` / `--cli` 分发；CLI 与 app 共享同一份存储、HTTP、导入、Git 与更新代码，安装包里只有一个可执行文件，不额外增加体积。写操作由 `storage::write_guard` 统一串行化（进程内 `Mutex`、跨进程 `<root>/.write.lock` 上的 `flock`），并在写前做内容 hash 的基线校验，冲突以退出码 5 结束（见 §6.1、§8.2）。
 - **共享 wire 与更新核心**：`wire::build_send_input` 由 CLI 与文件驱动的 e2e 共用（app 自己的 wire 构造在 TypeScript 中，保持同一语义）；`update::{check, download, install}` 由 app 命令与 CLI 共用，Tauri 命令只负责取 `AppHandle` 的版本和状态目录。
 - **容器寻址复用 storage**：`ls` / `show` / `mv` / `rm` / `rename` 都调用 storage 已有的树操作，不在 CLI 里另写一套遍历与落盘逻辑（见 §4）。
 
@@ -116,7 +116,12 @@ selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试�
 
 ### 6.1 写入
 
-所有 YAML 写入都用临时文件 + rename 原子替换；CLI 的写操作复用 storage 的校验与归一化，手改 YAML 会绕过 slug、ID、secret 和排序规则。跨进程没有锁：app 与 CLI 同时写同一文件是后写覆盖先写（单机单用户的取舍，原子写只保证不出现半写文件）。按条操作的命令（`assert add`、`hook add`、`flow step *`）也是「读全量 → 改一条 → 整份写回」，并发写同一节点仍会互相覆盖 —— 不存在字段级合并。
+所有 YAML 写入都用临时文件 + rename 原子替换；CLI 的写操作复用 storage 的校验与归一化，手改 YAML 会绕过 slug、ID、secret 和排序规则。并发由锁加基线校验两层挡住，CLI 只透传 storage 的实现，不另写一套（细节见 [模块 01 · 存储](01-storage.md) §3）：
+
+- **全局写锁**：每个写入口用 `storage::lock_fs`（内部是 `storage::write_guard`）包住整段命令逻辑，进程内是 `Mutex`，跨进程是 `<root>/.write.lock` 上的 `flock(LOCK_EX)`。锁的粒度是「一次命令」而不是「一个文件」，因为一次写常常动多个文件（移动节点、删除节点、恢复快照）。它是阻塞等待，不是拿不到就报错。
+- **基线校验**：`storage::atomic_write` 记住本进程第一次读到某文件时的内容 hash，写前重读磁盘比对。不一致就说明另一个进程（app、另一个 CLI、编辑器）在这之后改过它，于是**什么都不写**，返回 `write-conflict: <path> was changed by another process since it was read`；CLI 把它转成退出码 5（§8.2）。
+- 按条操作的命令（`assert add`、`hook add`、`flow step *`）同样是「读全量 → 改一条 → 整份写回」，但这次整份写回也在锁与基线校验之内：并发改同一节点不会静默丢更新，后到的一方拿到冲突，重读后再改（只有 `req update` 有 `--force`，见 §8.2）。没有字段级合并。
+- 两处例外见 [模块 01 · 存储](01-storage.md) §3.5：cookie jar 只加锁不校验（每次发送都整份重写，校验只会让高频发送互相打断）；环境文件受 app 侧 600ms autosave 影响，CLI 在 app 读过之后改动它会让 app 的保存持续冲突，直到面板重新打开。
 
 ### 6.2 app 侧文件监听
 
@@ -125,7 +130,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 - 自写抑制：`storage::atomic_write` 记录本进程最后一次写入时间，事件到达时距该时间不足 1.5 秒则忽略，避免 app 自己的自动保存触发重载。CLI 在另一个进程，不更新这个时间戳，所以它的写入会正常触发。
 - 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：先 `bootstrap()` 取最新工作区列表与 active 更新 rail；active 有变化时 `switchWorkspace()`（先 `flushSaves()` 再切）；active 未变且没有请求处于 `dirty` / `saving` 时 `reloadWorkspace()` 刷新当前树。
 
-因此 `ws create` 会立即出现在 rail，`ws use` 会让运行中的 app 跟随切换且先保存本地编辑；工作区未变时若仍有未保存编辑，只更新 rail、不替换当前数据。已知限制：CLI 与 app 同时编辑同一请求时仍可能互相覆盖，`config.yaml` 的写入同样是后写覆盖。
+因此 `ws create` 会立即出现在 rail，`ws use` 会让运行中的 app 跟随切换且先保存本地编辑；工作区未变时若仍有未保存编辑，只更新 rail、不替换当前数据。外部写入与 app 自己的保存走同一套锁与基线校验（§6.1）：CLI 改了 app 已经读过的文件后，app 的保存会撞上基线校验并弹冲突提示（重新加载 / 保留我的修改），而不是静默覆盖。
 
 ## 7. 更新
 
