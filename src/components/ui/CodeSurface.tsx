@@ -19,6 +19,8 @@ interface CodeSurfaceProps {
   codeClassName?: string;
   ariaLabel?: string;
   format?: CodeSurfaceFormat;
+  findQuery?: string | null;
+  findCurrent?: number;
 }
 
 /**
@@ -37,6 +39,8 @@ export function CodeSurface({
   codeClassName,
   ariaLabel,
   format,
+  findQuery,
+  findCurrent,
 }: CodeSurfaceProps) {
   const t = useT();
   const [wrap, setWrap] = useState(defaultWrap);
@@ -94,6 +98,8 @@ export function CodeSurface({
         placeholder={placeholder}
         className={codeClassName}
         ariaLabel={ariaLabel}
+        findQuery={findQuery}
+        findCurrent={findCurrent}
       />
     </div>
   );

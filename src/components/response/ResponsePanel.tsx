@@ -23,6 +23,7 @@ import {
 } from '../../store';
 import { findRequest } from '../../lib/tree';
 import { responseViewModeOf } from '../../lib/responseViewMode';
+import { findMatches, stepFindIndex } from '../../lib/find';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
 import { useVariableContext, type VariableRenderContext } from '../request/VarRender';
@@ -134,6 +135,10 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const [tab, setTab] = useState<ResponseTab>('body');
   const [pretty, setPretty] = useState(true);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCurrent, setFindCurrent] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const [windowNarrow, setWindowNarrow] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1100px)').matches,
   );
@@ -188,6 +193,78 @@ function ResponseView({ tabId }: { tabId: string | null }) {
 
   const { hasBinaryBody, jsonEligible, prettyUsable, effectivePretty, displayText } =
     useResponseBodyModel(response, pretty);
+
+  // Find is panel-local: the query survives closing so ⌘F reopens on the last
+  // search, while the hit index follows the text currently on screen.
+  const findResult = useMemo(
+    () => (findOpen && displayText !== null ? findMatches(displayText, findQuery) : null),
+    [findOpen, displayText, findQuery],
+  );
+  const findTotal = findResult?.matches.length ?? 0;
+  const findCapped = findResult?.capped ?? false;
+  const findIndex = findTotal ? Math.min(findCurrent, findTotal - 1) : 0;
+
+  useEffect(() => {
+    if (!findOpen) return;
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }, [findOpen]);
+
+  // The bar belongs to the body tab of a finished response.
+  useEffect(() => {
+    if (tab !== 'body' || displayText === null) setFindOpen(false);
+  }, [tab, displayText]);
+
+  // A new or reformatted body renumbers every hit from the top.
+  useEffect(() => {
+    setFindCurrent(0);
+  }, [displayText]);
+
+  const changeFindQuery = (value: string) => {
+    setFindQuery(value);
+    setFindCurrent(0);
+  };
+
+  const stepFind = (delta: number) => {
+    setFindCurrent(stepFindIndex(findIndex, findTotal, delta));
+  };
+
+  const closeFind = () => setFindOpen(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (tab !== 'body' || status !== 'success' || displayText === null || collapsed) return;
+        event.preventDefault();
+        if (findOpen) {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        } else {
+          setFindOpen(true);
+        }
+        return;
+      }
+      if (!findOpen) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setFindOpen(false);
+        return;
+      }
+      if (event.key === 'Enter' && !mod) {
+        // Editable fields own Enter; the read-only code area and the panel do not.
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT' || target?.isContentEditable) return;
+        if (tag === 'TEXTAREA' && !(target as HTMLTextAreaElement).readOnly) return;
+        event.preventDefault();
+        setFindCurrent(stepFindIndex(findIndex, findTotal, event.shiftKey ? -1 : 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, status, displayText, collapsed, findOpen, findIndex, findTotal]);
 
   const cookies = useMemo(() => collectResponseCookies(response), [response]);
   const cookiesRaw = cookies.map((cookie) => cookie.raw).join('\n');
@@ -649,6 +726,20 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                   displayText={displayText}
                   jsonLanguage={jsonEligible}
                   onSave={() => void handleSave()}
+                  find={
+                    findOpen && displayText !== null
+                      ? {
+                          query: findQuery,
+                          current: findIndex,
+                          total: findTotal,
+                          capped: findCapped,
+                          inputRef: findInputRef,
+                          onQueryChange: changeFindQuery,
+                          onStep: stepFind,
+                          onClose: closeFind,
+                        }
+                      : null
+                  }
                   format={
                     jsonEligible
                       ? {

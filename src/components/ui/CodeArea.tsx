@@ -1,13 +1,17 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { findMatches } from '../../lib/find';
+import { prefersReducedMotion } from '../../lib/motion';
 
 interface CodeAreaProps {
   value: string;
@@ -21,12 +25,67 @@ interface CodeAreaProps {
   style?: CSSProperties;
   onCursorChange?: (line: number, column: number) => void;
   ariaLabel?: string;
+  /** Active find query; `null`/empty turns highlight marks off. */
+  findQuery?: string | null;
+  /** Zero-based hit the find bar has selected. */
+  findCurrent?: number;
 }
 
 const MAX_HIGHLIGHT = 260_000;
 const DRAG_EDGE = 32;
 const DRAG_SCROLL_STEP = 8;
 const DRAG_THRESHOLD = 4;
+
+interface FindMark {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  current: boolean;
+}
+
+interface TextPoint {
+  node: Text;
+  start: number;
+}
+
+/** Text nodes of the rendered code with their absolute offsets, in one walk. */
+function textPoints(pre: Node): { points: TextPoint[]; length: number } {
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  const points: TextPoint[] = [];
+  let length = 0;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    points.push({ node, start: length });
+    length += node.data.length;
+  }
+  return { points, length };
+}
+
+function pointAtOffset(points: TextPoint[], offset: number): TextPoint & { local: number } | null {
+  if (!points.length) return null;
+  let low = 0;
+  let high = points.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (points[middle].start <= offset) low = middle;
+    else high = middle - 1;
+  }
+  const point = points[low];
+  const local = offset - point.start;
+  return local <= point.node.data.length ? { ...point, local } : null;
+}
+
+/** Range across the rendered text for one `[from, to)` match offset pair. */
+function findRange(points: TextPoint[], length: number, from: number, to: number): Range | null {
+  if (from < 0 || to > length || from >= to) return null;
+  const start = pointAtOffset(points, from);
+  const end = pointAtOffset(points, to);
+  if (!start || !end) return null;
+  const range = document.createRange();
+  range.setStart(start.node, start.local);
+  range.setEnd(end.node, end.local);
+  return range;
+}
 
 interface DragState {
   anchor: number;
@@ -218,6 +277,8 @@ export function CodeArea({
   style,
   onCursorChange,
   ariaLabel = 'Code editor',
+  findQuery = null,
+  findCurrent = 0,
 }: CodeAreaProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const preRef = useRef<HTMLPreElement>(null);
@@ -225,6 +286,10 @@ export function CodeArea({
   const overlayRef = useRef<HTMLDivElement>(null);
   const caretRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const [findMarks, setFindMarks] = useState<FindMark[]>([]);
+  const findScrollRef = useRef<{ top: number; left: number } | null>(null);
+  const findAppliedRef = useRef<{ value: string; query: string; current: number } | null>(null);
+  const [layoutTick, setLayoutTick] = useState(0);
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
@@ -334,6 +399,82 @@ export function CodeArea({
     }
     while (overlay.childElementCount > blocks.length) overlay.lastElementChild?.remove();
   };
+
+  // Paints find highlights over the rendered text and keeps the current hit in
+  // view. Opening captures the scroll position; closing puts it back.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    const pre = preRef.current;
+    if (!textarea || !pre) return;
+
+    if (!findQuery) {
+      if (findMarks.length) setFindMarks([]);
+      const saved = findScrollRef.current;
+      findScrollRef.current = null;
+      findAppliedRef.current = null;
+      if (saved) {
+        textarea.scrollTop = saved.top;
+        textarea.scrollLeft = saved.left;
+        syncScroll();
+      }
+      return;
+    }
+
+    if (!findScrollRef.current) {
+      findScrollRef.current = { top: textarea.scrollTop, left: textarea.scrollLeft };
+    }
+
+    const { matches } = findMatches(value, findQuery);
+    const current = Math.max(0, Math.min(findCurrent, matches.length - 1));
+    const { points, length } = textPoints(pre);
+    const box = pre.getBoundingClientRect();
+    const scrollTop = textarea.scrollTop;
+    const scrollLeft = textarea.scrollLeft;
+    const marks: FindMark[] = [];
+
+    matches.forEach(([from, to], index) => {
+      const range = findRange(points, length, from, to);
+      if (!range) return;
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height) continue;
+        marks.push({
+          left: rect.left - box.left + scrollLeft,
+          top: rect.top - box.top + scrollTop,
+          width: rect.width,
+          height: rect.height,
+          current: index === current,
+        });
+      }
+    });
+    setFindMarks(marks);
+
+    const target = marks.find((mark) => mark.current) ?? null;
+
+    const applied = findAppliedRef.current;
+    findAppliedRef.current = { value, query: findQuery, current };
+    if (!target) return;
+    const movedToHit =
+      applied !== null && applied.query === findQuery && applied.current !== current;
+    if (applied && applied.value === value && applied.query === findQuery && !movedToHit) return;
+    // Typing jumps to the first hit; stepping moves smoothly.
+    const behavior = movedToHit && !prefersReducedMotion() ? 'smooth' : 'auto';
+    textarea.scrollTo({
+      top: Math.max(0, target.top - (textarea.clientHeight - target.height) / 2),
+      left: Math.max(0, target.left - (textarea.clientWidth - target.width) / 2),
+      behavior,
+    });
+  }, [value, wrap, findQuery, findCurrent, layoutTick]);
+
+  // Panel resizes and wrap changes move glyphs under stale rects, so remeasure
+  // while a query is active.
+  useEffect(() => {
+    if (!findQuery) return;
+    const scroll = textareaRef.current?.parentElement;
+    if (!scroll || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setLayoutTick((tick) => tick + 1));
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [findQuery]);
 
   const stopDrag = () => {
     const drag = dragRef.current;
@@ -513,6 +654,22 @@ export function CodeArea({
           className="code-pre"
           aria-hidden="true"
         >
+          {findMarks.length ? (
+            <span className="code-find-layer">
+              {findMarks.map((mark, index) => (
+                <span
+                  key={index}
+                  className={`code-find-mark${mark.current ? ' is-current' : ''}`}
+                  style={{
+                    left: mark.left,
+                    top: mark.top,
+                    width: mark.width,
+                    height: mark.height,
+                  }}
+                />
+              ))}
+            </span>
+          ) : null}
           {highlighted}
           {value.endsWith('\n') ? '\n' : ''}
           {value ? null : '\u200b'}

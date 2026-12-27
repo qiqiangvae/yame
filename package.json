@@ -21,6 +21,7 @@
     "test:envgroups": "node scripts/environment-groups-test.mjs",
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs",
+    "test:find": "node scripts/find-test.mjs",
     "test:docs": "node scripts/check-docs.mjs"
   },
   "dependencies": {
