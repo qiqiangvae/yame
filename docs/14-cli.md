@@ -172,7 +172,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 代码集中在 `src-tauri/src/cli.rs`（解析、寻址、输出）；`main.rs` 分发，`agent.rs` + `commands/agent.rs` 负责 app 内安装，`update.rs` / `wire.rs` / `watcher.rs` 与 app 共用。脚本侧 `scripts/install-cli.mjs`、`scripts/cli-e2e.mjs`、`scripts/cargo-target-dir.mjs`；agent 手册在 `skills/yame-cli/`。`lib.rs` 只把 `cli` 暴露为 `pub`。
 
-验证手段：`cargo test`（`src-tauri` 下）覆盖 storage、update、watcher、agent 安装与 CLI 参数解析；`npm run test:cli` 构建真实二进制并在临时 `YAME_HOME` + 本地 HTTP server 上跑通工作区、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除；`npm run test:cli:api` 用 CLI `run` 执行 `e2e/cases.json` 的全部 23 个网络用例；`npm run test:e2e` 是共用 wire 构造的公开 API 回归；`npm run build` 覆盖前端监听器。
+验证手段：`cargo test`（`src-tauri` 下）覆盖 storage、update、watcher、agent 安装与 CLI 参数解析；`npm run test:cli` 构建真实二进制并在临时 `YAME_HOME` + 本地 HTTP server 上跑通工作区、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除；`npm run test:cli:api` 用 CLI `run` 执行 `e2e/cases.json` 的全部 24 个网络用例；`npm run test:e2e` 是共用 wire 构造的公开 API 回归；`npm run build` 覆盖前端监听器。
 
 分发上 CLI 不需要单独打包：app 只产出一个可执行文件，`main.rs` 按 `argv[0]` 或 `--cli` 进入 CLI 分支；`SKILL.md` 用 `include_str!` 编译进 app，安装时直接写盘，不依赖资源文件。Settings → Agent 提供两块安装：
 
