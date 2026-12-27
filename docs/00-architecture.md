@@ -12,12 +12,13 @@
 - REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key / OAuth 2.0）。
 - 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
+- Cookie Jar：每个工作区一份，自动捕获与发送，可按请求关闭并手工管理（见 [模块 01 · 存储](01-storage.md)）。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
 - 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并在根级新建一个文件夹，写入其中的文件夹、请求与环境。
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
-**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、Insomnia / HAR 导入、自动 Cookie Jar、代理设置。
+**v1 不做：** GraphQL / WebSocket / gRPC、Mock Server、团队协作 / 云同步、Insomnia / HAR 导入、代理设置。
 
 ## 2. 技术栈
 
@@ -154,7 +155,20 @@ interface HttpResponse {
   size: number; timeMs: number; headerTimeMs: number;
   finalUrl: string;
   truncated: boolean;
+  cookies: string[];                       // 原始 Set-Cookie
+  cookieJar: CookieJarReport | null;       // scope / sent / hops / writes / persisted / truncated / error
   error: { kind: 'network'|'timeout'|'cancelled'|'invalid'; message: string } | null;
+}
+
+interface CookieJarReport {
+  scope: string;                    // ws_xxx | ephemeral | off
+  sent: string | null;              // 首跳实际发送的 Cookie 头
+  secretNames: string[];
+  hops: { url: string; status: number; cookieHeader: string | null; setCookieCount: number; redirected: boolean }[];
+  writes: { name: string; domain: string; path: string; action: 'stored'|'updated'|'removed'|'rejected'; reason: string | null }[];
+  persisted: boolean;
+  truncated: boolean;
+  error: string | null;
 }
 ```
 
@@ -177,25 +191,37 @@ interface RemoteStatus {
 
 ## 6. IPC 命令清单
 
+下表按 `src-tauri/src/lib.rs` 的 `generate_handler!` 顺序排列，新增命令必须同时改两处。
+
 | 命令 | 说明 | 模块 |
 | --- | --- | --- |
 | `bootstrap` | 初始化 + 返回 config/workspaces/activeWorkspace | 主控/01 |
 | `patch_config` | 深合并配置 | 01 |
+| `set_app_icon` | 按 `config.appIcon` 切换运行中的 Dock 图标（非 macOS 空操作） | 04 |
+| `import_background` / `read_background` / `remove_background` | 自定义背景：复制图片进 `backgrounds/` / 读回字节 / 删除文件 | 04 |
 | `load_workspace` | 读取一个工作空间完整数据 | 01 |
-| `create_workspace` / `rename_workspace` / `delete_workspace` / `set_active_workspace` | 工作空间 | 01 |
-| `create_node` / `update_request` / `rename_node` / `delete_node` / `move_node` | 树 | 01 |
-| `save_environment` / `delete_environment` / `set_active_environment` | 环境 | 01 |
+| `create_workspace` / `rename_workspace` / `delete_workspace` / `move_workspace` / `set_active_workspace` | 工作空间；`move_workspace` 调整 `ws list` 顺序 | 01 |
+| `save_workspace_hooks` | 保存工作区级钩子 | 12 |
+| `create_node` / `update_request` / `update_flow` / `rename_node` / `delete_node` / `move_node` | 树；`update_flow` 更新流程名称与步骤（见模块 16） | 01/16 |
+| `duplicate_request` / `duplicate_flow` | 复制节点到原节点正下方并自动打开 | 05 |
+| `save_environment` / `set_environment_variables` / `delete_environment` / `set_active_environment` | 环境；`set_environment_variables` 按 key 增量写入，不覆盖未提及的变量 | 01 |
 | `add_history` / `read_history_snapshot` / `clear_history` | 历史与响应快照 | 01 |
+| `import_project` | 解析 Apifox / Postman / OpenAPI / Swagger 文件并写入工作区 | 13 |
+| `list_cookies` / `save_cookie` / `delete_cookies` / `clear_cookies` / `preview_cookie_header` | Cookie jar 列表 / 写入 / 删除 / 清空（可按 domain） / 预览某 URL 将发送的 `Cookie` 头 | 01/08 |
 | `send_request` / `cancel_request` | HTTP | 02 |
-| `version_changes` / `version_sensitive` / `version_commit` | 当前工作区变更与快照 | 03 |
-| `version_snapshots` / `version_snapshot_detail` / `version_entity_diff` | 历史与字段 diff | 03 |
-| `version_restore_preview` / `version_restore` / `version_restore_file` | 恢复 | 03 |
-| `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
-| `version_remote_status` / `version_set_remote` / `version_push` | 当前工作区远端与备份 | 03 |
-| `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
 | `save_export_file` | Rust 侧弹保存对话框并写入响应 | 02 |
 | `write_dev_export` | QA 管道写 `YAME_EXPORT` 固定路径 | 02 |
 | `oauth_authorize` / `oauth_exchange` / `oauth_refresh` / `oauth_ensure_token` / `oauth_token_status` / `oauth_cancel` | OAuth 2.0 授权码（PKCE S256）/ 令牌交换 / 刷新 / 发送前续期 / 缓存状态 / 取消授权 | OAuth |
+| `version_changes` / `version_sensitive` / `version_commit` | 当前工作区变更与快照 | 03 |
+| `version_snapshots` / `version_snapshot_detail` / `version_entity_diff` | 历史与字段 diff | 03 |
+| `version_restore_preview` / `version_restore_file` / `version_restore` | 恢复 | 03 |
+| `version_remote_status` / `version_set_remote` | 当前工作区远端 | 03 |
+| `version_update_preview` / `version_apply_update` | 当前工作区获取远端更新 | 03 |
+| `version_push` | 备份到远端 | 03 |
+| `version_branches` / `version_switch_branch` | 当前工作区分支列表与切换 | 03 |
+| `update_check` / `update_download` / `update_install` / `update_restart` | 检查、下载、安装更新并重启 | 08 |
+| `agent_status` / `install_cli` / `uninstall_cli` / `install_skill` / `uninstall_skill` | agent 集成：CLI 与 skill 的安装状态 | 08/14 |
+| `dev_flags` | 读取 `YAME_*` QA 环境变量，供 E2E 驱动初始界面状态 | 主控/10 |
 
 所有命令返回 `Result<T, String>`；错误字符串直接面向用户，禁止 panic。涉及文件、Git 或网络 I/O 的命令必须声明为异步执行（`async fn` 或 `#[tauri::command(async)]`），避免占用 WebView IPC 所在的主线程。
 

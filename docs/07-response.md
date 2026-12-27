@@ -79,6 +79,7 @@
 - Headers 保留重复项；每行 key（`9.5px` mono 三级）+ value（`10.5px` 二级，单行省略，title 完整）；点击复制单条并按当前分组提示“已复制响应头 / 已复制请求头”。
 - 可切换 `Raw` 查看完整 headers 文本？v1 Details 足够；不额外做。
 - Cookies：解析 `headers` 中所有 `set-cookie`；字段解析容错；无 cookies 显示空状态。
+- Cookie Jar 状态：`response.cookieJar` 存在时，表格首列按 `writes` 给每条 cookie 标存储结果（stored / updated / removed / rejected 及拒收原因）；表格上方汇总本次新增、更新与被忽略的数量，并给 `View Cookie Jar` 入口。`scope: 'off'` 时说明本次因开关关闭或手工 `Cookie` 头而未使用 jar；`persisted: false` 时提示「只在内存里、未能写盘」及错误。没有可展示的写入时不显示汇总条。
 - Headers 数量 tab 不单独存在（常驻 Details），避免与原型不一致；Cookies 计数使用解析数量。
 
 ## 6. Timing

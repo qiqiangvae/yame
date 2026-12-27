@@ -56,7 +56,7 @@ pub struct WireBody {
   - `RequestBuilder::timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
   - `danger_accept_invalid_certs(!verify_tls)`
   - `redirect(Policy::limited(max_redirects))` 或 `Policy::none()`
-  - 不启用自动 cookie jar（v1）；只回传 Set-Cookie 头。
+  - 不启用 reqwest 自带的 cookie store；Cookie Jar 由 `src-tauri/src/cookies.rs` 在工作区范围内自行匹配与拼装，见下方「Cookie Jar」。
   - User-Agent 默认 `Yame/0.1`（若用户未设置）。
 - 请求体/上传文件的读取与编码是阻塞 I/O，放到 blocking 线程池执行；响应体按 `Content-Length` 预分配缓冲区（上限 10 MiB）。
 - 取消：`AppState` 持有 `Mutex<HashMap<String, CancellationToken>>`（`tokio_util`）。命令开始时插入 token，`tokio::select!` 等待请求或 token cancelled；取消时映射为 `cancelled` 错误；结束后移除。
@@ -72,6 +72,13 @@ pub struct WireBody {
   - 上限 10 MiB：超出截断并 `truncated: true`；图片 / PDF 等二进制同样限制。
   - `size` 为实际接收字节数（reqwest 解压后）；`content_type` 原样。
   - `final_url` 取 `response.url()`。
+- Cookie Jar（工作区级）：
+  - 请求 `useCookieJar: false` 或已带 enabled 的 `Cookie` 头时整个请求绕过 jar，既不发送也不记录。
+  - 发送前按 RFC 6265 匹配：domain（host-only / 子域）、path、过期时间、`Secure`（HTTPS，或 http 下的 `localhost` / `127.0.0.1`）；路径长者优先、同长时创建早者优先，用 `; ` 拼成一条 `Cookie` 头。总长超过 `config.cookies.maxHeaderBytes`（默认 8192）时截断并标 `truncated`。
+  - 请求链的每一跳（含重定向，以及 CLI 流程 / 钩子里的 `request` 子请求）都捕获 `Set-Cookie`：`Max-Age` 优先于 `Expires`，`Max-Age <= 0` 删除；同名同 domain 同 path 覆盖并保留原 `createdAt`。`Domain` 与当前 host 不匹配、裸 TLD、超长（4096 字节）、非法内容或头里不允许的字符一律拒收，在 `CookieJarReport.writes` 里记 `rejected` 与原因。
+  - 链结束后合并回磁盘：重读磁盘 jar、套用本链写入与删除、原子写回；整段在同一把全局锁内，不做基线校验（见 [模块 01 · 存储](01-storage.md) §3.5）。写入失败不影响本次响应，但 `persisted: false` 并带 `error`。
+  - `HttpResponse.cookieJar` 汇报 `scope`（`ws_xxx` / `ephemeral` / `off`）、首跳 `sent` 与需掩码的 `secretNames`、每跳 `hops`、`writes`、`persisted` / `truncated` / `error`；UI 据此解释某条 cookie 为什么被发送、保存或跳过。
+  - 会话策略 `config.cookies.sessionPolicy`：`keep` 保留会话 cookie；`clearOnQuit` 在应用启动时删除所有没有 `expiresAt` 的 cookie。
 - 错误映射：
   - timeout → `{kind:"timeout", message:"Request timed out (30s)"}`，括号内是本次实际生效的超时秒数
   - cancelled → `{kind:"cancelled", message:"请求已取消"}`
