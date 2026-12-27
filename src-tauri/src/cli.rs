@@ -368,19 +368,18 @@ fn is_json_payload(arg: &str) -> bool {
 fn parse(args: Vec<String>) -> Result<Parsed, String> {
     let (globals, args) = split_globals(args)?;
     let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "-h" | "--help" => return Ok(Parsed::Help),
-            "-V" | "--version" => return Ok(Parsed::Version),
+    let parsed = match iter.next() {
+        Some(arg) => match arg.as_str() {
+            "-h" | "--help" => Parsed::Help,
+            "-V" | "--version" => Parsed::Version,
             other if other.starts_with('-') => {
                 return Err(format!("Unknown global option: {other}"))
             }
-            other => {
-                return Ok(Parsed::Run(globals, other.to_string(), iter.collect()));
-            }
-        }
-    }
-    Ok(Parsed::Help)
+            other => Parsed::Run(globals, other.to_string(), iter.collect()),
+        },
+        None => Parsed::Help,
+    };
+    Ok(parsed)
 }
 
 fn next_value(
@@ -1316,8 +1315,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         print_json(&RequestRunOutput {
             response: &response,
             assertions: &assertion_runs,
-        })
-        .map_err(CliError::from)?;
+        })?;
     } else {
         match &response.error {
             Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
@@ -1780,7 +1778,7 @@ fn request_for(
 }
 
 /// `id` > exact `name` > 1-based index, in that order.
-fn select_assertion<'a>(assertions: &'a [Assertion], selector: &str) -> CliResult<usize> {
+fn select_assertion(assertions: &[Assertion], selector: &str) -> CliResult<usize> {
     if let Some(index) = assertions.iter().position(|item| item.id == selector) {
         return Ok(index);
     }
@@ -3830,8 +3828,8 @@ fn cookies_list(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         return Ok(());
     }
     println!(
-        "{:<20} {:<24} {:<24} {:<18} {:<20} {:<8} {:<6} {:<8} {}",
-        "NAME", "VALUE", "DOMAIN", "PATH", "EXPIRES", "HTTPONLY", "SECURE", "SAMESITE", "SOURCE"
+        "{:<20} {:<24} {:<24} {:<18} {:<20} {:<8} {:<6} {:<8} SOURCE",
+        "NAME", "VALUE", "DOMAIN", "PATH", "EXPIRES", "HTTPONLY", "SECURE", "SAMESITE"
     );
     for record in records {
         println!(

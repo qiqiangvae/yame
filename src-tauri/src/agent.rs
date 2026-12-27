@@ -227,11 +227,11 @@ fn uninstall_cli_at(target: &Path) -> Result<(), String> {
 }
 
 trait PathExt {
-    fn is_file_and(self, check: impl FnOnce(&Path) -> bool) -> bool;
+    fn matches_file(self, check: impl FnOnce(&Path) -> bool) -> bool;
 }
 
 impl PathExt for PathBuf {
-    fn is_file_and(self, check: impl FnOnce(&Path) -> bool) -> bool {
+    fn matches_file(self, check: impl FnOnce(&Path) -> bool) -> bool {
         self.is_file() && check(&self)
     }
 }
@@ -243,7 +243,7 @@ fn skill_status_at(root: &Path) -> SkillStatus {
         root.join(SKILL_FOLDER)
             .join(SKILL_REFERENCES_DIR)
             .join(name)
-            .is_file_and(|path| fs::read_to_string(path).is_ok_and(|text| text == *body))
+            .matches_file(|path| fs::read_to_string(path).is_ok_and(|text| text == *body))
     });
     let up_to_date = installed
         && fs::read_to_string(&path).is_ok_and(|text| text == SKILL)
