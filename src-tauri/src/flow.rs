@@ -233,11 +233,6 @@ fn find_request<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a RequestNode> {
                     return Some(request);
                 }
             }
-            TreeNode::Collection(container) => {
-                if let Some(found) = find_request(&container.children, id) {
-                    return Some(found);
-                }
-            }
             TreeNode::Folder(container) => {
                 if let Some(found) = find_request(&container.children, id) {
                     return Some(found);
@@ -757,8 +752,8 @@ mod run_mode_tests {
                 "color": "blue",
             }))
             .expect("workspace meta"),
-            tree: vec![TreeNode::Collection(CollectionNode {
-                id: "col_1".into(),
+            tree: vec![TreeNode::Folder(FolderNode {
+                id: "dir_1".into(),
                 name: "Demo".into(),
                 description: String::new(),
                 order: 0,

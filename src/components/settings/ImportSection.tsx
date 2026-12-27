@@ -105,7 +105,7 @@ export function ImportSection() {
               <span>{t('wsettings.import.requests')}</span>
             </div>
             <div>
-              <b>{result.folders}</b>
+              <b>{result.containers}</b>
               <span>{t('wsettings.import.folders')}</span>
             </div>
             <div>

@@ -135,11 +135,17 @@ async function main() {
     assert.equal(created.name, 'Sandbox');
     const workspace = ['--workspace', 'Sandbox'];
 
-    assert.equal((await json([...workspace, 'col', 'create', 'Demo'])).type, 'collection');
+    // A bare name creates a root-level folder: the root is a container too.
+    const rootFolder = await json([...workspace, 'folder', 'create', 'Demo']);
+    assert.equal(rootFolder.type, 'folder');
+    assert.match(rootFolder.id, /^dir_/);
+    assert.match(rootFolder.relPath, /^tree\//);
     assert.equal(
       (await json([...workspace, 'folder', 'create', 'Demo/Inner'])).type,
       'folder',
     );
+    // The removed `col` subcommand is a usage error, not an alias.
+    await run([...workspace, 'col', 'create', 'Nope'], { expectCode: 3 });
     const requestNode = await json([
       ...workspace,
       'req',
@@ -761,6 +767,19 @@ async function main() {
     });
     await run([...workspace, 'show', 'Demo/Ping'], { expectCode: 3 });
     await run([...workspace, 'mv', 'Demo/Inner', 'Demo'], { json: false });
+
+    // Folders move like anything else: into another folder and back to the root.
+    assert.deepEqual(await json([...workspace, 'mv', 'Demo/Inner', '/']), {
+      moved: true,
+      path: 'Demo/Inner',
+      parent: '/',
+    });
+    const rootListing = await json([...workspace, 'ls']);
+    assert.ok(rootListing.some((node) => node.path === 'Inner' && node.type === 'folder'));
+    await run([...workspace, 'mv', 'Inner', 'Demo'], { json: false });
+    // A folder cannot be moved into itself.
+    await run([...workspace, 'mv', 'Demo/Inner', 'Demo/Inner'], { expectCode: 3 });
+
     assert.deepEqual(await json([...workspace, 'rm', 'Demo/Inner']), {
       deleted: true,
       path: 'Demo/Inner',

@@ -692,7 +692,7 @@ async function main(): Promise<void> {
     ]);
     const data = {
       workspace: { id: 'ws_flow' },
-      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [login, upload, echo] }],
+      tree: [{ type: 'folder', id: 'dir', name: 'Flows', children: [login, upload, echo] }],
       environments: [environment],
       history: [],
       hooks: [],
@@ -822,7 +822,7 @@ async function main(): Promise<void> {
     ]);
     const data = {
       workspace: { id: 'ws_flow' },
-      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      tree: [{ type: 'folder', id: 'dir', name: 'Flows', children: [first, second] }],
       environments: [environment],
       history: [],
       hooks: [],
@@ -875,7 +875,7 @@ async function main(): Promise<void> {
     ]);
     const data = {
       workspace: { id: 'ws_flow' },
-      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      tree: [{ type: 'folder', id: 'dir', name: 'Flows', children: [first, second] }],
       environments: [environment],
       history: [],
       hooks: [],
@@ -929,7 +929,7 @@ async function main(): Promise<void> {
     ]);
     const data = {
       workspace: { id: 'ws_flow' },
-      tree: [{ type: 'collection', id: 'col', name: 'Flows', children: [first, second] }],
+      tree: [{ type: 'folder', id: 'dir', name: 'Flows', children: [first, second] }],
       environments: [environment],
       history: [],
       hooks: [],

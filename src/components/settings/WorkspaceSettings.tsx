@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../store';
-import { collectCollections, findRequest, walkRequests } from '../../lib/tree';
+import { findRequest, rootFolders, walkRequests } from '../../lib/tree';
 import { enabledVariables, templateWithEnvironment } from '../../lib/wire';
 import { relativeTime } from '../../lib/format';
 import {
@@ -103,7 +103,7 @@ export function WorkspaceSettings() {
   const workspace = data.workspace;
   const workspacePath = data.dataDir || (root ? `${root}/workspaces/${workspace.slug}` : '~/.yame');
   const requestCount = walkRequests(data.tree).length;
-  const collectionCount = collectCollections(data.tree).length;
+  const folderCount = rootFolders(data.tree).length;
   const environmentCount = data.environments.length;
 
   return createPortal(
@@ -169,7 +169,7 @@ export function WorkspaceSettings() {
             })}
             <div className="project-nav-foot">
               {t('common.requestsCount', { count: requestCount })} ·{' '}
-              {t('common.collectionsCount', { count: collectionCount })}
+              {t('common.foldersCount', { count: folderCount })}
               <br />
               {t('wsettings.created', { date: formatDate(workspace.createdAt) })}
             </div>
@@ -256,7 +256,7 @@ function WorkspaceGeneralSection({
 
   const dataPath = data.dataDir || (root ? `${root}/workspaces/${workspace.slug}` : '~/.yame');
   const requestCount = walkRequests(data.tree).length;
-  const collectionCount = collectCollections(data.tree).length;
+  const folderCount = rootFolders(data.tree).length;
 
   const commitName = async () => {
     const trimmed = name.trim();
@@ -314,8 +314,8 @@ function WorkspaceGeneralSection({
           <b>{requestCount}</b>
         </div>
         <div className="project-stat">
-          <span>{t('wsettings.general.collections')}</span>
-          <b>{collectionCount}</b>
+          <span>{t('wsettings.general.folders')}</span>
+          <b>{folderCount}</b>
         </div>
         <div className="project-stat">
           <span>{t('wsettings.general.environments')}</span>

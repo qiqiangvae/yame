@@ -318,7 +318,7 @@ export function Sidebar() {
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
-  const requestNewCollection = useApp((state) => state.requestNewCollection);
+  const requestNewFolder = useApp((state) => state.requestNewFolder);
   const clearHistory = useApp((state) => state.clearHistory);
   const askConfirm = useApp((state) => state.askConfirm);
 
@@ -328,8 +328,8 @@ export function Sidebar() {
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
-  const showNewCollection =
-    sidebarMode === 'collections' && searchQuery.trim().length === 0;
+  const showNewFolder =
+    sidebarMode === 'requests' && searchQuery.trim().length === 0;
 
   const clearHistoryWithConfirm = async () => {
     if (!historyCount || clearingHistory) return;
@@ -438,12 +438,12 @@ export function Sidebar() {
             <div className="sidebar-tabs" role="group" aria-label={t('sidebar.view')}>
               <button
                 type="button"
-                className={sidebarMode === 'collections' ? 'on' : ''}
-                aria-pressed={sidebarMode === 'collections'}
-                onClick={() => setSidebarMode('collections')}
+                className={sidebarMode === 'requests' ? 'on' : ''}
+                aria-pressed={sidebarMode === 'requests'}
+                onClick={() => setSidebarMode('requests')}
               >
-                <span>{t('sidebar.collections')}</span>
-                {sidebarMode === 'collections' ? (
+                <span>{t('sidebar.requests')}</span>
+                {sidebarMode === 'requests' ? (
                   <SidebarTabUnderline layoutId="sidebar-tab-underline" />
                 ) : null}
               </button>
@@ -459,15 +459,15 @@ export function Sidebar() {
                 ) : null}
               </button>
             </div>
-            {sidebarMode === 'collections' ? (
-              showNewCollection ? (
+            {sidebarMode === 'requests' ? (
+              showNewFolder ? (
                 <IconButton
-                  className="sidebar-new-collection"
-                  label={t('tree.empty.newCollection')}
-                  title={t('tree.empty.newCollection')}
+                  className="sidebar-new-folder"
+                  label={t('tree.empty.newFolder')}
+                  title={t('tree.empty.newFolder')}
                   icon={<Plus size={13} />}
                   disabled={!hasWorkspace}
-                  onClick={requestNewCollection}
+                  onClick={requestNewFolder}
                 />
               ) : null
             ) : (
@@ -483,7 +483,7 @@ export function Sidebar() {
           </div>
 
           <div className="sidebar-content">
-            {sidebarMode === 'collections' ? <Tree /> : <HistoryList />}
+            {sidebarMode === 'requests' ? <Tree /> : <HistoryList />}
           </div>
 
           <SidebarFooter />

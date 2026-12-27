@@ -23,7 +23,6 @@ import {
   FolderInput,
   FolderPlus,
   Inbox,
-  Layers,
   History,
   ListChecks,
   MoreHorizontal,
@@ -40,10 +39,11 @@ import {
   isContainer,
   isDescendant,
   resolveHiddenCases,
+  rootFolders,
   type HiddenCaseState,
 } from '../../lib/tree';
-import type { CollectionNode, FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
-import { EmptyState, MethodBadge, NameDialog } from '../ui';
+import type { FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
+import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { MoveDialog } from './MoveDialog';
 import { useExitPresence } from '../../hooks/useExitPresence';
@@ -99,7 +99,7 @@ function TreeGroup({
   );
 }
 
-type ContainerNode = CollectionNode | FolderNode;
+type ContainerNode = FolderNode;
 
 interface SearchHit {
   node: RequestNode | FlowNode;
@@ -213,9 +213,12 @@ function siblingsOf(tree: TreeNode[], parentId: string | null): TreeNode[] {
   return parent && isContainer(parent) ? parent.children : [];
 }
 
-/** Collections stay at the root; everything else can nest in a container. */
+/**
+ * Any node can nest in a container except the dragged folder itself and the
+ * folders below it, which would make a cycle.
+ */
 function canDropInside(tree: TreeNode[], dragged: TreeNode, target: TreeNode): boolean {
-  if (!isContainer(target) || dragged.type === 'collection') return false;
+  if (!isContainer(target)) return false;
   if (target.id === dragged.id) return false;
   return !(dragged.type === 'folder' && isDescendant(tree, dragged.id, target.id));
 }
@@ -244,13 +247,6 @@ function planDrop(
   position: DropPosition,
 ): DropPlan | null {
   if (target.id === dragged.id) return null;
-  if (dragged.type === 'collection') {
-    if (position === 'inside' || target.type !== 'collection') return null;
-    const index = siblingIndex(tree, null, target, position, dragged);
-    return index == null
-      ? null
-      : { draggedId: dragged.id, id: target.id, position, parentId: null, index };
-  }
   if (position === 'inside') {
     if (!canDropInside(tree, dragged, target) || !isContainer(target)) return null;
     let index = target.children.length;
@@ -266,10 +262,10 @@ function planDrop(
     };
   }
   const parentId = findParentId(tree, target.id);
-  if (!parentId) return null;
   if (
     dragged.type === 'folder' &&
-    (parentId === dragged.id || isDescendant(tree, dragged.id, parentId))
+    (parentId === dragged.id ||
+      (parentId !== null && isDescendant(tree, dragged.id, parentId)))
   ) {
     return null;
   }
@@ -419,14 +415,12 @@ function MoreButton({
 interface ContainerRowProps {
   node: ContainerNode;
   depth: number;
-  colorIndex: number;
   ctx: TreeContextValue;
 }
 
 const ContainerRow = memo(function ContainerRow({
   node,
   depth,
-  colorIndex,
   ctx,
 }: ContainerRowProps) {
   const t = useT();
@@ -435,8 +429,7 @@ const ContainerRow = memo(function ContainerRow({
   const drop =
     ctx.dropTarget?.id === node.id ? ctx.dropTarget.position : null;
   const hiddenCount = ctx.hidden.hiddenCounts.get(node.id) ?? 0;
-  const hideRequests =
-    node.type === 'folder' && ctx.hidden.effectiveFolders.has(node.id);
+  const hideRequests = ctx.hidden.effectiveFolders.has(node.id);
   const hiddenDirect = hideRequests
     ? node.children.filter((child) => child.type === 'request').length
     : 0;
@@ -471,15 +464,7 @@ const ContainerRow = memo(function ContainerRow({
         <span className="tree-chevron" aria-hidden="true">
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </span>
-        {node.type === 'collection' ? (
-          <Layers
-            size={14}
-            className={`tree-node-icon tree-collection-icon c${colorIndex % 5}`}
-            aria-hidden="true"
-          />
-        ) : (
-          <Folder size={14} className="tree-node-icon tree-folder-icon" aria-hidden="true" />
-        )}
+        <Folder size={14} className="tree-node-icon tree-folder-icon" aria-hidden="true" />
         {isEditing ? (
           <InlineNameInput
             initial={ctx.editing?.draft ?? node.name}
@@ -521,13 +506,7 @@ const ContainerRow = memo(function ContainerRow({
               ) : child.type === 'flow' ? (
                 <FlowRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
               ) : (
-                <ContainerRow
-                  key={child.id}
-                  node={child}
-                  depth={depth + 1}
-                  colorIndex={0}
-                  ctx={ctx}
-                />
+                <ContainerRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
               ),
             )}
             {hiddenDirect > 0 ? (
@@ -779,7 +758,6 @@ export function Tree({ active = true }: { active?: boolean }) {
   const movingNodeShown = useRef<TreeNode | null>(null);
   if (movingNode) movingNodeShown.current = movingNode;
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
-  const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
   const lastClickToggle = useRef<{ id: string; open: boolean } | null>(null);
 
 // Containers start collapsed; only ids the user has opened are persisted.
@@ -802,14 +780,6 @@ export function Tree({ active = true }: { active?: boolean }) {
     () => (tree && searchMode ? collectSearchHits(tree, query.toLowerCase()) : []),
     [tree, query, searchMode],
   );
-  const collections = useMemo(
-    () =>
-      (tree ?? []).filter(
-        (node): node is CollectionNode => node.type === 'collection',
-      ),
-    [tree],
-  );
-
   const countsRef = useRef<Map<string, number>>(new Map());
   const counts = useMemo(() => {
     const next = collectRequestCounts(tree ?? []);
@@ -882,7 +852,6 @@ export function Tree({ active = true }: { active?: boolean }) {
     setMenu(null);
     setMovingNode(null);
     setDropTarget(null);
-    setCollectionDialogOpen(false);
   }, [workspaceId]);
 
   // Close transient UI when the pane is hidden, but keep expansion state alive.
@@ -892,7 +861,6 @@ export function Tree({ active = true }: { active?: boolean }) {
     setMenu(null);
     setMovingNode(null);
     setDropTarget(null);
-    setCollectionDialogOpen(false);
   }, [active]);
 
   // Reveal the active request when it is opened from a tab, search, history,
@@ -927,27 +895,12 @@ export function Tree({ active = true }: { active?: boolean }) {
     return () => window.cancelAnimationFrame(frame);
   }, [activeTabId, workspaceId, searchMode, expandedIds, hasTree]);
 
-  const collectionDialog = (
-    <NameDialog
-      open={collectionDialogOpen}
-      inputId="new-collection-name"
-      title={t('collection.new.title')}
-      placeholder={t('collection.new.placeholder')}
-      confirmLabel={t('collection.new.confirm')}
-      onCancel={() => setCollectionDialogOpen(false)}
-      onSubmit={(name) => {
-        setCollectionDialogOpen(false);
-        void createNode(null, 'collection', name);
-      }}
-    />
-  );
-
   const startRename = useCallback((node: TreeNode) => {
     setMenu(null);
     setEditing({ id: node.id, draft: node.name });
   }, []);
 
-const startMove = useCallback((node: TreeNode) => {
+  const startMove = useCallback((node: TreeNode) => {
     setMenu(null);
     setMovingNode(node);
   }, []);
@@ -962,8 +915,14 @@ const startMove = useCallback((node: TreeNode) => {
 
   const cancelRename = useCallback(() => setEditing(null), []);
 
-  const beginCreate = useCallback(
-    async (parentId: string | null, type: 'collection' | 'folder' | 'request' | 'flow') => {
+  // Shared by the context menu, the empty state and the sidebar `+`: create the
+  // node, reveal its parent, then let the caller start the inline rename.
+  const createNewNode = useCallback(
+    async (
+      parentId: string | null,
+      type: 'folder' | 'request' | 'flow',
+      onCreated: (node: TreeNode) => void,
+    ) => {
       const node = await createNode(parentId, type);
       if (!node) return;
       if (parentId) {
@@ -971,9 +930,19 @@ const startMove = useCallback((node: TreeNode) => {
         // A new request must not disappear into a hidden folder.
         if (type === 'request') setFolderHidden(parentId, false);
       }
-      setEditing({ id: node.id, draft: node.name });
+      onCreated(node);
     },
     [createNode, setNodeOpen, setFolderHidden],
+  );
+
+  const beginCreate = useCallback(
+    (parentId: string | null, type: 'folder' | 'request' | 'flow') =>
+      createNewNode(
+        parentId,
+        type,
+        (node) => setEditing({ id: node.id, draft: node.name }),
+      ),
+    [createNewNode],
   );
 
   const removeNode = useCallback(
@@ -987,9 +956,7 @@ const startMove = useCallback((node: TreeNode) => {
               type:
                 node.type === 'folder'
                   ? t('common.folder')
-                  : node.type === 'flow'
-                    ? t('common.flow')
-                    : t('common.collection'),
+                  : t('common.flow'),
             }),
         message: isLeafNode ? t('tree.deleteRequestBody') : t('tree.deleteNodeBody'),
         confirmLabel: t('common.delete'),
@@ -1068,9 +1035,7 @@ const startMove = useCallback((node: TreeNode) => {
           },
         ];
       }
-      const isFolder = node.type === 'folder';
-      const folderHidden =
-        isFolder && hidden.effectiveFolders.has(node.id);
+      const folderHidden = hidden.effectiveFolders.has(node.id);
       const flowCount = flowCounts.get(node.id) ?? 0;
       const batchDisabled = flowCount === 0 || batchRunning;
       return [
@@ -1111,35 +1076,26 @@ const startMove = useCallback((node: TreeNode) => {
           disabled: batchDisabled,
           onSelect: () => void runFolderFlows(node.id, 'continue'),
         },
-        ...(isFolder
-          ? [
-              {
-                id: 'toggle-hidden',
-                label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
-                icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
-                separator: true,
-                onSelect: () => setFolderHidden(node.id, !folderHidden),
-              },
-            ]
-          : []),
+        {
+          id: 'toggle-hidden',
+          label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
+          icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
+          separator: true,
+          onSelect: () => setFolderHidden(node.id, !folderHidden),
+        },
         {
           id: 'rename',
           label: t('tree.rename'),
           icon: <Pencil size={14} />,
           hint: 'F2',
-          separator: !isFolder,
           onSelect: () => startRename(node),
         },
-        ...(isFolder
-          ? [
-              {
-                id: 'move',
-                label: t('tree.moveTo'),
-                icon: <FolderInput size={14} />,
-                onSelect: () => startMove(node),
-              },
-            ]
-          : []),
+        {
+          id: 'move',
+          label: t('tree.moveTo'),
+          icon: <FolderInput size={14} />,
+          onSelect: () => startMove(node),
+        },
         {
           id: 'delete',
           label: t('tree.delete'),
@@ -1403,15 +1359,16 @@ const startMove = useCallback((node: TreeNode) => {
     [activeTabId, callbacks, counts, dragNodeId, dropTarget, editing, expanded, hidden],
   );
 
-  // The sidebar `+` sits next to the tabs; it asks the tree to open the
-  // collection name dialog, which lives here with the rest of the tree state.
-  const newCollectionSignal = useApp((state) => state.newCollectionSignal);
-  const seenCollectionSignal = useRef(newCollectionSignal);
+  // The sidebar `+` sits next to the tabs; it asks the tree to create a root
+  // folder, which then starts in the same inline rename as a new request.
+  const newFolderSignal = useApp((state) => state.newFolderSignal);
+  const seenFolderSignal = useRef(newFolderSignal);
   useEffect(() => {
-    if (newCollectionSignal === seenCollectionSignal.current) return;
-    seenCollectionSignal.current = newCollectionSignal;
-    setCollectionDialogOpen(true);
-  }, [newCollectionSignal]);
+    if (newFolderSignal === seenFolderSignal.current) return;
+    seenFolderSignal.current = newFolderSignal;
+    setMenu(null);
+    void beginCreate(null, 'folder');
+  }, [beginCreate, newFolderSignal]);
 
   if (!hasTree) {
     return (
@@ -1434,45 +1391,39 @@ const startMove = useCallback((node: TreeNode) => {
 
   if (searchMode && searchHits.length === 0) {
     return (
-      <>
-        <EmptyState
-          icon={<Search size={18} />}
-          title={t('tree.empty.noMatches')}
-          description={t('tree.empty.noMatchesDesc', { query })}
-          action={
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setSearchQuery('')}
-            >
-              {t('tree.empty.clearSearch')}
-            </button>
-          }
-        />
-        {collectionDialog}
-      </>
+      <EmptyState
+        icon={<Search size={18} />}
+        title={t('tree.empty.noMatches')}
+        description={t('tree.empty.noMatchesDesc', { query })}
+        action={
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setSearchQuery('')}
+          >
+            {t('tree.empty.clearSearch')}
+          </button>
+        }
+      />
     );
   }
 
-  if (!searchMode && collections.length === 0) {
+  if (!searchMode && rootFolders(tree ?? []).length === 0) {
     return (
-      <>
-        <EmptyState
-          icon={<FolderPlus size={19} />}
-          title={t('tree.empty.noCollections')}
-          description={t('tree.empty.noCollectionsDesc')}
-          action={
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setCollectionDialogOpen(true)}
-            >
-              {t('tree.empty.newCollection')}
-            </button>
-          }
-        />
-        {collectionDialog}
-      </>
+      <EmptyState
+        icon={<FolderPlus size={19} />}
+        title={t('tree.empty.noFolders')}
+        description={t('tree.empty.noFoldersDesc')}
+        action={
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void beginCreate(null, 'folder')}
+          >
+            {t('tree.empty.newFolder')}
+          </button>
+        }
+      />
     );
   }
 
@@ -1503,15 +1454,9 @@ const startMove = useCallback((node: TreeNode) => {
             ))}
           </div>
         ) : (
-          <div className="tree" role="tree" aria-label={t('tree.collections')}>
-            {collections.map((node, index) => (
-              <ContainerRow
-                key={node.id}
-                node={node}
-                depth={0}
-                colorIndex={index}
-                ctx={ctx}
-              />
+          <div className="tree" role="tree" aria-label={t('tree.folders')}>
+            {rootFolders(tree ?? []).map((node) => (
+              <ContainerRow key={node.id} node={node} depth={0} ctx={ctx} />
             ))}
           </div>
         )}
@@ -1524,7 +1469,6 @@ const startMove = useCallback((node: TreeNode) => {
           onClose={() => setMovingNode(null)}
         />
       ) : null}
-      {collectionDialog}
     </>
   );
 }

@@ -8,7 +8,7 @@
 
 use crate::models::*;
 use crate::state::AppState;
-use crate::storage;
+use crate::storage::{self, TREE_DIR};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -78,7 +78,8 @@ enum Side {
 #[derive(Debug, Clone)]
 struct Mapped {
     entity: ChangeEntity,
-    collection_dir: Option<String>,
+    /// Repo-relative directory of the container the entity lives in.
+    container_dir: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -157,16 +158,9 @@ struct RequestDoc {
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct CollectionDoc {
+struct ContainerDoc {
     name: String,
     description: String,
-    order: i64,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct FolderDoc {
-    name: String,
     order: i64,
 }
 
@@ -333,7 +327,7 @@ fn merge_kind(current: &str, next: &str) -> String {
 fn level_order(level: &str) -> u8 {
     match level {
         "request" => 0,
-        "collection" => 1,
+        "folder" => 1,
         _ => 2,
     }
 }
@@ -344,7 +338,7 @@ struct Mapper<'a> {
     new: Option<Side>,
     old_cache: HashMap<String, Option<String>>,
     new_cache: HashMap<String, Option<String>>,
-    collection_names: HashMap<String, String>,
+    container_names: HashMap<String, String>,
 }
 
 impl<'a> Mapper<'a> {
@@ -355,22 +349,27 @@ impl<'a> Mapper<'a> {
             new,
             old_cache: HashMap::new(),
             new_cache: HashMap::new(),
-            collection_names: HashMap::new(),
+            container_names: HashMap::new(),
         }
     }
 
-    /// Loads every changed path (plus collection metadata needed to label
+    /// Loads every changed path (plus the folder metadata needed to label
     /// them) from the commit sides in one `git cat-file` call. Without this,
     /// each path costs its own `git show` subprocess.
     fn prefetch(&mut self, paths: &[String]) {
-        let collection_prefix = "collections/";
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         for path in paths {
             wanted.insert(path.clone());
-            if let Some(rest) = path.strip_prefix(collection_prefix) {
-                if let Some((collection, _)) = rest.split_once('/') {
-                    wanted.insert(format!("{collection_prefix}{collection}/collection.yaml"));
+            // Any folder above a changed path may be renamed, so its metadata
+            // is needed to label the parent even when the file itself is not
+            // part of the change.
+            let mut dir = Path::new(path).parent();
+            while let Some(parent) = dir {
+                if parent.as_os_str().is_empty() {
+                    break;
                 }
+                wanted.insert(format!("{}/folder.yaml", parent.to_string_lossy()));
+                dir = parent.parent();
             }
         }
         let wanted: Vec<String> = wanted.into_iter().collect();
@@ -412,16 +411,22 @@ impl<'a> Mapper<'a> {
             .and_then(|old| self.read_side(old, &self.old_cache, path))
     }
 
-    fn collection_name(&mut self, collection: &str) -> String {
-        let key = format!("collections/{collection}");
-        if let Some(name) = self.collection_names.get(&key) {
+    /// Display name of the folder living at `dir` (repo-relative); the slug
+    /// when its metadata has no name or is not readable.
+    fn container_name(&mut self, dir: &str) -> String {
+        if let Some(name) = self.container_names.get(dir) {
             return name.clone();
         }
         let name = self
-            .read(&format!("{key}/collection.yaml"))
+            .read(&format!("{dir}/folder.yaml"))
             .and_then(|text| parse_named(&text))
-            .unwrap_or_else(|| collection.to_string());
-        self.collection_names.insert(key, name.clone());
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
+                last_segment(dir)
+                    .trim_end_matches(".yaml")
+                    .to_string()
+            });
+        self.container_names.insert(dir.to_string(), name.clone());
         name
     }
 
@@ -450,7 +455,7 @@ impl<'a> Mapper<'a> {
                     level: "project".into(),
                     kind,
                     name: "project".into(),
-                    collection: None,
+                    container: None,
                     method: None,
                     detail: None,
                     cascade: Vec::new(),
@@ -458,7 +463,7 @@ impl<'a> Mapper<'a> {
                     path: Some(path.to_string()),
                     old_path: raw.old_path.clone(),
                 },
-                collection_dir: None,
+                container_dir: None,
             });
         }
 
@@ -481,7 +486,7 @@ impl<'a> Mapper<'a> {
                     level: "project".into(),
                     kind,
                     name,
-                    collection: None,
+                    container: None,
                     method: None,
                     detail: Some("environment".into()),
                     cascade: Vec::new(),
@@ -489,36 +494,43 @@ impl<'a> Mapper<'a> {
                     path: Some(path.to_string()),
                     old_path: raw.old_path.clone(),
                 },
-                collection_dir: None,
+                container_dir: None,
             });
         }
 
-        let rest = rel.strip_prefix("collections/")?;
+        let rest = rel.strip_prefix(TREE_DIR)?;
         let parts: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
         if parts.is_empty() {
             return None;
         }
-        let collection = parts[0];
-        let collection_dir = format!("collections/{collection}");
-        let collection_name = self.collection_name(collection);
 
-        if parts.len() == 2 && parts[1] == "collection.yaml" {
+        // `folder.yaml` is the only container metadata file, so one branch
+        // covers the root level and every nesting depth.
+        if parts.last() == Some(&"folder.yaml") {
+            let container_dir = format!("{TREE_DIR}/{}", parts[..parts.len() - 1].join("/"));
             let meta = self
                 .read(path)
                 .and_then(|text| serde_yaml::from_str::<NamedId>(&text).ok())
                 .unwrap_or_default();
+            let slug = parts[parts.len() - 2];
             let name = if meta.name.trim().is_empty() {
-                collection_name.clone()
+                slug.to_string()
             } else {
                 meta.name.trim().to_string()
             };
+            let container = if parts.len() > 2 {
+                let parent_dir = format!("{TREE_DIR}/{}", parts[..parts.len() - 2].join("/"));
+                Some(self.container_name(&parent_dir))
+            } else {
+                None
+            };
             return Some(Mapped {
                 entity: ChangeEntity {
-                    id: format!("collection:{collection_dir}"),
-                    level: "collection".into(),
+                    id: format!("folder:{container_dir}"),
+                    level: "folder".into(),
                     kind,
                     name,
-                    collection: None,
+                    container,
                     method: None,
                     detail: None,
                     cascade: Vec::new(),
@@ -526,35 +538,7 @@ impl<'a> Mapper<'a> {
                     path: Some(path.to_string()),
                     old_path: raw.old_path.clone(),
                 },
-                collection_dir: Some(collection_dir),
-            });
-        }
-
-        if parts.len() == 3 && parts[2] == "folder.yaml" {
-            let meta = self
-                .read(path)
-                .and_then(|text| serde_yaml::from_str::<NamedId>(&text).ok())
-                .unwrap_or_default();
-            let folder_name = if meta.name.trim().is_empty() {
-                parts[1].to_string()
-            } else {
-                meta.name.trim().to_string()
-            };
-            return Some(Mapped {
-                entity: ChangeEntity {
-                    id: format!("collection:{collection_dir}/{}", parts[1]),
-                    level: "collection".into(),
-                    kind,
-                    name: folder_name,
-                    collection: Some(collection_name),
-                    method: None,
-                    detail: Some("folder".into()),
-                    cascade: Vec::new(),
-                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
-                    path: Some(path.to_string()),
-                    old_path: raw.old_path.clone(),
-                },
-                collection_dir: Some(collection_dir),
+                container_dir: Some(container_dir),
             });
         }
 
@@ -573,26 +557,23 @@ impl<'a> Mapper<'a> {
             } else {
                 Some(meta.method.trim().to_uppercase())
             };
-            let folder = if parts.len() > 2 {
-                Some(parts[parts.len() - 2].to_string())
-            } else {
-                None
-            };
+            let container_dir = format!("{TREE_DIR}/{}", parts[..parts.len() - 1].join("/"));
+            let container = self.container_name(&container_dir);
             return Some(Mapped {
                 entity: ChangeEntity {
                     id: format!("request:{path}"),
                     level: "request".into(),
                     kind,
                     name,
-                    collection: Some(collection_name),
+                    container: Some(container),
                     method,
-                    detail: folder,
+                    detail: None,
                     cascade: Vec::new(),
                     stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
                     path: Some(path.to_string()),
                     old_path: raw.old_path.clone(),
                 },
-                collection_dir: Some(collection_dir),
+                container_dir: Some(container_dir),
             });
         }
 
@@ -623,42 +604,87 @@ fn insert_entity(map: &mut BTreeMap<String, Mapped>, mapped: Mapped) {
     }
 }
 
+/// Collapses "delete a whole folder" into one `del` folder entity carrying the
+/// deletions below it as cascade.
+///
+/// A folder counts as wholly deleted when its own metadata is deleted and no
+/// change inside its directory survives. Without the second half an empty
+/// folder deleted in the same commit as a new request inside it would collapse
+/// and the request would vanish from the panel, so a non-deletion anywhere in
+/// the subtree keeps every entity on its own. Only the outermost such folder
+/// becomes the entity; nested folders fold into its cascade instead of forming
+/// their own entry.
 fn finalize(map: BTreeMap<String, Mapped>) -> Vec<ChangeEntity> {
-    let deleted_collections: BTreeSet<String> = map
+    let dir_of = |entity: &ChangeEntity| -> Option<String> {
+        if entity.level == "folder" {
+            entity.id.strip_prefix("folder:").map(str::to_string)
+        } else {
+            entity
+                .path
+                .as_deref()
+                .and_then(|path| path.rsplit_once('/'))
+                .map(|(dir, _)| dir.to_string())
+        }
+    };
+
+    let live_dirs: BTreeSet<String> = map
         .values()
-        .filter(|mapped| {
-            mapped.entity.level == "collection"
-                && mapped.entity.kind == "del"
-                && mapped.entity.id.starts_with("collection:")
-                && mapped.entity.collection.is_none()
-        })
-        .filter_map(|mapped| mapped.collection_dir.clone())
+        .filter(|mapped| mapped.entity.kind != "del")
+        .filter_map(|mapped| dir_of(&mapped.entity))
         .collect();
+
+    let wholly_deleted = |dir: &str| -> bool {
+        !live_dirs
+            .iter()
+            .any(|changed| changed == dir || changed.starts_with(&format!("{dir}/")))
+    };
+
+    let mut deleted_containers: Vec<String> = map
+        .values()
+        .filter(|mapped| mapped.entity.level == "folder" && mapped.entity.kind == "del")
+        .filter_map(|mapped| mapped.container_dir.clone())
+        .filter(|dir| wholly_deleted(dir))
+        .collect();
+    // Outermost first, so a nested deleted folder is claimed by its ancestor.
+    deleted_containers.sort();
+    let mut roots: Vec<String> = Vec::new();
+    for dir in deleted_containers {
+        if !roots
+            .iter()
+            .any(|root| dir.starts_with(&format!("{root}/")))
+        {
+            roots.push(dir);
+        }
+    }
 
     let mut entities: Vec<Mapped> = Vec::new();
     let mut cascade: HashMap<String, Vec<ChangeEntity>> = HashMap::new();
 
     for mapped in map.into_values() {
-        if mapped.entity.level == "request" {
-            if let Some(dir) = &mapped.collection_dir {
-                if deleted_collections.contains(dir) {
-                    cascade
-                        .entry(format!("collection:{dir}"))
-                        .or_default()
-                        .push(ChangeEntity {
-                            id: mapped.entity.id.clone(),
-                            level: "request".into(),
-                            kind: "del".into(),
-                            name: mapped.entity.name.clone(),
-                            collection: mapped.entity.collection.clone(),
-                            method: mapped.entity.method.clone(),
-                            detail: None,
-                            cascade: Vec::new(),
-                            stable_id: mapped.entity.stable_id.clone(),
-                            path: mapped.entity.path.clone(),
-                            old_path: mapped.entity.old_path.clone(),
-                        });
-                    continue;
+        if mapped.entity.kind == "del" && mapped.entity.level != "project" {
+            if let Some(dir) = dir_of(&mapped.entity) {
+                if let Some(root) = roots.iter().find(|root| {
+                    *root == &dir || dir.starts_with(&format!("{root}/"))
+                }) {
+                    if root != &dir || mapped.entity.level != "folder" {
+                        cascade
+                            .entry(format!("folder:{root}"))
+                            .or_default()
+                            .push(ChangeEntity {
+                                id: mapped.entity.id.clone(),
+                                level: mapped.entity.level.clone(),
+                                kind: "del".into(),
+                                name: mapped.entity.name.clone(),
+                                container: mapped.entity.container.clone(),
+                                method: mapped.entity.method.clone(),
+                                detail: None,
+                                cascade: Vec::new(),
+                                stable_id: mapped.entity.stable_id.clone(),
+                                path: mapped.entity.path.clone(),
+                                old_path: mapped.entity.old_path.clone(),
+                            });
+                        continue;
+                    }
                 }
             }
         }
@@ -985,7 +1011,7 @@ pub fn sensitive_findings(
                         id: format!("{code}:{}", raw.path),
                         level: "request".into(),
                         name: entity.name.clone(),
-                        collection: entity.collection.clone(),
+                        container: entity.container.clone(),
                         request_id: Some(meta.id.clone()).filter(|id| !id.trim().is_empty()),
                         field: if field == "value" {
                             if meta.auth.key.trim().is_empty() {
@@ -1007,7 +1033,7 @@ pub fn sensitive_findings(
                         id: format!("header-token:{}:{}", raw.path, header.key),
                         level: "request".into(),
                         name: entity.name.clone(),
-                        collection: entity.collection.clone(),
+                        container: entity.container.clone(),
                         request_id: Some(meta.id.clone()).filter(|id| !id.trim().is_empty()),
                         field: header.key.clone(),
                         code: "header-token".into(),
@@ -1026,7 +1052,7 @@ pub fn sensitive_findings(
                         id: format!("unmarked-secret:{}:{}", raw.path, variable.key),
                         level: "project".into(),
                         name: meta.name.trim().to_string(),
-                        collection: None,
+                        container: None,
                         request_id: None,
                         field: variable.key.clone(),
                         code: "unmarked-secret".into(),
@@ -1650,32 +1676,12 @@ fn environment_diff(old: &EnvironmentDoc, new: &EnvironmentDoc) -> Vec<DiffSecti
     sections
 }
 
-fn collection_diff(old: &CollectionDoc, new: &CollectionDoc) -> Vec<DiffSection> {
+fn container_diff(old: &ContainerDoc, new: &ContainerDoc) -> Vec<DiffSection> {
     let mut rows = Vec::new();
     if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
         rows.push(row);
     }
     if let Some(row) = changed_row("说明", &old.description, &new.description, false) {
-        rows.push(row);
-    }
-    if old.order != new.order {
-        rows.push(DiffRow {
-            kind: "chg".into(),
-            key: Some("排序".into()),
-            old: Some(old.order.to_string()),
-            new: Some(new.order.to_string()),
-            text: None,
-            sensitive: false,
-        });
-    }
-    let mut sections = Vec::new();
-    push_section(&mut sections, "集合信息", rows);
-    sections
-}
-
-fn folder_diff(old: &FolderDoc, new: &FolderDoc) -> Vec<DiffSection> {
-    let mut rows = Vec::new();
-    if let Some(row) = changed_row("名称", &old.name, &new.name, false) {
         rows.push(row);
     }
     if old.order != new.order {
@@ -1728,15 +1734,10 @@ fn file_sections(rel: &str, old: &str, new: &str) -> Vec<DiffSection> {
         let new_doc: EnvironmentDoc = serde_yaml::from_str(new).unwrap_or_default();
         return environment_diff(&old_doc, &new_doc);
     }
-    if rel.ends_with("collection.yaml") {
-        let old_doc: CollectionDoc = serde_yaml::from_str(old).unwrap_or_default();
-        let new_doc: CollectionDoc = serde_yaml::from_str(new).unwrap_or_default();
-        return collection_diff(&old_doc, &new_doc);
-    }
     if rel.ends_with("folder.yaml") {
-        let old_doc: FolderDoc = serde_yaml::from_str(old).unwrap_or_default();
-        let new_doc: FolderDoc = serde_yaml::from_str(new).unwrap_or_default();
-        return folder_diff(&old_doc, &new_doc);
+        let old_doc: ContainerDoc = serde_yaml::from_str(old).unwrap_or_default();
+        let new_doc: ContainerDoc = serde_yaml::from_str(new).unwrap_or_default();
+        return container_diff(&old_doc, &new_doc);
     }
     if rel.ends_with("workspace.yaml") {
         let old_doc: WorkspaceDoc = serde_yaml::from_str(old).unwrap_or_default();
@@ -2939,7 +2940,7 @@ pub fn update_preview(state: &AppState, workspace_id: &str) -> Result<UpdatePrev
             workspace: Some(item.workspace),
             level: item.entity.level,
             name: item.entity.name,
-            collection: item.entity.collection,
+            container: item.entity.container,
             method: item.entity.method,
             local: "modified".into(),
             remote: "modified".into(),
@@ -3152,22 +3153,22 @@ mod tests {
         );
         write(
             &root,
-            "workspaces/test/collections/billing/collection.yaml",
-            "id: col_billing\nname: Billing\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+            "workspaces/test/tree/billing/folder.yaml",
+            "id: dir_billing\nname: Billing\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Get invoices\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
-            "workspaces/test/collections/legacy/collection.yaml",
-            "id: col_legacy\nname: Legacy\ndescription: ''\norder: 2\ncreatedAt: 2026-01-01T00:00:00Z\n",
+            "workspaces/test/tree/legacy/folder.yaml",
+            "id: dir_legacy\nname: Legacy\ndescription: ''\norder: 2\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
-            "workspaces/test/collections/legacy/old.req.yaml",
+            "workspaces/test/tree/legacy/old.req.yaml",
             "id: req_old\nname: Old request\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         run(&ws, &["init", "-b", "main"]);
@@ -3179,19 +3180,19 @@ mod tests {
     }
 
     #[test]
-    fn maps_request_collection_and_cascade_changes() {
+    fn maps_request_folder_and_cascade_changes() {
         let Some((state, root)) = setup() else { return };
         write(
             &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &root,
-            "workspaces/test/collections/billing/create-refund.req.yaml",
+            "workspaces/test/tree/billing/create-refund.req.yaml",
             "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\nauth:\n  type: bearer\n  token: mock-bearer-token\n",
         );
-        fs::remove_dir_all(root.join("workspaces/test/collections/legacy")).unwrap();
+        fs::remove_dir_all(root.join("workspaces/test/tree/legacy")).unwrap();
 
         let changes = changes(&state, "ws_test").unwrap();
         let request = changes
@@ -3199,7 +3200,7 @@ mod tests {
             .find(|entity| entity.name == "Get invoices v2")
             .expect("modified request");
         assert_eq!(request.kind, "mod");
-        assert_eq!(request.collection.as_deref(), Some("Billing"));
+        assert_eq!(request.container.as_deref(), Some("Billing"));
 
         let added = changes
             .iter()
@@ -3210,7 +3211,7 @@ mod tests {
         let legacy = changes
             .iter()
             .find(|entity| entity.name == "Legacy")
-            .expect("deleted collection");
+            .expect("deleted folder");
         assert_eq!(legacy.kind, "del");
         assert_eq!(legacy.cascade.len(), 1);
         assert_eq!(legacy.cascade[0].name, "Old request");
@@ -3231,6 +3232,60 @@ mod tests {
 
         let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
         assert!(snapshots.iter().any(|snapshot| snapshot.hash == hash));
+    }
+
+    /// Deleting a folder collapses into one `del` folder entity with everything
+    /// below it as cascade — but only when the whole subtree went away in the
+    /// same diff. A surviving change inside the folder has to keep its own row.
+    #[test]
+    fn a_folder_collapses_only_when_the_whole_subtree_disappeared() {
+        let Some((state, root)) = setup() else { return };
+        // `billing` gains a request while `legacy` is deleted wholesale.
+        write(
+            &root,
+            "workspaces/test/tree/billing/create-refund.req.yaml",
+            "id: req_2\nname: Create refund\nmethod: POST\nurl: https://example.com/refunds\norder: 2\ncreatedAt: 2026-01-02T00:00:00Z\n",
+        );
+        // `billing/legacy` is removed while `billing` itself stays alive.
+        write(
+            &root,
+            "workspaces/test/tree/billing/legacy/folder.yaml",
+            "id: dir_nested\nname: Nested\norder: 3\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+        write(
+            &root,
+            "workspaces/test/tree/billing/legacy/deep.req.yaml",
+            "id: req_deep\nname: Deep request\nmethod: GET\nurl: https://example.com/deep\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+        run(&root.join("workspaces/test"), &["add", "-A"]);
+        run(&root.join("workspaces/test"), &["commit", "-m", "nested"]);
+
+        fs::remove_dir_all(root.join("workspaces/test/tree/legacy")).unwrap();
+        fs::remove_dir_all(root.join("workspaces/test/tree/billing/legacy")).unwrap();
+
+        let changes = changes(&state, "ws_test").unwrap();
+        let deleted: Vec<&ChangeEntity> = changes
+            .iter()
+            .filter(|entity| entity.kind == "del" && entity.level == "folder")
+            .collect();
+        let legacy = deleted
+            .iter()
+            .find(|entity| entity.name == "Legacy")
+            .expect("deleted root folder");
+        assert_eq!(legacy.container, None);
+        assert_eq!(legacy.cascade.len(), 1);
+        assert_eq!(legacy.cascade[0].name, "Old request");
+
+        let nested = deleted
+            .iter()
+            .find(|entity| entity.name == "Nested")
+            .expect("deleted nested folder");
+        assert_eq!(nested.container.as_deref(), Some("Billing"));
+        assert_eq!(nested.cascade.len(), 1);
+        assert_eq!(nested.cascade[0].name, "Deep request");
+        // A surviving change inside `billing` keeps that folder out of the
+        // collapse, so its own deletion does not turn into a folder entity.
+        assert!(!deleted.iter().any(|entity| entity.name == "Billing"));
     }
 
     #[test]
@@ -3262,7 +3317,7 @@ mod tests {
     #[test]
     fn restore_replaces_only_the_workspace_and_keeps_ignored_files() {
         let Some((state, root)) = setup() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         let original = fs::read_to_string(root.join(file)).unwrap();
         write(
             &root,
@@ -3287,11 +3342,11 @@ mod tests {
     #[test]
     fn restores_files_with_non_ascii_paths() {
         let Some((state, root)) = setup() else { return };
-        let file = "workspaces/test/collections/中文/请求.req.yaml";
+        let file = "workspaces/test/tree/中文/请求.req.yaml";
         let original = "id: req_cn\nname: 中文请求\nmethod: GET\nurl: https://example.com/cn\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n";
         write(
             &root,
-            "workspaces/test/collections/中文/collection.yaml",
+            "workspaces/test/tree/中文/folder.yaml",
             "id: col_cn\nname: 中文集合\ndescription: ''\norder: 3\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(&root, file, original);
@@ -3327,7 +3382,7 @@ mod tests {
         let Some((state, root)) = setup() else { return };
         write(
             &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Get invoices v2\nmethod: POST\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nparams:\n  - {key: limit, value: \"50\", enabled: true}\nheaders:\n  - {key: Authorization, value: \"Bearer sk_live_123\", enabled: true}\n",
         );
 
@@ -3357,7 +3412,7 @@ mod tests {
     #[test]
     fn restore_preview_blocks_sensitive_values_until_forced() {
         let Some((state, root)) = setup() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         let original = fs::read_to_string(root.join(file)).unwrap();
         let initial = snapshots(&state, "ws_test", 10, None).unwrap();
         let hash = initial.last().unwrap().hash.clone();
@@ -3390,13 +3445,13 @@ mod tests {
         let Some((state, root)) = setup() else { return };
         write(
             &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change invoices", true).unwrap();
         write(
             &root,
-            "workspaces/test/collections/legacy/old.req.yaml",
+            "workspaces/test/tree/legacy/old.req.yaml",
             "id: req_old\nname: Old request v2\nmethod: GET\nurl: https://example.com/old\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change legacy", true).unwrap();
@@ -3405,7 +3460,7 @@ mod tests {
             &state,
             "ws_test",
             10,
-            Some("collections/billing/get-invoices.req.yaml"),
+            Some("tree/billing/get-invoices.req.yaml"),
         )
         .unwrap();
         assert!(filtered.iter().any(|snapshot| snapshot.subject == "change invoices"));
@@ -3442,7 +3497,7 @@ mod tests {
         let Some((state, root)) = setup() else { return };
         write(
             &root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Get invoices v2\nmethod: GET\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         commit(&state, "ws_test", "change invoices", true).unwrap();
@@ -3464,9 +3519,9 @@ mod tests {
     #[test]
     fn restore_file_only_touches_one_file_and_guards_sensitive() {
         let Some((state, root)) = setup() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
-        let source = "collections/billing/get-invoices.req.yaml";
-        let other = "workspaces/test/collections/legacy/old.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
+        let source = "tree/billing/get-invoices.req.yaml";
+        let other = "workspaces/test/tree/legacy/old.req.yaml";
         let original = fs::read_to_string(root.join(file)).unwrap();
         let initial = snapshots(&state, "ws_test", 10, None).unwrap();
         let hash = initial.last().unwrap().hash.clone();
@@ -3487,7 +3542,7 @@ mod tests {
             "ws_test",
             &hash,
             source,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             false,
         )
         .unwrap();
@@ -3499,7 +3554,7 @@ mod tests {
             "ws_test",
             &hash,
             source,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             true,
         )
         .unwrap();
@@ -3514,9 +3569,9 @@ mod tests {
     #[test]
     fn restore_file_writes_to_the_current_path_after_a_rename() {
         let Some((state, root)) = setup() else { return };
-        let old = "workspaces/test/collections/billing/get-invoices.req.yaml";
-        let source = "collections/billing/get-invoices.req.yaml";
-        let new = "workspaces/test/collections/billing/get-invoices-v2.req.yaml";
+        let old = "workspaces/test/tree/billing/get-invoices.req.yaml";
+        let source = "tree/billing/get-invoices.req.yaml";
+        let new = "workspaces/test/tree/billing/get-invoices-v2.req.yaml";
         let original = fs::read_to_string(root.join(old)).unwrap();
         let initial = snapshots(&state, "ws_test", 10, None).unwrap();
         let hash = initial.last().unwrap().hash.clone();
@@ -3533,7 +3588,7 @@ mod tests {
             "ws_test",
             &hash,
             source,
-            "collections/billing/get-invoices-v2.req.yaml",
+            "tree/billing/get-invoices-v2.req.yaml",
             true,
         )
         .unwrap();
@@ -3666,12 +3721,12 @@ mod remote_tests {
         );
         write(
             &repo,
-            "collections/billing/collection.yaml",
-            "id: col_billing\nname: Billing\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+            "tree/billing/folder.yaml",
+            "id: dir_billing\nname: Billing\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         write(
             &repo,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             "id: req_1\nname: Original\nmethod: GET\nurl: https://example.com/invoices\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         run(&repo, &["init", "-b", "main"]);
@@ -3712,10 +3767,10 @@ mod remote_tests {
     #[test]
     fn fast_forward_update_applies_remote_entities() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(
             &fixture.clone,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             &request_yaml("Remote change"),
         );
         run(&fixture.clone, &["add", "-A"]);
@@ -3740,13 +3795,13 @@ mod remote_tests {
     #[test]
     fn conflict_can_take_the_remote_version() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(&fixture.root, file, &request_yaml("Local change"));
         commit(&fixture.state, "ws_test", "local", true).unwrap();
 
         write(
             &fixture.clone,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             &request_yaml("Remote change"),
         );
         run(&fixture.clone, &["add", "-A"]);
@@ -3776,11 +3831,11 @@ mod remote_tests {
     #[test]
     fn uncommitted_local_change_reports_a_conflict() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(&fixture.root, file, &request_yaml("Local change"));
         write(
             &fixture.clone,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             &request_yaml("Remote change"),
         );
         run(&fixture.clone, &["add", "-A"]);
@@ -3808,13 +3863,13 @@ mod remote_tests {
     #[test]
     fn conflict_can_keep_the_local_version() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(&fixture.root, file, &request_yaml("Local change"));
         commit(&fixture.state, "ws_test", "local", true).unwrap();
 
         write(
             &fixture.clone,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             &request_yaml("Remote change"),
         );
         run(&fixture.clone, &["add", "-A"]);
@@ -3849,7 +3904,7 @@ mod remote_tests {
         let other = fixture.root.join("workspaces/other");
         write(
             &fixture.root,
-            "workspaces/other/collections/other/collection.yaml",
+            "workspaces/other/tree/other/folder.yaml",
             "id: col_other\nname: Other\ndescription: ''\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
         run(&other, &["init", "-b", "main"]);
@@ -3903,7 +3958,7 @@ mod remote_tests {
     #[test]
     fn switch_branch_creates_and_isolates_history() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(&fixture.root, file, &request_yaml("Main change"));
         commit(&fixture.state, "ws_test", "main change", true).unwrap();
 
@@ -3930,7 +3985,7 @@ mod remote_tests {
     #[test]
     fn switch_branch_auto_saves_dirty_worktree() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(&fixture.root, file, &request_yaml("Dirty change"));
 
         let outcome = switch_branch(&fixture.state, "ws_test", "staging", false).unwrap();
@@ -3949,7 +4004,7 @@ mod remote_tests {
     #[test]
     fn switch_branch_blocks_sensitive_values_until_forced() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(
             &fixture.root,
             file,
@@ -3991,10 +4046,10 @@ mod remote_tests {
     #[test]
     fn push_fetches_first_and_reports_behind() {
         let Some(fixture) = fixture() else { return };
-        let file = "workspaces/test/collections/billing/get-invoices.req.yaml";
+        let file = "workspaces/test/tree/billing/get-invoices.req.yaml";
         write(
             &fixture.clone,
-            "collections/billing/get-invoices.req.yaml",
+            "tree/billing/get-invoices.req.yaml",
             &request_yaml("Remote change"),
         );
         run(&fixture.clone, &["add", "-A"]);
@@ -4016,7 +4071,7 @@ mod remote_tests {
         let Some(fixture) = fixture() else { return };
         write(
             &fixture.root,
-            "workspaces/test/collections/billing/get-invoices.req.yaml",
+            "workspaces/test/tree/billing/get-invoices.req.yaml",
             &request_yaml("Local change"),
         );
         commit(&fixture.state, "ws_test", "local change", true).unwrap();

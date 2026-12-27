@@ -3,7 +3,7 @@
 Read this when you need to build, inspect or run a multi-step flow, or when
 `flow run` stopped earlier than you expected.
 
-A flow is a leaf node (`*.flow.yaml`) inside a collection or folder, listed
+A flow is a leaf node (`*.flow.yaml`) inside a folder (root-level ones too), listed
 beside requests. It holds an ordered list of `requestId`s.
 
 ## Build

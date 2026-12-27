@@ -2,7 +2,7 @@
 
 A local-first, liquid-glass REST workspace for macOS. Built with Tauri v2, React and Rust.
 
-Yame keeps every collection, request, environment and history entry as plain YAML under
+Yame keeps every folder, request, environment and history entry as plain YAML under
 `~/.yame` — ready for Git, readable by humans, and completely offline.
 
 ![Yame](docs/screenshots/main-dark.png)
@@ -12,8 +12,8 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **Liquid glass shell** — native macOS vibrancy, aurora light, layered frosted panels, accent themes.
 - **App icon** — switch between the ivory and celadon glazed slingshot in Settings → Appearance; the Dock updates immediately.
 - **Workspaces & tabs** — independent trees, environments, histories and tab sets per workspace.
-- **Collections** — collections, nested folders, drag-and-drop, search, context menus, duplicate requests, hide requests per folder.
-- **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become collections, folders, requests and environments.
+- **Folders** — a single container type: folders nested to any depth, requests and flows inside them, drag-and-drop, search, context menus, duplicate requests, and hiding requests per folder at any level; single-click a tab to preview.
+- **Import** — Apifox (including interface cases), Postman v2.1, OpenAPI 3 and Swagger 2.0 exports become a new root folder holding folders, requests and environments.
 - **REST builder** — methods, params, headers, JSON / text / XML / URL-encoded / multipart / binary bodies,
   Bearer / Basic / API Key / OAuth 2.0 auth, environment variables with `{{name}}` substitution.
 - **OAuth 2.0** — a dedicated auth page with a status card (not configured / configured without a token / ready); token fields can be mapped from nested responses with JSON Path, and an `oauth` hook fetches a token before the request and writes it into a variable.
@@ -22,7 +22,7 @@ Yame keeps every collection, request, environment and history entry as plain YAM
 - **History snapshots** — each history entry keeps the resolved request and full response; reopen it read-only or resend in place.
 - **Hooks** — workspace and per-request hooks before/after sending: sandboxed JavaScript, run another request, and extract JSON Path or response header values into the active environment.
 - **Assertions** — per-request pure response predicates with built-in expressions (`status`, `duration`, `size`, `contentType`, `text`, `header(...)`, `json(...)`, `length(...)`), structured operators and expected values, configurable via components or expression mode; they judge single requests, flow steps and CLI runs without writing variables or triggering actions.
-- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. In the panel, choose stop-on-failure or continue-on-failure, drag steps to reorder them, filter steps by name, method or URL or show only failed assertions, inspect each step's resolved request and response, and search flows from the sidebar and command palette. Right-click a folder or collection to run every flow under it in one go; progress shows in a collapsible dock.
+- **Flows** — chain requests into ordered e2e steps as `*.flow.yaml` tree nodes; run them from a dedicated Flow panel or `yame-cli flow`, with run-scoped variables and per-step hook logs. In the panel, choose stop-on-failure or continue-on-failure, drag steps to reorder them, filter steps by name, method or URL or show only failed assertions, inspect each step's resolved request and response, and search flows from the sidebar and command palette. Right-click a folder to run every flow under it in one go; progress shows in a collapsible dock.
 - **Agents** — Settings → Agent installs the `yame-cli` command and its skill; the app reloads when the CLI edits data, and switches workspaces after saving pending edits.
 - **Environments** — per-workspace variables, secret masking; secrets are stored in a git-ignored file. Environments group by the prefix before the first `-`, with a search that matches names and variables, in both the settings sheet and the sidebar picker.
 - **Command palette** — `⌘K` for requests, flows, workspaces, environments and actions, grouped into category tabs.
@@ -73,7 +73,7 @@ a request still has unsaved edits.
 ```bash
 yame-cli --help
 yame-cli ls
-yame-cli run "Collection/Request"
+yame-cli run "Folder/Request"
 yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create"
 yame-cli flow run "E2E/Checkout" --json
 ```
@@ -142,8 +142,8 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
     .git/                      # one repository per workspace
     workspace.yaml
     .secrets.yaml              # git-ignored
-    collections/<collection>/
-      collection.yaml
+    tree/<folder>/
+      folder.yaml              # container meta: id, name, description, order, createdAt
       <folder>/folder.yaml
       <request>.req.yaml
       <flow>.flow.yaml

@@ -35,7 +35,7 @@ without changing the active one.
 $YAME import ./openapi.json      # Apifox, Postman v2.1, OpenAPI 3, Swagger 2.0
 ```
 
-`import` **always creates a new collection**. There is no merge mode and no
+`import` **always creates a new root folder**. There is no merge mode and no
 `--into` flag.
 
 ## History

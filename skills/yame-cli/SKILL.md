@@ -1,6 +1,6 @@
 ---
 name: yame-cli
-description: Operate Yame's local REST workspace (requests, collections, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
+description: Operate Yame's local REST workspace (requests, folders, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
 ---
 
 # Yame CLI
@@ -19,7 +19,8 @@ A local-first REST workspace. Everything is a YAML file under `~/.yame`, and
 each workspace is its own Git repository. There is no server and no database, so
 what you change here is exactly what the app shows.
 
-The tree holds four node types: collection, folder, request, flow. A request
+The tree holds three node types: folder, request, flow. Folders nest
+arbitrarily and the tree root is just a list of folders. A request
 carries URL, params, headers, body, auth, hooks, assertions and docs; a flow is
 an ordered list of `requestId`s. Environments hold `{{name}}` variables; a
 variable marked secret lives in `.secrets.yaml` and prints masked.

@@ -221,7 +221,7 @@ function defaultRequest(id: string, name: string): RequestNode {
     disabledGlobalHookIds: [],
     order: 999,
     createdAt: now(),
-    relPath: `collections/demo/${id}.req.yaml`,
+    relPath: `tree/demo/${id}.req.yaml`,
   };
 }
 
@@ -395,42 +395,42 @@ async function sendRequest(args: { input: any }): Promise<HttpResponse> {
 function mockVersionChanges() {
   return [
     {
-      id: 'request:collections/acme-pay/payments/list-payments.req.yaml',
+      id: 'request:tree/acme-pay/payments/list-payments.req.yaml',
       level: 'request',
       kind: 'mod',
       name: 'List payments',
-      collection: 'Acme Pay API',
+      container: 'Payments',
       method: 'GET',
-      detail: 'Payments',
+      detail: null,
       cascade: [],
       stableId: 'req_list_payments',
-      path: 'workspaces/demo/collections/acme-pay/payments/list-payments.req.yaml',
+      path: 'workspaces/demo/tree/acme-pay/payments/list-payments.req.yaml',
       oldPath: null,
     },
     {
-      id: 'request:collections/acme-pay/customers/create-customer.req.yaml',
+      id: 'request:tree/acme-pay/customers/create-customer.req.yaml',
       level: 'request',
       kind: 'add',
       name: 'Create customer',
-      collection: 'Acme Pay API',
+      container: 'Customers',
       method: 'POST',
-      detail: 'Customers',
+      detail: null,
       cascade: [],
       stableId: 'req_create_customer',
-      path: 'workspaces/demo/collections/acme-pay/customers/create-customer.req.yaml',
+      path: 'workspaces/demo/tree/acme-pay/customers/create-customer.req.yaml',
       oldPath: null,
     },
     {
-      id: 'collection:collections/acme-pay',
-      level: 'collection',
+      id: 'folder:tree/acme-pay',
+      level: 'folder',
       kind: 'mod',
       name: 'Acme Pay API',
-      collection: null,
+      container: null,
       method: null,
       detail: null,
       cascade: [],
-      stableId: 'col_acme_pay',
-      path: 'workspaces/demo/collections/acme-pay/collection.yaml',
+      stableId: 'dir_acme_pay',
+      path: 'workspaces/demo/tree/acme-pay/folder.yaml',
       oldPath: null,
     },
     {
@@ -438,7 +438,7 @@ function mockVersionChanges() {
       level: 'project',
       kind: 'mod',
       name: 'Staging',
-      collection: null,
+      container: null,
       method: null,
       detail: 'environment',
       cascade: [],
@@ -455,17 +455,17 @@ function mockVersionFindings() {
       id: 'header-token:list-payments:Authorization',
       level: 'request',
       name: 'List payments',
-      collection: 'Acme Pay API',
+      container: 'Payments',
       requestId: 'req_list_payments',
       field: 'Authorization',
       code: 'header-token',
-      path: 'workspaces/demo/collections/acme-pay/payments/list-payments.req.yaml',
+      path: 'workspaces/demo/tree/acme-pay/payments/list-payments.req.yaml',
     },
     {
       id: 'unmarked-secret:staging:API_KEY',
       level: 'project',
       name: 'Staging',
-      collection: null,
+      container: null,
       requestId: null,
       field: 'API_KEY',
       code: 'unmarked-secret',
@@ -543,12 +543,12 @@ function mockEntityDiff(entityId: string) {
       ],
     };
   }
-  if (entityId.startsWith('collection:')) {
+  if (entityId.startsWith('folder:')) {
     return {
       summary: '1 处变化',
       sections: [
         {
-          title: '集合信息',
+          title: '文件夹信息',
           rows: [
             {
               kind: 'chg',
@@ -724,10 +724,8 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       const id = newId('req');
       const name = input.name || 'New request';
       let node: TreeNode;
-      if (input.type === 'collection') {
-        node = { type: 'collection', id, name, description: '', order: 999, relPath: '', children: [] };
-      } else if (input.type === 'folder') {
-        node = { type: 'folder', id, name, order: 999, relPath: '', children: [] };
+      if (input.type === 'folder') {
+        node = { type: 'folder', id, name, description: '', order: 999, relPath: '', children: [] };
       } else {
         node = defaultRequest(id, name);
       }
@@ -769,14 +767,12 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       const node = findNode(data.tree, input.nodeId);
       if (!node) throw new Error('Node not found');
       if (!input.parentId) {
-        if (node.type !== 'collection') throw new Error('Choose a destination collection or folder');
         const rest = removeNodeFromTree(data.tree, node.id);
         data.tree = insertAt(rest, node, input.index);
         return null;
       }
       const parent = findNode(data.tree, input.parentId);
-      if (!parent || parent.type === 'request') throw new Error('Parent not found');
-      if (node.type === 'collection') throw new Error('Collections must stay at the workspace root');
+      if (!parent || parent.type !== 'folder') throw new Error('Choose a destination folder');
       if (
         node.type === 'folder' &&
         (parent.id === node.id || isDescendant(data.tree, node.id, parent.id))
@@ -1081,7 +1077,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       return {
         format: 'Apifox',
         project: 'Kun-AI',
-        folders: 15,
+        containers: 15,
         requests: 290,
         environments: 13,
       };

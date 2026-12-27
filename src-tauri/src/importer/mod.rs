@@ -1,8 +1,8 @@
 //! Import API definitions from common export formats.
 //!
 //! Every converter produces the same intermediate tree, so the writer only
-//! needs to know how to create collections, folders, requests and
-//! environments through the regular storage layer.
+//! needs to know how to create folders, requests and environments through the
+//! regular storage layer.
 
 mod apifox;
 mod openapi;
@@ -24,7 +24,7 @@ pub struct ImportedProject {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum ImportedNode {
-    Folder {
+    Container {
         name: String,
         children: Vec<ImportedNode>,
     },
@@ -75,7 +75,7 @@ pub fn import(
     Ok(ImportSummary {
         format: project.format,
         project: project.name,
-        folders: count_folders(&project.children),
+        containers: count_containers(&project.children),
         requests: count_requests(&project.children),
         environments: project.environments.len(),
     })
@@ -217,7 +217,7 @@ fn batch_nodes(nodes: &[ImportedNode]) -> Vec<storage::ImportBatchNode> {
     nodes
         .iter()
         .map(|node| match node {
-            ImportedNode::Folder { name, children } => storage::ImportBatchNode {
+            ImportedNode::Container { name, children } => storage::ImportBatchNode {
                 name: name.clone(),
                 request: None,
                 children: batch_nodes(children),
@@ -239,11 +239,11 @@ fn batch_nodes(nodes: &[ImportedNode]) -> Vec<storage::ImportBatchNode> {
         .collect()
 }
 
-fn count_folders(nodes: &[ImportedNode]) -> usize {
+fn count_containers(nodes: &[ImportedNode]) -> usize {
     nodes
         .iter()
         .map(|node| match node {
-            ImportedNode::Folder { children, .. } => 1 + count_folders(children),
+            ImportedNode::Container { children, .. } => 1 + count_containers(children),
             ImportedNode::Request(_) => 0,
         })
         .sum()
@@ -253,7 +253,7 @@ fn count_requests(nodes: &[ImportedNode]) -> usize {
     nodes
         .iter()
         .map(|node| match node {
-            ImportedNode::Folder { children, .. } => count_requests(children),
+            ImportedNode::Container { children, .. } => count_requests(children),
             ImportedNode::Request(_) => 1,
         })
         .sum()
@@ -396,7 +396,7 @@ mod tests {
         for node in nodes {
             match node {
                 ImportedNode::Request(request) if request.name == name => return request,
-                ImportedNode::Folder { children, .. } => {
+                ImportedNode::Container { children, .. } => {
                     if let Some(found) = children.iter().find_map(|child| match child {
                         ImportedNode::Request(request) if request.name == name => Some(request),
                         _ => None,
@@ -451,7 +451,7 @@ mod tests {
         let data = storage::load_workspace(&state, &workspace.id).unwrap();
         assert!(data.tree.iter().any(|node| matches!(
             node,
-            TreeNode::Collection(collection) if collection.name == "Pet API"
+            TreeNode::Folder(collection) if collection.name == "Pet API"
         )));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -549,7 +549,7 @@ mod tests {
             .tree
             .iter()
             .filter_map(|node| match node {
-                TreeNode::Collection(collection) => Some(collection.name.as_str()),
+                TreeNode::Folder(collection) => Some(collection.name.as_str()),
                 _ => None,
             })
             .collect();
@@ -627,7 +627,7 @@ mod tests {
         });
         let project = postman::convert(&document).unwrap();
         assert_eq!(project.name, "Pet API");
-        assert_eq!(count_folders(&project.children), 1);
+        assert_eq!(count_containers(&project.children), 1);
         assert_eq!(count_requests(&project.children), 1);
         assert_eq!(project.environments.len(), 1);
         let request = request_in(&project.children, "Create pet");
@@ -665,7 +665,7 @@ mod tests {
         let project = openapi::convert(&document).unwrap();
         assert_eq!(project.name, "Pets");
         assert_eq!(project.environments[0].variables[0].1, "https://api.example.com/v1");
-        assert_eq!(count_folders(&project.children), 1);
+        assert_eq!(count_containers(&project.children), 1);
         let request = request_in(&project.children, "Get pet");
         assert_eq!(request.url, "{{baseUrl}}/pets/7");
         assert_eq!(request.method, "GET");

@@ -74,7 +74,7 @@ fn walk_items(
             folder_auth.as_ref(),
             &mut children,
         );
-        out.push(ImportedNode::Folder {
+        out.push(ImportedNode::Container {
             name: non_empty(&text(item.get("name")), "Folder"),
             children,
         });

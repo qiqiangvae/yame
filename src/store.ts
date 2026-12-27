@@ -3,7 +3,6 @@ import { api } from './api';
 import {
   allNodeIds,
   allRequestIds,
-  collectCollections,
   collectRequestIds,
   findContainer,
   findFlow,
@@ -12,6 +11,7 @@ import {
   findRequest,
   firstRequest,
   isContainer,
+  rootFolders,
   updateNodeInTree,
   walkFlows,
   walkRequests,
@@ -118,7 +118,7 @@ const defaultConfig: AppConfig = {
     responseDetailsWidth: 360,
     tabs: {},
     treeExpanded: {},
-    lastCollectionId: null,
+    lastFolderId: null,
     hiddenWorkspaceIds: [],
     hiddenCaseFolderIds: {},
     activeEnvironmentIds: {},
@@ -233,8 +233,8 @@ export interface AppStoreState {
   versionDetail: { hash: string; entities: ChangeEntity[] } | null;
   sidebarMode: SidebarTab;
   searchQuery: string;
-  /** Incremented when the sidebar `+` asks the tree to start a new collection. */
-  newCollectionSignal: number;
+  /** Incremented when the sidebar `+` asks the tree to create a root folder. */
+  newFolderSignal: number;
   revealedSecrets: Record<string, boolean>;
   update: UpdateStatus;
   toasts: ToastItem[];
@@ -261,7 +261,7 @@ export interface AppStoreActions {
   applyExternalChange: () => Promise<void>;
   createNode: (
     parentId: string | null,
-    type: 'collection' | 'folder' | 'request' | 'flow',
+    type: 'folder' | 'request' | 'flow',
     name?: string,
   ) => Promise<TreeNode | null>;
   renameNode: (id: string, name: string) => Promise<void>;
@@ -287,7 +287,7 @@ export interface AppStoreActions {
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
   runFlow: (id: string, mode?: FlowRunMode) => Promise<void>;
   stopFlow: (id: string) => void;
-  /** Runs every flow under a collection or folder, one after another. */
+  /** Runs every flow under a folder, one after another. */
   runFolderFlows: (containerId: string, mode: FlowRunMode) => Promise<void>;
   stopBatchRun: () => void;
   dismissBatchRun: () => void;
@@ -334,7 +334,7 @@ export interface AppStoreActions {
   setSidebarMode: (mode: SidebarTab) => void;
   setSearchQuery: (query: string) => void;
   toggleSidebar: () => void;
-  requestNewCollection: () => void;
+  requestNewFolder: () => void;
   setCursor: (cursor: { line: number; column: number } | null) => void;
   setDragNode: (id: string | null) => void;
 
@@ -616,9 +616,9 @@ export const useApp = create<AppStore>((set, get) => ({
   versionRemote: null,
   versionLoading: false,
   versionDetail: null,
-  sidebarMode: 'collections',
+  sidebarMode: 'requests',
   searchQuery: '',
-  newCollectionSignal: 0,
+  newFolderSignal: 0,
   revealedSecrets: {},
   update: { phase: 'idle', info: null, error: null },
   toasts: [],
@@ -934,13 +934,11 @@ export const useApp = create<AppStore>((set, get) => ({
     const data = get().data;
     if (!data) return null;
     const fallback =
-      type === 'collection'
-        ? t('new.collection')
-        : type === 'folder'
-          ? t('new.folder')
-          : type === 'flow'
-            ? t('new.flow')
-            : t('new.request');
+      type === 'folder'
+        ? t('new.folder')
+        : type === 'flow'
+          ? t('new.flow')
+          : t('new.request');
     try {
       const node = await api.createNode({
         workspaceId: data.workspace.id,
@@ -949,7 +947,7 @@ export const useApp = create<AppStore>((set, get) => ({
         name: name?.trim() || fallback,
       });
       await get().reloadWorkspace();
-      if (parentId) get().patchConfig({ ui: { lastCollectionId: parentId } });
+      if (parentId) get().patchConfig({ ui: { lastFolderId: parentId } });
       if (node.type === 'request' || node.type === 'flow') get().openRequest(node.id, true);
       queueGitRefresh(get);
       return node;
@@ -958,13 +956,11 @@ export const useApp = create<AppStore>((set, get) => ({
         'error',
         t('toast.createNode', {
           type:
-            type === 'collection'
-              ? t('common.collection')
-              : type === 'folder'
-                ? t('common.folder')
-                : type === 'flow'
-                  ? t('common.flow')
-                  : t('common.request'),
+            type === 'folder'
+              ? t('common.folder')
+              : type === 'flow'
+                ? t('common.flow')
+                : t('common.request'),
           error: String(error),
         }),
       );
@@ -996,9 +992,9 @@ export const useApp = create<AppStore>((set, get) => ({
       await api.deleteNode(data.workspace.id, id);
       for (const requestId of affected) get().closeTab(requestId);
       await get().reloadWorkspace();
-      const lastCollection = get().config.ui.lastCollectionId;
-      if (lastCollection && !findNode(get().data?.tree ?? [], lastCollection)) {
-        get().patchConfig({ ui: { lastCollectionId: null } });
+      const lastFolder = get().config.ui.lastFolderId;
+      if (lastFolder && !findNode(get().data?.tree ?? [], lastFolder)) {
+        get().patchConfig({ ui: { lastFolderId: null } });
       }
       get().toast('success', t('toast.deleteNode', { name: node.name }));
       queueGitRefresh(get);
@@ -1146,7 +1142,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const state = get();
     if (!state.data) return;
     const node = findNode(state.data.tree, id);
-    if (!node || node.type === 'collection' || node.type === 'folder') return;
+    if (!node || node.type === 'folder') return;
     const isOpen = state.tabs.includes(id);
     // Opening the current preview a second time keeps it for good.
     if (isOpen && state.previewTabId === id) {
@@ -1288,14 +1284,14 @@ export const useApp = create<AppStore>((set, get) => ({
   async newRequest() {
     const data = get().data;
     if (!data) return;
-    let parentId = get().config.ui.lastCollectionId;
+    let parentId = get().config.ui.lastFolderId;
     const parent = parentId ? findNode(data.tree, parentId) : null;
-    if (!parent || parent.type === 'request') {
-      parentId = collectCollections(data.tree)[0]?.id ?? null;
+    if (!parent || !isContainer(parent)) {
+      parentId = rootFolders(data.tree)[0]?.id ?? null;
     }
     if (!parentId) {
-      const collection = await get().createNode(null, 'collection', t('new.myCollection'));
-      parentId = collection?.id ?? null;
+      const folder = await get().createNode(null, 'folder', t('new.myFolder'));
+      parentId = folder?.id ?? null;
     }
     if (!parentId) return;
     await get().createNode(parentId, 'request', t('new.request'));
@@ -2432,8 +2428,8 @@ export const useApp = create<AppStore>((set, get) => ({
     });
   },
 
-  requestNewCollection() {
-    set((state) => ({ newCollectionSignal: state.newCollectionSignal + 1 }));
+  requestNewFolder() {
+    set((state) => ({ newFolderSignal: state.newFolderSignal + 1 }));
   },
 
   setSearchQuery(query) {

@@ -6,12 +6,12 @@
 ## 1. 目标与非目标
 
 **v1 必须可用：**
-- 多工作空间；左侧集合 / 目录 / 请求树；多标签。
+- 多工作空间；左侧文件夹树（文件夹 / 请求 / 流程，只有一种容器）；多标签。
 - REST 请求构建：方法、URL、Params、Headers、Body（none / JSON / Text / XML / URL-encoded / form-data / binary）、Auth（none / Bearer / Basic / API Key / OAuth 2.0）。
 - 响应：状态、耗时、大小、HTTP 版本、Body（Pretty / Raw / 换行）、Headers、Cookies、Timing、二进制预览、复制 / 另存 / 清空。
 - 环境变量：多环境、启停、secret 掩码、`{{var}}` 替换与解析预览；历史记录。
 - 系统设置、项目设置、⌘K 命令面板、快捷键、Toast、确认弹窗。
-- 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并写入集合、目录、请求与环境。
+- 导入 Apifox、Postman v2.1、OpenAPI 3、Swagger 2.0 导出；自动识别格式并在根级新建一个文件夹，写入其中的文件夹、请求与环境。
 - 全部数据落 `~/.yame`，YAML；每个工作区一个独立 Git 仓库，手动快照、恢复与按工作区备份。
 - 深色 / 浅色 / 跟随系统；原生 vibrancy + 液态玻璃；动效可降级。
 
@@ -104,7 +104,9 @@ interface AppConfig {
     sidebarWidth: number;          // 240–420
     split: number;                 // request 面板占比 0.3–0.7
     tabs: Record<string, { open: string[]; active: string | null }>;
-    lastCollectionId: string | null;
+    lastFolderId: string | null;   // 新请求默认落到的文件夹
+    treeExpanded: Record<string, string[]>;        // workspaceId -> 展开的文件夹 id
+    hiddenCaseFolderIds: Record<string, string[]>; // workspaceId -> 隐藏了请求的文件夹 id
     activeEnvironmentIds: Record<string, string>; // 本机当前环境，不进 Git
   };
 }
@@ -116,11 +118,15 @@ interface AppConfig {
 interface WorkspaceMeta { id; name; slug; createdAt; activeEnvironmentId: string | null }
 interface WorkspaceData { workspace: WorkspaceMeta; tree: TreeNode[]; environments: Environment[]; history: HistoryEntry[]; dataDir: string }
 
-type TreeNode = CollectionNode | FolderNode | RequestNode;
-interface CollectionNode { type:'collection'; id; name; description; order; relPath; children: TreeNode[] }
-interface FolderNode   { type:'folder'; id; name; order; relPath; children: TreeNode[] }
+type TreeNode = FolderNode | RequestNode | FlowNode;
+interface FolderNode   { type:'folder'; id; name; description; order; relPath; children: TreeNode[] }
 interface RequestNode  { type:'request'; id; name; method; url; params; headers; body; auth; docs; order; createdAt; relPath }
+interface FlowNode     { type:'flow'; id; name; steps: { requestId: string }[]; order; createdAt; relPath }
 ```
+
+文件夹是唯一的容器节点：根级是文件夹列表，文件夹可任意嵌套，也可以直接放请求与流程；`description` 对所有文件夹可选（缺省为空串）。`CreateNodeInput.type` 只接受 `folder | request | flow`。
+
+版本历史里的 `ChangeEntity.level` 取 `request | folder | project`，父容器名放在 `container`（根级为 `null`）。
 
 ### 5.3 请求
 

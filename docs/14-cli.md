@@ -1,6 +1,6 @@
 # 模块 14 · yame-cli
 
-`yame-cli` 是 Yame 数据的命令行入口：同一份 `~/.yame`（或 `YAME_HOME`）目录，供脚本、CI 和 agent 读写集合、请求、环境、历史、Git 与更新。它不引入第二套存储格式，直接调用 app 使用的 Rust 模块。
+`yame-cli` 是 Yame 数据的命令行入口：同一份 `~/.yame`（或 `YAME_HOME`）目录，供脚本、CI 和 agent 读写文件夹、请求、流程、环境、历史、Git 与更新。它不引入第二套存储格式，直接调用 app 使用的 Rust 模块。
 
 本文写的是**设计与语义**：为什么这样切、执行时内部发生了什么、失败时怎么判。命令的参数、示例、输出字段与逐条校验规则属于用法，定义在 `skills/yame-cli/`，那里是 agent 唯一的自足入口，本文不复述。
 
@@ -34,11 +34,13 @@ yame（唯一可执行文件）
 
 ## 4. 节点寻址
 
-路径使用显示名，以 `/` 分隔：`Collection`、`Collection/Folder`、`Collection/Folder/Request`。这是设计契约 —— 磁盘上的 slug、id 与 order 都不进入寻址路径，因为调用方（脚本、agent、人）只知道显示名。
+路径使用显示名，以 `/` 分隔：`Folder`、`Folder/Folder`、`Folder/Folder/Request`。这是设计契约 —— 磁盘上的 slug、id 与 order 都不进入寻址路径，因为调用方（脚本、agent、人）只知道显示名。
 
 - 不带 `/` 的名称在整棵树内查找：恰好一个匹配时使用，多个匹配报错并列出完整路径。名称区分大小写。
 - `--json` 输出包含 `id`；`ls --json` 的 `NodeSummary` 只给 `type/name/path/id/method/url`，`relPath` 只有 `show --json` 才有。稳定引用要用 `id`：显示名可以被改名，id 不会。
-- `show` 接受集合、文件夹、请求与流程；`ls` 只接受容器（根、集合、文件夹）。集合固定在根，`mv` 集合是错误而不是把它挪到别处。
+- `show` 接受文件夹、请求与流程；`ls` 只接受容器，即根（不带路径）或任意层级的文件夹，给请求路径报 `is a request, not a container`。
+- 容器只有一种，`--json` 的 `type` 因此只有 `folder` / `request` / `flow` 三个取值。
+- `mv <path> <parent-path|/>`：目标 `/` 表示根（`tree/`），任何层级的文件夹也可以作为目标。唯一被拒绝的移动是把文件夹移进自身或它的后代 —— 这条限制对所有容器统一生效，没有「某类节点只能待在根」的特例。
 
 ## 5. 命令面
 
@@ -48,7 +50,7 @@ yame（唯一可执行文件）
 | --- | --- | --- |
 | `ws list` / `current` / `create` / `use` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、重命名、删除与排序 | `skills/yame-cli/references/io.md` |
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
-| `col` / `folder` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建集合/文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
+| `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` | 按 `RequestPatch` 更新请求的字段 | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 只发一次请求给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>` | 解析并发送一条请求（或流程），写历史 | `skills/yame-cli/references/assertions.md` |
@@ -65,7 +67,7 @@ yame（唯一可执行文件）
 | `git status` / `git commit` | 当前工作区仓库的状态与提交 | `skills/yame-cli/references/io.md` |
 | `update check` / `download` / `install` | 检查、下载、安装更新 | `skills/yame-cli/references/io.md` |
 
-两条跨命令组的固定行为：`import` **总是新建一个集合**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
+两条跨命令组的固定行为：`import` **总是新建一个根级文件夹**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
 
 ### 5.1 `run` 语义
 
@@ -164,7 +166,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 代码集中在 `src-tauri/src/cli.rs`（解析、寻址、输出）；`main.rs` 分发，`agent.rs` + `commands/agent.rs` 负责 app 内安装，`update.rs` / `wire.rs` / `watcher.rs` 与 app 共用。脚本侧 `scripts/install-cli.mjs`、`scripts/cli-e2e.mjs`、`scripts/cargo-target-dir.mjs`；agent 手册在 `skills/yame-cli/`。`lib.rs` 只把 `cli` 暴露为 `pub`。
 
-验证手段：`cargo test`（`src-tauri` 下）覆盖 storage、update、watcher、agent 安装与 CLI 参数解析；`npm run test:cli` 构建真实二进制并在临时 `YAME_HOME` + 本地 HTTP server 上跑通工作区、集合、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除；`npm run test:cli:api` 用 CLI `run` 执行 `e2e/cases.json` 的全部 23 个网络用例；`npm run test:e2e` 是共用 wire 构造的公开 API 回归；`npm run build` 覆盖前端监听器。
+验证手段：`cargo test`（`src-tauri` 下）覆盖 storage、update、watcher、agent 安装与 CLI 参数解析；`npm run test:cli` 构建真实二进制并在临时 `YAME_HOME` + 本地 HTTP server 上跑通工作区、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除；`npm run test:cli:api` 用 CLI `run` 执行 `e2e/cases.json` 的全部 23 个网络用例；`npm run test:e2e` 是共用 wire 构造的公开 API 回归；`npm run build` 覆盖前端监听器。
 
 分发上 CLI 不需要单独打包：app 只产出一个可执行文件，`main.rs` 按 `argv[0]` 或 `--cli` 进入 CLI 分支；`SKILL.md` 用 `include_str!` 编译进 app，安装时直接写盘，不依赖资源文件。Settings → Agent 提供两块安装：
 
@@ -180,7 +182,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 
 | 界面区域 | 对应命令 | 边界 |
 | --- | --- | --- |
-| 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `col` / `folder` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 完整 |
+| 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 完整 |
 | 请求面板 | `req update --patch`（字段级） | 完整，但是整份覆盖 |
 | 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
 | 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
@@ -192,7 +194,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 版本中心 | `version changes` / `snapshots` / `show` / `diff` / `restore` | 读取与恢复完整，其余见下 |
 | Cookie Jar | `cookies ls` / `rm` / `clear` | 无手工新增 |
 | OAuth | `auth status` / `token` | 不能发起授权码流程，那需要浏览器 |
-| 导入 | `import` | 总是新建集合，没有合并模式 |
+| 导入 | `import` | 总是新建根级文件夹，没有合并模式 |
 | 更新 | `update check` / `download` / `install` | 无 `update restart` |
 | 设置与外观 | 无 | 不属于 CLI，见 §1 非目标 |
 

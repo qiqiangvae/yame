@@ -1,12 +1,15 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Check, Folder, FolderPlus, Layers } from 'lucide-react';
+import { Check, Folder, FolderPlus, ListTree } from 'lucide-react';
 import { useApp } from '../../store';
 import { findParentId, isContainer, isDescendant } from '../../lib/tree';
-import type { CollectionNode, FolderNode, TreeNode } from '../../types';
+import type { FolderNode, TreeNode } from '../../types';
 import { Modal } from '../ui';
 import { useT } from '../../i18n';
 
-type ContainerNode = CollectionNode | FolderNode;
+type ContainerNode = FolderNode;
+
+/** The workspace root is a valid destination but has no node of its own. */
+const ROOT_TARGET = '@root';
 
 interface ContainerRow {
   node: ContainerNode;
@@ -30,8 +33,8 @@ function collectContainers(
 }
 
 /**
- * Pick a destination collection/folder for a request or folder, optionally
- * creating a new folder inside the current pick before moving.
+ * Pick a destination folder for a request, flow or folder, optionally creating
+ * a new folder inside the current pick before moving.
  */
 export function MoveDialog({
   node,
@@ -62,19 +65,22 @@ export function MoveDialog({
     () =>
       collectContainers(
         tree,
-        (candidate) =>
-          candidate.id === node.id ||
-          (node.type === 'folder' && isDescendant(tree, node.id, candidate.id)),
+        (candidate) => {
+          if (candidate.id === node.id) return true;
+          return node.type === 'folder' && isDescendant(tree, node.id, candidate.id);
+        },
       ),
-    [tree, node.id],
+    [tree, node],
   );
 
-  const newFolderParentId = selectedId ?? currentParentId;
-  const canMove = Boolean(selectedId) && selectedId !== currentParentId && !busy;
+  const newFolderParentId =
+    selectedId === ROOT_TARGET ? null : (selectedId ?? currentParentId);
+  const currentTarget = currentParentId ?? ROOT_TARGET;
+  const canMove = selectedId !== null && selectedId !== currentTarget && !busy;
 
   const createFolder = async () => {
     const name = draft.trim();
-    if (!name || !newFolderParentId || busy) return;
+    if (!name || busy) return;
     setBusy(true);
     const created = await createNode(newFolderParentId, 'folder', name);
     setBusy(false);
@@ -87,7 +93,7 @@ export function MoveDialog({
   const commitMove = async () => {
     if (!canMove || !selectedId) return;
     setBusy(true);
-    await moveNode(node.id, selectedId);
+    await moveNode(node.id, selectedId === ROOT_TARGET ? null : selectedId);
     onClose();
   };
 
@@ -109,7 +115,7 @@ export function MoveDialog({
           <button
             type="button"
             className="btn btn-ghost move-new-btn"
-            disabled={!newFolderParentId || creating || busy}
+            disabled={creating || busy}
             onClick={() => {
               setCreating(true);
               setDraft('');
@@ -134,27 +140,62 @@ export function MoveDialog({
       }
     >
       <div className="move-list" role="listbox" aria-label={t('tree.moveTitle')}>
+        <div>
+            <button
+              type="button"
+              role="option"
+              aria-selected={selectedId === ROOT_TARGET}
+              className={`move-row ${selectedId === ROOT_TARGET ? 'is-selected' : ''}`}
+              style={{ '--depth': 0 } as CSSProperties}
+              onClick={() => setSelectedId(ROOT_TARGET)}
+            >
+              <ListTree size={14} className="move-icon" aria-hidden="true" />
+              <span className="move-name">{t('tree.moveRoot')}</span>
+              {currentParentId === null ? (
+                <span className="move-here">{t('tree.moveHere')}</span>
+              ) : null}
+              {selectedId === ROOT_TARGET ? (
+                <Check size={14} className="move-check" aria-hidden="true" />
+              ) : null}
+            </button>
+            {creating && newFolderParentId === null ? (
+              <div
+                className="move-row move-new-row"
+                style={{ '--depth': 1 } as CSSProperties}
+              >
+                <Folder size={14} className="move-icon" aria-hidden="true" />
+                <input
+                  className="move-new-input"
+                  value={draft}
+                  placeholder={t('tree.moveNewFolderPlaceholder')}
+                  spellCheck={false}
+                  autoFocus
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void createFolder();
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
         {rows.map(({ node: container, depth }) => {
           const selected = container.id === selectedId;
           const current = container.id === currentParentId;
-          const isCollection = container.type === 'collection';
           return (
             <div key={container.id}>
               <button
                 type="button"
                 role="option"
                 aria-selected={selected}
-                className={`move-row ${isCollection ? 'collection' : ''} ${
-                  selected ? 'is-selected' : ''
-                }`}
-                style={{ '--depth': depth } as CSSProperties}
+                className={`move-row ${selected ? 'is-selected' : ''}`}
+                style={{ '--depth': depth + 1 } as CSSProperties}
                 onClick={() => setSelectedId(container.id)}
               >
-                {isCollection ? (
-                  <Layers size={14} className="move-icon" aria-hidden="true" />
-                ) : (
-                  <Folder size={14} className="move-icon" aria-hidden="true" />
-                )}
+                <Folder size={14} className="move-icon" aria-hidden="true" />
                 <span className="move-name">{container.name}</span>
                 {current ? <span className="move-here">{t('tree.moveHere')}</span> : null}
                 {selected ? <Check size={14} className="move-check" aria-hidden="true" /> : null}
@@ -162,7 +203,7 @@ export function MoveDialog({
               {creating && container.id === newFolderParentId ? (
                 <div
                   className="move-row move-new-row"
-                  style={{ '--depth': depth + 1 } as CSSProperties}
+                  style={{ '--depth': depth + 2 } as CSSProperties}
                 >
                   <Folder size={14} className="move-icon" aria-hidden="true" />
                   <input
