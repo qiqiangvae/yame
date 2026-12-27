@@ -40,11 +40,11 @@ import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
 import { ResponseTiming } from './ResponseTiming';
 import {
-  buildCurlCommand,
   collectResponseCookies,
   copyToClipboard,
   timingSummary,
 } from './responseUtils';
+import { buildCurlCommand } from '../../lib/curl';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
 import { requestAuthFocus } from '../request/events';
@@ -332,7 +332,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
       <ResponseBar
         label={barLabel}
         meta={barMeta}
-        hint={target.hasRequest}
         tone={barTone}
         canExpand={granted && Boolean(tabId)}
         stale={stale}
@@ -984,7 +983,6 @@ function resolvedUrlVariables(
 function ResponseBar({
   label,
   meta,
-  hint,
   tone,
   canExpand,
   stale,
@@ -997,7 +995,6 @@ function ResponseBar({
   method?: string;
   target?: string;
   meta: string[];
-  hint: boolean;
   tone: 'success' | 'info' | 'warn' | 'danger' | 'neutral';
   canExpand: boolean;
   /** F6: the request changed after the summarised response arrived. */
@@ -1051,13 +1048,6 @@ function ResponseBar({
         </span>
       ) : null}
       <span className="response-bar-right">
-        {hint ? (
-          <span className="response-bar-hint">
-            <Kbd>⌘</Kbd>
-            <Kbd>↵</Kbd>
-            <span>{t('response.toSend')}</span>
-          </span>
-        ) : null}
         <span className="response-bar-chevron" aria-hidden="true">
           {canExpand ? <ChevronRight size={13} /> : null}
         </span>

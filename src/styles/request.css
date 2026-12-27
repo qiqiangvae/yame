@@ -373,31 +373,6 @@
   flex: none;
 }
 
-.save-status {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.save-status > svg {
-  flex: none;
-}
-
-.save-status.saved > svg {
-  color: var(--success);
-}
-
-.save-status.dirty > svg {
-  color: var(--text-3);
-}
-
-.save-status .spinner {
-  color: var(--accent-2);
-}
-
 .timeout-field {
   display: inline-flex;
   align-items: center;
@@ -1984,10 +1959,24 @@
   white-space: nowrap;
 }
 
+.jar-pop-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .jar-pop-value {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jar-popover:focus-visible {
+  outline: none;
 }
 
 .jar-pop-meta {

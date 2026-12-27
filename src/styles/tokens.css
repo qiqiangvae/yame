@@ -42,7 +42,7 @@
   --text: #f5f5fb;
   --text-2: rgba(238, 238, 250, 0.74);
   --text-3: rgba(238, 238, 250, 0.52);
-  --text-4: rgba(238, 238, 250, 0.36);
+  --text-4: rgba(238, 238, 250, 0.46);
   --line: rgba(255, 255, 255, 0.085);
   --line-strong: rgba(255, 255, 255, 0.14);
   --line-faint: rgba(255, 255, 255, 0.045);
@@ -84,6 +84,8 @@
   --method-put: #ffd47e;
   --method-patch: #d7a8ff;
   --method-delete: #ff9daa;
+  --tag-script: #b3a7ff;
+  --tag-extract: #8ef0b0;
   --method-other: #b7b7c8;
   --method-get-bg: rgba(56, 217, 255, 0.11);
   --method-post-bg: rgba(80, 230, 150, 0.12);
@@ -121,7 +123,7 @@
   --text: #14131e;
   --text-2: rgba(20, 19, 29, 0.84);
   --text-3: rgba(20, 19, 29, 0.7);
-  --text-4: rgba(20, 19, 29, 0.54);
+  --text-4: rgba(20, 19, 29, 0.62);
   --line: rgba(20, 18, 40, 0.1);
   --line-strong: rgba(20, 18, 40, 0.16);
   --line-faint: rgba(20, 18, 40, 0.055);
@@ -152,6 +154,8 @@
   --method-put: #9a6300;
   --method-patch: #7d3fc4;
   --method-delete: #b02238;
+  --tag-script: #5b47cf;
+  --tag-extract: #0c7c58;
   --method-other: #5f5f72;
   --method-get-bg: rgba(6, 140, 180, 0.1);
   --method-post-bg: rgba(12, 150, 90, 0.11);
@@ -185,12 +189,13 @@
     --line-strong: rgba(255, 255, 255, 0.34);
     --text-2: rgba(238, 238, 250, 0.86);
     --text-3: rgba(238, 238, 250, 0.7);
+    --text-4: rgba(238, 238, 250, 0.6);
   }
   [data-theme='light'] {
     --line: rgba(20, 18, 40, 0.22);
     --line-strong: rgba(20, 18, 40, 0.32);
     --text-2: rgba(20, 19, 29, 0.9);
     --text-3: rgba(20, 19, 29, 0.78);
-    --text-4: rgba(20, 19, 29, 0.62);
+    --text-4: rgba(20, 19, 29, 0.72);
   }
 }

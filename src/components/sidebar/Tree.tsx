@@ -410,6 +410,14 @@ interface TreeCallbacks {
 
 interface TreeContextValue {
   callbacks: TreeCallbacks;
+  /** The single row allowed to sit in the tab order (roving tabindex). */
+  rovingTarget: string | null;
+  /**
+   * True while the pinned block is on screen. A pinned node then has two rows,
+   * and only the top one holds the tab stop.
+   */
+  pinnedVisible: boolean;
+  setRoving: (id: string) => void;
   activeTabId: string | null;
   editing: EditingState | null;
   dragNodeId: string | null;
@@ -480,7 +488,8 @@ const ContainerRow = memo(function ContainerRow({
         role="treeitem"
         aria-level={depth + 1}
         aria-expanded={open}
-        tabIndex={0}
+        tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+        onFocus={() => ctx.setRoving(node.id)}
         data-tree-row
         data-node-id={node.id}
         title={node.name}
@@ -598,7 +607,12 @@ const RequestRow = memo(function RequestRow({ node, depth, ctx }: RequestRowProp
       role="treeitem"
       aria-level={depth + 1}
       aria-selected={active}
-      tabIndex={0}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
+      onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
       title={node.name}
@@ -669,7 +683,12 @@ const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
       role="treeitem"
       aria-level={depth + 1}
       aria-selected={active}
-      tabIndex={0}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
+      onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
       title={node.name}
@@ -766,7 +785,8 @@ function PinnedBlock({
                 role="treeitem"
                 aria-level={1}
                 aria-selected={active}
-                tabIndex={0}
+                tabIndex={node.id === ctx.rovingTarget ? 0 : -1}
+                onFocus={() => ctx.setRoving(node.id)}
                 data-tree-row
                 data-node-id={node.id}
                 title={trail ? `${node.name} — ${trail}` : node.name}
@@ -822,7 +842,12 @@ const SearchRow = memo(function SearchRow({ hit, ctx }: SearchRowProps) {
       role="treeitem"
       aria-level={1}
       aria-selected={active}
-      tabIndex={0}
+      tabIndex={
+        node.id === ctx.rovingTarget && !(ctx.pinnedVisible && ctx.pinned.has(node.id))
+          ? 0
+          : -1
+      }
+      onFocus={() => ctx.setRoving(node.id)}
       data-tree-row
       data-node-id={node.id}
       title={path.length ? `${node.name} — ${path.join(' / ')}` : node.name}
@@ -899,6 +924,8 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
+  // Roving tabindex: Tab enters the tree once, arrows move between rows.
+  const [rovingId, setRovingId] = useState<string | null>(null);
   // Clearing `movingNode` closes the dialog; the last node (and the mount
   // itself) is kept around for the length of Modal's exit animation.
   const movePresence = useExitPresence(movingNode !== null);
@@ -923,6 +950,11 @@ export function Tree({ active = true }: { active?: boolean }) {
 
   const query = searchQuery.trim();
   const searchMode = query.length > 0;
+  // A filter change or workspace switch can hide the row that held the tab
+  // stop, so start over from the selected request (or the first row).
+  useEffect(() => {
+    setRovingId(null);
+  }, [workspaceId, query]);
   const searchHits = useMemo(
     () => (tree && searchMode ? collectSearchHits(tree, query.toLowerCase()) : []),
     [tree, query, searchMode],
@@ -1538,9 +1570,28 @@ export function Tree({ active = true }: { active?: boolean }) {
     ],
   );
 
+  const activeInTree = Boolean(tree && activeTabId && findNode(tree, activeTabId));
+  const rovingTarget =
+    rovingId && tree && findNode(tree, rovingId)
+      ? rovingId
+      : activeInTree
+        ? activeTabId
+        : (tree?.[0]?.id ?? null);
+
+  // An active request inside a collapsed folder owns the tab stop on paper but
+  // has no row on screen; hand the stop to the first row that does exist.
+  useEffect(() => {
+    if (document.querySelector('[data-tree-row][tabindex="0"]')) return;
+    const id = document.querySelector<HTMLElement>('[data-tree-row][data-node-id]')
+      ?.dataset.nodeId;
+    if (id && id !== rovingTarget) setRovingId(id);
+  }, [expanded, hidden, query, rovingTarget, tree]);
+
   const ctx = useMemo<TreeContextValue>(
     () => ({
       callbacks,
+      rovingTarget,
+      setRoving: setRovingId,
       activeTabId,
       editing,
       dragNodeId,
@@ -1549,6 +1600,8 @@ export function Tree({ active = true }: { active?: boolean }) {
       counts,
       hidden,
       pinned: pinnedSet,
+      // Search replaces the tree wholesale, so the pinned block is off screen then.
+      pinnedVisible: !searchMode && pinnedHits.length > 0 && !pinnedCollapsed,
     }),
     [
       activeTabId,
@@ -1559,7 +1612,11 @@ export function Tree({ active = true }: { active?: boolean }) {
       editing,
       expanded,
       hidden,
+      pinnedCollapsed,
+      pinnedHits,
       pinnedSet,
+      rovingTarget,
+      searchMode,
     ],
   );
 

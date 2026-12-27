@@ -5,14 +5,16 @@ import {
   Clock,
   MoreHorizontal,
   Plus,
-  Save,
   Send,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { missingVariables } from '../../lib/wire';
+import { buildWireRequest, missingVariables } from '../../lib/wire';
+import { buildCurlCommand } from '../../lib/curl';
+import { copyToClipboard } from '../response/responseUtils';
 import { Dropdown, EmptyState, IconButton, Segmented, Spinner, TabGroup } from '../ui';
 import { MethodSelect } from './MethodSelect';
 import { UrlField } from './UrlField';
@@ -42,6 +44,18 @@ function countRows(rows: KeyValue[]): number {
   return rows.filter((row) => row.enabled && row.key.trim()).length;
 }
 
+/**
+ * Width of the title field in `ch`. A CJK glyph is roughly 1.8 of those units,
+ * so counting characters alone clips every Chinese request name.
+ */
+const WIDE_GLYPH =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+function nameUnits(name: string): number {
+  let units = 1;
+  for (const char of name) units += WIDE_GLYPH.test(char) ? 1.8 : 1;
+  return units;
+}
+
 export function RequestPanel() {
   const t = useT();
   const data = useApp((state) => state.data);
@@ -52,12 +66,6 @@ export function RequestPanel() {
   const snapshotRequest = useApp((state) =>
     state.activeTabId ? state.snapshotRequests[state.activeTabId] : undefined,
   );
-  const dirty = useApp((state) =>
-    state.activeTabId ? Boolean(state.dirty[state.activeTabId]) : false,
-  );
-  const saving = useApp((state) =>
-    state.activeTabId ? Boolean(state.saving[state.activeTabId]) : false,
-  );
   const sending = useApp((state) =>
     state.activeTabId ? Boolean(state.sending[state.activeTabId]) : false,
   );
@@ -66,7 +74,6 @@ export function RequestPanel() {
     useApp((state) => state.config.request.timeoutMs) / 1000,
   );
   const updateRequest = useApp((state) => state.updateRequest);
-  const saveRequestNow = useApp((state) => state.saveRequestNow);
   const sendRequest = useApp((state) => state.sendRequest);
   const cancelRequest = useApp((state) => state.cancelRequest);
   const deleteNode = useApp((state) => state.deleteNode);
@@ -74,6 +81,13 @@ export function RequestPanel() {
   const newRequest = useApp((state) => state.newRequest);
   const openCurlPaste = useApp((state) => state.openCurlPaste);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
+  const toast = useApp((state) => state.toast);
+  const defaults = useApp((state) => state.config.request);
+  const cookieJar = useApp((state) =>
+    state.activeTabId
+      ? (state.responses[state.activeTabId]?.response?.cookieJar ?? null)
+      : null,
+  );
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
@@ -115,6 +129,33 @@ export function RequestPanel() {
   const patch = (next: RequestPatch) => {
     if (!request) return;
     updateRequest(request.id, next);
+  };
+
+  // The request as it would leave right now: variables resolved against the
+  // active environment. Hooks never run here, and the jar only contributes the
+  // cookies a previous send of this same request already collected.
+  const copyCurl = async () => {
+    if (!request) return;
+    const built = buildWireRequest(request, env, defaults);
+    const jarCookie = cookieJar && cookieJar.scope !== 'off' ? cookieJar.sent : null;
+    try {
+      await copyToClipboard(buildCurlCommand(built.input, jarCookie));
+    } catch (error) {
+      toast('error', t('response.copyFailed', { error: String(error) }));
+      return;
+    }
+    if (built.missing.length) {
+      toast(
+        'info',
+        t('request.curlMissing', {
+          names: built.missing.map((name) => `"${name}"`).join(', '),
+        }),
+      );
+    } else if (request.auth.type === 'oauth2') {
+      toast('info', t('request.curlOAuth'));
+    } else {
+      toast('success', t('request.curlCopied'));
+    }
   };
 
   const handleDelete = async () => {
@@ -172,12 +213,6 @@ export function RequestPanel() {
   const paramsCount = countRows(request.params);
   const headersCount = countRows(request.headers);
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
-  const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
-  const saveLabel = saving
-    ? t('request.saving')
-    : dirty
-      ? t('request.unsaved')
-      : t('request.saved');
   const timeoutSeconds =
     request.timeoutMs && request.timeoutMs > 0
       ? Math.round(request.timeoutMs / 1000)
@@ -208,7 +243,7 @@ export function RequestPanel() {
           <input
             ref={nameRef}
             className="request-name-input"
-            style={{ width: `${Math.min(Math.max(request.name.length + 1, 16), 40)}ch` }}
+            style={{ width: `${Math.min(Math.max(nameUnits(request.name), 16), 40)}ch` }}
             value={request.name}
             onChange={(event) => patch({ name: event.target.value })}
             placeholder={t('request.namePlaceholder')}
@@ -247,21 +282,11 @@ export function RequestPanel() {
             />
             <span className="unit">s</span>
           </label>
-          <span
-            className={`save-status ${saveState}`}
-            role="status"
-            title={dirty ? t('request.dirtyTitle') : t('request.savedTitle')}
-          >
-            {saving ? <Spinner size={11} /> : null}
-            <span>{saveLabel}</span>
-          </span>
           <IconButton
-            label={t('request.saveAria')}
-            title={t('request.saveTitle')}
-            active={dirty}
-            disabled={saving}
-            icon={saving ? <Spinner size={13} /> : <Save size={14} />}
-            onClick={() => void saveRequestNow(request.id)}
+            label={t('request.copyCurl')}
+            title={hooksCount ? t('request.copyCurlNoHooks') : t('request.copyCurl')}
+            icon={<Terminal size={14} />}
+            onClick={() => void copyCurl()}
           />
           <Dropdown
             align="right"

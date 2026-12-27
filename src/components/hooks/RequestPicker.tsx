@@ -135,7 +135,7 @@ export function RequestPicker({ tree, value, onChange }: RequestPickerProps) {
       <button
         type="button"
         className={`project-select request-picker-trigger ${open ? 'open' : ''}`}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
           setOpen((current) => !current);
@@ -157,7 +157,28 @@ export function RequestPicker({ tree, value, onChange }: RequestPickerProps) {
       </button>
 
       {open ? (
-        <div className="request-picker-pop" role="listbox">
+        <div
+          className="request-picker-pop"
+          role="dialog"
+          aria-label={t('hooks.chooseRequest')}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            const rows = event.currentTarget.querySelectorAll<HTMLElement>(
+              '.request-picker-row, .request-picker-folder',
+            );
+            if (!rows.length) return;
+            event.preventDefault();
+            const index = Array.from(rows).indexOf(document.activeElement as HTMLElement);
+            if (index < 0) {
+              rows[0]?.focus();
+              return;
+            }
+            const next = rows[
+              Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
+            ];
+            next?.focus();
+          }}
+        >
           <div className="request-picker-search">
             <Search size={12} />
             <input

@@ -1,4 +1,11 @@
-import type { AuthConfig, BodyType, FormField, KeyValue, RequestBody } from '../types';
+import type {
+  AuthConfig,
+  BodyType,
+  FormField,
+  KeyValue,
+  RequestBody,
+  SendRequestInput,
+} from '../types';
 import { normalizeAuthConfig } from './auth';
 
 export type CurlErrorCode =
@@ -383,4 +390,74 @@ export function parseCurl(input: string): CurlParseResult {
       auth,
     },
   };
+}
+
+const DEFAULT_CONTENT_TYPES: Record<string, string> = {
+  json: 'application/json',
+  text: 'text/plain',
+  xml: 'application/xml',
+  'x-www-form-urlencoded': 'application/x-www-form-urlencoded',
+};
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * Renders a wire input (the resolved request actually going out) as a curl
+ * command. `cookieHeader` is the jar's first-hop Cookie header, when it had one.
+ */
+export function buildCurlCommand(
+  input: SendRequestInput,
+  cookieHeader?: string | null,
+): string {
+  const lines = [`curl -X ${input.method.toUpperCase()} ${shellQuote(input.url)}`];
+  const bodyKind = (input.body.kind || 'none').trim().toLowerCase();
+  const isMultipart = bodyKind === 'form-data';
+  const headers = input.headers.filter(
+    (header) =>
+      header.enabled &&
+      header.key.trim() &&
+      !(isMultipart && header.key.trim().toLowerCase() === 'content-type'),
+  );
+  for (const header of headers) {
+    lines.push(`-H ${shellQuote(`${header.key.trim()}: ${header.value}`)}`);
+  }
+  if (cookieHeader) {
+    lines.push(`-H ${shellQuote(`Cookie: ${cookieHeader}`)}`);
+  }
+  const defaultType = DEFAULT_CONTENT_TYPES[bodyKind];
+  const hasContentType = headers.some(
+    (header) => header.key.trim().toLowerCase() === 'content-type',
+  );
+  if (defaultType && !hasContentType) {
+    lines.push(`-H ${shellQuote(`Content-Type: ${defaultType}`)}`);
+  }
+  if (bodyKind === 'json' || bodyKind === 'text' || bodyKind === 'xml') {
+    lines.push(`--data-raw ${shellQuote(input.body.raw ?? '')}`);
+  } else if (bodyKind === 'x-www-form-urlencoded') {
+    const params = new URLSearchParams();
+    for (const field of input.body.form) {
+      if (!field.enabled || field.type === 'file' || !field.key.trim()) continue;
+      params.append(field.key.trim(), field.value);
+    }
+    lines.push(`--data-raw ${shellQuote(params.toString())}`);
+  } else if (isMultipart) {
+    for (const field of input.body.form) {
+      if (!field.enabled || !field.key.trim()) continue;
+      if (field.type === 'file') {
+        const path = field.filePath?.trim();
+        if (!path) continue;
+        const fileName = field.fileName?.trim();
+        const spec = `@${path}${fileName ? `;filename=${fileName}` : ''}`;
+        lines.push(`-F ${shellQuote(`${field.key.trim()}=${spec}`)}`);
+      } else {
+        lines.push(`--form-string ${shellQuote(`${field.key.trim()}=${field.value}`)}`);
+      }
+    }
+  } else if (bodyKind === 'binary') {
+    const path = input.body.filePath?.trim();
+    if (path) lines.push(`--data-binary ${shellQuote(`@${path}`)}`);
+  }
+  return lines.join(' \\\n  ');
 }

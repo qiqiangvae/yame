@@ -286,12 +286,12 @@
 
 .statusbar .status-cursor {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--status-text);
 }
 
 .statusbar .status-encoding {
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 0.02em;
   color: var(--status-text);
 }
@@ -305,7 +305,7 @@
   min-width: 15px;
   padding: 0 3px;
   border-radius: var(--radius-2xs);
-  font-size: 8.5px;
+  font-size: 9px;
 }
 
 /* ---------- empty workspace ---------- */
