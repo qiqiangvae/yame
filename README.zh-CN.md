@@ -4,7 +4,7 @@
 
 本地优先的 macOS REST 工作区，带液态玻璃质感。基于 Tauri v2、React 和 Rust 构建。
 
-集合、请求、环境和历史都以纯 YAML 保存在 `~/.yame` 下——可直接用 Git 管理、可以手写、完全离线。
+文件夹、请求、环境和历史都以纯 YAML 保存在 `~/.yame` 下——可直接用 Git 管理、可以手写、完全离线。
 
 ![Yame](docs/screenshots/main-dark.png)
 
@@ -13,9 +13,9 @@
 - **液态玻璃外壳** — 原生 macOS 振动效果、极光背景、分层磨砂面板、五套强调色。
 - **背景** — 氛围渐变、透出桌面，或使用自己的图片；可调暗化和模糊。
 - **App 图标** — 在设置 → 外观中切换白瓷 / 青瓷弹弓图标，Dock 立即生效。
-- **工作区与标签页** — 每个工作区有独立的集合树、环境、历史和标签页；侧边轨道可拖动排序，右键可隐藏或删除。
-- **集合** — 集合、嵌套文件夹、拖拽排序、搜索、右键菜单、复制请求，可按目录隐藏请求；单击标签可预览。
-- **导入** — Apifox（含接口用例）、Postman v2.1、OpenAPI 3.0/3.1 和 Swagger 2.0 导出会还原为集合、文件夹、请求和环境。
+- **工作区与标签页** — 每个工作区有独立的文件夹树、环境、历史和标签页；侧边轨道可拖动排序，右键可隐藏或删除。
+- **文件夹** — 树里只有一种容器：文件夹可任意嵌套，请求与流程放在其中；支持拖拽排序、搜索、右键菜单、复制请求，任意层级都能隐藏请求；单击标签可预览。
+- **导入** — Apifox（含接口用例）、Postman v2.1、OpenAPI 3.0/3.1 和 Swagger 2.0 导出会在根级新建一个文件夹，并把文件夹、请求和环境还原到其中。
 - **请求构建** — 方法、参数、请求头，JSON / 文本 / XML / URL 编码 / 表单 / 文件 / 二进制请求体，Bearer / Basic / API Key / OAuth 2.0 认证，`{{name}}` 环境变量即时解析。
 - **OAuth 2.0** — 独立认证页与三态状态卡（未配置 / 已配置未取 Token / 已就绪）；Token 字段可用 JSON Path 从嵌套响应里映射，`oauth` 钩子能在请求前取 Token 并写入变量。
 - **Cookie Jar** — 响应里的 `Set-Cookie` 自动入库，后续请求自动带上；请求头视图会显示派生出来的 `Cookie` 行（来源标签、遮罩、复制）。
@@ -23,7 +23,7 @@
 - **历史快照** — 每条历史都保留解析后的请求与完整响应，可以只读快照打开，也可以一键重发。
 - **钩子** — 工作区和单请求的前置 / 后置钩子：沙箱 JavaScript、调用另一个请求、用 JSON Path 或响应头提取值写回当前环境。
 - **断言** — 挂在请求上的纯响应判定：内置表达式（`status`、`duration`、`size`、`contentType`、`text`、`header(...)`、`json(...)`、`length(...)`）、结构化操作符与期望值，支持组件配置和表达式模式；单请求、流程步骤和 CLI 共用，只判断结果，不写变量、不触发任何动作。
-- **流程** — 将多个请求按顺序串成端到端链路，以 `*.flow.yaml` 作为树中的一等节点；可在独立流程面板或 `yame-cli flow` 中运行，变量仅作用于本次运行，并展示每步的响应与钩子日志；面板内可切换遇错即停或不中断运行，步骤可拖动排序，可按名称、方法或 URL 过滤，也可只看断言失败的步骤，并可查看每步替换变量后的实际请求与响应；流程可在侧栏搜索和命令面板中查找。右键文件夹或集合可以一次跑完其中所有流程，进度显示在可收起的浮层里。
+- **流程** — 将多个请求按顺序串成端到端链路，以 `*.flow.yaml` 作为树中的一等节点；可在独立流程面板或 `yame-cli flow` 中运行，变量仅作用于本次运行，并展示每步的响应与钩子日志；面板内可切换遇错即停或不中断运行，步骤可拖动排序，可按名称、方法或 URL 过滤，也可只看断言失败的步骤，并可查看每步替换变量后的实际请求与响应；流程可在侧栏搜索和命令面板中查找。右键文件夹可以一次跑完其中所有流程，进度显示在可收起的浮层里。
 - **Agent** — 设置 → Agent 安装 `yame-cli` 命令及其 skill；CLI 修改数据后应用自动重载，保存中的编辑不会被覆盖。
 - **环境** — 按工作区管理变量，机密值在界面中遮蔽，并保存在 Git 忽略的文件中；环境按名字里第一个 `-` 之前的前缀分组，设置面板和侧边栏选择器都能搜索环境名与变量名。
 - **Git** — 每个工作区是独立的 Git 仓库，支持手动快照、字段级差异、恢复预览、回滚、分支切换与按工作区备份。
@@ -68,7 +68,7 @@ YAME_HOME=/tmp/yame-dev npm run tauri:dev
 ```bash
 yame-cli --help
 yame-cli ls
-yame-cli run "Collection/Request"
+yame-cli run "Folder/Request"
 yame-cli flow create "E2E/Checkout" --steps "Auth/Login,Orders/Create"
 yame-cli flow run "E2E/Checkout" --json
 ```
@@ -114,8 +114,8 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
   workspaces/<slug>/
     workspace.yaml
     .secrets.yaml              # 被 Git 忽略
-    collections/<collection>/
-      collection.yaml
+    tree/<folder>/
+      folder.yaml              # 容器元数据：id、name、description、order、createdAt
       <folder>/folder.yaml
       <request>.req.yaml
       <flow>.flow.yaml

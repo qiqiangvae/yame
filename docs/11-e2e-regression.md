@@ -1,6 +1,6 @@
 # Public API Lab · E2E 回归
 
-把实际导入的 **Public API Lab** 集合作为可重复执行的端到端回归 fixture。测试走真实链路：
+把实际导入的 **Public API Lab** 文件夹（fixture 里是根级文件夹 `tree/public-apis/`）作为可重复执行的端到端回归 fixture。测试走真实链路：
 
 ```
 YAML fixture

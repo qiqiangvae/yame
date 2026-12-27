@@ -258,3 +258,4 @@ workspaces/<ws>/
 修订记录
 
 - 2026-12-27 首版
+- 已实现：分支 `collection-folder-assets-images-2024-banner-cms`，代码与文档均已按本方案落地（`TreeNode = Folder | Request | Flow`、`tree/<slug>/folder.yaml`、`dir_` 前缀、`ui.lastFolderId`、`ChangeEntity.container`、`ImportSummary.containers`、无 `col` 子命令、`check_legacy_layout` 拒绝旧布局 + `scripts/migrate-tree-layout.mjs`）。

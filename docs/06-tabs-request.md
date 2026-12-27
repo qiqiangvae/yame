@@ -17,7 +17,7 @@
 - 内容：方法徽标（8px mono）、名称、未保存点、关闭 ×（hover / active 显示）。
 - Active：玻璃高光 + 1px 描边 + 阴影。点击切换；中键关闭。
 - 拖拽重排：使用 Motion `Reorder.Group` 或 HTML5 drag；更新 store 标签顺序并持久化。
-- `+`：新建请求到 `lastCollectionId`（若空则第一个 collection；若没有 collection 先创建一个 `My Collection`），打开新标签并聚焦名称。
+- `+`：新建请求到 `ui.lastFolderId`（失效则第一个根级文件夹；一个根级文件夹都没有时先创建一个 `My Folder`），打开新标签并聚焦名称。
 - 右侧：`⌘K Quick open` chip（调用 store.openPalette）——由本模块渲染也可，样式与原型一致。
 - 标签过多时横向滚动，滚轮可横向滚动；不要挤压主区。
 - 关闭 active 标签后激活右邻，否则左邻；没有标签显示 EmptyState。
@@ -29,7 +29,7 @@
 
 ### 3.1 头部
 
-- 左侧：可编辑请求名（input，无边框，hover 显示底色）14px semibold；右侧面包屑 `Collection / Folder`（11px 三级文本）。
+- 左侧：可编辑请求名（input，无边框，hover 显示底色）14px semibold；右侧面包屑是请求在树里的祖先链，形如 `Folder / Folder`（11px 三级文本）；请求直接放在根级时面包屑为空、不渲染。
 - 右：保存状态（`Saved just now` / `Saving…` / `Unsaved` + 云/勾图标）、`···` 菜单（Duplicate? v1 不做；Delete request；Reveal? 无）。
 - 头部下方：URL 行。
 

@@ -13,7 +13,7 @@
   workspaces/<slug>/
     .git/                    # 该工作区独享
     workspace.yaml
-    collections/…
+    tree/…                   # 根级文件夹；每个文件夹目录有 folder.yaml
     environments/…
     history.yaml             # ignored
     .secrets.yaml            # ignored
@@ -50,7 +50,8 @@
 
 ## 4. 变更与 diff
 
-- `version_changes(workspaceId)`：当前工作区工作区 vs `HEAD` 的变更，映射为接口、集合、文件夹、环境和项目设置实体。
+- `version_changes(workspaceId)`：当前工作区 vs `HEAD` 的变更，映射为请求、文件夹、环境和项目设置实体。`ChangeEntity.level` 只有 `request | folder | project` 三档：环境文件与 `workspace.yaml` 都归 `project`（前者 `detail: "environment"`），`container` 里放父文件夹的显示名（根级为 `null`）。`detail` 不再有 `"folder"` 这个取值。
+- 整块删除只报一次：`version.rs::finalize()` 先算出同一次提交里被整体删掉的文件夹目录，把其中的请求与子文件夹折叠进该文件夹实体的 `cascade`，不再逐条列出。
 - `version_sensitive(workspaceId)`：扫描当前工作区的请求认证、请求头和环境变量。
 - `version_entity_diff(workspaceId, entityId, hash?)`：字段级 diff；无 `hash` 时对比工作区与 `HEAD`，有 `hash` 时对比该快照与其父提交。
 - 敏感字段在 diff 中显示为 `••••`；模板值（包含 `{{`）不当作明文密钥。

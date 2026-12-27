@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Yame — 本地优先的 REST 工作区</title>
 <link rel="icon" href="assets/icon.svg" />
-<meta name="description" content="Yame 是一个本地优先的 REST 客户端。集合、环境、历史与版本记录都以可读的 YAML 保存在你的 Mac 上。离线可用，随时可以 Git。" />
+<meta name="description" content="Yame 是一个本地优先的 REST 客户端。文件夹、环境、历史与版本记录都以可读的 YAML 保存在你的 Mac 上。离线可用，随时可以 Git。" />
 <style>
   :root{
     --bg:#05050a;
@@ -312,7 +312,7 @@
       <span class="eyebrow"><i></i>Local-first REST workspace</span>
       <h1>你的 API，<br /><span class="grad">留在你的 Mac 上。</span></h1>
       <p class="lede">
-        Yame 是一个本地优先的 REST 客户端。集合、环境、历史与版本记录都以<b>可读的 YAML</b>保存在磁盘上——离线可用，随时可以 Git，不需要账号，也没有云端。
+        Yame 是一个本地优先的 REST 客户端。文件夹、环境、历史与版本记录都以<b>可读的 YAML</b>保存在磁盘上——离线可用，随时可以 Git，不需要账号，也没有云端。
       </p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="#download">
@@ -427,7 +427,7 @@
           <div class="git-entry">
             <span class="git-node"></span>
             <div class="git-text">
-              <b>yame: add Acme Pay API collection</b>
+              <b>yame: add Acme Pay API folder</b>
               <span>e4f5a6b · 1 小时前</span>
             </div>
           </div>
@@ -508,10 +508,11 @@
         ├── <span class="dir">environments/</span>
         │   ├── <span class="file">default.yaml</span>
         │   └── <span class="file">staging.yaml</span>
-        ├── <span class="dir">collections/</span>
+        ├── <span class="dir">tree/</span>
         │   └── <span class="dir">acme-pay-api/</span>
-        │       ├── <span class="file">collection.yaml</span>
+        │       ├── <span class="file">folder.yaml</span>
         │       ├── <span class="dir">customers/</span>
+        │       │   ├── <span class="file">folder.yaml</span>
         │       │   └── <span class="file">create-customer.req.yaml</span>
         │       └── <span class="file">checkout.flow.yaml</span>
         └── <span class="file">history.yaml</span></pre>
@@ -523,7 +524,7 @@
     <span class="kicker">Import</span>
     <h2>把已有的工作，搬过来。</h2>
     <p class="section-lede">
-      Apifox、Postman、OpenAPI 与 Swagger 导出都可以直接导入。集合、文件夹、请求与环境变量会按原有结构落成 YAML。
+      Apifox、Postman、OpenAPI 与 Swagger 导出都可以直接导入。文件夹、请求与环境变量会按原有结构落成 YAML。
     </p>
 
     <div class="import-panel">
@@ -550,7 +551,7 @@
     <div class="cap-grid">
       <div class="cap">
         <span class="cap-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></svg></span>
-        <b>多工作区与标签页</b><span>每个工作区有独立的集合、环境、历史、标签页和 Git 仓库。</span>
+        <b>多工作区与标签页</b><span>每个工作区有独立的文件夹树、环境、历史、标签页和 Git 仓库。</span>
       </div>
       <div class="cap">
         <span class="cap-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></span>

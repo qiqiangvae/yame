@@ -66,7 +66,7 @@
 
 ### General
 - Workspace name（input，失焦/Enter 保存，调用 renameWorkspace）。
-- 数据路径、创建时间、请求/集合计数（只读）。
+- 数据路径、创建时间、请求 / 文件夹计数（只读，文案 `N 个文件夹`）。
 - Active environment select（调用 setActiveEnvironment；保存在本机 `config.yaml`，不随工作区 Git 同步）。
 - 删除工作空间入口在 Danger zone。
 
@@ -89,9 +89,9 @@
 
 ### Import
 - 选择 Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 导出文件（`.json` / `.yaml` / `.yml`），后端自动识别格式。
-- 选中后显示文件名，可重新选择；点击 `Import` 后集合、目录、请求与环境写入当前工作区。
-- 完成后就地显示请求 / 目录 / 环境数量；失败就地显示错误，不写入部分数据（解析先于写盘）。
-- 同名集合自动加后缀，不覆盖已有数据。详见 [模块 13 · 导入](13-import.md)。
+- 选中后显示文件名，可重新选择；点击 `Import` 后在工作区根级新建一个文件夹，并在其中写入文件夹、请求与环境。
+- 完成后就地显示请求 / 文件夹 / 环境数量（来自 `ImportSummary.containers`）；失败就地显示错误，不写入部分数据（解析先于写盘）。
+- 与工作区已有的同名文件夹自动加后缀，不覆盖已有数据。详见 [模块 13 · 导入](13-import.md)。
 
 ### Version control
 - 每个工作区是独立 Git 仓库；本页只展示和操作当前工作区，不涉及其他工作区。

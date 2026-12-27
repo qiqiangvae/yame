@@ -24,20 +24,25 @@
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
     .secrets.yaml            # envId -> { variableKey: plainValue }；另有 oauth2:<hash> -> token 缓存（永不进 Git）
-    collections/<collection-slug>/
-      collection.yaml        # id, name, description, order, createdAt
+    tree/<folder-slug>/
+      folder.yaml            # id, name, description, order, createdAt
       <folder-slug>/
-        folder.yaml          # id, name, order, createdAt
+        folder.yaml          # id, name, description, order, createdAt
         <request-slug>.req.yaml
+        <flow-slug>.flow.yaml
       <request-slug>.req.yaml
+      <flow-slug>.flow.yaml
     environments/<env-slug>.yaml
 ```
 
-- 请求文件名：`slug(req.name) + ".req.yaml"`；改名时重命名文件（冲突自动 `-2`）。
-- 目录 / 集合：`slug(name)`，同名自动 `-2`。
-- ID：`col_/dir_/req_/env_/ws_/hist_` + 12 位 hex；创建后不再变化。
+工作区里只有**一种容器节点：文件夹**。`tree/` 目录下就是根级文件夹，文件夹可无限嵌套，也可以直接放请求与流程；容器既可以在根级也可以在另一个文件夹内部。`tree/` 与 `folder.yaml` 两个名字由 `storage.rs` 的 `TREE_DIR` / `FOLDER_META` 常量定义，代码里不再出现字面量。
+
+- 请求文件名：`slug(req.name) + ".req.yaml"`；流程文件名：`slug(flow.name) + ".flow.yaml"`；改名时重命名文件（冲突自动 `-2`）。
+- 文件夹目录：`slug(name)`，同名自动 `-2`。每个文件夹目录必有一个 `folder.yaml`（`ContainerFile`：`id`、`name`、`description`、`order`、`createdAt`）；`description` 可选，新建时写空串，手工删掉该字段按空串读取。
+- ID：`dir_/req_/flow_/env_/ws_/hist_` + 12 位 hex；创建后不再变化。容器一律 `dir_` 前缀，与层级无关。
 - 排序：每个节点 `order` 数字，新节点为同级最大值 +1。移动后重排为 1..n。
 - 所有写文件使用「临时文件 + rename」原子写；YAML 采用 2 空格缩进、`lineWidth: 120`。
+- 旧布局（合并前的根级容器目录与它自己的 meta 文件、旧式容器 id 前缀）**不再读取**：`storage.rs::check_legacy_layout` 在扫描工作区时发现残留就直接报错并提示先跑 `scripts/migrate-tree-layout.mjs`，而不是把工作区当成空树。特征清单见 [模块 19 · 历史迁移](19-migrations.md) 的 M7。
 
 ## 3. YAML schema
 
@@ -52,11 +57,13 @@ ui:
   sidebarWidth: 286
   split: 0.46
   tabs: {}
-  lastCollectionId: null
+  lastFolderId: null
   treeExpanded: {}
   hiddenCaseFolderIds: {}   # workspaceId -> folder ids whose requests are hidden (local view state)
   activeEnvironmentIds: {}  # workspaceId -> envId（本机当前环境，不进 Git）
 ```
+
+`ui.lastFolderId` 记住「新请求默认落到哪个文件夹」，是纯本机视图状态：文件夹被删除或不复存在时，前端回退到第一个根级文件夹（没有根级文件夹时先建一个）。
 
 读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。`activeEnvironmentIds` 以整张表写回，删除工作区或环境时对应条目会从磁盘移除。
 
@@ -171,20 +178,23 @@ clear_history(workspace_id: String) -> ()
 
 ### 行为细则
 
-- `bootstrap`：确保根目录、默认工作空间（Playground + Examples 集合 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。工作区仓库由模块 03 在启动时初始化。
-- `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `http://localhost:8080`），可选 seed 示例集合（v1 首个工作空间即可）。
+树只有一种容器（文件夹），所以下面每条规则都只有一份。
+
+- `bootstrap`：确保根目录、默认工作空间（Playground + Examples 文件夹 + 2 个示例请求）、环境 Default、active workspace；返回最新配置。工作区仓库由模块 03 在启动时初始化。`bootstrap` 对每个工作区、以及每次 `scan_tree` 读取当前工作区前都先跑 `check_legacy_layout`，命中旧布局直接报错而不是继续。
+- `create_workspace`：自动 seed 一个 Default 环境（`baseUrl` 指向 `http://localhost:8080`），可选 seed 示例文件夹（v1 首个工作空间即可）。
 - `create_node`：
-  - `type: "collection"` → 根目录；`folder` / `request` → parent 必须是 collection/folder。
-  - 名称 trim；空名回退 `New collection/folder/request`。
-  - 返回新节点（含 children: []）。
+  - `type` 只接受 `folder` / `request` / `flow`，其它取值报 `Unknown node type`。
+  - `parentId` 为空表示工作区根（`tree/`）；非空时父节点必须是文件夹，父节点是请求或流程报 `Requests and flows cannot contain other nodes`。
+  - 名称 trim；空名回退 `New folder` / `New request` / `New flow`。`folder` 建目录并写 `folder.yaml`（`description` 为空串）。
+  - 返回新节点（含 `children: []`）。
 - `update_request`：只允许 patch 请求字段；内容无变化时不重写文件；`name` 变化时安全重命名文件；ID / createdAt 不可变。前端传入保存时的 `relPath` 作为定位提示：仍指向同一 ID 的请求文件时直接更新该文件，不再扫描整个工作区；提示失效时才回退到全量扫描。
-- `rename_node`：collection/folder 需重命名目录并更新 meta；request 走 update。
-- `delete_node`：collection/folder 递归删除；request 删文件。
+- `rename_node`：文件夹重命名目录并更新 `folder.yaml`；请求 / 流程走文件重命名（请求同时走 `update_request` 的字段更新）。
+- `delete_node`：文件夹递归删除整个目录；请求 / 流程删文件。
 - `move_node`：
-  - collection 只能改根级顺序；folder/request 可跨目录移动；
-  - 禁止把 folder 移入自身或后代；禁止 request 作为 parent；
-  - 移动后重写源/目标目录的 `order`（按当前顺序，被移动项放到末尾）。
-  - v1 只要求“移入目录 + 放到末尾”，前端拖拽排序在同类内由 `order` 重排；接受 index 参数但允许忽略精确序号。
+  - 任何节点都能移动；`parentId` 为空表示移到根级 `tree/`。
+  - 唯一限制：文件夹不能移进自身或自身的后代（`path_is_same_or_descendant`）；请求 / 流程不能作为 parent。
+  - 同一父级内移动即重排 `order`；跨父级移动先 `rename` 到目标目录，再分别重写源/目标目录的 `order`。
+  - 跨父级移动时目标文件名按 `slug` 重新生成，撞名自动 `-2`。
 - `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 `config.yaml` 的 `ui.activeEnvironmentIds`；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
 - `delete_environment`：删除文件与 secret；若为 active，自动选下一个并写入 `config.yaml`；返回新的 activeEnvironmentId。
 - `add_history`：prepend，按 `history.limit` 截断；只写元数据，不生成快照。
@@ -196,7 +206,7 @@ clear_history(workspace_id: String) -> ()
 ## 5. 示例数据
 
 首次启动的 Playground：
-- Examples 集合：
+- Examples 文件夹（根级文件夹，`tree/examples/`）：
   - `GET {{baseUrl}}/posts?_limit=8`（URL 带 query 也可以）
   - `POST {{baseUrl}}/posts`，JSON body `{title, body, userId}`，Accept/Content-Type。
 - 环境 Default：`baseUrl=http://localhost:8080`。
@@ -205,6 +215,9 @@ clear_history(workspace_id: String) -> ()
 
 - 冷启动生成完整目录；二次启动不重复 seed。
 - 创建 / 重命名 / 删除 / 移动后，磁盘与返回树一致；同名冲突自动编号。
+- 根级与嵌套容器走同一套读写：任意层级的文件夹都有 `folder.yaml`，id 都是 `dir_`。
+- 移动文件夹进自身或后代被拒绝；请求 / 流程不能作父节点；其余移动路径都成功。
+- 工作区仍是合并前的磁盘布局时 `check_legacy_layout` 报错并指出要跑迁移脚本，不返回空树。
 - 环境 secret 不出现在环境 YAML，`.secrets.yaml` 被 gitignore。
 - secret 标记跨环境一致：任一环境标记后所有含该 key 的环境都隐藏值，取消后恢复明文。
 - 用 `YAME_HOME=/tmp/yame-test` 可以完整跑通。
