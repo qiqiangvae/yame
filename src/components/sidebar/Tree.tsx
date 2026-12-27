@@ -995,6 +995,14 @@ export function Tree({ active = true }: { active?: boolean }) {
             onSelect: () => void duplicateNode(node.id),
           },
           {
+            id: 'history',
+            label: t('tree.viewHistory'),
+            icon: <History size={14} />,
+            separator: true,
+            onSelect: () =>
+              openVersionPanel('history', { path: node.relPath, name: node.name }),
+          },
+          {
             id: 'delete',
             label: t('tree.delete'),
             icon: <Trash2 size={14} />,

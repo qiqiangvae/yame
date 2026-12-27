@@ -1236,6 +1236,7 @@ export const zh: Record<MessageKey, string> = {
   'version.remoteNew': '远端有新快照',
   'version.saveNote': '编辑已自动保存到磁盘。保存快照后才会进入版本历史。',
   'version.groupRequest': '接口',
+  'version.groupFlow': '流程',
   'version.groupFolder': '文件夹',
   'version.groupProject': '项目',
   'version.save': '保存快照',

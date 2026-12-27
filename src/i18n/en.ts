@@ -1277,6 +1277,7 @@ export const en = {
   'version.remoteNew': 'Remote has new snapshots',
   'version.saveNote': 'Edits are saved to disk. Save a snapshot to add them to version history.',
   'version.groupRequest': 'Requests',
+  'version.groupFlow': 'Flows',
   'version.groupFolder': 'Folders',
   'version.groupProject': 'Project',
   'version.save': 'Save snapshot',
