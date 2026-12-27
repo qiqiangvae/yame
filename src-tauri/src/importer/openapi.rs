@@ -62,7 +62,7 @@ pub fn convert(document: &Value) -> Result<ImportedProject, String> {
     }
 
     let mut children = direct;
-    children.extend(groups.into_iter().map(|(name, children)| ImportedNode::Folder {
+    children.extend(groups.into_iter().map(|(name, children)| ImportedNode::Container {
         name,
         children,
     }));

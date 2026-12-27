@@ -45,15 +45,15 @@ commit is a usable restore point.
 
 ```json
 {
-  "changes": [{ "id": "request:collections/shop/get.req.yaml", "level": "request",
-                "kind": "mod", "name": "Get", "collection": "Shop",
-                "stableId": "req_9a734bbdf7af", "path": "collections/shop/get.req.yaml" }],
-  "sensitive": [{ "id": "header-token:collections/shop/get.req.yaml:Authorization",
+  "changes": [{ "id": "request:tree/shop/get.req.yaml", "level": "request",
+                "kind": "mod", "name": "Get", "container": "Shop",
+                "stableId": "req_9a734bbdf7af", "path": "tree/shop/get.req.yaml" }],
+  "sensitive": [{ "id": "header-token:tree/shop/get.req.yaml:Authorization",
                   "name": "Get", "field": "Authorization", "code": "header-token" }]
 }
 ```
 
-`kind` is `add | mod | del | ren`; `level` is `request | collection | project`.
+`kind` is `add | mod | del | ren`; `level` is `request | folder | project`.
 `sensitive` lists values the snapshot would commit in clear: a request auth
 token / password / API key, a header whose name looks like a token, or an
 environment variable whose key looks like a secret but is not marked secret.
@@ -63,7 +63,7 @@ environment variable whose key looks like a secret but is not marked secret.
 `version diff` prints an array of `{entity, diff}`:
 
 ```json
-[{ "entity": { "id": "request:collections/shop/get.req.yaml", "name": "Get" },
+[{ "entity": { "id": "request:tree/shop/get.req.yaml", "name": "Get" },
    "diff": { "summary": "2 处变化",
              "sections": [{ "title": "请求头",
                             "rows": [{ "kind": "add", "text": "Authorization: ••••",

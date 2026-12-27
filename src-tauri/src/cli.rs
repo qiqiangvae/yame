@@ -2,7 +2,7 @@
 //!
 //! Every command works directly on the same `~/.yame` (or `YAME_HOME`) tree
 //! the app uses, through the storage, HTTP, import and Git modules. Node paths
-//! are display-name paths such as `Collection/Folder/Request`; a bare name is
+//! are display-name paths such as `Folder/Folder/Request`; a bare name is
 //! accepted when it is unique in the workspace.
 
 use crate::flow::FlowRunMode;
@@ -45,9 +45,8 @@ Workspaces:
 
 Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
-  show <path>                     print a request, collection or folder
-  col create <name>
-  folder create <path>
+  show <path>                     print a request, folder or flow
+  folder create <path>            a bare name creates a root-level folder
   req create <path> [--method M] [--url U]
   req update <path> --patch <json|@file|->
   req duplicate <path> [--name NEW]
@@ -55,7 +54,7 @@ Tree:
                                   is called \"{name} copy\"
   mv <path> <parent-path>
   rm <path>
-  rename <path> <new-name>        rename a collection, folder, request or flow
+  rename <path> <new-name>        rename a folder, request or flow
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
@@ -252,7 +251,6 @@ async fn run() -> CliResult<()> {
         "ws" => ws(&globals, &mut args),
         "ls" => ls(&globals, &mut args),
         "show" => show(&globals, &mut args),
-        "col" => create_collection(&globals, &mut args),
         "folder" => create_folder(&globals, &mut args),
         "req" => request_command(&globals, &mut args),
         "mv" => move_node(&globals, &mut args),
@@ -651,14 +649,6 @@ struct NodeSummary {
 
 fn summarize(path: &str, node: &TreeNode) -> NodeSummary {
     match node {
-        TreeNode::Collection(item) => NodeSummary {
-            node_type: "collection".into(),
-            name: item.name.clone(),
-            path: path.into(),
-            id: item.id.clone(),
-            method: None,
-            url: None,
-        },
         TreeNode::Folder(item) => NodeSummary {
             node_type: "folder".into(),
             name: item.name.clone(),
@@ -688,7 +678,6 @@ fn summarize(path: &str, node: &TreeNode) -> NodeSummary {
 
 fn node_name(node: &TreeNode) -> &str {
     match node {
-        TreeNode::Collection(item) => &item.name,
         TreeNode::Folder(item) => &item.name,
         TreeNode::Request(item) => &item.name,
         TreeNode::Flow(item) => &item.name,
@@ -697,7 +686,6 @@ fn node_name(node: &TreeNode) -> &str {
 
 fn node_id(node: &TreeNode) -> &str {
     match node {
-        TreeNode::Collection(item) => &item.id,
         TreeNode::Folder(item) => &item.id,
         TreeNode::Request(item) => &item.id,
         TreeNode::Flow(item) => &item.id,
@@ -706,7 +694,6 @@ fn node_id(node: &TreeNode) -> &str {
 
 fn node_rel_path(node: &TreeNode) -> &str {
     match node {
-        TreeNode::Collection(item) => &item.rel_path,
         TreeNode::Folder(item) => &item.rel_path,
         TreeNode::Request(item) => &item.rel_path,
         TreeNode::Flow(item) => &item.rel_path,
@@ -715,7 +702,6 @@ fn node_rel_path(node: &TreeNode) -> &str {
 
 fn children(node: &TreeNode) -> Option<&[TreeNode]> {
     match node {
-        TreeNode::Collection(item) => Some(&item.children),
         TreeNode::Folder(item) => Some(&item.children),
         TreeNode::Request(_) | TreeNode::Flow(_) => None,
     }
@@ -821,7 +807,6 @@ fn ls(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     for (path, node) in listed {
         let (kind, suffix) = match node {
-            TreeNode::Collection(_) => ("col", String::new()),
             TreeNode::Folder(_) => ("dir", String::new()),
             TreeNode::Request(item) => ("req", format!("  {} {}", item.method, item.url)),
             TreeNode::Flow(item) => ("flow", format!("  {} steps", item.steps.len())),
@@ -844,28 +829,8 @@ fn show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
-fn create_collection(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    let rest = positionals(std::mem::take(args))?;
-    let [action, name] = rest.as_slice() else {
-        return Err("Usage: yame-cli col create <name>".into());
-    };
-    if action.as_str() != "create" {
-        return Err(CliError::usage(format!("Unknown col action: {action}")));
-    }
-    let (state, boot) = open(globals)?;
-    let data = workspace(globals, &state, &boot)?;
-    let node = storage::create_node(
-        &state,
-        CreateNodeInput {
-            workspace_id: data.workspace.id,
-            parent_id: None,
-            node_type: "collection".into(),
-            name: name.clone(),
-        },
-    )?;
-    print_node(globals, &node)
-}
-
+/// `folder create <path>`: a bare name means the workspace root, which is a
+/// container like any other.
 fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [action, path] = rest.as_slice() else {
@@ -874,17 +839,23 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if action.as_str() != "create" {
         return Err(CliError::usage(format!("Unknown folder action: {action}")));
     }
-    let (parent, name) = split_parent(path)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, parent) = resolve(&data, parent)?;
+    let (parent_id, name) = match split_parent(path) {
+        Ok((parent, name)) => {
+            let (_, parent) = resolve(&data, parent)?;
+            (Some(node_id(parent).to_string()), name.to_string())
+        }
+        // No parent segment: the workspace root is the parent.
+        Err(_) => (None, path.clone()),
+    };
     let node = storage::create_node(
         &state,
         CreateNodeInput {
             workspace_id: data.workspace.id.clone(),
-            parent_id: Some(node_id(parent).to_string()),
+            parent_id,
             node_type: "folder".into(),
-            name: name.to_string(),
+            name,
         },
     )?;
     print_node(globals, &node)
@@ -995,24 +966,29 @@ fn read_patch(source: &str) -> Result<String, String> {
     }
 }
 
+/// Pseudo-path for the workspace root in `mv`; every other path names a folder.
+const ROOT_PATH: &str = "/";
+
 fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [path, parent] = rest.as_slice() else {
-        return Err("Usage: yame-cli mv <path> <parent-path>".into());
+        return Err("Usage: yame-cli mv <path> <parent-path|/>".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
-    if matches!(node, TreeNode::Collection(_)) {
-        return Err("Collections stay at the workspace root".into());
-    }
-    let (resolved_parent, parent_node) = resolve(&data, parent)?;
+    let (resolved_parent, parent_id) = if parent == ROOT_PATH {
+        (ROOT_PATH.to_string(), None)
+    } else {
+        let (resolved, parent_node) = resolve(&data, parent)?;
+        (resolved, Some(node_id(parent_node).to_string()))
+    };
     storage::move_node(
         &state,
         MoveNodeInput {
             workspace_id: data.workspace.id.clone(),
             node_id: node_id(node).to_string(),
-            parent_id: Some(node_id(parent_node).to_string()),
+            parent_id,
             index: None,
         },
     )?;
@@ -1063,7 +1039,7 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
-/// Rename any node: collections, folders, requests and flows all go through
+/// Rename any node: folders, requests and flows all go through
 /// `storage::rename_node`, which also renames the file or directory behind it.
 /// Whatever storage refuses (an empty name, a sibling clash) is passed through
 /// unchanged rather than re-worded here.
@@ -3136,7 +3112,7 @@ fn import_project(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     println!(
         "Imported {} from {}: {} requests, {} folders, {} environments",
-        summary.project, summary.format, summary.requests, summary.folders, summary.environments
+        summary.project, summary.format, summary.requests, summary.containers, summary.environments
     );
     Ok(())
 }
@@ -3263,8 +3239,8 @@ fn version_changes(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 }
 
 fn change_line(entity: &ChangeEntity) -> String {
-    let name = match entity.collection.as_deref() {
-        Some(collection) if !collection.is_empty() => format!("{collection}/{name}", name = entity.name),
+    let name = match entity.container.as_deref() {
+        Some(container) if !container.is_empty() => format!("{container}/{name}", name = entity.name),
         _ => entity.name.clone(),
     };
     let detail = entity
@@ -3879,7 +3855,6 @@ fn print_node(globals: &Globals, node: &TreeNode) -> CliResult<()> {
 
 fn node_kind(node: &TreeNode) -> &'static str {
     match node {
-        TreeNode::Collection(_) => "collection",
         TreeNode::Folder(_) => "folder",
         TreeNode::Request(_) => "request",
         TreeNode::Flow(_) => "flow",
@@ -4222,21 +4197,32 @@ mod tests {
     }
 
     #[test]
-    fn a_change_line_carries_the_collection_and_the_path() {
+    fn a_change_line_carries_the_container_and_the_path() {
         let entity = ChangeEntity {
-            id: "request:collections/shop/get.req.yaml".into(),
+            id: "request:tree/shop/get.req.yaml".into(),
             level: "request".into(),
             kind: "mod".into(),
             name: "Get".into(),
-            collection: Some("Shop".into()),
-            path: Some("collections/shop/get.req.yaml".into()),
+            container: Some("Shop".into()),
+            path: Some("tree/shop/get.req.yaml".into()),
             ..Default::default()
         };
         let line = change_line(&entity);
         assert!(line.starts_with("mod"), "{line}");
         assert!(line.contains("Shop/Get"), "{line}");
-        assert!(line.contains("collections/shop/get.req.yaml"), "{line}");
-        // A project-level entity has no collection and must not grow a stray slash.
+        assert!(line.contains("tree/shop/get.req.yaml"), "{line}");
+        // A root-level request has no container and must not grow a stray slash.
+        let root = ChangeEntity {
+            id: "request:tree/get.req.yaml".into(),
+            level: "request".into(),
+            kind: "mod".into(),
+            name: "Get".into(),
+            container: None,
+            path: Some("tree/get.req.yaml".into()),
+            ..Default::default()
+        };
+        assert!(change_line(&root).contains(" Get"), "{root:?}");
+        // A project-level entity has no container either.
         let project = ChangeEntity {
             level: "project".into(),
             kind: "mod".into(),
@@ -4375,12 +4361,12 @@ mod tests {
                 active_environment_id: None,
                 color: String::new(),
             },
-            tree: vec![TreeNode::Collection(crate::models::CollectionNode {
-                id: "col_1".into(),
+            tree: vec![TreeNode::Folder(crate::models::FolderNode {
+                id: "dir_1".into(),
                 name: "Demo".into(),
                 description: String::new(),
                 order: 0,
-                rel_path: "demo".into(),
+                rel_path: "tree/demo".into(),
                 children: requests,
             })],
             environments: Vec::new(),

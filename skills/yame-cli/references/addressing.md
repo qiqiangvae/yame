@@ -5,20 +5,20 @@ path lookup failed and you need to know why.
 
 ## Paths
 
-`Collection/Folder/Request`, `/` between levels. A bare `Request` is resolved
+`Folder/Folder/Request`, `/` between levels. A bare `Request` is resolved
 by scanning the whole tree: one match wins, several print every candidate full
 path and exit 3, none exits 3. Matching is case-sensitive; file slugs are not
 addressable.
 
 ```bash
-$YAME ls                                     # root collections
-$YAME ls "Public API Lab/httpbin"            # children of one container
+$YAME ls                                     # root folders
+$YAME ls "Public API Lab/httpbin"            # children of one folder
 $YAME --json ls -r                           # whole tree, full paths
 $YAME --json show "Public API Lab/httpbin/basic"
 ```
 
-`show` works on collections, folders, requests and flows. `ls` accepts only
-containers (root, collection, folder) and exits 3 for a request.
+`show` works on folders, requests and flows. `ls` accepts only containers (the
+root or any folder) and exits 3 for a request.
 
 `ls --json` rows are `{type, name, path, id, method, url}` — no `relPath`. Use
 `show --json` when you need `relPath`, `order` or the full node.
@@ -26,7 +26,7 @@ containers (root, collection, folder) and exits 3 for a request.
 ## Create
 
 ```bash
-$YAME col create "Billing"
+$YAME folder create "Billing"                   # no parent segment: created at the root
 $YAME folder create "Billing/Invoices"          # parent must exist
 $YAME req create "Billing/Invoices/List" --method GET --url "{{baseUrl}}/invoices"
 $YAME flow create "Billing/Checkout" --steps "Billing/Invoices/List,Billing/Pay"
@@ -36,22 +36,24 @@ $YAME flow create "Billing/Checkout" --steps "Billing/Invoices/List,Billing/Pay"
 
 ```bash
 $YAME mv "Billing/Invoices/List" "Billing"     # move to the end of Billing
+$YAME mv "Billing/Invoices" "/"                # move a folder back to the root
 $YAME --json mv "Billing/Invoices/List" "Billing"
 # {"moved": true, "path": "Billing/Invoices/List", "parent": "Billing"}
 
-$YAME --json rm "Billing/Old folder"           # collections/folders delete recursively
+$YAME --json rm "Billing/Old folder"           # folders delete recursively
 # {"deleted": true, "path": "Billing/Old folder", "type": "folder"}
 ```
 
-- Collections cannot be moved; they live at the workspace root (exit 3).
+- `/` is the only way to name the workspace root as a destination.
+- A folder cannot move into itself or one of its descendants (exit 3).
 - There is no positional index: everything is appended to the target container.
 - `rm` reads the node type before deleting, so `type` is
-  `collection|folder|request|flow`.
+  `folder|request|flow`.
 
 ## Rename and duplicate
 
 ```bash
-$YAME rename "Billing" "Invoices"                 # collection, folder, request or flow
+$YAME rename "Billing" "Invoices"                 # folder, request or flow
 $YAME rename "Invoices/List items" "List invoices"
 $YAME --json rename "Invoices/List invoices" "Invoices"   # prints the renamed TreeNode
 $YAME req duplicate "Invoices/List invoices"             # "List invoices copy"

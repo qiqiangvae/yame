@@ -11,14 +11,17 @@
 //!   workspace.yaml
 //!   history.yaml
 //!   .secrets.yaml
-//!   collections/<collection-slug>/
-//!     collection.yaml
+//!   tree/<folder-slug>/
+//!     folder.yaml
 //!     <folder-slug>/folder.yaml
 //!     <request-slug>.req.yaml
+//!     <flow-slug>.flow.yaml
 //!   environments/<env-slug>.yaml
 //! ```
 //!
-//! Internal DTOs (`RequestFile`, `CollectionFile`, …) only contain the
+//! `tree/` holds the root-level folders; a folder may sit at the root or
+//! inside another folder, and `folder.yaml` is the only container metadata
+//! file. Internal DTOs (`RequestFile`, `ContainerFile`, …) only contain the
 //! fields that are persisted; API-only fields such as `type`, `relPath`
 //! and `children` never reach the disk.
 
@@ -36,6 +39,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
 const FLOW_SUFFIX: &str = ".flow.yaml";
+/// Root-level folder directory inside a workspace.
+pub(crate) const TREE_DIR: &str = "tree";
+/// Only container metadata file; every folder carries one.
+const FOLDER_META: &str = "folder.yaml";
+/// Pre-merge layout: `<ws>/collections/<slug>/collection.yaml`. Only named
+/// here so a leftover copy produces an actionable error instead of an empty tree.
+const LEGACY_COLLECTIONS_DIR: &str = "collections";
+const LEGACY_COLLECTION_META: &str = "collection.yaml";
 /// Upper bound for the configurable history limit, keeps the YAML small.
 const MAX_HISTORY_LIMIT: u32 = 1000;
 /// Response snapshots kept per workspace, oldest evicted first.
@@ -132,6 +143,12 @@ pub fn bootstrap(state: &AppState) -> Result<Bootstrap, String> {
             create_workspace_inner(state, "Playground", true, &mut config)?;
             records = list_workspaces(&state.root)?;
             config_dirty = true;
+        }
+
+        // A workspace left on the pre-merge layout would otherwise parse as an
+        // empty tree; fail loudly at startup instead.
+        for record in &records {
+            check_legacy_layout(&record.dir)?;
         }
 
         // Older workspaces stored the active environment in workspace.yaml;
@@ -466,7 +483,7 @@ pub fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceD
     let record = find_workspace(state, workspace_id)?
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
     let config = state.config();
-    let tree = scan_collections(&record.dir)?;
+    let tree = scan_tree(&record.dir)?;
     let environments = load_environments(&record.dir)?;
     let history = read_history(&record.dir, history_limit(&config))?;
     let active = active_environment_for(&config, &record.file);
@@ -618,67 +635,101 @@ fn update_workspace_active(
 /* tree: read                                                          */
 /* ------------------------------------------------------------------ */
 
-fn scan_collections(ws_dir: &Path) -> Result<Vec<TreeNode>, String> {
-    let collections_dir = ws_dir.join("collections");
-    let mut nodes = Vec::new();
-    if !collections_dir.exists() {
-        return Ok(nodes);
+/// Refuses a workspace that still has the pre-merge layout instead of reading
+/// it as an empty tree: silently dropping the user's requests is worse than an
+/// error that names the fix.
+pub(crate) fn check_legacy_layout(ws_dir: &Path) -> Result<(), String> {
+    let legacy_dir = ws_dir.join(LEGACY_COLLECTIONS_DIR);
+    if legacy_dir.exists() {
+        return Err(format!(
+            "Workspace {} still uses the old layout ({}). Run scripts/migrate-tree-layout.mjs \
+             once, then reopen the workspace.",
+            workspace_label(ws_dir),
+            legacy_dir.display()
+        ));
     }
-    let entries = fs::read_dir(&collections_dir)
-        .map_err(|e| format!("Failed to read {}: {e}", collections_dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("Failed to read collections: {e}"))?;
-        let path = entry.path();
-        if !path.is_dir() || !path.join("collection.yaml").is_file() {
+    let mut stack = vec![ws_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
             continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.file_name().is_some_and(|name| name == LEGACY_COLLECTION_META) {
+                return Err(format!(
+                    "Workspace {} still uses the old layout ({}). Run \
+                     scripts/migrate-tree-layout.mjs once, then reopen the workspace.",
+                    workspace_label(ws_dir),
+                    path.display()
+                ));
+            }
+            if path.is_dir() {
+                stack.push(path);
+            }
         }
-        let file = read_collection(&path, ws_dir)?;
-        let children = scan_children(ws_dir, &path)?;
-        nodes.push(TreeNode::Collection(CollectionNode {
-            id: file.id,
-            name: file.name,
-            description: file.description,
-            order: file.order,
-            rel_path: relative_path(ws_dir, &path),
-            children,
-        }));
     }
-    sort_tree(&mut nodes);
+    Ok(())
+}
+
+fn workspace_label(ws_dir: &Path) -> String {
+    ws_dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| ws_dir.display().to_string())
+}
+
+/// The root of a workspace is just another container: `tree/` is the directory
+/// whose children are the root-level folders.
+fn scan_tree(ws_dir: &Path) -> Result<Vec<TreeNode>, String> {
+    check_legacy_layout(ws_dir)?;
+    let mut nodes = Vec::new();
+    let tree_dir = ws_dir.join(TREE_DIR);
+    if tree_dir.exists() {
+        for entry in scan_child_entries(ws_dir, &tree_dir)? {
+            if let Some(node) = child_to_node(ws_dir, entry)? {
+                nodes.push(node);
+            }
+        }
+    }
     Ok(nodes)
 }
 
 fn scan_children(ws_dir: &Path, dir: &Path) -> Result<Vec<TreeNode>, String> {
-    let entries = scan_child_entries(ws_dir, dir)?;
     let mut nodes = Vec::new();
-    for entry in entries {
-        match entry {
-            ChildEntry::Folder { path, file } => {
-                let children = scan_children(ws_dir, &path)?;
-                nodes.push(TreeNode::Folder(FolderNode {
-                    id: file.id,
-                    name: file.name,
-                    order: file.order,
-                    rel_path: relative_path(ws_dir, &path),
-                    children,
-                }));
-            }
-            ChildEntry::Request { path, file } => {
-                nodes.push(TreeNode::Request(request_node(
-                    file,
-                    relative_path(ws_dir, &path),
-                )));
-            }
-            ChildEntry::Flow { path, file } => {
-                nodes.push(TreeNode::Flow(flow_node(file, relative_path(ws_dir, &path))));
-            }
+    for entry in scan_child_entries(ws_dir, dir)? {
+        if let Some(node) = child_to_node(ws_dir, entry)? {
+            nodes.push(node);
         }
     }
     Ok(nodes)
 }
 
+fn child_to_node(ws_dir: &Path, entry: ChildEntry) -> Result<Option<TreeNode>, String> {
+    Ok(Some(match entry {
+        ChildEntry::Folder { path, file } => {
+            let children = scan_children(ws_dir, &path)?;
+            TreeNode::Folder(FolderNode {
+                id: file.id,
+                name: file.name,
+                description: file.description,
+                order: file.order,
+                rel_path: relative_path(ws_dir, &path),
+                children,
+            })
+        }
+        ChildEntry::Request { path, file } => TreeNode::Request(request_node(
+            file,
+            relative_path(ws_dir, &path),
+        )),
+        ChildEntry::Flow { path, file } => {
+            TreeNode::Flow(flow_node(file, relative_path(ws_dir, &path)))
+        }
+    }))
+}
+
 #[allow(clippy::large_enum_variant)]
 enum ChildEntry {
-    Folder { path: PathBuf, file: FolderFile },
+    Folder { path: PathBuf, file: ContainerFile },
     Request { path: PathBuf, file: RequestFile },
     Flow { path: PathBuf, file: FlowFile },
 }
@@ -719,8 +770,8 @@ fn scan_child_entries(ws_dir: &Path, dir: &Path) -> Result<Vec<ChildEntry>, Stri
         let entry = entry.map_err(|e| format!("Failed to read {}: {e}", dir.display()))?;
         let path = entry.path();
         if path.is_dir() {
-            if path.join("folder.yaml").is_file() {
-                let file = read_folder(&path, ws_dir)?;
+            if path.join(FOLDER_META).is_file() {
+                let file = read_container(&path, ws_dir)?;
                 entries.push(ChildEntry::Folder { path, file });
             }
         } else if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
@@ -737,24 +788,9 @@ fn scan_child_entries(ws_dir: &Path, dir: &Path) -> Result<Vec<ChildEntry>, Stri
     Ok(entries)
 }
 
-fn read_collection(dir: &Path, ws_dir: &Path) -> Result<CollectionFile, String> {
-    let path = dir.join("collection.yaml");
-    let mut file: CollectionFile = read_yaml_or_default(&path)?;
-    if file.id.trim().is_empty() {
-        file.id = fallback_id("col_", &relative_path(ws_dir, dir));
-    }
-    if file.name.trim().is_empty() {
-        file.name = dir
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Untitled collection".into());
-    }
-    Ok(file)
-}
-
-fn read_folder(dir: &Path, ws_dir: &Path) -> Result<FolderFile, String> {
-    let path = dir.join("folder.yaml");
-    let mut file: FolderFile = read_yaml_or_default(&path)?;
+fn read_container(dir: &Path, ws_dir: &Path) -> Result<ContainerFile, String> {
+    let path = dir.join(FOLDER_META);
+    let mut file: ContainerFile = read_yaml_or_default(&path)?;
     if file.id.trim().is_empty() {
         file.id = fallback_id("dir_", &relative_path(ws_dir, dir));
     }
@@ -837,10 +873,6 @@ fn flow_node(file: FlowFile, rel_path: String) -> FlowNode {
     }
 }
 
-fn sort_tree(nodes: &mut [TreeNode]) {
-    nodes.sort_by(|a, b| order_name_cmp(node_order(a), node_name(a), node_order(b), node_name(b)));
-}
-
 fn order_name_cmp(a_order: i64, a_name: &str, b_order: i64, b_name: &str) -> std::cmp::Ordering {
     a_order
         .cmp(&b_order)
@@ -858,7 +890,6 @@ fn case_insensitive_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 fn node_order(node: &TreeNode) -> i64 {
     match node {
-        TreeNode::Collection(node) => node.order,
         TreeNode::Folder(node) => node.order,
         TreeNode::Request(node) => node.order,
         TreeNode::Flow(node) => node.order,
@@ -867,7 +898,6 @@ fn node_order(node: &TreeNode) -> i64 {
 
 fn node_name(node: &TreeNode) -> &str {
     match node {
-        TreeNode::Collection(node) => &node.name,
         TreeNode::Folder(node) => &node.name,
         TreeNode::Request(node) => &node.name,
         TreeNode::Flow(node) => &node.name,
@@ -876,7 +906,6 @@ fn node_name(node: &TreeNode) -> &str {
 
 fn node_rel_path(node: &TreeNode) -> &str {
     match node {
-        TreeNode::Collection(node) => &node.rel_path,
         TreeNode::Folder(node) => &node.rel_path,
         TreeNode::Request(node) => &node.rel_path,
         TreeNode::Flow(node) => &node.rel_path,
@@ -886,7 +915,6 @@ fn node_rel_path(node: &TreeNode) -> &str {
 fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
     for node in tree {
         let matches = match node {
-            TreeNode::Collection(node) => node.id == id,
             TreeNode::Folder(node) => node.id == id,
             TreeNode::Request(node) => node.id == id,
             TreeNode::Flow(node) => node.id == id,
@@ -895,7 +923,6 @@ fn find_in_tree<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
             return Some(node);
         }
         let children = match node {
-            TreeNode::Collection(node) => &node.children,
             TreeNode::Folder(node) => &node.children,
             TreeNode::Request(_) | TreeNode::Flow(_) => continue,
         };
@@ -917,74 +944,51 @@ pub fn create_node(state: &AppState, input: CreateNodeInput) -> Result<TreeNode,
 
 fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNode, String> {
     let ws_dir = workspace_dir(state, &input.workspace_id)?;
-    let tree = scan_collections(&ws_dir)?;
+    let tree = scan_tree(&ws_dir)?;
     let now = now_iso();
 
     match input.node_type.to_lowercase().as_str() {
-        "collection" => {
-            if input.parent_id.is_some() {
-                return Err("Collections must be created at the workspace root".into());
-            }
-            let name = normalize_name(&input.name, "New collection");
-            let collections_dir = ws_dir.join("collections");
-            fs::create_dir_all(&collections_dir)
-                .map_err(|e| format!("Failed to create collections directory: {e}"))?;
-            let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
-            fs::create_dir_all(&path)
-                .map_err(|e| format!("Failed to create collection: {e}"))?;
-            let file = CollectionFile {
-                id: new_id("col_"),
-                name,
-                description: String::new(),
-                order: tree.iter().map(node_order).max().unwrap_or(0) + 1,
-                created_at: now,
-            };
-            write_yaml(&path.join("collection.yaml"), &file)?;
-            Ok(TreeNode::Collection(CollectionNode {
-                id: file.id,
-                name: file.name,
-                description: file.description,
-                order: file.order,
-                rel_path: relative_path(&ws_dir, &path),
-                children: Vec::new(),
-            }))
-        }
         "folder" | "request" | "flow" => {
-            let parent_id = input
-                .parent_id
-                .as_deref()
-                .ok_or_else(|| "Choose a collection or folder as the parent".to_string())?;
-            let parent = find_in_tree(&tree, parent_id)
-                .ok_or_else(|| format!("Parent not found: {parent_id}"))?;
-            let (parent_dir, parent_order) = match parent {
-                TreeNode::Collection(node) => (
-                    ws_dir.join(&node.rel_path),
-                    node.children.iter().map(node_order).max().unwrap_or(0),
+            // No parent means the workspace root, which is a container too.
+            let (parent_dir, parent_order) = match input.parent_id.as_deref() {
+                None => (
+                    ws_dir.join(TREE_DIR),
+                    tree.iter().map(node_order).max().unwrap_or(0),
                 ),
-                TreeNode::Folder(node) => (
-                    ws_dir.join(&node.rel_path),
-                    node.children.iter().map(node_order).max().unwrap_or(0),
-                ),
-                TreeNode::Request(_) | TreeNode::Flow(_) => {
-                    return Err("Requests and flows cannot contain other nodes".into())
+                Some(parent_id) => {
+                    let parent = find_in_tree(&tree, parent_id)
+                        .ok_or_else(|| format!("Parent not found: {parent_id}"))?;
+                    match parent {
+                        TreeNode::Folder(node) => (
+                            ws_dir.join(&node.rel_path),
+                            node.children.iter().map(node_order).max().unwrap_or(0),
+                        ),
+                        TreeNode::Request(_) | TreeNode::Flow(_) => {
+                            return Err("Requests and flows cannot contain other nodes".into())
+                        }
+                    }
                 }
             };
 
             if input.node_type.eq_ignore_ascii_case("folder") {
                 let name = normalize_name(&input.name, "New folder");
+                fs::create_dir_all(&parent_dir)
+                    .map_err(|e| format!("Failed to create {}: {e}", parent_dir.display()))?;
                 let path = unique_path_except(&parent_dir, &slugify(&name), "", None);
                 fs::create_dir_all(&path)
                     .map_err(|e| format!("Failed to create folder: {e}"))?;
-                let file = FolderFile {
+                let file = ContainerFile {
                     id: new_id("dir_"),
                     name,
+                    description: String::new(),
                     order: parent_order + 1,
                     created_at: now,
                 };
-                write_yaml(&path.join("folder.yaml"), &file)?;
+                write_yaml(&path.join(FOLDER_META), &file)?;
                 Ok(TreeNode::Folder(FolderNode {
                     id: file.id,
                     name: file.name,
+                    description: file.description,
                     order: file.order,
                     rel_path: relative_path(&ws_dir, &path),
                     children: Vec::new(),
@@ -1054,7 +1058,7 @@ fn duplicate_request_inner(
     request_id: &str,
     name: &str,
 ) -> Result<TreeNode, String> {
-    let tree = scan_collections(ws_dir)?;
+    let tree = scan_tree(ws_dir)?;
     let source = find_in_tree(&tree, request_id)
         .ok_or_else(|| format!("Request not found: {request_id}"))?;
     let TreeNode::Request(source) = source else {
@@ -1104,46 +1108,81 @@ pub struct ImportBatchRequest {
     pub docs: String,
 }
 
+/// An import always creates one new root-level folder; there is no merge mode,
+/// so re-importing the same project twice leaves two folders.
 pub fn import_batch(
     state: &AppState,
     workspace_id: &str,
-    collection_name: &str,
+    folder_name: &str,
     nodes: &[ImportBatchNode],
 ) -> Result<(), String> {
     {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
-        import_batch_inner(&ws_dir, collection_name, nodes)?;
+        import_batch_inner(&ws_dir, folder_name, nodes)?;
     }
     Ok(())
 }
 
 fn import_batch_inner(
     ws_dir: &Path,
-    collection_name: &str,
+    folder_name: &str,
     nodes: &[ImportBatchNode],
 ) -> Result<(), String> {
-    let tree = scan_collections(ws_dir)?;
-    let collections_dir = ws_dir.join("collections");
-    fs::create_dir_all(&collections_dir)
-        .map_err(|e| format!("Failed to create collections directory: {e}"))?;
+    let tree = scan_tree(ws_dir)?;
+    let tree_dir = ws_dir.join(TREE_DIR);
+    fs::create_dir_all(&tree_dir)
+        .map_err(|e| format!("Failed to create {}: {e}", tree_dir.display()))?;
     let mut used_names: Vec<String> = tree.iter().map(|node| node_name(node).to_string()).collect();
     let name = unique_display_name(
-        &normalize_name(collection_name, "Imported collection"),
+        &normalize_name(folder_name, "Imported folder"),
         &mut used_names,
     );
-    let path = unique_path_except(&collections_dir, &slugify(&name), "", None);
-    fs::create_dir_all(&path).map_err(|e| format!("Failed to create collection: {e}"))?;
+    let path = unique_path_except(&tree_dir, &slugify(&name), "", None);
+    fs::create_dir_all(&path).map_err(|e| format!("Failed to create folder: {e}"))?;
     let now = now_iso();
-    let file = CollectionFile {
-        id: new_id("col_"),
+    let file = ContainerFile {
+        id: new_id("dir_"),
         name,
         description: String::new(),
         order: tree.iter().map(node_order).max().unwrap_or(0) + 1,
         created_at: now.clone(),
     };
-    write_yaml(&path.join("collection.yaml"), &file)?;
+    write_yaml(&path.join(FOLDER_META), &file)?;
     write_import_nodes(&path, nodes, &now)
+}
+
+fn write_container(parent_dir: &Path, name: &str, order: i64, now: &str) -> Result<(), String> {
+    let mut used_names: Vec<String> = std::fs::read_dir(parent_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| {
+                    let path = entry.path();
+                    if !path.is_dir() || !path.join(FOLDER_META).is_file() {
+                        return None;
+                    }
+                    read_yaml_opt::<ContainerFile>(&path.join(FOLDER_META))
+                        .ok()
+                        .flatten()
+                        .map(|file| file.name)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let name = unique_display_name(&normalize_name(name, "Imported folder"), &mut used_names);
+    let path = unique_path_except(parent_dir, &slugify(&name), "", None);
+    fs::create_dir_all(&path).map_err(|e| format!("Failed to create folder: {e}"))?;
+    write_yaml(
+        &path.join(FOLDER_META),
+        &ContainerFile {
+            id: new_id("dir_"),
+            name,
+            description: String::new(),
+            order,
+            created_at: now.to_string(),
+        },
+    )
 }
 
 fn write_import_nodes(
@@ -1182,22 +1221,9 @@ fn write_import_nodes(
                 write_yaml(&path, &file)?;
             }
             None => {
-                let name = unique_display_name(
-                    &normalize_name(&node.name, "Imported folder"),
-                    &mut used_names,
-                );
+                write_container(parent_dir, &node.name, order, now)?;
+                let name = normalize_name(&node.name, "Imported folder");
                 let path = unique_path_except(parent_dir, &slugify(&name), "", None);
-                fs::create_dir_all(&path)
-                    .map_err(|e| format!("Failed to create folder: {e}"))?;
-                write_yaml(
-                    &path.join("folder.yaml"),
-                    &FolderFile {
-                        id: new_id("dir_"),
-                        name,
-                        order,
-                        created_at: now.to_string(),
-                    },
-                )?;
                 write_import_nodes(&path, &node.children, now)?;
             }
         }
@@ -1277,7 +1303,7 @@ fn update_request_inner(
     {
         Some(found) => found,
         None => {
-            let tree = scan_collections(ws_dir)?;
+            let tree = scan_tree(ws_dir)?;
             let node = find_in_tree(&tree, request_id)
                 .ok_or_else(|| format!("Request not found: {request_id}"))?;
             let rel_path = match node {
@@ -1377,7 +1403,7 @@ pub fn update_flow(
 }
 
 fn update_flow_inner(ws_dir: &Path, flow_id: &str, patch: FlowPatch) -> Result<TreeNode, String> {
-    let tree = scan_collections(ws_dir)?;
+    let tree = scan_tree(ws_dir)?;
     let node = find_in_tree(&tree, flow_id)
         .ok_or_else(|| format!("Flow not found: {flow_id}"))?;
     let TreeNode::Flow(flow) = node else {
@@ -1427,7 +1453,7 @@ pub fn rename_node(
 }
 
 fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNode, String> {
-    let tree = scan_collections(ws_dir)?;
+    let tree = scan_tree(ws_dir)?;
     let existing = find_in_tree(&tree, node_id)
         .cloned()
         .ok_or_else(|| format!("Node not found: {node_id}"))?;
@@ -1447,33 +1473,9 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
             };
             update_flow_inner(ws_dir, node_id, patch)
         }
-        TreeNode::Collection(collection) => {
-            let path = ws_dir.join(&collection.rel_path);
-            let mut file = read_collection(&path, ws_dir)?;
-            let fallback = file.name.clone();
-            file.name = normalize_name(name, &fallback);
-            let parent = path
-                .parent()
-                .ok_or_else(|| "Invalid collection path".to_string())?;
-            let target = unique_path_except(parent, &slugify(&file.name), "", Some(&path));
-            if target != path {
-                fs::rename(&path, &target)
-                    .map_err(|e| format!("Failed to rename collection: {e}"))?;
-            }
-            write_yaml(&target.join("collection.yaml"), &file)?;
-            let children = scan_children(ws_dir, &target)?;
-            Ok(TreeNode::Collection(CollectionNode {
-                id: file.id,
-                name: file.name,
-                description: file.description,
-                order: file.order,
-                rel_path: relative_path(ws_dir, &target),
-                children,
-            }))
-        }
         TreeNode::Folder(folder) => {
             let path = ws_dir.join(&folder.rel_path);
-            let mut file = read_folder(&path, ws_dir)?;
+            let mut file = read_container(&path, ws_dir)?;
             let fallback = file.name.clone();
             file.name = normalize_name(name, &fallback);
             let parent = path
@@ -1484,11 +1486,12 @@ fn rename_node_inner(ws_dir: &Path, node_id: &str, name: &str) -> Result<TreeNod
                 fs::rename(&path, &target)
                     .map_err(|e| format!("Failed to rename folder: {e}"))?;
             }
-            write_yaml(&target.join("folder.yaml"), &file)?;
+            write_yaml(&target.join(FOLDER_META), &file)?;
             let children = scan_children(ws_dir, &target)?;
             Ok(TreeNode::Folder(FolderNode {
                 id: file.id,
                 name: file.name,
+                description: file.description,
                 order: file.order,
                 rel_path: relative_path(ws_dir, &target),
                 children,
@@ -1501,13 +1504,13 @@ pub fn delete_node(state: &AppState, workspace_id: &str, node_id: &str) -> Resul
     {
         let _guard = lock_fs(state)?;
         let ws_dir = workspace_dir(state, workspace_id)?;
-        let tree = scan_collections(&ws_dir)?;
+        let tree = scan_tree(&ws_dir)?;
         let node = find_in_tree(&tree, node_id)
             .cloned()
             .ok_or_else(|| format!("Node not found: {node_id}"))?;
         let path = ws_dir.join(node_rel_path(&node));
         match node {
-            TreeNode::Collection(_) | TreeNode::Folder(_) => {
+            TreeNode::Folder(_) => {
                 fs::remove_dir_all(&path)
                     .map_err(|e| format!("Failed to delete node: {e}"))?;
             }
@@ -1534,99 +1537,53 @@ pub fn move_node(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
 
 fn move_node_inner(state: &AppState, input: MoveNodeInput) -> Result<(), String> {
     let ws_dir = workspace_dir(state, &input.workspace_id)?;
-    let tree = scan_collections(&ws_dir)?;
+    let tree = scan_tree(&ws_dir)?;
     let node = find_in_tree(&tree, &input.node_id)
         .cloned()
         .ok_or_else(|| format!("Node not found: {}", input.node_id))?;
     let node_path = ws_dir.join(node_rel_path(&node));
 
-    match &node {
-        TreeNode::Collection(_) => {
-            if input.parent_id.is_some() {
-                return Err("Collections must stay at the workspace root".into());
-            }
-            reorder_collections(&ws_dir, Some(&node_path), input.index)?;
-        }
-        TreeNode::Folder(_) | TreeNode::Request(_) | TreeNode::Flow(_) => {
-            let parent_id = input
-                .parent_id
-                .as_deref()
-                .ok_or_else(|| "Choose a destination collection or folder".to_string())?;
+    // A missing parent means the workspace root, which is a container itself.
+    let parent_dir = match input.parent_id.as_deref() {
+        None => ws_dir.join(TREE_DIR),
+        Some(parent_id) => {
             let parent = find_in_tree(&tree, parent_id)
                 .ok_or_else(|| format!("Parent not found: {parent_id}"))?;
-            let parent_dir = match parent {
-                TreeNode::Collection(node) => ws_dir.join(&node.rel_path),
+            match parent {
                 TreeNode::Folder(node) => ws_dir.join(&node.rel_path),
                 TreeNode::Request(_) | TreeNode::Flow(_) => {
                     return Err("Requests and flows cannot contain other nodes".into())
                 }
-            };
-
-            if matches!(node, TreeNode::Folder(_)) && path_is_same_or_descendant(&parent_dir, &node_path)
-            {
-                return Err("Cannot move a folder into itself or one of its children".into());
-            }
-
-            let source_dir = node_path
-                .parent()
-                .ok_or_else(|| "Invalid node path".to_string())?;
-
-            if source_dir == parent_dir {
-                reorder_children(&ws_dir, source_dir, Some(&node_path), input.index)?;
-            } else {
-                let name = node_name(&node);
-                let target = match &node {
-                    TreeNode::Folder(_) => {
-                        unique_path_except(&parent_dir, &slugify(name), "", None)
-                    }
-                    TreeNode::Request(_) => {
-                        unique_path_except(&parent_dir, &slugify(name), REQUEST_SUFFIX, None)
-                    }
-                    TreeNode::Flow(_) => {
-                        unique_path_except(&parent_dir, &slugify(name), FLOW_SUFFIX, None)
-                    }
-                    TreeNode::Collection(_) => {
-                        return Err("Collections cannot be moved into a folder".into())
-                    }
-                };
-                fs::rename(&node_path, &target)
-                    .map_err(|e| format!("Failed to move node: {e}"))?;
-                reorder_children(&ws_dir, source_dir, None, None)?;
-                reorder_children(&ws_dir, &parent_dir, Some(&target), input.index)?;
             }
         }
+    };
+
+    if matches!(node, TreeNode::Folder(_)) && path_is_same_or_descendant(&parent_dir, &node_path) {
+        return Err("Cannot move a folder into itself or one of its children".into());
     }
-    Ok(())
-}
 
-fn reorder_collections(
-    ws_dir: &Path,
-    moved: Option<&Path>,
-    index: Option<i64>,
-) -> Result<(), String> {
-    let collections_dir = ws_dir.join("collections");
-    let mut entries = Vec::new();
-    if collections_dir.exists() {
-        let dir_entries = fs::read_dir(&collections_dir)
-            .map_err(|e| format!("Failed to read collections: {e}"))?;
-        for entry in dir_entries {
-            let entry = entry.map_err(|e| format!("Failed to read collections: {e}"))?;
-            let path = entry.path();
-            if path.is_dir() && path.join("collection.yaml").is_file() {
-                let file = read_collection(&path, ws_dir)?;
-                entries.push((path, file));
+    let source_dir = node_path
+        .parent()
+        .ok_or_else(|| "Invalid node path".to_string())?;
+
+    if source_dir == parent_dir {
+        reorder_children(&ws_dir, source_dir, Some(&node_path), input.index)?;
+    } else {
+        let name = node_name(&node);
+        fs::create_dir_all(&parent_dir)
+            .map_err(|e| format!("Failed to create {}: {e}", parent_dir.display()))?;
+        let target = match &node {
+            TreeNode::Folder(_) => unique_path_except(&parent_dir, &slugify(name), "", None),
+            TreeNode::Request(_) => {
+                unique_path_except(&parent_dir, &slugify(name), REQUEST_SUFFIX, None)
             }
-        }
-    }
-    entries.sort_by(|a, b| order_name_cmp(a.1.order, &a.1.name, b.1.order, &b.1.name));
-    place_moved(&mut entries, moved, index, |entry| entry.0.as_path());
-    for (index, (path, mut file)) in entries.into_iter().enumerate() {
-        let order = index as i64 + 1;
-        if file.order == order {
-            continue;
-        }
-        file.order = order;
-        write_yaml(&path.join("collection.yaml"), &file)?;
+            TreeNode::Flow(_) => {
+                unique_path_except(&parent_dir, &slugify(name), FLOW_SUFFIX, None)
+            }
+        };
+        fs::rename(&node_path, &target).map_err(|e| format!("Failed to move node: {e}"))?;
+        reorder_children(&ws_dir, source_dir, None, None)?;
+        reorder_children(&ws_dir, &parent_dir, Some(&target), input.index)?;
     }
     Ok(())
 }
@@ -1647,7 +1604,7 @@ fn reorder_children(
                     continue;
                 }
                 file.order = order;
-                write_yaml(&path.join("folder.yaml"), file)?;
+                write_yaml(&path.join(FOLDER_META), file)?;
             }
             ChildEntry::Request { path, file } => {
                 if file.order == order {
@@ -2227,16 +2184,15 @@ fn seed_default_environment(ws_dir: &Path) -> Result<String, String> {
 /* ------------------------------------------------------------------ */
 
 fn seed_examples(ws_dir: &Path) -> Result<(), String> {
-    let collections_dir = ws_dir.join("collections");
-    let examples_dir = collections_dir.join("examples");
+    let examples_dir = ws_dir.join(TREE_DIR).join("examples");
     fs::create_dir_all(&examples_dir)
-        .map_err(|e| format!("Failed to create example collection: {e}"))?;
+        .map_err(|e| format!("Failed to create example folder: {e}"))?;
     let now = now_iso();
 
     write_yaml(
-        &examples_dir.join("collection.yaml"),
-        &CollectionFile {
-            id: new_id("col_"),
+        &examples_dir.join(FOLDER_META),
+        &ContainerFile {
+            id: new_id("dir_"),
             name: "Examples".into(),
             description: "Sample requests to get started".into(),
             order: 1,
@@ -2549,19 +2505,12 @@ fn workspace_color(index: usize) -> String {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct CollectionFile {
+struct ContainerFile {
     id: String,
     name: String,
+    /// Omitted when empty so a plain folder file keeps its 3-line shape.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     description: String,
-    order: i64,
-    created_at: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct FolderFile {
-    id: String,
-    name: String,
     order: i64,
     created_at: String,
 }
@@ -3027,7 +2976,7 @@ Yame keeps all of its data locally as YAML.
 - `config.yaml` — app and UI settings.
 - `workspaces/` — one directory per workspace.
   - `workspace.yaml` — workspace metadata and active environment.
-  - `collections/` — collections, folders and requests.
+  - `tree/` — folders (any nesting depth), requests and flows.
   - `environments/` — environment variables.
   - `.secrets.yaml` — secret variable values (ignored by Git).
   - `.cookies.yaml` — saved cookies for this workspace (ignored by Git).
@@ -3166,27 +3115,27 @@ mod tests {
 
     #[test]
     fn move_cycle_detection() {
-        let folder = Path::new("/yame/collections/examples/folder");
+        let folder = Path::new("/yame/tree/examples/folder");
         assert!(path_is_same_or_descendant(folder, folder));
         assert!(path_is_same_or_descendant(
             &folder.join("nested"),
             folder
         ));
         assert!(!path_is_same_or_descendant(
-            Path::new("/yame/collections/examples/other"),
+            Path::new("/yame/tree/examples/other"),
             folder
         ));
         assert!(!path_is_same_or_descendant(
-            Path::new("/yame/collections/examples/folder-2"),
+            Path::new("/yame/tree/examples/folder-2"),
             folder
         ));
     }
 
     #[test]
     fn fallback_ids_are_stable() {
-        let first = fallback_id("req_", "collections/examples/list-posts.req.yaml");
-        let second = fallback_id("req_", "collections/examples/list-posts.req.yaml");
-        let other = fallback_id("req_", "collections/examples/create-post.req.yaml");
+        let first = fallback_id("req_", "tree/examples/list-posts.req.yaml");
+        let second = fallback_id("req_", "tree/examples/list-posts.req.yaml");
+        let other = fallback_id("req_", "tree/examples/create-post.req.yaml");
         assert_eq!(first, second);
         assert_ne!(first, other);
         assert!(first.starts_with("req_"));
@@ -3212,7 +3161,6 @@ mod tests {
                 return Some(node);
             }
             let children = match node {
-                TreeNode::Collection(node) => &node.children,
                 TreeNode::Folder(node) => &node.children,
                 TreeNode::Request(_) | TreeNode::Flow(_) => continue,
             };
@@ -3230,6 +3178,13 @@ mod tests {
         }
     }
 
+    fn folder_id(node: &TreeNode) -> String {
+        match node {
+            TreeNode::Folder(node) => node.id.clone(),
+            _ => panic!("expected a folder node"),
+        }
+    }
+
     #[test]
     fn bootstrap_seeds_layout_and_data() {
         let state = test_state("bootstrap");
@@ -3242,7 +3197,7 @@ mod tests {
         assert_eq!(boot.git_available, crate::git::available());
 
         let data = boot.active_workspace.unwrap();
-        let examples = find_node(&data.tree, "Examples").expect("examples collection");
+        let examples = find_node(&data.tree, "Examples").expect("examples folder");
         assert_eq!(examples_node_children(examples), 2);
         assert_eq!(data.environments.len(), 1);
         let env = &data.environments[0];
@@ -3268,8 +3223,8 @@ mod tests {
 
     fn examples_node_children(node: &TreeNode) -> usize {
         match node {
-            TreeNode::Collection(node) => node.children.len(),
-            _ => panic!("expected a collection"),
+            TreeNode::Folder(node) => node.children.len(),
+            _ => panic!("expected a folder"),
         }
     }
 
@@ -3281,7 +3236,7 @@ mod tests {
         let ws_id = data.workspace.id.clone();
         let examples = find_node(&data.tree, "Examples").unwrap();
         let examples_id = match examples {
-            TreeNode::Collection(node) => node.id.clone(),
+            TreeNode::Folder(node) => node.id.clone(),
             _ => unreachable!(),
         };
 
@@ -3303,7 +3258,7 @@ mod tests {
         };
         assert_eq!(
             original_rel,
-            "collections/examples/get-todo.req.yaml".to_string()
+            "tree/examples/get-todo.req.yaml".to_string()
         );
 
         let renamed = update_request(
@@ -3320,7 +3275,7 @@ mod tests {
         assert_eq!(node_name(&renamed), "Fetch todo");
         match &renamed {
             TreeNode::Request(node) => {
-                assert_eq!(node.rel_path, "collections/examples/fetch-todo.req.yaml");
+                assert_eq!(node.rel_path, "tree/examples/fetch-todo.req.yaml");
                 assert_eq!(node.url, "{{baseUrl}}/todos/1");
             }
             _ => unreachable!(),
@@ -3360,7 +3315,7 @@ mod tests {
         let moved = find_node(&reloaded.tree, "Fetch todo").unwrap();
         assert_eq!(
             node_rel_path(moved),
-            "collections/examples/group/fetch-todo.req.yaml"
+            "tree/examples/group/fetch-todo.req.yaml"
         );
 
         // Moving a folder into itself (or a descendant) is rejected.
@@ -3403,7 +3358,7 @@ mod tests {
         let ws_id = data.workspace.id.clone();
         let create_id = request_id(find_node(&data.tree, "Create post").unwrap());
         let examples_id = match find_node(&data.tree, "Examples").unwrap() {
-            TreeNode::Collection(node) => node.id.clone(),
+            TreeNode::Folder(node) => node.id.clone(),
             _ => unreachable!(),
         };
 
@@ -3420,26 +3375,26 @@ mod tests {
         .unwrap();
         let loaded = load_workspace(&state, &ws_id).unwrap();
         let names: Vec<String> = match find_node(&loaded.tree, "Examples").unwrap() {
-            TreeNode::Collection(node) => {
+            TreeNode::Folder(node) => {
                 node.children.iter().map(|node| node_name(node).to_string()).collect()
             }
             _ => unreachable!(),
         };
         assert_eq!(names, ["Create post", "List posts"]);
 
-        // Collections reorder at the workspace root.
+        // Root-level folders reorder like any other container.
         let second = create_node(
             &state,
             CreateNodeInput {
                 workspace_id: ws_id.clone(),
                 parent_id: None,
-                node_type: "collection".into(),
+                node_type: "folder".into(),
                 name: "Second".into(),
             },
         )
         .unwrap();
         let second_id = match second {
-            TreeNode::Collection(node) => node.id,
+            TreeNode::Folder(node) => node.id,
             _ => unreachable!(),
         };
         move_node(
@@ -3459,6 +3414,134 @@ mod tests {
             .map(|node| node_name(node).to_string())
             .collect();
         assert_eq!(roots, ["Second", "Examples"]);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn root_is_a_container_like_any_other() {
+        let state = test_state("root-container");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+
+        // A bare parent (None) creates at the workspace root and writes into `tree/`.
+        let root_folder = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: None,
+                node_type: "folder".into(),
+                name: "Billing".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            node_rel_path(&root_folder),
+            format!("{TREE_DIR}/billing").to_string()
+        );
+        assert!(folder_id(&root_folder).starts_with("dir_"));
+        let root_folder_id = folder_id(&root_folder);
+
+        // The workspace root accepts a request directly too.
+        let root_request = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: None,
+                node_type: "request".into(),
+                name: "Ping".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            node_rel_path(&root_request),
+            format!("{TREE_DIR}/ping.req.yaml").to_string()
+        );
+
+        // A folder can be moved into another folder and back to the root.
+        let nested = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(root_folder_id.clone()),
+                node_type: "folder".into(),
+                name: "Invoices".into(),
+            },
+        )
+        .unwrap();
+        let nested_id = folder_id(&nested);
+        assert_eq!(
+            node_rel_path(&nested),
+            format!("{TREE_DIR}/billing/invoices").to_string()
+        );
+
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: nested_id.clone(),
+                parent_id: Some(root_folder_id.clone()),
+                index: None,
+            },
+        )
+        .unwrap();
+        move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: root_folder_id.clone(),
+                parent_id: None,
+                index: Some(0),
+            },
+        )
+        .unwrap();
+        let reloaded = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(node_rel_path(find_node(&reloaded.tree, "Billing").unwrap()),
+            format!("{TREE_DIR}/billing"));
+
+        // A parent cannot swallow its own descendant.
+        let err = move_node(
+            &state,
+            MoveNodeInput {
+                workspace_id: ws_id.clone(),
+                node_id: root_folder_id,
+                parent_id: Some(nested_id),
+                index: None,
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("itself"), "unexpected error: {err}");
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn an_old_layout_is_refused_with_the_migration_script() {
+        let state = test_state("legacy-layout");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_dir = state.root.join("workspaces/playground");
+
+        // A leftover `collections/` directory.
+        let legacy = ws_dir.join(LEGACY_COLLECTIONS_DIR).join("billing");
+        fs::create_dir_all(&legacy).unwrap();
+        write_yaml(
+            &legacy.join(LEGACY_COLLECTION_META),
+            &ContainerFile::default(),
+        )
+        .unwrap();
+        let err = load_workspace(&state, &data.workspace.id).unwrap_err();
+        assert!(err.contains("scripts/migrate-tree-layout.mjs"), "{err}");
+        assert!(err.contains(LEGACY_COLLECTIONS_DIR), "{err}");
+
+        // A stray meta file anywhere in the tree is caught too.
+        fs::remove_dir_all(ws_dir.join(LEGACY_COLLECTIONS_DIR)).unwrap();
+        let stray = ws_dir.join(TREE_DIR).join("examples").join(LEGACY_COLLECTION_META);
+        write_yaml(&stray, &ContainerFile::default()).unwrap();
+        let err = load_workspace(&state, &data.workspace.id).unwrap_err();
+        assert!(err.contains("scripts/migrate-tree-layout.mjs"), "{err}");
+
+        fs::remove_file(&stray).unwrap();
+        assert!(load_workspace(&state, &data.workspace.id).is_ok());
 
         fs::remove_dir_all(&state.root).unwrap();
     }
@@ -3494,7 +3577,7 @@ mod tests {
 
         let loaded = load_workspace(&state, &ws_id).unwrap();
         let names: Vec<String> = match find_node(&loaded.tree, "Examples").unwrap() {
-            TreeNode::Collection(node) => {
+            TreeNode::Folder(node) => {
                 node.children.iter().map(|node| node_name(node).to_string()).collect()
             }
             _ => unreachable!(),
@@ -3571,7 +3654,7 @@ mod tests {
             &state,
             &ws_id,
             &id,
-            Some("collections/missing.req.yaml"),
+            Some("tree/missing.req.yaml"),
             RequestPatch {
                 url: Some("https://example.com/fallback".into()),
                 ..Default::default()
@@ -4518,7 +4601,7 @@ mod tests {
         let ws_id = data.workspace.id.clone();
         let examples = find_node(&data.tree, "Examples").unwrap();
         let examples_id = match examples {
-            TreeNode::Collection(node) => node.id.clone(),
+            TreeNode::Folder(node) => node.id.clone(),
             _ => unreachable!(),
         };
         let request = create_node(
@@ -4545,7 +4628,7 @@ mod tests {
         let TreeNode::Flow(flow_node) = &flow else {
             panic!("expected a flow node");
         };
-        assert_eq!(flow_node.rel_path, "collections/examples/checkout.flow.yaml");
+        assert_eq!(flow_node.rel_path, "tree/examples/checkout.flow.yaml");
 
         let updated = update_flow(
             &state,
@@ -4572,7 +4655,7 @@ mod tests {
 
         let renamed = rename_node(&state, &ws_id, &flow_node.id, "Purchase").unwrap();
         assert_eq!(node_name(&renamed), "Purchase");
-        assert_eq!(node_rel_path(&renamed), "collections/examples/purchase.flow.yaml");
+        assert_eq!(node_rel_path(&renamed), "tree/examples/purchase.flow.yaml");
 
         let folder = create_node(
             &state,
@@ -4601,7 +4684,7 @@ mod tests {
         let reloaded = load_workspace(&state, &ws_id).unwrap();
         assert_eq!(
             node_rel_path(find_node(&reloaded.tree, "Purchase").unwrap()),
-            "collections/examples/flows/purchase.flow.yaml"
+            "tree/examples/flows/purchase.flow.yaml"
         );
 
         delete_node(&state, &ws_id, &flow_node.id).unwrap();

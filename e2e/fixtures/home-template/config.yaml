@@ -21,7 +21,7 @@ git:
 ui:
   sidebarWidth: 286
   split: 0.46
-  lastCollectionId: col_public_apis
+  lastFolderId: dir_public_apis
   activeEnvironmentIds:
     ws_public_api_lab: env_public_api
   tabs:

@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn only_workspace_and_config_changes_are_relevant() {
         assert!(relevant_path(Path::new(
-            "/home/u/.yame/workspaces/demo/collections/a.req.yaml"
+            "/home/u/.yame/workspaces/demo/tree/a.req.yaml"
         )));
         assert!(relevant_path(Path::new("/home/u/.yame/config.yaml")));
         assert!(!relevant_path(Path::new(

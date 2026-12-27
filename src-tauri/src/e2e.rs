@@ -77,7 +77,6 @@ fn collect_requests(nodes: &[TreeNode], out: &mut Vec<RequestNode>) {
     for node in nodes {
         match node {
             TreeNode::Request(request) => out.push(request.clone()),
-            TreeNode::Collection(collection) => collect_requests(&collection.children, out),
             TreeNode::Folder(folder) => collect_requests(&folder.children, out),
             TreeNode::Flow(_) => {}
         }
@@ -88,7 +87,6 @@ fn collect_flows(nodes: &[TreeNode], out: &mut Vec<FlowNode>) {
     for node in nodes {
         match node {
             TreeNode::Flow(flow) => out.push(flow.clone()),
-            TreeNode::Collection(collection) => collect_flows(&collection.children, out),
             TreeNode::Folder(folder) => collect_flows(&folder.children, out),
             TreeNode::Request(_) => {}
         }

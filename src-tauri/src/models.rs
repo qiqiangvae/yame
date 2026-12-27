@@ -125,7 +125,7 @@ pub struct UiConfig {
     pub response_details_width: u32,
     pub tabs: HashMap<String, TabState>,
     pub tree_expanded: HashMap<String, Vec<String>>,
-    pub last_collection_id: Option<String>,
+    pub last_folder_id: Option<String>,
     pub hidden_workspace_ids: Vec<String>,
     /// Folder ids whose request nodes are hidden from the tree, per workspace.
     pub hidden_case_folder_ids: HashMap<String, Vec<String>>,
@@ -142,7 +142,7 @@ impl Default for UiConfig {
             response_details_width: 360,
             tabs: HashMap::new(),
             tree_expanded: HashMap::new(),
-            last_collection_id: None,
+            last_folder_id: None,
             hidden_workspace_ids: Vec::new(),
             hidden_case_folder_ids: HashMap::new(),
             active_environment_ids: HashMap::new(),
@@ -485,20 +485,12 @@ fn default_true() -> bool {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct CollectionNode {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub order: i64,
-    pub rel_path: String,
-    pub children: Vec<TreeNode>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
 pub struct FolderNode {
     pub id: String,
     pub name: String,
+    /// Optional for every folder; files written before descriptions existed omit it.
+    #[serde(default)]
+    pub description: String,
     pub order: i64,
     pub rel_path: String,
     pub children: Vec<TreeNode>,
@@ -532,7 +524,6 @@ pub struct FlowPatch {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[allow(clippy::large_enum_variant)]
 pub enum TreeNode {
-    Collection(CollectionNode),
     Folder(FolderNode),
     Request(RequestNode),
     Flow(FlowNode),
@@ -651,7 +642,8 @@ pub struct ImportSummary {
     /// Detected source format: `apifox`, `postman`, `openapi` or `swagger`.
     pub format: String,
     pub project: String,
-    pub folders: usize,
+    /// Folders created below the imported root folder; the root is not counted.
+    pub containers: usize,
     pub requests: usize,
     pub environments: usize,
 }
@@ -945,16 +937,17 @@ pub struct GitCommitResult {
 #[serde(rename_all = "camelCase", default)]
 pub struct ChangeEntity {
     pub id: String,
-    /// request | collection | project
+    /// request | folder | project
     pub level: String,
     /// add | mod | del | ren
     pub kind: String,
     pub name: String,
-    pub collection: Option<String>,
+    /// Display name of the parent folder; `None` for a root-level entity.
+    pub container: Option<String>,
     pub method: Option<String>,
     pub detail: Option<String>,
     pub cascade: Vec<ChangeEntity>,
-    /// Stable entity id from its YAML (`req_…`, `col_…`, `env_…`).
+    /// Stable entity id from its YAML (`req_…`, `dir_…`, `env_…`).
     pub stable_id: Option<String>,
     /// Repo-relative path of the entity file on the new side.
     pub path: Option<String>,
@@ -1004,7 +997,7 @@ pub struct SensitiveFinding {
     pub id: String,
     pub level: String,
     pub name: String,
-    pub collection: Option<String>,
+    pub container: Option<String>,
     pub request_id: Option<String>,
     pub field: String,
     /// auth-token | auth-password | auth-apikey | header-token | unmarked-secret
@@ -1086,7 +1079,7 @@ pub struct ConflictEntity {
     pub workspace: Option<String>,
     pub level: String,
     pub name: String,
-    pub collection: Option<String>,
+    pub container: Option<String>,
     pub method: Option<String>,
     pub local: String,
     pub remote: String,

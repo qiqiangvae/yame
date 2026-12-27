@@ -100,7 +100,7 @@ fn walk_items(
             out.extend(children);
             continue;
         }
-        out.push(ImportedNode::Folder {
+        out.push(ImportedNode::Container {
             name: non_empty(&folder_name, "Folder"),
             children,
         });
