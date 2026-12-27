@@ -178,8 +178,12 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       if (!runSplitRef.current?.contains(event.target as Node)) setRunMenuOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRunMenuOpen(false);
+      if (event.key !== 'Escape') return;
+      setRunMenuOpen(false);
+      runSplitRef.current?.querySelector<HTMLElement>('.flow-run-caret')?.focus();
     };
+    // A menu button moves focus into its menu, so arrows work right away.
+    runSplitRef.current?.querySelector<HTMLElement>('.flow-run-option')?.focus();
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -597,7 +601,21 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                 <ChevronDown size={13} />
               </button>
               {runMenuOpen ? (
-                <div className="flow-run-menu" role="menu">
+                <div
+                  className="flow-run-menu"
+                  role="menu"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                    const items = Array.from(
+                      event.currentTarget.querySelectorAll<HTMLElement>('.flow-run-option'),
+                    );
+                    if (!items.length) return;
+                    event.preventDefault();
+                    const index = items.indexOf(document.activeElement as HTMLElement);
+                    const step = event.key === 'ArrowDown' ? 1 : -1;
+                    items[(index + step + items.length) % items.length]?.focus();
+                  }}
+                >
                   <button
                     type="button"
                     role="menuitem"
@@ -789,15 +807,17 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                         {request ? (
                           <MethodBadge method={request.method} size="xs" />
                         ) : null}
-                        {stepRun?.status === 'running'
-                          ? t('flow.running')
-                          : stepRun?.status === 'failed'
-                            ? (stepRun.error ?? t('flow.failed'))
-                            : stepRun?.status === 'skipped'
-                              ? t('flow.skipped')
-                              : request
-                                ? <VariableText value={request.url} ctx={envCtx} mode="template" eye={false} />
-                                : t('flow.requestMissing', { id: step.requestId })}
+                        <span className="flow-step-sub-text">
+                          {stepRun?.status === 'running'
+                            ? t('flow.running')
+                            : stepRun?.status === 'failed'
+                              ? (stepRun.error ?? t('flow.failed'))
+                              : stepRun?.status === 'skipped'
+                                ? t('flow.skipped')
+                                : request
+                                  ? <VariableText value={request.url} ctx={envCtx} mode="template" eye={false} />
+                                  : t('flow.requestMissing', { id: step.requestId })}
+                        </span>
                       </span>
                     </span>
                     <span className="flow-step-time">

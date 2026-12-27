@@ -685,6 +685,11 @@
   cursor: pointer;
 }
 
+.settings-range:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+}
+
 .settings-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
@@ -2248,6 +2253,7 @@
 }
 
 .project-env-row:hover .project-row-delete,
+.project-env-row:focus-within .project-row-delete,
 .project-row-delete:focus-visible {
   opacity: 1;
 }
@@ -3536,7 +3542,7 @@
 .cj-add {
   height: 28px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   font-size: 10.5px;
   color: var(--text-3);
   white-space: nowrap;
@@ -3582,7 +3588,7 @@
 
 .cj-new {
   margin-bottom: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 8px 8px 7px 9px;
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-soft);
@@ -3606,7 +3612,7 @@
 .cj-flag {
   height: 20px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-2xs);
   font-size: 9.5px;
   color: var(--text-3);
   background: var(--field-bg);
@@ -3641,7 +3647,7 @@
 }
 
 .cj-group {
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--field-bg);
   box-shadow: inset 0 0 0 1px var(--line-faint);
 }

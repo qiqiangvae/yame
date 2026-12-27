@@ -44,6 +44,18 @@ function countRows(rows: KeyValue[]): number {
   return rows.filter((row) => row.enabled && row.key.trim()).length;
 }
 
+/**
+ * Width of the title field in `ch`. A CJK glyph is roughly 1.8 of those units,
+ * so counting characters alone clips every Chinese request name.
+ */
+const WIDE_GLYPH =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+function nameUnits(name: string): number {
+  let units = 1;
+  for (const char of name) units += WIDE_GLYPH.test(char) ? 1.8 : 1;
+  return units;
+}
+
 export function RequestPanel() {
   const t = useT();
   const data = useApp((state) => state.data);
@@ -231,7 +243,7 @@ export function RequestPanel() {
           <input
             ref={nameRef}
             className="request-name-input"
-            style={{ width: `${Math.min(Math.max(request.name.length + 1, 16), 40)}ch` }}
+            style={{ width: `${Math.min(Math.max(nameUnits(request.name), 16), 40)}ch` }}
             value={request.name}
             onChange={(event) => patch({ name: event.target.value })}
             placeholder={t('request.namePlaceholder')}

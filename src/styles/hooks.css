@@ -157,24 +157,24 @@
 
 .hook-icon.script,
 .hook-tag.script {
-  color: #b3a7ff;
+  color: var(--tag-script);
   background: rgba(139, 123, 255, 0.15);
 }
 
 .hook-icon.request,
 .hook-tag.request {
-  color: #7fe6ff;
+  color: var(--info);
   background: var(--info-bg);
 }
 
 .hook-icon.extract,
 .hook-tag.extract {
-  color: #8ef0b0;
+  color: var(--tag-extract);
   background: rgba(80, 230, 150, 0.11);
 }
 
 .hook-tag.global {
-  color: #c0b4ff;
+  color: var(--tag-script);
   background: rgba(139, 123, 255, 0.13);
 }
 

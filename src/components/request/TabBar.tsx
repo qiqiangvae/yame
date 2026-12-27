@@ -258,7 +258,7 @@ export function TabBar() {
                 else tabRefs.current.delete(id);
               }}
               role="tab"
-              tabIndex={0}
+              tabIndex={active ? 0 : -1}
               aria-selected={active}
               aria-label={`${name}, ${flow ? t('common.flow') : method}${
                 snapshot ? `, ${t('history.snapshot')}` : ''

@@ -1136,7 +1136,6 @@ export function VersionPanel() {
                   ? t('version.changesToSave', { count: totalChangeCount })
                   : t('version.statusClean')}
               </b>
-              <span>{t('version.statusDisk')}</span>
             </div>
             {findings.length ? (
               <span className="version-commit-alert">
@@ -1201,7 +1200,7 @@ export function VersionPanel() {
                   <span className="version-count-badge">{changeCount}</span>
                 </span>
                 <span className="version-timeline-meta">
-                  {t('version.statusDisk')} · {t('version.compareLast')}
+                  {t('version.compareLast')}
                 </span>
               </button>
 
@@ -1274,9 +1273,6 @@ export function VersionPanel() {
                 <>
                   <div className="version-mid-head">
                     <div className="version-mid-title">{t('version.currentChanges')}</div>
-                    <div className="version-mid-meta">
-                      {t('version.compareLast')} · {t('version.statusDisk')}
-                    </div>
                   </div>
                   {currentFindings.length ? (
                     <div className="version-sensitive-banner">
