@@ -39,6 +39,7 @@
 - URL 输入：mono 12.5；`{{var}}` 以紫色背景高亮（覆盖层或 contenteditable；推荐用透明 textarea + 高亮层，需正确对齐、支持选中与光标）。
   - 若引用的变量不存在或 disabled：下方/内联显示警告 `Unknown variable "x"`，不阻止发送。
   - Enter 发送（非输入法组合中）。
+  - 粘贴带 `?k=v` 的 URL 时拆成 Params：查询串按 `&`、`=` 拆行（值解码一次，`{{var}}` 与重复 key 原样保留），追加在已有 Params 之后，URL 只留 `?` 之前的部分，保证发送的 wire URL 不变；含 fragment、只有 `?` 无参数、或某段不带 `=` 时整条 URL 原样粘贴不拆。
 - 保存按钮（Cmd+S 也触发立即保存）与 Send 按钮：
   - Send 渐变（accent1→accent2），文字深色，含纸飞机图标。
   - loading 态：按钮变为 `Cancel`（红色调或描边）、内嵌 spinner；再次点击调用 cancel。
