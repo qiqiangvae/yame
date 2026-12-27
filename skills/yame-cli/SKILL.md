@@ -35,10 +35,14 @@ Three concepts decide most mistakes:
 - **Nothing syncs by itself.** Snapshots are local Git commits in the workspace;
   pushing to a remote is always an explicit action.
 
-Two constraints you will notice in behaviour: files are written atomically but
-there is no cross-process lock (the app and the CLI can overwrite each other,
-last writer wins), and CLI writes go through the same storage layer as the app,
-which is why ids, slugs and secret handling stay consistent.
+Two constraints you will notice in behaviour: the app and the CLI share one
+data root under a single cross-process write lock, and every write is checked
+against a baseline — if another process (the app, another CLI run, your editor)
+changed the file after this command read it, the write is refused with exit 5
+and nothing is written. Re-read and repeat the change, or pass `--force` to
+keep your version. Files are also written atomically (temp file + rename), so a
+reader never sees half a file. CLI writes go through the same storage layer as
+the app, which is why ids, slugs and secret handling stay consistent.
 
 ## Addressing
 

@@ -150,8 +150,13 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到 |
 | 4 | 数据校验失败 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截 |
+| 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 
-`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4；`flow run` 里传输失败优先于断言失败。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」。
+`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5；`flow run` 里传输失败优先于断言失败。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」。
+
+退出码 5 由 `storage::is_write_conflict` 统一识别，不靠匹配整句：storage 在写入口比对内容 hash，发现文件已不是本进程上次读到的样子就拒绝写入并返回 `write-conflict: <path> was changed by another process since it was read`；`CliError::conflict` 把它转成 5，`--json` 下 stderr 带 `{"error":"write-conflict","path":…,"hint":…}`。
+
+处理方式是**重新读一遍再改**（`yame-cli show <path>` 之后再执行），或者给写命令加 **`--force`**：跳过这道校验，用自己的版本覆盖磁盘上的内容。`--force` 与界面的冲突弹窗「保留我的修改」是同一个选择，只作用于用户会手动编辑并保存的写命令（`req update`）；它不是全局开关，因为 `version restore --force` 已经有一个不同含义的 `--force`（跳过敏感值拦截）。`--force` 只是跳过基线校验，不跳过锁：整个写入仍在全局写锁里进行，不会和 app 的保存交错。
 
 ### 8.3 敏感值与 Cookie
 

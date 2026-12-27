@@ -38,7 +38,9 @@ names the field. Sending `type`, `id`, `order`, `createdAt`, `relPath`,
 
 `params`, `headers`, `hooks`, `assertions` and `body` are **whole-list
 replacements**. To append, read the current list, add to it, write it back.
-Two agents doing that concurrently overwrite each other.
+The read-then-write window is protected: if another process writes the same
+file between your `show` and your `req update`, the update exits 5 and nothing
+is written. Re-read and retry, or pass `--force` to keep the list you built.
 
 ```bash
 jq '.headers + [{key: "X-Trace", value: "cli", enabled: true}]'   <($YAME --json show "Orders/Create") > /tmp/patch.json
