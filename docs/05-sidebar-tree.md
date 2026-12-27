@@ -25,8 +25,8 @@
 
 ### 3.1 结构
 
-- Header：工作空间色块 + 名称 + 副标题 `Personal · local`；右侧 `···` 打开项目设置；右侧 chevron 打开工作空间切换菜单（列出全部工作空间 + 新建）。
-- Search：`Search requests and flows` + `⌘K` 提示；输入即时过滤树（匹配请求名、URL、文件夹名、流程名；大小写不敏感）。Esc 清空。搜索结果平铺展示，带路径面包屑；请求行显示 method 徽标，流程行显示流程图标。隐藏文件夹中的请求和流程同样会被搜索到。
+- Header：工作空间色块 + 名称（没有副标题；未打开工作区时名称下显示 `No workspace open`）。整块按钮带 chevron，打开工作空间切换菜单（列出全部工作空间 + New workspace）；右侧齿轮图标按钮打开工作区设置。
+- Search：占位符 `Search requests and flows`，没有快捷键提示（`⌘K` 打开命令面板）；输入即时过滤树（匹配请求名、URL、文件夹名、流程名；大小写不敏感）。Esc 清空。搜索结果平铺展示，带路径面包屑；请求行显示 method 徽标，流程行显示流程图标。隐藏文件夹中的请求和流程同样会被搜索到。
 - Segmented：Requests / History。切换只改变侧栏内容，不改变主区。
 - Tree（flex 1，可滚动；`role="tree"`）：
   - 根级直接就是文件夹列表，没有额外的分组行，也没有分组计数。
@@ -35,7 +35,7 @@
   - 展开状态按 workspace id 存于 `config.yaml` 的 `ui.treeExpanded`（`{ workspaceId: folderId[] }`），每次展开/折叠都 `patchConfig` 落盘。
 - Footer：
   - Environment chip：当前环境名 + `N vars` + 绿点 + chevron；点击弹环境菜单（切换 active；Manage environments → 打开项目设置 Environments）。
-  - 版本历史入口在底部状态栏，显示当前工作区的变更数；侧栏不再单独显示 Git 分支。
+  - 版本历史入口是环境 chip 右侧的版本 chip：`版本历史 · N 项更改待快照`（无变更时为 `版本历史 · 没有待保存的更改`），点击打开版本面板；侧栏不单独显示 Git 分支。
 - 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 284。
 
 ### 3.2 树操作
@@ -53,7 +53,7 @@
   - 视觉：拖拽行 40% 透明；目标行 accent 内描边；禁止拖入请求或流程。
   - 放下后调用 store.moveNode；失败 toast 并刷新树。
 - 右键菜单：New request / New folder / New flow、Run flows（stop / continue，流程数为 0 时禁用）、Hide requests / Show requests、Rename、Move to、Duplicate（请求与流程）、View version history（请求与流程）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
-- 隐藏接口用例：对所有文件夹生效（根级也能隐藏）。隐藏状态是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.hiddenCaseFolderIds`，不写入 `folder.yaml`、不进入 Git。存在隐藏请求的文件夹行（含其上级文件夹）常驻显示眼睛关闭图标锚点，折叠时仍可见；展开后底部显示“已隐藏 N 个接口用例 · 显示”。隐藏文件夹只影响树视图展示，搜索/命令面板仍可找到并打开隐藏文件夹中的请求和流程；已打开标签不受影响；在隐藏文件夹中新建请求会自动恢复显示。
+- 隐藏接口用例：对所有文件夹生效（根级也能隐藏）。隐藏状态是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.hiddenCaseFolderIds`，不写入 `folder.yaml`、不进入 Git。有隐藏请求的文件夹行（含其上级文件夹）常驻一个眼睛关闭图标徽标，tooltip / aria 为 `已隐藏 N 个接口用例`（N 含后代），折叠时仍可见；该徽标是 `role="img"`，只作提示、不可点。被隐藏的文件夹展开后，在子项列表底部追加一行提示：行首是眼睛关闭图标按钮（11px，tooltip / aria `显示隐藏的用例`），后面是纯文本 `已隐藏 N 个接口用例`（N 为该文件夹的直接子请求数）；悬停整行时只有行首图标变亮并出现底色，且只有这个图标可点，点击后该文件夹连同隐藏了它的上级一起恢复显示。隐藏文件夹只影响树视图展示，搜索/命令面板仍可找到并打开隐藏文件夹中的请求和流程；已打开标签不受影响；在隐藏文件夹中新建请求会自动恢复显示。
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态；文件夹命中时其下所有请求与流程都会出现在结果里。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。
 
@@ -62,8 +62,8 @@
 - 列表按时间倒序：method 徽标、URL（单行省略）、状态码、耗时、相对时间。
 - 点击打开只读快照标签：不定位、不修改原接口用例；同一历史已打开时聚焦已有标签。没有快照的旧记录提示不可用。
 - 已打开的记录高亮显示；hover 显示“在新标签打开”箭头。
-- 顶部：`Recent` 标签 + `Clear` 按钮（确认）；清除历史会同时关闭所有快照标签并删除磁盘快照。
-- 空状态：时钟图标 + “No requests yet — send one to see it here.”
+- 清除入口在 Requests / History 分段控件同一行的右端：History 模式下显示垃圾桶图标按钮（tooltip / aria `Clear`，无历史时禁用），点击弹确认；清除历史会同时关闭所有快照标签并删除磁盘快照。
+- 空状态：时钟图标 + 标题 `No history yet` + 说明 “No requests yet — send one to see it here.”
 - 历史条数按 `history.limit` 截断、快照总量 500MB 上限均由后端保证。
 
 ## 4. 状态来源
