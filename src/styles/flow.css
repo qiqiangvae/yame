@@ -158,6 +158,9 @@
   --flow-steps-head: 71px;
   position: relative;
   min-width: 0;
+  /* Grid items default to their content height, which let a long step list grow
+     past the panel instead of scrolling inside .flow-steps-scroll. */
+  min-height: 0;
   border-right: 1px solid var(--line-faint);
 }
 
