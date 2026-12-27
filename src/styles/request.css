@@ -398,6 +398,14 @@
   color: var(--accent-2);
 }
 
+/* Keeps the timeout control from reading as part of the save state next to it. */
+.request-head-sep {
+  width: 1px;
+  height: 12px;
+  flex: none;
+  background: var(--line);
+}
+
 .timeout-field {
   display: inline-flex;
   align-items: center;

@@ -259,6 +259,7 @@ export function RequestPanel() {
             />
             <span className="unit">s</span>
           </label>
+          <span className="request-head-sep" aria-hidden="true" />
           <span
             className={`save-status ${saveState}`}
             role="status"

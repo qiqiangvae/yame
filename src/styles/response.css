@@ -649,7 +649,7 @@ body.response-details-resizing * {
   flex: none;
   text-align: right;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -769,15 +769,6 @@ body.response-details-resizing * {
   align-items: center;
   gap: 8px;
   flex: none;
-}
-
-.response-bar-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  color: var(--text-4);
-  white-space: nowrap;
 }
 
 .response-bar-chevron {
