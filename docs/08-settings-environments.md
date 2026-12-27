@@ -35,8 +35,9 @@
 - Theme：System / Light / Dark 三张预览卡（选中 accent 描边 + check）。修改 `config.theme.mode`。
 - Accent：Aurora / Mint / Sunset / Rose / Ocean 圆形色板（含选中环）。
 - Glass intensity：range 0–100，实时；显示百分比。
+- Background：三选一（极光 / 透明 / 自定义图片）；选图片会弹文件选择，写入 `config.theme.background = 'image'` 与 `backgroundImage`。图片存储、格式与删除行为见 `docs/04-shell-theme.md` §4.1。下方 Scrim（0–100）与 Blur（0–24px）滑杆只改 `config.theme.backgroundScrim` / `backgroundBlur`。
 - Aurora background toggle；Reduce motion toggle。
-- App icon：象牙白 / 青瓷两张预览卡（选中 accent 描边 + check）。修改 `config.appIcon`；切换后立即替换 Dock 图标（`NSApplication.setApplicationIconImage`），Finder 中 `.app` 的图标不变，启动时按配置应用。
+- App icon：象牙白 / 青瓷两张预览卡（选中 accent 描边 + check）。修改 `config.appIcon`，store 随即调用 `set_app_icon`；切换后立即替换 Dock 图标（`NSApplication.setApplicationIconImage`），Finder 中 `.app` 的图标不变，启动时按配置应用。
 - 所有修改即时可见（主题/强调色/玻璃/图标）。
 
 ### Requests

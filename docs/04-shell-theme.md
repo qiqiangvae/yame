@@ -46,6 +46,16 @@ macOS 窗口观感、极光背景、整体布局、顶部拖拽区、状态栏�
 - `config.theme.aurora === false` 时隐藏漂移层，仅保留静态渐变。
 - `prefers-reduced-motion` 或 `config.theme.motion === false` 时停止动画（`animation: none`）。
 
+### 4.1 自定义背景图
+
+`config.theme.background` 三选一：`ambient`（极光）、`transparent`（透出桌面）、`image`（`config.theme.backgroundImage`）。背景图由后端托管，前端只能拿到字节：
+
+- `import_background(path)` 把所选文件复制到 `~/.yame/backgrounds/bg_<12 hex>.<ext>`，返回相对 `~/.yame` 的路径（如 `backgrounds/bg_ab12cd34ef56.png`）；原文件可移动或删除。上限 60 MB，按文件头嗅探真实格式（PNG / JPEG / WebP / GIF / BMP / AVIF / HEIC），扩展名以嗅探结果为准，改名成图片的 SVG / HTML 不会被当图片。
+- `read_background(rel)` 只接受 `backgrounds/<file>` 形式的相对路径，拒绝绝对路径与 `..`；返回字节，前端转成 Blob URL 渲染，不启用 asset 协议、不放宽 CSP。同一路径的 Blob URL 在设置预览与主背景间复用。
+- `remove_background(rel)` 删除该文件，文件不存在视为成功（可重复调用）。
+- 切换或清除背景时，前端先切 `config` 再删除旧文件；选「移除图片」回到 `ambient`、`backgroundImage` 置空并删除文件。替换图片同样删除上一张，不留下孤儿文件。
+- 图片上叠 `theme.backgroundScrim`（0–100 的压暗，保证文字对比度）与 `theme.backgroundBlur`（0–24px 模糊）。
+
 ## 5. 主题
 
 `document.documentElement.dataset.theme = 'dark' | 'light'`；system 通过 `matchMedia('(prefers-color-scheme: dark)')` 解析，并监听变化。
