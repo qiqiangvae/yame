@@ -13,8 +13,39 @@ concurrency:
 permissions:
   contents: read
 
+# .cargo/config.toml wraps rustc in sccache for local builds; runners don't
+# have sccache installed, so clear the wrapper here instead of editing it.
+env:
+  RUSTC_WRAPPER: ""
+
 jobs:
-  test:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Hook tests
+        run: npm run test:hooks
+
+      - name: Parity tests
+        run: npm run test:parity
+
+  rust:
+    name: Rust
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -34,6 +65,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # tauri::generate_context! embeds dist/, so the frontend must be built.
       - name: Build frontend
         run: npm run build
 
@@ -43,11 +75,39 @@ jobs:
       - name: Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
-      - name: Hook tests
-        run: npm run test:hooks
+  cli:
+    name: CLI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Parity tests
-        run: npm run test:parity
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf
+
+      - name: Install dependencies
+        run: npm ci
+
+      # test:cli builds the app binary, which embeds dist/ as well.
+      - name: Build frontend
+        run: npm run build
 
       - name: CLI tests
         run: npm run test:cli
