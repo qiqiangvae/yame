@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ClipboardPaste,
   MoreHorizontal,
   Plus,
   Save,
@@ -67,6 +68,7 @@ export function RequestPanel() {
   const deleteNode = useApp((state) => state.deleteNode);
   const askConfirm = useApp((state) => state.askConfirm);
   const newRequest = useApp((state) => state.newRequest);
+  const openCurlPaste = useApp((state) => state.openCurlPaste);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
@@ -134,10 +136,20 @@ export function RequestPanel() {
           title={t('request.empty.title')}
           description={t('request.empty.desc')}
           action={
-            <button type="button" className="btn btn-primary" onClick={() => void newRequest()}>
-              <Plus size={13} />
-              {t('request.empty.new')}
-            </button>
+            <>
+              <button type="button" className="btn btn-primary" onClick={() => void newRequest()}>
+                <Plus size={13} />
+                {t('request.empty.new')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => openCurlPaste(null)}
+              >
+                <ClipboardPaste size={13} />
+                {t('curl.paste')}
+              </button>
+            </>
           }
         />
       </section>

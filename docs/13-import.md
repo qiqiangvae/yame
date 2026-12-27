@@ -16,6 +16,8 @@
 | OpenAPI 3.x | `.json` / `.yaml` / `.yml` |
 | Swagger 2.0 | `.json` / `.yaml` / `.yml` |
 
+单条 cURL 不走导入流程：侧栏文件夹菜单或请求空态提供「从 cURL 粘贴」，由 `src/lib/curl.ts` 解析成一条普通请求（method、URL、headers、body、Basic 认证）；不认识的参数直接报错，不静默丢弃。
+
 ## 2. 流程
 
 1. 前端在工作区设置的 Import 分区选择文件（系统文件选择器）。

@@ -664,6 +664,46 @@
   color: var(--text-3);
 }
 
+.curl-paste-field {
+  width: 100%;
+  height: 170px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  white-space: pre;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.curl-paste-field:focus {
+  border-color: var(--accent-1);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-faint);
+}
+.curl-paste-field.is-invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(255, 105, 125, 0.08);
+}
+.curl-paste-field::placeholder {
+  color: var(--text-3);
+}
+.curl-paste-error {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+.curl-paste-hint {
+  margin: 9px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
 /* toasts */
 
 .toast-stack {
