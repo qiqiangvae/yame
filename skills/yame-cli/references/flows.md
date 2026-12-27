@@ -47,6 +47,7 @@ yame-cli --json flow run "E2E/Checkout" --env Staging
 yame-cli run "E2E/Checkout"                    # `run` accepts a flow path too
 yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
 yame-cli flow run "E2E/Checkout" --continue-on-error
+yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
 ```
 
 Semantics:
@@ -55,6 +56,14 @@ Semantics:
   environment (`--env` or the active one). Variables written by hooks are
   **run-scoped** and never written back; the JSON result carries the final
   `variables` map.
+- `--from <N>` takes a 1-based step index (the same numbering as `flow step`).
+  Steps before N are `skipped` and **not sent**; they are still listed, with an
+  `error` saying the run started at step N. The variable baseline is still the
+  environment, not a previous run, so a variable a skipped step would have
+  extracted is missing later — a URL that references it fails the step as an
+  unresolved variable. Combines with `--continue-on-error`. `0` or a value past
+  the last step is a usage error (exit 3) naming the step count.
+- `--from` belongs to `flow run`; `run <flow>` always starts at step 1.
 - Each step runs the request with its own hooks plus the workspace globals:
   `pre` = globals then request hooks, `post` = request hooks then globals.
   `disabledGlobalHookIds` is respected.
@@ -87,6 +96,7 @@ non-zero; `steps[]` shows each step's real status (`ok` / `failed` /
 - the stderr line names the step:
   `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
 
-`--json` gives `{flowId, flowName, status, mode, steps[], variables}`; `mode` is
-`stop` or `continue`. Each step has `requestId`, `requestName`, `status`,
+`--json` gives `{flowId, flowName, status, mode, fromStep, steps[], variables}`;
+`mode` is `stop` or `continue`, `fromStep` is the 1-based step the run started
+from (`1` without `--from`). Each step has `requestId`, `requestName`, `status`,
 `sentRequest`, `response`, `hooks`, `assertions`, `error`, `durationMs`.

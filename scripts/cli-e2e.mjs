@@ -456,6 +456,98 @@ async function main() {
     assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');
     await run([...workspace, 'rm', 'Demo/AssertFlow'], { json: false });
 
+    // --from takes a 1-based step index and skips earlier steps without
+    // sending them: the first step points at an unreachable host, so a run
+    // that touched it would fail instead of reporting `skipped`.
+    await json([...workspace, 'req', 'create', 'Demo/FromDead', '--method', 'GET', '--url', 'http://127.0.0.1:1/unreachable']);
+    await json([...workspace, 'req', 'create', 'Demo/FromPing', '--method', 'GET', '--url', `http://127.0.0.1:${port}/hello`]);
+    await json([...workspace, 'req', 'create', 'Demo/FromPingTwo', '--method', 'GET', '--url', `http://127.0.0.1:${port}/hello`]);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/FromFlow',
+      '--steps',
+      'Demo/FromDead,Demo/FromPing,Demo/FromPingTwo',
+    ]);
+    const fromRun = await json([...workspace, 'flow', 'run', 'Demo/FromFlow', '--from', '2']);
+    assert.equal(fromRun.status, 'ok');
+    assert.equal(fromRun.fromStep, 2);
+    assert.deepEqual(
+      fromRun.steps.map((step) => step.status),
+      ['skipped', 'ok', 'ok'],
+    );
+    assert.equal(fromRun.steps[0].sentRequest, null);
+    const fromContinue = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/FromFlow',
+      '--from',
+      '2',
+      '--continue-on-error',
+    ]);
+    assert.equal(fromContinue.mode, 'continue');
+    assert.deepEqual(
+      fromContinue.steps.map((step) => step.status),
+      ['skipped', 'ok', 'ok'],
+    );
+    const fromZero = await run([...workspace, 'flow', 'run', 'Demo/FromFlow', '--from', '0'], { expectCode: 3 });
+    assert.match(fromZero.stderr, /--from 0 is out of range: the flow has 3 step\(s\)/);
+    await run([...workspace, 'flow', 'run', 'Demo/FromFlow', '--from', '4'], { expectCode: 3 });
+
+    // Variables a skipped step would have extracted are missing afterwards.
+    await json([...workspace, 'req', 'create', 'Demo/FromExtract', '--method', 'GET', '--url', `http://127.0.0.1:${port}/hello`]);
+    await json([
+      ...workspace,
+      'hook',
+      'add',
+      'Demo/FromExtract',
+      '--json',
+      JSON.stringify({
+        name: 'save ok',
+        type: 'extract',
+        timing: 'post',
+        extractions: [{ jsonPath: '$.ok', header: null, variable: 'fromToken', secret: false }],
+      }),
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/FromNeedsToken',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello?token={{fromToken}}`,
+    ]);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/FromMissing',
+      '--steps',
+      'Demo/FromExtract,Demo/FromNeedsToken',
+    ]);
+    const fromMissing = await run([...workspace, 'flow', 'run', 'Demo/FromMissing', '--from', '2'], { expectCode: 2 });
+    const fromMissingJson = JSON.parse(fromMissing.stdout);
+    assert.deepEqual(
+      fromMissingJson.steps.map((step) => step.status),
+      ['skipped', 'failed'],
+    );
+    assert.match(fromMissingJson.steps[1].error, /unresolved environment variables/);
+    for (const node of [
+      'Demo/FromFlow',
+      'Demo/FromMissing',
+      'Demo/FromDead',
+      'Demo/FromPing',
+      'Demo/FromPingTwo',
+      'Demo/FromExtract',
+      'Demo/FromNeedsToken',
+    ]) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
+
     // Cookie Jar: a Set-Cookie on a redirect hop is stored and sent by the
     // next CLI run; --no-cookie-jar skips both sides.
     await json([

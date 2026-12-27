@@ -121,10 +121,11 @@ Flows:
   flow step add <flow-path> <request> [--index N]
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
-                                              assertion (exit code is still 1)
+                                              assertion (exit code is still 1); --from starts at step N
+                                              (1-based), earlier steps are skipped and not sent
                                               oauth / extract / request hooks run here; script hooks
                                               need the app
 
@@ -1286,6 +1287,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             options.env_name.as_deref(),
             options.overrides,
             FlowRunMode::Stop,
+            0,
         )
         .await;
     }
@@ -1400,7 +1402,7 @@ Usage: yame-cli flow <action>
   flow step add <flow-path> <request-path-or-id> [--index N]
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error]
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
   (flow steps are numbered from 1; --json prints the updated flow node)";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
@@ -1607,6 +1609,7 @@ fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
 async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let options = SendOptions::take(args)?;
     let mode = flow_run_mode(args)?;
+    let from = take_value(args, "--from")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
@@ -1614,6 +1617,10 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Flow(flow) = node else {
         return Err(CliError::usage(format!("{path} is not a flow")));
+    };
+    let from = match from {
+        Some(raw) => step_index(&raw, "--from", flow.steps.len())?,
+        None => 0,
     };
     print_flow_run(
         globals,
@@ -1623,6 +1630,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         options.env_name.as_deref(),
         options.overrides,
         mode,
+        from,
     )
     .await
 }
@@ -1635,8 +1643,9 @@ async fn print_flow_run(
     env_name: Option<&str>,
     overrides: WireOverrides,
     mode: FlowRunMode,
+    from: usize,
 ) -> CliResult<()> {
-    let result = flow::run_flow(state, data, flow, env_name, overrides, mode)
+    let result = flow::run_flow(state, data, flow, env_name, overrides, mode, from)
         .await
         .map_err(CliError::from)?;
     if globals.json {
@@ -4211,6 +4220,7 @@ mod tests {
             flow_name: "E2E/Checkout".into(),
             status: "failed".into(),
             mode: "stop".into(),
+            from_step: 1,
             steps: vec![step],
             variables: Default::default(),
         };

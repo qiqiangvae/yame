@@ -52,7 +52,9 @@ pub async fn run_flow(
     env_name: Option<&str>,
     overrides: WireOverrides,
     mode: FlowRunMode,
+    from: usize,
 ) -> Result<FlowRunResult, String> {
+    let from = from.min(flow.steps.len());
     let env = match env_name {
         Some(name) => Some(
             data.environments
@@ -68,8 +70,22 @@ pub async fn run_flow(
     let mut status = "ok";
     let mut stopped: Option<String> = None;
 
-    for step in &flow.steps {
+    for (index, step) in flow.steps.iter().enumerate() {
         let request = find_request(&data.tree, &step.request_id);
+        if index < from {
+            steps.push(FlowStepRun {
+                request_id: step.request_id.clone(),
+                request_name: request.map(|item| item.name.clone()).unwrap_or_else(|| step.request_id.clone()),
+                status: "skipped".into(),
+                sent_request: None,
+                response: None,
+                hooks: Vec::new(),
+                assertions: Vec::new(),
+                error: Some(format!("Skipped — the run started at step {}", from + 1)),
+                duration_ms: 0,
+            });
+            continue;
+        }
         if let Some(reason) = &stopped {
             steps.push(FlowStepRun {
                 request_id: step.request_id.clone(),
@@ -204,6 +220,7 @@ pub async fn run_flow(
             FlowRunMode::Stop => "stop".into(),
             FlowRunMode::Continue => "continue".into(),
         },
+        from_step: from + 1,
         steps,
         variables: variables.into_iter().collect(),
     })
@@ -745,6 +762,21 @@ mod run_mode_tests {
     fn workspace_data(url: &str, first_expected: &str) -> (WorkspaceData, FlowNode) {
         let first = request("req_one", url, first_expected);
         let second = request("req_two", url, "0");
+        workspace_of(vec![first, second])
+    }
+
+    fn workspace_of(requests: Vec<RequestNode>) -> (WorkspaceData, FlowNode) {
+        let flow = FlowNode {
+            id: "flow_1".into(),
+            name: "E2E/Checkout".into(),
+            steps: requests
+                .iter()
+                .map(|item| FlowStep { request_id: item.id.clone() })
+                .collect(),
+            order: 0,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            rel_path: "Demo/E2E.flow.yaml".into(),
+        };
         let data = WorkspaceData {
             workspace: serde_json::from_value(json!({
                 "id": "ws_1", "name": "Demo", "slug": "demo",
@@ -758,23 +790,12 @@ mod run_mode_tests {
                 description: String::new(),
                 order: 0,
                 rel_path: "Demo".into(),
-                children: vec![TreeNode::Request(first), TreeNode::Request(second)],
+                children: requests.into_iter().map(TreeNode::Request).collect(),
             })],
             environments: Vec::new(),
             history: Vec::new(),
             hooks: Vec::new(),
             data_dir: String::new(),
-        };
-        let flow = FlowNode {
-            id: "flow_1".into(),
-            name: "E2E/Checkout".into(),
-            steps: vec![
-                FlowStep { request_id: "req_one".into() },
-                FlowStep { request_id: "req_two".into() },
-            ],
-            order: 0,
-            created_at: "2026-01-01T00:00:00Z".into(),
-            rel_path: "Demo/E2E.flow.yaml".into(),
         };
         (data, flow)
     }
@@ -788,7 +809,7 @@ mod run_mode_tests {
         let url = server(r#"{"code":1}"#);
         let state = state();
         let (data, flow) = workspace_data(&url, "0");
-        let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), FlowRunMode::Stop)
+        let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), FlowRunMode::Stop, 0)
             .await
             .expect("flow run");
         assert_eq!(result.status, "failed");
@@ -809,6 +830,7 @@ mod run_mode_tests {
             None,
             WireOverrides::default(),
             FlowRunMode::Continue,
+            0,
         )
         .await
         .expect("flow run");
@@ -834,6 +856,7 @@ mod run_mode_tests {
             None,
             WireOverrides::default(),
             FlowRunMode::Continue,
+            0,
         )
         .await
         .expect("flow run");
@@ -847,11 +870,103 @@ mod run_mode_tests {
         let (data, mut flow) = workspace_data("http://127.0.0.1:1/run", "0");
         flow.steps.clear();
         for mode in [FlowRunMode::Stop, FlowRunMode::Continue] {
-            let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), mode)
+            let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), mode, 0)
                 .await
                 .expect("flow run");
             assert_eq!(result.status, "ok");
             assert!(result.steps.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn from_skips_earlier_steps_without_sending_them() {
+        // The first URL is unreachable: if the skipped step were sent anyway,
+        // the run would fail instead of reporting it as skipped.
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let first = request("req_one", "http://127.0.0.1:1/unreachable", "0");
+        let second = request("req_two", &url, "0");
+        let third = request("req_three", &url, "0");
+        let (data, flow) = workspace_of(vec![first, second, third]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            1,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.status, "ok");
+        assert_eq!(result.from_step, 2);
+        assert_eq!(statuses(&result), ["skipped", "ok", "ok"]);
+        assert!(result.steps[0].sent_request.is_none());
+        assert!(result.steps[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("started at step 2"));
+    }
+
+    #[tokio::test]
+    async fn a_skipped_extraction_leaves_its_variable_missing() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let mut first = request("req_extract", &url, "0");
+        first.hooks.push(Hook {
+            id: "hook_token".into(),
+            name: "token".into(),
+            timing: "post".into(),
+            hook_type: "extract".into(),
+            extractions: vec![HookExtraction {
+                json_path: "$.code".into(),
+                header: None,
+                variable: "token".into(),
+                secret: false,
+            }],
+            ..Default::default()
+        });
+        let second = request("req_use", &format!("{url}/{{{{token}}}}"), "0");
+        let (data, flow) = workspace_of(vec![first, second]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            1,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(statuses(&result), ["skipped", "failed"]);
+        let error = result.steps[1].error.as_deref().unwrap();
+        assert!(error.contains("unresolved environment variables"), "{error}");
+        assert!(result.variables.get("token").is_none());
+    }
+
+    #[tokio::test]
+    async fn from_composes_with_continue_mode() {
+        let url = server(r#"{"code":1}"#);
+        let state = state();
+        let first = request("req_one", &url, "0");
+        let second = request("req_two", &url, "0");
+        let third = request("req_three", &url, "1");
+        let (data, flow) = workspace_of(vec![first, second, third]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Continue,
+            1,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.status, "failed");
+        assert_eq!(statuses(&result), ["skipped", "failed", "ok"]);
     }
 }

@@ -903,6 +903,8 @@ pub struct FlowRunResult {
     pub status: String,
     /// `stop` or `continue`; the app's `FlowRunState.runMode`.
     pub mode: String,
+    /// 1-based step the run started from; earlier steps are `skipped`.
+    pub from_step: usize,
     pub steps: Vec<FlowStepRun>,
     pub variables: BTreeMap<String, String>,
 }
