@@ -1052,6 +1052,8 @@ export const zh: Record<MessageKey, string> = {
   'toast.move': '无法移动项目：{error}',
   'toast.duplicateRequest': '无法复制请求：{error}',
   'toast.requestDuplicated': '已将“{source}”复制为“{name}”',
+  'toast.duplicateFlow': '无法复制流程：{error}',
+  'toast.flowDuplicated': '已将流程“{source}”复制为“{name}”',
   'toast.saveRequest': '无法保存“{name}”：{error}',
   'toast.unresolvedVariables': '未解析的{count, plural, one {变量} other {变量}}：{names}',
   'toast.historySave': '无法保存历史：{error}',

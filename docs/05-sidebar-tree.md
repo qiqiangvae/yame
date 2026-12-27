@@ -45,14 +45,14 @@
   - 文件夹菜单里的 New folder / New request / New flow 建在该文件夹内。
   - 键盘 `⌘T` 新建请求：落到 `ui.lastFolderId`（失效则第一个根级文件夹，一个根级文件夹都没有时先建一个 `My Folder`）。
 - 重命名：双击名称或右键 Rename → 行内 input；Enter 提交，Esc 取消；空名不提交。调用 `renameNode`。
-- 复制：请求右键 Duplicate → 在原请求正下方创建内容完整的副本（新 id，名称“原名 副本”，重名递增“（2）”），创建后自动打开副本；调用 `duplicateNode` → `duplicate_request`。
+- 复制：请求或流程右键 Duplicate → 在原节点正下方创建内容完整的副本（新 id，名称“原名 副本”，重名递增“（2）”），创建后自动打开副本；流程副本保留相同的步骤与 requestId 引用。调用 `duplicateNode` → `duplicate_request` / `duplicate_flow`。
 - 删除：右键 Delete → 确认弹窗（共享 ConfirmDialog，标题按实体类型写作「删除文件夹 / 删除流程 / 删除请求」）；调用 `deleteNode`；若删除的是打开中的请求，closeTabs 由 store 处理。
 - 拖拽：
   - 使用 HTML5 drag events（draggable rows）。
   - 可放置目标：文件夹行（移入末尾）、同级行之间（排序）。容器可以拖进任何非自身后代的文件夹；拖拽不提供「移到根级」这个落点，根级节点的同级之间仍可排序。
   - 视觉：拖拽行 40% 透明；目标行 accent 内描边；禁止拖入请求或流程。
   - 放下后调用 store.moveNode；失败 toast 并刷新树。
-- 右键菜单：New request / New folder / New flow、Run flows（stop / continue，流程数为 0 时禁用）、Hide requests / Show requests、Rename、Move to、Duplicate（仅请求）、View version history（仅请求）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
+- 右键菜单：New request / New folder / New flow、Run flows（stop / continue，流程数为 0 时禁用）、Hide requests / Show requests、Rename、Move to、Duplicate（请求与流程）、View version history（仅请求）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
 - 隐藏接口用例：对所有文件夹生效（根级也能隐藏）。隐藏状态是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.hiddenCaseFolderIds`，不写入 `folder.yaml`、不进入 Git。存在隐藏请求的文件夹行（含其上级文件夹）常驻显示眼睛关闭图标锚点，折叠时仍可见；展开后底部显示“已隐藏 N 个接口用例 · 显示”。隐藏文件夹只影响树视图展示，搜索/命令面板仍可找到并打开隐藏文件夹中的请求和流程；已打开标签不受影响；在隐藏文件夹中新建请求会自动恢复显示。
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态；文件夹命中时其下所有请求与流程都会出现在结果里。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。

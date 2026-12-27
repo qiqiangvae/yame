@@ -144,6 +144,16 @@ pub fn duplicate_request(
 }
 
 #[tauri::command(async)]
+pub fn duplicate_flow(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    flow_id: String,
+    name: String,
+) -> Result<TreeNode, String> {
+    storage::duplicate_flow(&state, &workspace_id, &flow_id, &name)
+}
+
+#[tauri::command(async)]
 pub fn save_environment(
     state: State<'_, AppState>,
     input: SaveEnvironmentInput,

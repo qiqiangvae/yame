@@ -1023,8 +1023,8 @@ export const useApp = create<AppStore>((set, get) => ({
   async duplicateNode(id) {
     const data = get().data;
     if (!data) return;
-    const source = findRequest(data.tree, id);
-    if (!source) return;
+    const source = findNode(data.tree, id);
+    if (!source || source.type === 'folder') return;
     const parent = findNode(data.tree, findParentId(data.tree, id));
     const siblings = parent && isContainer(parent) ? parent.children : [];
     const taken = new Set(siblings.map((node) => node.name));
@@ -1032,18 +1032,29 @@ export const useApp = create<AppStore>((set, get) => ({
     for (let n = 2; taken.has(name); n += 1) {
       name = t('tree.copyNameNumbered', { name: source.name, n });
     }
+    const isFlow = source.type === 'flow';
     try {
       await get().flushSaves();
-      const copy = await api.duplicateRequest(data.workspace.id, id, name);
+      const copy = isFlow
+        ? await api.duplicateFlow(data.workspace.id, id, name)
+        : await api.duplicateRequest(data.workspace.id, id, name);
       await get().reloadWorkspace();
-      if (copy.type === 'request') get().openRequest(copy.id, true);
+      if (copy.type !== 'folder') get().openRequest(copy.id, true);
       queueGitRefresh(get);
       get().toast(
         'success',
-        t('toast.requestDuplicated', { source: source.name, name: copy.name }),
+        t(isFlow ? 'toast.flowDuplicated' : 'toast.requestDuplicated', {
+          source: source.name,
+          name: copy.name,
+        }),
       );
     } catch (error) {
-      get().toast('error', t('toast.duplicateRequest', { error: String(error) }));
+      get().toast(
+        'error',
+        t(isFlow ? 'toast.duplicateFlow' : 'toast.duplicateRequest', {
+          error: String(error),
+        }),
+      );
     }
   },
 

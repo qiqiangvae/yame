@@ -1093,6 +1093,8 @@ export const en = {
   'toast.move': 'Could not move item: {error}',
   'toast.duplicateRequest': 'Could not duplicate request: {error}',
   'toast.requestDuplicated': 'Duplicated “{source}” as “{name}”',
+  'toast.duplicateFlow': 'Could not duplicate flow: {error}',
+  'toast.flowDuplicated': 'Duplicated flow “{source}” as “{name}”',
   'toast.saveRequest': 'Could not save “{name}”: {error}',
   'toast.unresolvedVariables': 'Unresolved {count, plural, one {variable} other {variables}}: {names}',
   'toast.historySave': 'Could not save history: {error}',

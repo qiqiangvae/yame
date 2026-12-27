@@ -1090,6 +1090,54 @@ fn duplicate_request_inner(
     )))
 }
 
+pub fn duplicate_flow(
+    state: &AppState,
+    workspace_id: &str,
+    flow_id: &str,
+    name: &str,
+) -> Result<TreeNode, String> {
+    let node = {
+        let _guard = lock_fs(state)?;
+        let ws_dir = workspace_dir(state, workspace_id)?;
+        duplicate_flow_inner(&ws_dir, flow_id, name)?
+    };
+    Ok(node)
+}
+
+fn duplicate_flow_inner(
+    ws_dir: &Path,
+    flow_id: &str,
+    name: &str,
+) -> Result<TreeNode, String> {
+    let tree = scan_tree(ws_dir)?;
+    let source = find_in_tree(&tree, flow_id)
+        .ok_or_else(|| format!("Flow not found: {flow_id}"))?;
+    let TreeNode::Flow(source) = source else {
+        return Err("Only flows can be duplicated".into());
+    };
+    let source_path = ws_dir.join(&source.rel_path);
+    let parent_dir = source_path
+        .parent()
+        .ok_or_else(|| "Invalid flow path".to_string())?;
+    let entries = scan_child_entries(ws_dir, parent_dir)?;
+    let source_index = entries
+        .iter()
+        .position(|entry| entry.path() == source_path)
+        .ok_or_else(|| format!("Flow not found: {flow_id}"))?;
+
+    let mut file = read_flow(&source_path, ws_dir)?;
+    file.id = new_id("flow_");
+    file.name = normalize_name(name, &format!("{} copy", file.name));
+    file.order = source.order;
+    file.created_at = now_iso();
+    let target = unique_path_except(parent_dir, &slugify(&file.name), FLOW_SUFFIX, None);
+    write_yaml(&target, &file)?;
+    reorder_children(ws_dir, parent_dir, Some(&target), Some(source_index as i64 + 1))?;
+
+    let file = read_flow(&target, ws_dir)?;
+    Ok(TreeNode::Flow(flow_node(file, relative_path(ws_dir, &target))))
+}
+
 /// One node of an imported tree. Requests carry their content inline so the
 /// whole import can be written with a single tree scan.
 pub struct ImportBatchNode {
@@ -3603,6 +3651,65 @@ mod tests {
         // Colours belong to the project and survive reordering.
         let colors: Vec<&str> = records.iter().map(|record| record.file.color.as_str()).collect();
         assert_eq!(colors, ["amber", "violet", "mint"]);
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_flow_copies_steps_and_inserts_after_source() {
+        let state = test_state("duplicate-flow");
+        let data = bootstrap(&state).unwrap().active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let examples_id = folder_id(find_node(&data.tree, "Examples").unwrap());
+        let request = request_id(find_node(&data.tree, "List posts").unwrap());
+        let flow = create_node(
+            &state,
+            CreateNodeInput {
+                workspace_id: ws_id.clone(),
+                parent_id: Some(examples_id),
+                node_type: "flow".into(),
+                name: "Checkout".into(),
+            },
+        )
+        .unwrap();
+        let TreeNode::Flow(flow) = &flow else {
+            panic!("expected a flow node");
+        };
+        let source_id = flow.id.clone();
+        update_flow(
+            &state,
+            &ws_id,
+            &source_id,
+            FlowPatch {
+                name: None,
+                steps: Some(vec![
+                    FlowStep { request_id: request.clone() },
+                    FlowStep { request_id: request.clone() },
+                ]),
+            },
+        )
+        .unwrap();
+
+        let copy = duplicate_flow(&state, &ws_id, &source_id, "Checkout copy").unwrap();
+        let TreeNode::Flow(copy_node) = &copy else {
+            panic!("expected a flow node");
+        };
+        assert_ne!(copy_node.id, source_id);
+        assert_eq!(copy_node.name, "Checkout copy");
+        let step_ids: Vec<&str> =
+            copy_node.steps.iter().map(|step| step.request_id.as_str()).collect();
+        assert_eq!(step_ids, [request.as_str(), request.as_str()]);
+
+        let loaded = load_workspace(&state, &ws_id).unwrap();
+        let names: Vec<String> = match find_node(&loaded.tree, "Examples").unwrap() {
+            TreeNode::Folder(node) => node
+                .children
+                .iter()
+                .map(|node| node_name(node).to_string())
+                .collect(),
+            _ => unreachable!(),
+        };
+        assert_eq!(names, ["List posts", "Create post", "Checkout", "Checkout copy"]);
 
         fs::remove_dir_all(&state.root).unwrap();
     }
