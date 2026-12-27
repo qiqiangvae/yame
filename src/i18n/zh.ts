@@ -502,6 +502,8 @@ export const zh: Record<MessageKey, string> = {
   'request.deleteConfirm': '删除请求',
   'request.deleteAction': '删除请求',
   'request.options': '请求选项',
+  'request.timeoutAria': '请求超时秒数',
+  'request.timeoutTitle': '请求超时；留空继承全局 {seconds}s',
   'request.saveAria': '保存请求',
   'request.saveTitle': '保存请求 (⌘S)',
   'request.sendAria': '发送请求',

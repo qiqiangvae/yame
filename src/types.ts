@@ -317,6 +317,8 @@ export interface RequestNode {
   assertions: Assertion[];
   disabledGlobalHookIds: string[];
   useCookieJar?: boolean;
+  /** Milliseconds; absent, null or 0 inherit the global timeout. */
+  timeoutMs?: number | null;
   order: number;
   createdAt: string;
   relPath: string;
@@ -337,6 +339,7 @@ export type RequestPatch = Partial<
     | 'assertions'
     | 'disabledGlobalHookIds'
     | 'useCookieJar'
+    | 'timeoutMs'
   >
 >;
 

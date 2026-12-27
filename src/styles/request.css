@@ -398,6 +398,74 @@
   color: var(--accent-2);
 }
 
+.timeout-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px 0 6px;
+  border-radius: var(--radius-xs);
+  color: var(--text-4);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: background 0.15s, box-shadow 0.15s, color 0.15s;
+  cursor: text;
+}
+
+.timeout-field:hover {
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+[data-theme='light'] .timeout-field:hover {
+  background: rgba(20, 20, 50, 0.045);
+}
+
+.timeout-field.explicit {
+  color: var(--text-2);
+  background: var(--accent-faint);
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
+
+.timeout-field.explicit:hover {
+  background: var(--accent-soft);
+}
+
+.timeout-field:focus-within {
+  color: var(--text);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.timeout-field input {
+  width: 30px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.timeout-field input::-webkit-outer-spin-button,
+.timeout-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.timeout-field input::placeholder {
+  color: var(--text-4);
+}
+
+.timeout-field .unit {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
 /* ---------------- history snapshot ---------------- */
 
 .request-name-static {

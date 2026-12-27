@@ -51,6 +51,7 @@ pub struct WireBody {
 
 ## 4. 执行
 
+- 超时取值：构建 wire 请求时解析 `timeout_ms`——请求文件的显式 `timeoutMs` 覆盖全局 `config.request.timeoutMs`，不填 / null / 0 一律继承全局；CLI `--timeout` 最优先。显式值同样受下面的 1000–300000 ms 夹取，可放大也可收紧。前端构建在 `src/lib/wire.ts`，CLI / 流程 / e2e 构建在 `src-tauri/src/wire.rs`。
 - `reqwest::Client` 按传输配置缓存复用（key 为 `follow_redirects` / `max_redirects` / `verify_tls`），保留连接池、DNS 缓存和 TLS 会话；超时按请求设置：
   - `RequestBuilder::timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
   - `danger_accept_invalid_certs(!verify_tls)`
@@ -72,7 +73,7 @@ pub struct WireBody {
   - `size` 为实际接收字节数（reqwest 解压后）；`content_type` 原样。
   - `final_url` 取 `response.url()`。
 - 错误映射：
-  - timeout → `{kind:"timeout", message:"请求超时（30s）"}`
+  - timeout → `{kind:"timeout", message:"Request timed out (30s)"}`，括号内是本次实际生效的超时秒数
   - cancelled → `{kind:"cancelled", message:"请求已取消"}`
   - builder/connect/dns/tls → `{kind:"network", message}`（附底层错误信息）
   - invalid URL / scheme → `{kind:"invalid", message:"URL 无效..."}`

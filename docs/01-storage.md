@@ -140,6 +140,7 @@ createdAt: 2026-12-19T00:00:00Z
 ```
 
 - `params` 是 URL 的附加查询参数（前端合并），`url` 不强制拆分。
+- `timeoutMs` 可选，只在该请求覆盖全局超时时写入；缺失、null、0 均按继承全局读取，写回时归一为省略。
 - 所有字段读入时做默认值归一化，缺失字段不报错。
 - `body.type` 非法时回退 `none`；`auth.type` 非法时回退 `none`。旧请求缺少 `auth.oauth2` 时按默认 OAuth 2.0 配置补齐（`authorization_code`、`client_secret_post`、`http://127.0.0.1:53682/callback`），且默认值不写回磁盘以免产生无意义 diff。
 

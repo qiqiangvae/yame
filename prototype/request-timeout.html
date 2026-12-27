@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 请求级超时 · 头部次要字段原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+    --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-strong: rgba(255,255,255,.14);
+    --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --danger: #ff8fa3; --warning: #ffd47e;
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --accent-soft: rgba(139,123,255,.14); --accent-faint: rgba(139,123,255,.08);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --danger: #b02238; --warning: #9a6300;
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button, input { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; }
+  svg { flex: none; }
+
+  /* ---------- prototype chrome ---------- */
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  [data-theme="light"] .proto-bar { background: rgba(255,255,255,.82); box-shadow: inset 0 0 0 1px rgba(20,18,40,.1), 0 16px 40px rgba(20,18,40,.14); }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  [data-theme="light"] .proto-bar button.on { background: rgba(20,18,40,.07); box-shadow: inset 0 0 0 1px rgba(20,18,40,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  [data-theme="light"] .proto-bar .sep { background: rgba(20,18,40,.12); }
+  .proto-note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: var(--text-4); padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.6); white-space: nowrap; }
+  [data-theme="light"] .proto-note { background: rgba(255,255,255,.7); }
+
+  /* ---------- window / card ---------- */
+  .win { height: 100%; padding: 62px 18px 40px; display: flex; justify-content: center; align-items: stretch; }
+  .stage { width: min(980px, 100%); display: flex; min-height: 0; }
+  .card {
+    display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+    border-radius: var(--radius-md); background: rgba(18,18,30,.62);
+    box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
+  }
+  [data-theme="light"] .card { background: rgba(255,255,255,.72); }
+
+  /* ---------- request head (matches the app) ---------- */
+  .request-head {
+    height: 45px; flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 15px; border-bottom: 1px solid var(--line-faint);
+  }
+  .request-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .request-name-input {
+    flex: 0 1 auto; min-width: 60px; max-width: 340px; padding: 3px 6px; margin-left: -6px;
+    border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text);
+    font-size: 14px; font-weight: 600; letter-spacing: .005em; text-overflow: ellipsis;
+  }
+  .request-name-input:hover { background: rgba(255,255,255,.045); }
+  [data-theme="light"] .request-name-input:hover { background: rgba(20,20,50,.045); }
+  .request-path { min-width: 0; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .request-head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+  .save-status { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+  .save-status > svg { flex: none; }
+  .save-status.saved > svg { color: var(--success); }
+  .icon-btn {
+    width: 26px; height: 26px; border-radius: var(--radius-xs);
+    display: inline-grid; place-items: center; color: var(--text-3);
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.045); color: var(--text-2); }
+  [data-theme="light"] .icon-btn:hover { background: rgba(20,20,50,.045); }
+
+  /* ---------- new: request timeout field ---------- */
+  .timeout-field {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px 0 6px;
+    border-radius: var(--radius-xs); color: var(--text-4);
+    background: transparent; box-shadow: inset 0 0 0 1px transparent;
+    transition: background .15s, box-shadow .15s, color .15s;
+  }
+  .timeout-field:hover { color: var(--text-3); background: rgba(255,255,255,.045); }
+  [data-theme="light"] .timeout-field:hover { background: rgba(20,20,50,.045); }
+  .timeout-field.explicit { color: var(--text-2); background: var(--accent-faint); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+  .timeout-field.explicit:hover { background: var(--accent-soft); }
+  .timeout-field:focus-within { color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .timeout-field input {
+    width: 30px; padding: 0; border: 0; outline: 0; background: transparent;
+    color: inherit; font-family: var(--font-mono); font-size: 11px; text-align: right;
+    -moz-appearance: textfield;
+  }
+  .timeout-field input::-webkit-outer-spin-button,
+  .timeout-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .timeout-field input::placeholder { color: var(--text-4); }
+  .timeout-field .unit { font-family: var(--font-mono); font-size: 10.5px; }
+
+  /* ---------- body ---------- */
+  .body { flex: 1; min-height: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .url-row { display: flex; align-items: center; gap: 8px; }
+  .method {
+    height: 34px; padding: 0 10px; border-radius: var(--radius-xs);
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    color: var(--method-get); background: var(--method-get-bg);
+  }
+  .method .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .url {
+    flex: 1; height: 34px; display: flex; align-items: center; padding: 0 11px;
+    border-radius: var(--radius-xs); background: var(--field); box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--font-mono); font-size: 12.5px; color: var(--text-2);
+  }
+  .url .var { color: #c9b8ff; background: var(--accent-faint); border-radius: 4px; padding: 1px 2px; }
+  [data-theme="light"] .url .var { color: #5b45b8; }
+  .send {
+    height: 34px; padding: 0 16px; border-radius: var(--radius-xs);
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 650; color: #0b0b16;
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  }
+  .tabs { display: flex; align-items: center; gap: 18px; border-bottom: 1px solid var(--line-faint); padding: 0 2px; }
+  .tab { font-size: 12px; color: var(--text-3); padding: 8px 0; position: relative; }
+  .tab.on { color: var(--text); }
+  .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent-1); }
+  .tab .count { font-family: var(--font-mono); font-size: 10px; color: var(--text-4); margin-left: 4px; }
+
+  /* ---------- explainer ---------- */
+  .explain {
+    margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  }
+  .note {
+    border-radius: var(--radius-sm); padding: 11px 12px;
+    background: rgba(255,255,255,.025); box-shadow: inset 0 0 0 1px var(--line-faint);
+    font-size: 11.5px; line-height: 1.65; color: var(--text-3);
+  }
+  [data-theme="light"] .note { background: rgba(20,18,40,.025); }
+  .note b { color: var(--text-2); font-weight: 600; }
+  .note .mono { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); }
+  .badge-explicit { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px; background: var(--accent-faint); box-shadow: inset 0 0 0 1px var(--accent-soft); color: var(--text-2); font-size: 10.5px; }
+  .swatch-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .swatch-label { font-size: 10.5px; color: var(--text-4); margin-right: 2px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar" role="group" aria-label="原型状态切换">
+  <button data-scene="inherit" class="on">继承全局</button>
+  <button data-scene="explicit">显式 60s</button>
+  <button data-scene="tighten">收紧 5s</button>
+  <button data-scene="focus">聚焦编辑</button>
+  <span class="sep"></span>
+  <button id="theme-toggle">浅色</button>
+</div>
+
+<div class="win">
+  <div class="stage">
+    <section class="card" aria-label="请求面板">
+      <header class="request-head">
+        <div class="request-title">
+          <input class="request-name-input" value="Export monthly report" spellcheck="false" aria-label="请求名" />
+          <span class="request-path">Reports / Monthly</span>
+        </div>
+        <div class="request-head-right">
+          <!-- 新增：请求级超时 -->
+          <label class="timeout-field" id="timeout-field" title="请求超时；留空继承全局设置（30 秒）">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <input id="timeout-input" type="number" min="1" max="300" step="1" placeholder="30" aria-label="请求超时秒数，留空继承全局" />
+            <span class="unit">s</span>
+          </label>
+          <span class="save-status saved">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>Saved</span>
+          </span>
+          <button class="icon-btn" aria-label="保存" title="保存">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          </button>
+          <button class="icon-btn" aria-label="请求选项" title="请求选项">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="body">
+        <div class="url-row">
+          <span class="method"><span class="dot"></span>GET</span>
+          <div class="url"><span class="var">{{baseUrl}}</span>/v1/reports/monthly</div>
+          <button class="send">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+            Send
+          </button>
+        </div>
+
+        <div class="tabs">
+          <span class="tab">Params<span class="count">0</span></span>
+          <span class="tab">Headers<span class="count">3</span></span>
+          <span class="tab on">Body</span>
+          <span class="tab">Auth</span>
+          <span class="tab">Hooks<span class="count">1</span></span>
+          <span class="tab">Assertions<span class="count">2</span></span>
+          <span class="tab">Docs</span>
+        </div>
+
+        <div class="explain">
+          <div class="note">
+            <b>空 = 继承</b><br />
+            输入框留空（或 0 / null）时沿用设置里的全局超时，占位数字就是当前全局值。
+            字段平时是灰的，不抢注意力。
+          </div>
+          <div class="note">
+            <b>显式值</b><br />
+            填入秒数后字段变成强调色小胶囊，一眼看出这个请求不跟随全局。
+            可放大也可收紧，范围 1–300 秒，保存后只影响这一条请求。
+          </div>
+        </div>
+        <div class="swatch-row">
+          <span class="swatch-label">状态：</span>
+          <span class="timeout-field"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg><input type="text" placeholder="30" readonly tabindex="-1" style="width:30px;border:0;background:transparent;color:inherit;font-family:var(--font-mono);font-size:11px;text-align:right;padding:0;" /><span class="unit">s</span></span>
+          <span class="swatch-label" style="margin-left:10px;">继承全局</span>
+          <span class="timeout-field explicit"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg><input type="text" value="60" readonly tabindex="-1" style="width:30px;border:0;background:transparent;color:inherit;font-family:var(--font-mono);font-size:11px;text-align:right;padding:0;" /><span class="unit">s</span></span>
+          <span class="swatch-label" style="margin-left:10px;">显式超时</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="proto-note" id="proto-note">继承全局 · 输入框为空，占位显示 30s，悬停提示「留空继承全局」</div>
+
+<script>
+  const input = document.getElementById('timeout-input');
+  const field = document.getElementById('timeout-field');
+  const note = document.getElementById('proto-note');
+
+  const scenes = {
+    inherit: () => {
+      input.value = '';
+      field.classList.remove('explicit');
+      note.textContent = '继承全局 · 输入框为空，占位显示 30s，悬停提示「留空继承全局」';
+    },
+    explicit: () => {
+      input.value = '60';
+      field.classList.add('explicit');
+      note.textContent = '显式 60s · 字段变为强调色胶囊，发送时用 60 秒，不受全局 30s 影响';
+    },
+    tighten: () => {
+      input.value = '5';
+      field.classList.add('explicit');
+      note.textContent = '收紧 5s · 慢接口之外的快速失败场景；超时错误仍为 kind=timeout，文案显示 5s';
+    },
+    focus: () => {
+      input.value = '45';
+      field.classList.add('explicit');
+      note.textContent = '聚焦编辑 · 输入框获得焦点时的样式，输入过程不改变已保存值';
+      input.focus();
+      input.select();
+    },
+  };
+
+  const buttons = [...document.querySelectorAll('.proto-bar button[data-scene]')];
+  buttons.forEach((button) => {
+    button.addEventListener('click', () => {
+      buttons.forEach((item) => item.classList.toggle('on', item === button));
+      scenes[button.dataset.scene]();
+    });
+  });
+
+  document.getElementById('theme-toggle').addEventListener('click', (event) => {
+    const root = document.documentElement;
+    const light = root.dataset.theme === 'light';
+    root.dataset.theme = light ? 'dark' : 'light';
+    event.currentTarget.textContent = light ? '浅色' : '深色';
+  });
+
+  // The real app syncs the explicit/inherit look with the typed value.
+  input.addEventListener('input', () => {
+    field.classList.toggle('explicit', input.value !== '' && Number(input.value) > 0);
+  });
+</script>
+</body>
+</html>

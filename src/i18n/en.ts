@@ -534,6 +534,8 @@ export const en = {
   'request.deleteConfirm': 'Delete request',
   'request.deleteAction': 'Delete request',
   'request.options': 'Request options',
+  'request.timeoutAria': 'Request timeout in seconds',
+  'request.timeoutTitle': 'Request timeout; leave empty to inherit the global {seconds}s',
   'request.saveAria': 'Save request',
   'request.saveTitle': 'Save request (⌘S)',
   'request.sendAria': 'Send request',

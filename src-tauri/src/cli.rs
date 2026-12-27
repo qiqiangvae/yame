@@ -4414,6 +4414,7 @@ mod tests {
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     use_cookie_jar: true,
+                    timeout_ms: None,
                     order: 0,
                     created_at: String::new(),
                     rel_path: String::new(),

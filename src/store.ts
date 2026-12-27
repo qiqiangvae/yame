@@ -525,6 +525,7 @@ async function saveRequest(
         assertions: request.assertions ?? [],
         disabledGlobalHookIds: request.disabledGlobalHookIds ?? [],
         useCookieJar: request.useCookieJar !== false,
+        timeoutMs: request.timeoutMs ?? null,
       },
       request.relPath,
       force,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ClipboardPaste,
+  Clock,
   MoreHorizontal,
   Plus,
   Save,
@@ -61,6 +62,9 @@ export function RequestPanel() {
     state.activeTabId ? Boolean(state.sending[state.activeTabId]) : false,
   );
   const env = useApp((state) => activeEnvironmentOf(state));
+  const globalTimeoutSeconds = Math.round(
+    useApp((state) => state.config.request.timeoutMs) / 1000,
+  );
   const updateRequest = useApp((state) => state.updateRequest);
   const saveRequestNow = useApp((state) => state.saveRequestNow);
   const sendRequest = useApp((state) => state.sendRequest);
@@ -174,6 +178,10 @@ export function RequestPanel() {
     : dirty
       ? t('request.unsaved')
       : t('request.saved');
+  const timeoutSeconds =
+    request.timeoutMs && request.timeoutMs > 0
+      ? Math.round(request.timeoutMs / 1000)
+      : '';
 
   const bodyTypeOptions = BODY_TYPES.map((item) => ({ id: item.id, label: t(item.labelKey) }));
 
@@ -214,6 +222,31 @@ export function RequestPanel() {
           ) : null}
         </div>
         <div className="request-head-right">
+          <label
+            className={`timeout-field${timeoutSeconds ? ' explicit' : ''}`}
+            title={t('request.timeoutTitle', { seconds: globalTimeoutSeconds })}
+          >
+            <Clock size={11} />
+            <input
+              type="number"
+              min={1}
+              max={300}
+              step={1}
+              value={timeoutSeconds}
+              placeholder={String(globalTimeoutSeconds)}
+              aria-label={t('request.timeoutAria')}
+              onChange={(event) => {
+                const seconds = Number(event.target.value);
+                patch({
+                  timeoutMs:
+                    event.target.value === '' || !Number.isFinite(seconds) || seconds <= 0
+                      ? null
+                      : Math.round(seconds) * 1000,
+                });
+              }}
+            />
+            <span className="unit">s</span>
+          </label>
           <span
             className={`save-status ${saveState}`}
             role="status"
