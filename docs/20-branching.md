@@ -139,4 +139,4 @@ git worktree list
 ## 9. 内测包与预发布
 
 - 内测包同样走 `release/vX.Y.Z[-tag]` 分支，产品代码与正式版共用一条主线；内测包的分支可以只打 DMG 不推 tag，产物放 `dist-beta/`（已 gitignore）。
-- 预发布版本号用 SemVer 预发布段（`0.8.0-beta.1`），打在 `x.y.z` 上表示「即将发布的那个大版本」。数据模型发生不兼容变化时必须升 `y`，不允许把不兼容变化塞进 `z`。
+- 预发布版本号用 SemVer 预发布段（如 `0.9.0-beta.1`），打在「即将发布的那个版本」上；版本分级的定义见 [docs/18-release.md](docs/18-release.md) 第 1 节。
