@@ -20,6 +20,7 @@ import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { findFlow, walkRequests } from './lib/tree';
 import { responseViewModeOf } from './lib/responseViewMode';
+import { nextTabIndex } from './lib/tabNav';
 import { useT } from './i18n';
 
 /**
@@ -160,7 +161,22 @@ export default function App() {
       const state = useApp.getState();
       const active = state.activeTabId;
 
-      if (mod && key === 'k') {
+      if (event.ctrlKey && !event.metaKey && event.key === 'Tab') {
+        event.preventDefault();
+        const index = nextTabIndex(
+          active ? state.tabs.indexOf(active) : -1,
+          state.tabs.length,
+          event.shiftKey ? -1 : 1,
+        );
+        if (index >= 0) state.setActiveTab(state.tabs[index]!);
+      } else if (mod && !event.shiftKey && !event.altKey && /^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        const target = state.tabs[Number(event.key) - 1];
+        if (target) state.setActiveTab(target);
+      } else if (mod && event.shiftKey && key === 't') {
+        event.preventDefault();
+        state.reopenClosedTab();
+      } else if (mod && key === 'k') {
         event.preventDefault();
         if (state.overlays.palette) state.closePalette();
         else state.openPalette();
