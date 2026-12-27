@@ -1,7 +1,7 @@
 # 模块 02 · REST 请求引擎
 
 **Owner**：Rust 子 agent B
-**文件**：`src-tauri/src/http.rs`、`src-tauri/src/commands/http.rs`、`src-tauri/src/commands/files.rs`
+**文件**：`src-tauri/src/http.rs`、`src-tauri/src/commands/http.rs`（含响应另存的保存对话框）
 **依赖**：`models.rs`、`state.rs`（冻结）
 
 ## 1. 职责

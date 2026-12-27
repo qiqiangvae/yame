@@ -92,7 +92,7 @@ open "http://localhost:1420/?mock=1"
 npm run tauri:build -- --bundles app
 ```
 
-macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
+macOS 应用包输出到 `~/.cache/cargo-target/release/bundle/macos/Yame.app`。
 
 ## 验证
 
@@ -103,6 +103,7 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - `npm run test:parity` — 用共享 golden 用例同时校验 TypeScript 与 Rust 的 jsonpath、断言、wire 和 flow 实现。
 - `npm run test:cli` — 构建 `yame-cli`，在临时 `YAME_HOME` 和本地 HTTP 服务上覆盖树、请求、环境、运行、历史、移动和删除。
 - `npm run test:cli:api` — 通过 `yame-cli run` 跑 23 个 Public API Lab 用例。
+- `npm run test:docs` — 文档巡检的机械部分：README 索引、5 处版本号与官网版本、文档里引用的仓库路径。
 - `cargo check` — 无警告。
 - 应用包已在全新的 `YAME_HOME` 中构建并启动：创建工作区、初始化 Git、完成首次提交并发送真实 HTTP 请求。`src-tauri/src/lib.rs` 的 `YAME_CAPTURE` 快照流程不需要 macOS 屏幕录制权限。
 
@@ -156,10 +157,13 @@ macOS 应用包输出到 `src-tauri/target/release/bundle/macos/Yame.app`。
 - [钩子](docs/12-hooks.md)
 - [API 导入](docs/13-import.md)
 - [CLI](docs/14-cli.md)
+- [UI 设计](docs/15-ui-design.md)
 - [流程](docs/16-flow.md)
 - [断言](docs/17-assertions.md)
 - [发布流程](docs/18-release.md)
 - [历史迁移与兼容逻辑](docs/19-migrations.md)
+- [分支与合并](docs/20-branching.md)
+- [设计文档巡检](docs/21-doc-audit.md)
 
 ## 本地 QA API
 

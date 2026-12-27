@@ -9,9 +9,17 @@
 2. 既像设计契约又像用法的事实（表达式语法表、operator 枚举、hook 字段表、流程步骤与 run mode、secret 的 flag 语义）一律判给 `skills/yame-cli/references/`；`docs/` 只写为什么受控、missing 怎么算、执行顺序、失败语义，并指路到具体 reference 文件。
 3. 新增能力时先判断事实归属，另一处只写一句指路（必须写完整路径，如 `skills/yame-cli/references/assertions.md`），不复述参数、示例与字段清单。
 
+## 分支规范
+
+1. `main` 是唯一稳定分支，不直接提交、不移动到其他 worktree；一个任务一个 worktree 一个分支，验证完 `--no-ff` 合并后立刻删分支和 worktree；
+2. 分支命名 `<type>/<slug>`（`feat` / `fix` / `refactor` / `docs` / `test` / `release` / `design`），工具自动生成的随机名开工后立刻 `git branch -m` 改掉；
+3. 合并前必须 `npm run build`、`npm run test:docs` 全绿，并按改动范围跑对应测试；UI 改动先过原型确认；
+4. 默认不推送，只有发布流程在用户明确授权后才 push `main` 与 tag，禁止 force push。详见 `docs/20-branching.md`。
+
 ## 发布规范
 
 1. 每次发布需要对比上一次发布和本次发布更新的差异，中间多次提交的修复视为中间过程。release log 分为**新功能**、**优化**和**修复**；
 2. 需要对比官网内容，如果有变动需要同时修改官网；readme.md 同步修改；
 3. 更新分为重大更新、大更新和小更新，分别对应版本号的 x.y.z；
 4. 发布前需要检查敏感信息，不得对外公布；
+5. 发布前必须跑 `npm run test:docs`，并按 `docs/21-doc-audit.md` 做一次全量文档巡检；

@@ -105,7 +105,7 @@ npm run tauri:build -- --bundles app
 ```
 
 The macOS app bundle is written to
-`src-tauri/target/release/bundle/macos/Yame.app`.
+`~/.cache/cargo-target/release/bundle/macos/Yame.app`.
 
 ## A look around
 
@@ -127,6 +127,7 @@ All settings pages are captured in [`docs/screenshots`](docs/screenshots). Scree
 - `npm run test:parity` — shared golden cases for the TypeScript and Rust jsonpath, assertions, wire and flow implementations.
 - `npm run test:cli` — builds `yame-cli` and drives a temp `YAME_HOME` plus a local HTTP server through tree, request, environment, run, history, move and delete.
 - `npm run test:cli:api` — runs the 23 Public API Lab cases through `yame-cli run` against the checked-in fixture.
+- `npm run test:docs` — the mechanical half of the doc audit: README index, the five version files plus the website version, and every repo path the docs point at.
 - `cargo check` — clean, no warnings.
 - The app bundle was built and launched against a fresh `YAME_HOME`; it seeded the
   Playground workspace, initialized Git, made an initial commit, and sent a real
@@ -190,6 +191,8 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [Assertions](docs/17-assertions.md)
 - [Release process](docs/18-release.md)
 - [Legacy migrations](docs/19-migrations.md)
+- [Branches & merges](docs/20-branching.md)
+- [Design doc audit](docs/21-doc-audit.md)
 
 ## Local QA API
 
