@@ -474,6 +474,9 @@ pub struct RequestNode {
     /// Request-level opt-out; absent in older files means enabled.
     #[serde(default = "default_true")]
     pub use_cookie_jar: bool,
+    /// Overrides the global timeout; absent, null or 0 inherit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
     pub order: i64,
     pub created_at: String,
     pub rel_path: String,
@@ -607,6 +610,41 @@ pub struct RequestPatch {
     pub assertions: Option<Vec<Assertion>>,
     pub disabled_global_hook_ids: Option<Vec<String>>,
     pub use_cookie_jar: Option<bool>,
+    /// Absent leaves it alone; null or 0 clears the override back to inherit.
+    #[serde(default, deserialize_with = "deserialize_patch_timeout")]
+    pub timeout_ms: Option<Option<u64>>,
+}
+
+fn deserialize_patch_timeout<'de, D>(deserializer: D) -> Result<Option<Option<u64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<u64>::deserialize(deserializer).map(|value| Some(value.filter(|ms| *ms > 0)))
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::RequestPatch;
+
+    fn parse(json: &str) -> RequestPatch {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn absent_timeout_leaves_the_request_alone() {
+        assert_eq!(parse(r#"{"url":"https://example.com"}"#).timeout_ms, None);
+    }
+
+    #[test]
+    fn null_and_zero_timeout_clear_the_override() {
+        assert_eq!(parse(r#"{"timeoutMs":null}"#).timeout_ms, Some(None));
+        assert_eq!(parse(r#"{"timeoutMs":0}"#).timeout_ms, Some(None));
+    }
+
+    #[test]
+    fn a_value_sets_the_override() {
+        assert_eq!(parse(r#"{"timeoutMs":60000}"#).timeout_ms, Some(Some(60_000)));
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

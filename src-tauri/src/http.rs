@@ -1034,6 +1034,14 @@ mod tests {
     }
 
     #[test]
+    fn timeout_error_reports_the_configured_seconds() {
+        let error = timeout_error(60_000);
+        assert_eq!(error.kind, "timeout");
+        assert_eq!(error.message, "Request timed out (60s)");
+        assert_eq!(timeout_error(1_500).message, "Request timed out (1.5s)");
+    }
+
+    #[test]
     fn defaults_content_type_per_body_kind() {
         let body_for = |kind: &str| WireBody {
             kind: kind.into(),

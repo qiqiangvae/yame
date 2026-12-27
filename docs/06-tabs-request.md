@@ -30,7 +30,7 @@
 ### 3.1 头部
 
 - 左侧：可编辑请求名（input，无边框，hover 显示底色）14px semibold；右侧面包屑是请求在树里的祖先链，形如 `Folder / Folder`（11px 三级文本）；请求直接放在根级时面包屑为空、不渲染。
-- 右：保存状态（`Saved just now` / `Saving…` / `Unsaved` + 云/勾图标）、`···` 菜单（Duplicate? v1 不做；Delete request；Reveal? 无）。
+- 右：请求超时字段（时钟图标 + 秒数输入；留空继承全局，占位显示当前全局秒数，显式值以强调色胶囊显示，可放大也可收紧）、保存状态（`Saved just now` / `Saving…` / `Unsaved` + 云/勾图标）、`···` 菜单（Duplicate? v1 不做；Delete request；Reveal? 无）。
 - 头部下方：URL 行。
 
 ### 3.2 URL 行

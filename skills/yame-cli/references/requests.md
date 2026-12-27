@@ -29,6 +29,7 @@ $YAME req update "Orders/Create" --patch @/tmp/patch.json
 | `assertions` | `[Assertion]` — replaces the whole list |
 | `disabledGlobalHookIds` | `[id]` |
 | `useCookieJar` | bool |
+| `timeoutMs` | number (ms); overrides the global timeout. `null` or `0` clears it back to inherit |
 
 Unknown fields (a typo like `urls`) are a data error: exit 4, and the message
 names the field. Sending `type`, `id`, `order`, `createdAt`, `relPath`,

@@ -253,6 +253,8 @@ pub fn build_send_input_with_variables(
         body,
         timeout_ms: overrides
             .timeout_ms
+            .or(request.timeout_ms)
+            .filter(|ms| *ms > 0)
             .unwrap_or(config.request.timeout_ms)
             .clamp(1_000, 300_000),
         follow_redirects: overrides
@@ -263,4 +265,72 @@ pub fn build_send_input_with_variables(
         use_cookie_jar: overrides.use_cookie_jar.unwrap_or(request.use_cookie_jar),
     };
     Ok((input, missing))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{AppConfig, AuthConfig, RequestBody};
+
+    fn request(timeout_ms: Option<u64>) -> RequestNode {
+        RequestNode {
+            id: "req_test".into(),
+            name: "Test".into(),
+            method: "GET".into(),
+            url: "https://example.com".into(),
+            params: Vec::new(),
+            headers: Vec::new(),
+            body: RequestBody::default(),
+            auth: AuthConfig::default(),
+            docs: String::new(),
+            hooks: Vec::new(),
+            assertions: Vec::new(),
+            disabled_global_hook_ids: Vec::new(),
+            use_cookie_jar: true,
+            timeout_ms,
+            order: 0,
+            created_at: String::new(),
+            rel_path: "test.req.yaml".into(),
+        }
+    }
+
+    fn timeout_ms(request_timeout: Option<u64>, override_timeout: Option<u64>) -> u64 {
+        let config = AppConfig::default();
+        let overrides = WireOverrides {
+            timeout_ms: override_timeout,
+            ..Default::default()
+        };
+        build_send_input_with_variables(
+            &request(request_timeout),
+            &HashMap::new(),
+            &config,
+            "req_test",
+            overrides,
+        )
+        .unwrap()
+        .0
+        .timeout_ms
+    }
+
+    #[test]
+    fn absent_and_zero_request_timeout_inherit_global() {
+        assert_eq!(timeout_ms(None, None), 30_000);
+        assert_eq!(timeout_ms(Some(0), None), 30_000);
+    }
+
+    #[test]
+    fn request_timeout_can_enlarge_or_tighten_global() {
+        assert_eq!(timeout_ms(Some(60_000), None), 60_000);
+        assert_eq!(timeout_ms(Some(5_000), None), 5_000);
+    }
+
+    #[test]
+    fn cli_override_wins_over_request_timeout() {
+        assert_eq!(timeout_ms(Some(60_000), Some(5_000)), 5_000);
+    }
+
+    #[test]
+    fn request_timeout_is_clamped() {
+        assert_eq!(timeout_ms(Some(1), None), 1_000);
+        assert_eq!(timeout_ms(Some(600_000), None), 300_000);
+    }
 }

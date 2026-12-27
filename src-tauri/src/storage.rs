@@ -1083,6 +1083,7 @@ fn request_node(file: RequestFile, rel_path: String) -> RequestNode {
         assertions: file.assertions,
         disabled_global_hook_ids: file.disabled_global_hook_ids,
         use_cookie_jar: file.use_cookie_jar,
+        timeout_ms: file.timeout_ms,
         order: file.order,
         created_at: file.created_at,
         rel_path,
@@ -1269,6 +1270,7 @@ fn create_node_inner(state: &AppState, input: CreateNodeInput) -> Result<TreeNod
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     use_cookie_jar: true,
+                    timeout_ms: None,
                     order: parent_order + 1,
                     created_at: now.clone(),
                 };
@@ -1507,6 +1509,7 @@ fn write_import_nodes(
                     assertions: Vec::new(),
                     disabled_global_hook_ids: Vec::new(),
                     use_cookie_jar: true,
+                    timeout_ms: None,
                     order,
                     created_at: now.to_string(),
                 });
@@ -1649,6 +1652,9 @@ fn update_request_inner(
     }
     if let Some(use_cookie_jar) = patch.use_cookie_jar {
         file.use_cookie_jar = use_cookie_jar;
+    }
+    if let Some(timeout_ms) = patch.timeout_ms {
+        file.timeout_ms = timeout_ms;
     }
 
     file = normalize_request(file);
@@ -2521,6 +2527,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         use_cookie_jar: true,
+        timeout_ms: None,
         order: 1,
         created_at: now.clone(),
     };
@@ -2558,6 +2565,7 @@ fn seed_examples(ws_dir: &Path) -> Result<(), String> {
         assertions: Vec::new(),
         disabled_global_hook_ids: Vec::new(),
         use_cookie_jar: true,
+        timeout_ms: None,
         order: 2,
         created_at: now.clone(),
     };
@@ -2834,6 +2842,9 @@ struct RequestFile {
     disabled_global_hook_ids: Vec<String>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     use_cookie_jar: bool,
+    /// Absent, null or 0 inherit the global timeout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timeout_ms: Option<u64>,
     order: i64,
     created_at: String,
 }
@@ -2959,6 +2970,7 @@ fn normalize_request(mut file: RequestFile) -> RequestFile {
     file.hooks = normalize_hooks(file.hooks);
     file.assertions = normalize_assertions(file.assertions);
     file.disabled_global_hook_ids.retain(|id| !id.trim().is_empty());
+    file.timeout_ms = file.timeout_ms.filter(|ms| *ms > 0);
     file
 }
 
@@ -3384,6 +3396,19 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_request_file_reads_zero_timeout_as_inherit() {
+        let file: RequestFile = serde_yaml::from_str("id: req_x\nname: Test\ntimeoutMs: 0\n").unwrap();
+        assert_eq!(normalize_request(file).timeout_ms, None);
+    }
+
+    #[test]
+    fn a_request_file_keeps_an_explicit_timeout() {
+        let file: RequestFile =
+            serde_yaml::from_str("id: req_x\nname: Test\ntimeoutMs: 60000\n").unwrap();
+        assert_eq!(normalize_request(file).timeout_ms, Some(60_000));
     }
 
     #[test]

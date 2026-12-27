@@ -73,7 +73,7 @@ yame（唯一可执行文件）
 
 1. 选环境：`--env` 按名称或 ID 匹配，否则 active environment，再退回第一个环境。
 2. 收集已启用变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换。**未解析的变量保留原样**并在 stderr 列出 —— 保留而不是清空，是为了让「变量拼错了」在输出里看得见。接着合并 enabled 的 params 与 `apiKey` query 参数，注入 Bearer / Basic / API Key 认证。
-3. 通过 `http::execute` 发送；超时取 `--timeout`，否则 config 的 `request.timeoutMs`，夹在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置，`--no-cookie-jar` 让本次既不发送也不记录 Cookie（见 §8.3）。
+3. 通过 `http::execute` 发送；超时取 `--timeout`，否则请求文件的 `timeoutMs`，否则 config 的 `request.timeoutMs`，夹在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置，`--no-cookie-jar` 让本次既不发送也不记录 Cookie（见 §8.3）。
 4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。
 5. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），断言 `expected` 只用环境变量插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
 

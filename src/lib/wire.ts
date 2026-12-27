@@ -272,7 +272,9 @@ export function buildWireRequest(
       url: finalUrl,
       headers,
       body,
-      timeoutMs: defaults.timeoutMs,
+      timeoutMs: request.timeoutMs && request.timeoutMs > 0
+        ? request.timeoutMs
+        : defaults.timeoutMs,
       followRedirects: defaults.followRedirects,
       maxRedirects: defaults.maxRedirects,
       verifyTls: defaults.verifyTls,
