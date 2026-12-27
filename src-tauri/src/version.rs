@@ -295,9 +295,8 @@ fn last_segment(path: &str) -> String {
         .to_string()
 }
 
-fn request_fallback_name(path: &str) -> String {
-    let segment = last_segment(path);
-    segment.trim_end_matches(".req.yaml").replace('-', " ")
+fn file_fallback_name(path: &str, suffix: &str) -> String {
+    last_segment(path).trim_end_matches(suffix).replace('-', " ")
 }
 
 fn kind_of(status: &str) -> String {
@@ -326,7 +325,7 @@ fn merge_kind(current: &str, next: &str) -> String {
 
 fn level_order(level: &str) -> u8 {
     match level {
-        "request" => 0,
+        "request" | "flow" => 0,
         "folder" => 1,
         _ => 2,
     }
@@ -542,13 +541,45 @@ impl<'a> Mapper<'a> {
             });
         }
 
+        // A flow is a leaf file with no references, so one path is its whole
+        // identity; renames arrive here split into a delete plus an add.
+        if rel.ends_with(".flow.yaml") {
+            let meta = self
+                .read(path)
+                .and_then(|text| serde_yaml::from_str::<NamedId>(&text).ok())
+                .unwrap_or_default();
+            let name = if meta.name.trim().is_empty() {
+                file_fallback_name(path, ".flow.yaml")
+            } else {
+                meta.name.trim().to_string()
+            };
+            let container_dir = format!("{TREE_DIR}/{}", parts[..parts.len() - 1].join("/"));
+            let container = self.container_name(&container_dir);
+            return Some(Mapped {
+                entity: ChangeEntity {
+                    id: format!("flow:{path}"),
+                    level: "flow".into(),
+                    kind,
+                    name,
+                    container: Some(container),
+                    method: None,
+                    detail: None,
+                    cascade: Vec::new(),
+                    stable_id: Some(meta.id.trim().to_string()).filter(|id| !id.is_empty()),
+                    path: Some(path.to_string()),
+                    old_path: raw.old_path.clone(),
+                },
+                container_dir: Some(container_dir),
+            });
+        }
+
         if rel.ends_with(".req.yaml") {
             let meta = self
                 .read(path)
                 .and_then(|text| serde_yaml::from_str::<RequestMeta>(&text).ok())
                 .unwrap_or_default();
             let name = if meta.name.trim().is_empty() {
-                request_fallback_name(path)
+                file_fallback_name(path, ".req.yaml")
             } else {
                 meta.name.trim().to_string()
             };
@@ -879,17 +910,47 @@ fn diff_worktree_changes(root: &Path, commit: &str) -> Result<Vec<RawChange>, St
     Ok(changes)
 }
 
+/// Flow identity is its path, so a rename or move is a delete plus an add.
+/// Rewriting the raw change keeps one entity per path everywhere downstream.
+fn split_flow_renames(raw: &[RawChange]) -> Vec<RawChange> {
+    let mut output = Vec::with_capacity(raw.len());
+    for change in raw {
+        if change.status.contains('R') && change.path.ends_with(".flow.yaml") {
+            if let Some(old_path) = change
+                .old_path
+                .as_ref()
+                .filter(|path| path.ends_with(".flow.yaml"))
+            {
+                output.push(RawChange {
+                    status: "D ".into(),
+                    path: old_path.clone(),
+                    old_path: None,
+                });
+                output.push(RawChange {
+                    status: "A ".into(),
+                    path: change.path.clone(),
+                    old_path: None,
+                });
+                continue;
+            }
+        }
+        output.push(change.clone());
+    }
+    output
+}
+
 fn map_changes(
     root: &Path,
     old: Option<Side>,
     new: Option<Side>,
     raw: &[RawChange],
 ) -> Vec<ChangeEntity> {
+    let raw = split_flow_renames(raw);
     let mut mapper = Mapper::new(root, old, new);
     let paths: Vec<String> = raw.iter().map(|change| change.path.clone()).collect();
     mapper.prefetch(&paths);
     let mut map: BTreeMap<String, Mapped> = BTreeMap::new();
-    for change in raw {
+    for change in &raw {
         if let Some(mapped) = mapper.map(change) {
             insert_entity(&mut map, mapped);
         }
@@ -898,7 +959,7 @@ fn map_changes(
 }
 
 fn worktree_entities(root: &Path) -> Result<Vec<(RawChange, ChangeEntity)>, String> {
-    let raw = status_changes(root, None)?;
+    let raw = split_flow_renames(&status_changes(root, None)?);
     let mut mapper = Mapper::new(
         root,
         Some(Side::Commit("HEAD".into())),
@@ -3250,6 +3311,67 @@ mod tests {
         assert!(snapshots.iter().any(|snapshot| snapshot.hash == hash));
     }
 
+    #[test]
+    fn maps_flow_changes_and_splits_rename_into_delete_and_add() {
+        let Some((state, root)) = setup() else { return };
+        let ws = root.join("workspaces/test");
+        let flow = "tree/billing/checkout.flow.yaml";
+        write(
+            &root,
+            &format!("workspaces/test/{flow}"),
+            "id: flow_1\nname: Checkout\nsteps:\n  - requestId: req_1\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+
+        let added = changes(&state, "ws_test").unwrap();
+        let entity = added
+            .iter()
+            .find(|entity| entity.id == format!("flow:{flow}"))
+            .expect("added flow");
+        assert_eq!(entity.level, "flow");
+        assert_eq!(entity.kind, "add");
+        assert_eq!(entity.name, "Checkout");
+        assert_eq!(entity.container.as_deref(), Some("Billing"));
+
+        run(&ws, &["add", "-A"]);
+        run(&ws, &["commit", "-m", "add flow"]);
+        write(
+            &root,
+            &format!("workspaces/test/{flow}"),
+            "id: flow_1\nname: Checkout\nsteps:\n  - requestId: req_2\n  - requestId: req_1\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
+        );
+        let modified = changes(&state, "ws_test").unwrap();
+        assert_eq!(modified[0].kind, "mod");
+
+        run(&ws, &["add", "-A"]);
+        run(&ws, &["commit", "-m", "reorder"]);
+        let renamed = "tree/billing/order.flow.yaml";
+        fs::rename(ws.join(flow), ws.join(renamed)).unwrap();
+        run(&ws, &["add", "-A"]);
+
+        let entries = changes(&state, "ws_test").unwrap();
+        let old = entries
+            .iter()
+            .find(|entity| entity.id == format!("flow:{flow}"))
+            .expect("deleted side of rename");
+        assert_eq!(old.kind, "del");
+        assert_eq!(old.level, "flow");
+        let new = entries
+            .iter()
+            .find(|entity| entity.id == format!("flow:{renamed}"))
+            .expect("added side of rename");
+        assert_eq!(new.kind, "add");
+        assert_eq!(new.name, "Checkout");
+
+        run(&ws, &["commit", "-m", "rename flow"]);
+        fs::remove_file(ws.join(renamed)).unwrap();
+        let deleted = changes(&state, "ws_test").unwrap();
+        let entity = deleted
+            .iter()
+            .find(|entity| entity.id == format!("flow:{renamed}"))
+            .expect("deleted flow");
+        assert_eq!(entity.kind, "del");
+    }
+
     /// Deleting a folder collapses into one `del` folder entity with everything
     /// below it as cascade — but only when the whole subtree went away in the
     /// same diff. A surviving change inside the folder has to keep its own row.
@@ -3390,7 +3512,10 @@ mod tests {
         assert_eq!(kind_of(" D"), "del");
         assert_eq!(kind_of("R "), "ren");
         assert_eq!(kind_of(" M"), "mod");
-        assert_eq!(request_fallback_name("a/get-invoices.req.yaml"), "get invoices");
+        assert_eq!(
+            file_fallback_name("a/get-invoices.req.yaml", ".req.yaml"),
+            "get invoices"
+        );
     }
 
     #[test]

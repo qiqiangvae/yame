@@ -53,7 +53,9 @@ commit is a usable restore point.
 }
 ```
 
-`kind` is `add | mod | del | ren`; `level` is `request | folder | project`.
+`kind` is `add | mod | del | ren`; `level` is `request | flow | folder | project`.
+A flow is one `*.flow.yaml` file (`id` is `flow:<path>`); renaming or moving
+one shows up as a `del` plus an `add`.
 `sensitive` lists values the snapshot would commit in clear: a request auth
 token / password / API key, a header whose name looks like a token, or an
 environment variable whose key looks like a secret but is not marked secret.

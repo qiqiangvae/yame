@@ -45,15 +45,16 @@
 - `version_commit(workspaceId, message, force)`：`git add -A` 后提交当前工作区；message 为空时使用 `保存快照`。
 - 提交前执行敏感值检测；命中时返回 `blocked` 和 findings，用户可以选择仍然提交。
 - 没有变更时返回 `committed: false`，不产生空提交。
-- `version_snapshots(workspaceId, limit, path)`：读取当前仓库的 `git log`；`path` 是工作区相对路径，传入时使用 `--follow` 查看单个接口的历史。
+- `version_snapshots(workspaceId, limit, path)`：读取当前仓库的 `git log`；`path` 是工作区相对路径，传入时使用 `--follow` 查看单个接口或流程的历史。
 - 历史不跨工作区，A 工作区的快照永远不会出现在 B 工作区。
 
 ## 4. 变更与 diff
 
-- `version_changes(workspaceId)`：当前工作区 vs `HEAD` 的变更，映射为请求、文件夹、环境和项目设置实体。`ChangeEntity.level` 只有 `request | folder | project` 三档：环境文件与 `workspace.yaml` 都归 `project`（前者 `detail: "environment"`），`container` 里放父文件夹的显示名（根级为 `null`）。`detail` 不再有 `"folder"` 这个取值。
-- 整块删除只报一次：`version.rs::finalize()` 先算出同一次提交里被整体删掉的文件夹目录，把其中的请求与子文件夹折叠进该文件夹实体的 `cascade`，不再逐条列出。
+- `version_changes(workspaceId)`：当前工作区 vs `HEAD` 的变更，映射为请求、流程、文件夹、环境和项目设置实体。`ChangeEntity.level` 为 `request | flow | folder | project`：流程文件是独立实体（`id` 为 `flow:<路径>`），不与文件夹聚合；环境文件与 `workspace.yaml` 都归 `project`（前者 `detail: "environment"`），`container` 里放父文件夹的显示名（根级为 `null`）。`detail` 不再有 `"folder"` 这个取值。
+- 流程的标识就是文件路径，所以重命名/移动不产生 `ren` 实体：`split_flow_renames()` 把 Git 的改名拆成旧路径的 `del` 加新路径的 `add`（已知限制）。改名后旧路径不再存在于树中，历史只能从新路径打开。
+- 整块删除只报一次：`version.rs::finalize()` 先算出同一次提交里被整体删掉的文件夹目录，把其中的请求、流程与子文件夹折叠进该文件夹实体的 `cascade`，不再逐条列出。
 - `version_sensitive(workspaceId)`：扫描当前工作区的请求认证、请求头和环境变量。
-- `version_entity_diff(workspaceId, entityId, hash?)`：字段级 diff；无 `hash` 时对比工作区与 `HEAD`，有 `hash` 时对比该快照与其父提交。
+- `version_entity_diff(workspaceId, entityId, hash?)`：字段级 diff；无 `hash` 时对比工作区与 `HEAD`，有 `hash` 时对比该快照与其父提交。请求、环境、文件夹、项目设置按字段展开，流程文件按整文件行差异展开（`文件内容`）。
 - 敏感字段在 diff 中显示为 `••••`；模板值（包含 `{{`）不当作明文密钥。
 
 ## 5. 恢复

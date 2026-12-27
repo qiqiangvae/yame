@@ -755,7 +755,7 @@ export interface ImportSummary {
 /* version history                                                     */
 /* ------------------------------------------------------------------ */
 
-export type ChangeLevel = 'request' | 'folder' | 'project';
+export type ChangeLevel = 'request' | 'flow' | 'folder' | 'project';
 export type ChangeKind = 'add' | 'mod' | 'del' | 'ren';
 
 export interface ChangeEntity {

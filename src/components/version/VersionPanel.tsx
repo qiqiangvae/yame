@@ -16,6 +16,7 @@ import {
   Search,
   Shield,
   Upload,
+  Workflow,
 } from 'lucide-react';
 import { api } from '../../api';
 import { findNode } from '../../lib/tree';
@@ -39,6 +40,7 @@ import type {
 
 const GROUPS: { level: ChangeLevel; key: MessageKey }[] = [
   { level: 'request', key: 'version.groupRequest' },
+  { level: 'flow', key: 'version.groupFlow' },
   { level: 'folder', key: 'version.groupFolder' },
   { level: 'project', key: 'version.groupProject' },
 ];
@@ -214,7 +216,7 @@ function diffSummary(summary: string, t: ReturnType<typeof useT>): string {
 }
 
 function entityContext(entity: ChangeEntity, t: ReturnType<typeof useT>): string {
-  if (entity.level === 'request') return entity.container ?? '';
+  if (entity.level === 'request' || entity.level === 'flow') return entity.container ?? '';
   if (entity.level === 'folder') {
     if (entity.cascade.length) {
       return t('version.containsRequests', { count: entity.cascade.length });
@@ -976,6 +978,8 @@ export function VersionPanel() {
           </span>
           {entity.level === 'request' && entity.method ? (
             <MethodBadge method={entity.method} size="xs" />
+          ) : entity.level === 'flow' ? (
+            <Workflow size={13} className="version-entity-icon" />
           ) : entity.level === 'folder' ? (
             <Folder size={13} className="version-entity-icon" />
           ) : (
@@ -1410,6 +1414,8 @@ export function VersionPanel() {
                   </span>
                   {selectedEntity.level === 'request' && selectedEntity.method ? (
                     <MethodBadge method={selectedEntity.method} size="xs" />
+                  ) : selectedEntity.level === 'flow' ? (
+                    <Workflow size={13} className="version-entity-icon" />
                   ) : selectedEntity.level === 'folder' ? (
                     <Folder size={13} className="version-entity-icon" />
                   ) : (
@@ -1418,6 +1424,7 @@ export function VersionPanel() {
                   <b>{selectedEntity.name}</b>
                   <span className="version-diff-path">
                     {selectedEntity.level === 'request' ||
+                    selectedEntity.level === 'flow' ||
                     selectedEntity.level === 'folder'
                       ? [selectedEntity.container, selectedEntity.name]
                           .filter(Boolean)
