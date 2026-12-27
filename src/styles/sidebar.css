@@ -580,10 +580,29 @@
    Requests / History underline tabs
    -------------------------------------------------------------------------- */
 
+/* Search + tabs float over the list: the list runs the full height under them
+   and fades out through this band on its own (see .tree-scroll). Giving the
+   chrome a surface of its own would add a second glass layer and tint the
+   middle of the sidebar — same trap as .flow-steps. */
+.sidebar-body {
+  --sidebar-chrome-h: 82px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-chrome {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  padding-top: 12px;
+}
+
 /* Look comes from .search-field (ui.css); this is just placement. */
 .sidebar-search {
   flex: none;
-  margin-top: 12px;
 }
 
 .sidebar-tabs-row {
@@ -685,7 +704,12 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  margin-top: 10px;
+}
+
+/* They sit under the floating chrome, so keep their centre in the visible part. */
+.sidebar-content > .empty-state,
+.history-pane > .empty-state {
+  padding-top: calc(28px + var(--sidebar-chrome-h));
 }
 
 /* --------------------------------------------------------------------------
@@ -699,18 +723,24 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 4px 0 6px;
+  padding: calc(var(--sidebar-chrome-h) + 10px) 0 6px;
   -webkit-mask-image: linear-gradient(
     180deg,
     transparent 0,
-    #000 10px,
+    rgba(0, 0, 0, 0.07) 26px,
+    rgba(0, 0, 0, 0.17) 54px,
+    rgba(0, 0, 0, 0.36) 82px,
+    #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%
   );
   mask-image: linear-gradient(
     180deg,
     transparent 0,
-    #000 10px,
+    rgba(0, 0, 0, 0.07) 26px,
+    rgba(0, 0, 0, 0.17) 54px,
+    rgba(0, 0, 0, 0.36) 82px,
+    #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%
   );
@@ -1256,7 +1286,27 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 0 8px;
+  padding: calc(var(--sidebar-chrome-h) + 10px) 0 8px;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    rgba(0, 0, 0, 0.07) 26px,
+    rgba(0, 0, 0, 0.17) 54px,
+    rgba(0, 0, 0, 0.36) 82px,
+    #000 calc(var(--sidebar-chrome-h) + 10px),
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    rgba(0, 0, 0, 0.07) 26px,
+    rgba(0, 0, 0, 0.17) 54px,
+    rgba(0, 0, 0, 0.36) 82px,
+    #000 calc(var(--sidebar-chrome-h) + 10px),
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
 }
 
 .history-row {

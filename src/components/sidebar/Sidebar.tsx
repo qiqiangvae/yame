@@ -423,76 +423,80 @@ export function Sidebar() {
             />
           </header>
 
-          <SearchField
-            className="sidebar-search"
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder={t('sidebar.search')}
-            inputRef={searchRef}
-            clearLabel={t('sidebar.clearSearch')}
-            onClear={() => {
-              setSearchQuery('');
-              searchRef.current?.focus();
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (searchQuery) setSearchQuery('');
-              else event.currentTarget.blur();
-            }}
-          />
-
-          <div className="sidebar-tabs-row">
-            <div className="sidebar-tabs" role="group" aria-label={t('sidebar.view')}>
-              <button
-                type="button"
-                className={sidebarMode === 'requests' ? 'on' : ''}
-                aria-pressed={sidebarMode === 'requests'}
-                onClick={() => setSidebarMode('requests')}
-              >
-                <span>{t('sidebar.requests')}</span>
-                {sidebarMode === 'requests' ? (
-                  <SidebarTabUnderline layoutId="sidebar-tab-underline" />
-                ) : null}
-              </button>
-              <button
-                type="button"
-                className={sidebarMode === 'history' ? 'on' : ''}
-                aria-pressed={sidebarMode === 'history'}
-                onClick={() => setSidebarMode('history')}
-              >
-                <span>{t('sidebar.history')}</span>
-                {sidebarMode === 'history' ? (
-                  <SidebarTabUnderline layoutId="sidebar-tab-underline" />
-                ) : null}
-              </button>
-            </div>
-            {sidebarMode === 'requests' ? (
-              showNewFolder ? (
-                <IconButton
-                  className="sidebar-new-folder"
-                  label={t('tree.empty.newFolder')}
-                  title={t('tree.empty.newFolder')}
-                  icon={<Plus size={13} />}
-                  disabled={!hasWorkspace}
-                  onClick={requestNewFolder}
-                />
-              ) : null
-            ) : (
-              <IconButton
-                className="sidebar-clear-history"
-                label={t('history.clear')}
-                title={t('history.clear')}
-                icon={<Trash2 size={13} />}
-                disabled={!historyCount || clearingHistory}
-                onClick={() => void clearHistoryWithConfirm()}
+          <div className="sidebar-body">
+            <div className="sidebar-chrome">
+              <SearchField
+                className="sidebar-search"
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder={t('sidebar.search')}
+                inputRef={searchRef}
+                clearLabel={t('sidebar.clearSearch')}
+                onClear={() => {
+                  setSearchQuery('');
+                  searchRef.current?.focus();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (searchQuery) setSearchQuery('');
+                  else event.currentTarget.blur();
+                }}
               />
-            )}
-          </div>
 
-          <div className="sidebar-content">
-            {sidebarMode === 'requests' ? <Tree /> : <HistoryList />}
+              <div className="sidebar-tabs-row">
+                <div className="sidebar-tabs" role="group" aria-label={t('sidebar.view')}>
+                  <button
+                    type="button"
+                    className={sidebarMode === 'requests' ? 'on' : ''}
+                    aria-pressed={sidebarMode === 'requests'}
+                    onClick={() => setSidebarMode('requests')}
+                  >
+                    <span>{t('sidebar.requests')}</span>
+                    {sidebarMode === 'requests' ? (
+                      <SidebarTabUnderline layoutId="sidebar-tab-underline" />
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className={sidebarMode === 'history' ? 'on' : ''}
+                    aria-pressed={sidebarMode === 'history'}
+                    onClick={() => setSidebarMode('history')}
+                  >
+                    <span>{t('sidebar.history')}</span>
+                    {sidebarMode === 'history' ? (
+                      <SidebarTabUnderline layoutId="sidebar-tab-underline" />
+                    ) : null}
+                  </button>
+                </div>
+                {sidebarMode === 'requests' ? (
+                  showNewFolder ? (
+                    <IconButton
+                      className="sidebar-new-folder"
+                      label={t('tree.empty.newFolder')}
+                      title={t('tree.empty.newFolder')}
+                      icon={<Plus size={13} />}
+                      disabled={!hasWorkspace}
+                      onClick={requestNewFolder}
+                    />
+                  ) : null
+                ) : (
+                  <IconButton
+                    className="sidebar-clear-history"
+                    label={t('history.clear')}
+                    title={t('history.clear')}
+                    icon={<Trash2 size={13} />}
+                    disabled={!historyCount || clearingHistory}
+                    onClick={() => void clearHistoryWithConfirm()}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="sidebar-content">
+              {sidebarMode === 'requests' ? <Tree /> : <HistoryList />}
+            </div>
           </div>
 
           <SidebarFooter />
