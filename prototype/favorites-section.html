@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 树顶固定收藏夹</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/shell.css" />
+<link rel="stylesheet" href="../src/styles/sidebar.css" />
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    background:
+      radial-gradient(120% 80% at 12% -10%, rgba(96, 74, 220, 0.22), transparent 60%),
+      radial-gradient(90% 70% at 92% 0%, rgba(40, 120, 220, 0.14), transparent 58%),
+      #0b0b14;
+    color: var(--text);
+    font-family: var(--font-ui);
+    overflow: hidden;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(120% 80% at 8% -10%, rgba(120, 95, 255, 0.16), transparent 60%),
+      radial-gradient(90% 70% at 95% 0%, rgba(80, 150, 255, 0.14), transparent 58%),
+      #eceef7;
+  }
+
+  /* ---------- 原型控制条（场景切换全在页面上） ---------- */
+  .proto-bar {
+    flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px;
+    padding: 9px 14px; border-bottom: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.25);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  }
+  [data-theme='light'] .proto-bar { background: rgba(255, 255, 255, 0.62); }
+  .proto-grp { display: flex; align-items: center; gap: 4px; }
+  .proto-lbl { margin-right: 4px; font-size: 10.5px; letter-spacing: 0.04em; color: var(--text-4); }
+  .proto-btn {
+    height: 24px; padding: 0 9px; border: 0; border-radius: 7px;
+    background: var(--bg-3); color: var(--text-2);
+    font: inherit; font-size: 11.5px; cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .proto-btn:hover { color: var(--text); background: var(--card-bg); }
+  .proto-btn.on { background: var(--accent-1); color: #0d0a1c; font-weight: 600; box-shadow: none; }
+  [data-theme='light'] .proto-btn.on { color: #fff; }
+
+  .stage {
+    flex: 1; min-height: 0; display: flex; gap: 18px; padding: 18px;
+    overflow-x: auto; align-items: stretch;
+  }
+  .col { display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .col-head { display: flex; align-items: baseline; gap: 8px; padding-left: 2px; font-size: 11.5px; font-weight: 650; color: var(--text); }
+  .col-head span { font-size: 10.5px; font-weight: 450; color: var(--text-3); }
+  .col-stage { display: flex; flex: 1; min-height: 0; }
+  .col-stage .sidebar {
+    position: relative; height: 100%;
+    border-radius: 16px; border: 1px solid var(--line); overflow: hidden;
+  }
+  .sidebar-inner { padding: 10px 12px 12px; }
+
+  .icon-btn {
+    display: inline-grid; place-items: center; flex: none;
+    width: 26px; height: 26px; border: 0; border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.06); color: var(--text-3);
+    box-shadow: inset 0 0 0 1px var(--line-faint); cursor: pointer;
+  }
+  [data-theme='light'] .icon-btn { background: rgba(20, 20, 50, 0.045); }
+  .icon-btn:hover { color: var(--text-2); }
+
+  /* ---------- 收藏夹（本原型的主角） ---------- */
+  .pin-block {
+    flex: none;
+    display: flex; flex-direction: column;
+    padding-bottom: 6px; margin-bottom: 4px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  /* C 方案：收藏区在滚动区之外，永远钉在顶部 */
+  .col[data-variant='c'] .pin-block {
+    position: sticky; top: 0; z-index: 2;
+    background: linear-gradient(180deg, rgba(18, 18, 32, 0.97), rgba(18, 18, 32, 0.92));
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: 0 6px 14px -10px rgba(0, 0, 0, 0.9);
+  }
+  [data-theme='light'] .col[data-variant='c'] .pin-block {
+    background: linear-gradient(180deg, rgba(250, 250, 255, 0.97), rgba(250, 250, 255, 0.92));
+    box-shadow: 0 6px 14px -12px rgba(30, 30, 80, 0.5);
+  }
+
+  .pin-head {
+    display: flex; align-items: center; gap: 6px; flex: none;
+    height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-xs);
+    background: transparent; color: var(--text-3);
+    font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.09em;
+    cursor: pointer; text-align: left;
+  }
+  .pin-head:hover { color: var(--text-2); background: rgba(255, 255, 255, 0.04); }
+  [data-theme='light'] .pin-head:hover { background: rgba(20, 20, 50, 0.04); }
+  .pin-head .chev { display: grid; place-items: center; width: 12px; height: 12px; flex: none; }
+  .pin-head .count { margin-left: auto; font-size: 9.5px; letter-spacing: 0; color: var(--text-3); font-weight: 500; }
+
+  .pin-list { display: flex; flex-direction: column; }
+  .col[data-scene='collapsed'] .pin-list { display: none; }
+  .col[data-scene='empty'] .pin-block { display: none; }
+
+  /* 收藏行：只读，hover 出取消按钮 */
+  .pin-row { padding-right: 4px; }
+  .pin-row .pin-main { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .pin-row .pin-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pin-row .pin-path {
+    flex: 0 0 auto; margin-left: auto; padding-left: 8px;
+    font-size: 10.5px; color: var(--text-3); opacity: 0.85;
+    max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pin-row .unpin {
+    display: none; flex: none; width: 16px; height: 16px; place-items: center;
+    border: 0; background: transparent; cursor: pointer; padding: 0;
+    color: var(--text-3);
+  }
+  .pin-row:hover .unpin, .pin-row:focus-within .unpin { display: grid; }
+  .pin-row:hover .pin-path { display: none; }
+  .pin-row .unpin:hover { color: var(--accent-1); }
+
+  /* B 方案：两行（名 / 路径） */
+  .col[data-variant='b'] .pin-row { height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; align-items: center; }
+  .col[data-variant='b'] .pin-row .pin-main { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .col[data-variant='b'] .pin-row .pin-path {
+    margin-left: 0; padding-left: 0; max-width: 100%;
+    font-size: 10px; color: var(--text-3); opacity: 0.8;
+  }
+  .col[data-variant='b'] .pin-row:hover .pin-path { display: block; }
+
+  /* 主树里的已固定标记 */
+  .row-star {
+    display: none; flex: none; margin-left: auto; width: 16px; height: 16px;
+    place-items: center; border: 0; background: transparent; padding: 0;
+    cursor: pointer; color: var(--accent-1);
+  }
+  .row-star svg { fill: currentColor; }
+  .tree-row.pinned .row-star { display: grid; }
+  body.hide-inline-star .tree .row-star { display: none; }
+
+  .ctx-wrap { position: absolute; inset: 0; z-index: 20; display: none; pointer-events: none; }
+  .col[data-scene='menu'] .ctx-wrap { display: block; }
+  .col[data-scene='menu'] .tree-row.hot { background: var(--card-bg); color: var(--text); }
+
+  .proto-menu {
+    position: absolute; left: 58px; top: 300px; width: 206px;
+    padding: 5px; pointer-events: auto;
+    display: flex; flex-direction: column;
+    border-radius: var(--radius-md);
+    background: rgba(18, 18, 32, 0.95);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 var(--glass-highlight);
+  }
+  [data-theme='light'] .proto-menu { background: rgba(255, 255, 255, 0.97); }
+  .proto-menu i.sep { height: 1px; margin: 4px 6px; background: var(--line-faint); }
+  .proto-menu button {
+    display: flex; align-items: center; gap: 8px;
+    height: 30px; min-height: 30px; padding: 0 8px; line-height: 1; flex: none;
+    border: 0; border-radius: var(--radius-xs); background: transparent; box-shadow: none;
+    font: inherit; font-size: 11.5px; color: var(--text-2); text-align: left; cursor: default;
+  }
+  .proto-menu button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .proto-menu button:hover { background: rgba(20, 20, 50, 0.055); }
+  .proto-menu .mi { display: inline-grid; place-items: center; width: 13px; height: 13px; color: var(--text-3); }
+  .proto-menu button.new { color: var(--accent-1); }
+  .proto-menu button.new .mi { color: var(--accent-1); }
+  .proto-menu button.new .mi svg { fill: currentColor; }
+  .tag-new { margin-left: auto; padding: 1px 5px; border-radius: 5px; font-size: 9px; letter-spacing: 0.04em; color: var(--accent-1); background: color-mix(in srgb, var(--accent-1) 16%, transparent); }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-grp">
+    <span class="proto-lbl">状态</span>
+    <button class="proto-btn on" data-scene="expand">展开</button>
+    <button class="proto-btn" data-scene="collapsed">折叠</button>
+    <button class="proto-btn" data-scene="empty">没有固定项</button>
+    <button class="proto-btn" data-scene="menu">行菜单里的固定项</button>
+  </div>
+  <div class="proto-grp">
+    <span class="proto-lbl">滚动</span>
+    <button class="proto-btn" data-scroll="top">顶部</button>
+    <button class="proto-btn" data-scroll="down">滚到中段</button>
+  </div>
+  <div class="proto-grp">
+    <span class="proto-lbl">树里显示星标</span>
+    <button class="proto-btn on" data-inline="on">显示</button>
+    <button class="proto-btn" data-inline="off">不显示</button>
+  </div>
+  <div class="proto-grp">
+    <span class="proto-lbl">主题</span>
+    <button class="proto-btn on" data-theme-btn="dark">暗色</button>
+    <button class="proto-btn" data-theme-btn="light">亮色</button>
+  </div>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<template id="sb">
+  <aside class="sidebar">
+    <div class="sidebar-clip"><div class="sidebar-inner">
+      <header class="sidebar-head">
+        <div class="sidebar-ws-trigger">
+          <span class="sidebar-ws-mark" data-color="violet">配</span>
+          <span class="sidebar-ws-name"><b>配置中心</b></span>
+          <svg class="sidebar-ws-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
+        <button class="icon-btn" style="background:transparent;box-shadow:none" title="工作区设置">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+        </button>
+      </header>
+
+      <label class="search-field sidebar-search">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="搜索请求与流程" />
+      </label>
+
+      <div class="sidebar-tabs-row">
+        <div class="sidebar-tabs">
+          <button class="on"><span>请求</span><i class="sidebar-tab-underline"></i></button>
+          <button><span>历史</span></button>
+        </div>
+        <button class="icon-btn" title="新建文件夹">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-content">
+        <div class="tree-scroll">
+          <!-- 收藏夹 -->
+          <div class="pin-block">
+            <button class="pin-head" aria-expanded="true">
+              <span class="chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span>
+              <span>固定</span>
+              <span class="count">5</span>
+            </button>
+            <div class="pin-list">
+              <div class="tree-row request pin-row pinned" style="--depth:0">
+                <span class="method-badge xs get tree-method">GET</span>
+                <span class="pin-main">
+                  <span class="tree-name pin-name">当前用户</span>
+                  <span class="pin-path">账户</span>
+                </span>
+                <button class="unpin" title="取消固定">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+                </button>
+              </div>
+              <div class="tree-row request pin-row pinned" style="--depth:0">
+                <span class="method-badge xs post tree-method">POST</span>
+                <span class="pin-main">
+                  <span class="tree-name pin-name">登录</span>
+                  <span class="pin-path">账户</span>
+                </span>
+                <button class="unpin" title="取消固定">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+                </button>
+              </div>
+              <div class="tree-row request pin-row pinned" style="--depth:0">
+                <span class="method-badge xs get tree-method">GET</span>
+                <span class="pin-main">
+                  <span class="tree-name pin-name">订单列表</span>
+                  <span class="pin-path">订单</span>
+                </span>
+                <button class="unpin" title="取消固定">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+                </button>
+              </div>
+              <div class="tree-row request pin-row pinned" style="--depth:0">
+                <span class="method-badge xs get tree-method">GET</span>
+                <span class="pin-main">
+                  <span class="tree-name pin-name">健康检查</span>
+                  <span class="pin-path">内部工具</span>
+                </span>
+                <button class="unpin" title="取消固定">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+                </button>
+              </div>
+              <div class="tree-row flow pin-row pinned" style="--depth:0">
+                <svg class="tree-node-icon tree-flow-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h6l3 5h5M5 17h6l3-5"/><circle cx="4" cy="7" r="1.6"/><circle cx="4" cy="17" r="1.6"/><circle cx="20" cy="12" r="1.6"/></svg>
+                <span class="pin-main">
+                  <span class="tree-name pin-name">每日巡检流程</span>
+                  <span class="pin-path">内部工具</span>
+                </span>
+                <button class="unpin" title="取消固定">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 正常树 -->
+          <div class="tree">
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">账户</span><span class="tree-meta">3</span>
+            </div>
+            <div class="tree-row request pinned is-active" style="--depth:1">
+              <span class="method-badge xs get tree-method">GET</span><span class="tree-name">当前用户</span>
+              <button class="row-star" title="取消固定"><svg width="12" height="12" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg></button>
+            </div>
+            <div class="tree-row request pinned" style="--depth:1">
+              <span class="method-badge xs post tree-method">POST</span><span class="tree-name">登录</span>
+              <button class="row-star" title="取消固定"><svg width="12" height="12" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg></button>
+            </div>
+            <div class="tree-row request" style="--depth:1">
+              <span class="method-badge xs post tree-method">POST</span><span class="tree-name">刷新 token</span>
+            </div>
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">订单</span><span class="tree-meta">4</span>
+            </div>
+            <div class="tree-row request pinned" style="--depth:1">
+              <span class="method-badge xs get tree-method">GET</span><span class="tree-name">订单列表</span>
+              <button class="row-star" title="取消固定"><svg width="12" height="12" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg></button>
+            </div>
+            <div class="tree-row request hot" style="--depth:1">
+              <span class="method-badge xs get tree-method">GET</span><span class="tree-name">订单详情</span>
+            </div>
+            <div class="tree-row request" style="--depth:1">
+              <span class="method-badge xs post tree-method">POST</span><span class="tree-name">创建退款</span>
+            </div>
+            <div class="tree-row request" style="--depth:1">
+              <span class="method-badge xs patch tree-method">PATCH</span><span class="tree-name">修改收货地址</span>
+            </div>
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">内部工具</span><span class="tree-meta">2</span>
+            </div>
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">支付回调</span><span class="tree-meta">3</span>
+            </div>
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">老接口</span><span class="tree-meta">4</span>
+            </div>
+            <div class="tree-row folder" style="--depth:0">
+              <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+              <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tree-name">数据迁移</span><span class="tree-meta">2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="sidebar-foot" style="display:flex;gap:6px;padding-top:10px">
+        <button class="env-chip" style="flex:1;min-width:0">
+          <svg class="env-chip-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3s6 6.3 6 10a6 6 0 0 1-12 0c0-3.7 6-10 6-10z"/></svg>
+          <b>测试</b><span class="env-dot"></span>
+          <svg class="env-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </footer>
+
+      <div class="ctx-wrap">
+        <div class="proto-menu">
+          <button><span class="mi">＋</span>新建请求</button>
+          <button><span class="mi"></span>新建文件夹</button>
+          <i class="sep"></i>
+          <button class="new"><span class="mi"><svg width="12" height="12" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z"/></svg></span>固定到顶部<span class="tag-new">新增</span></button>
+          <button><span class="mi"></span>重命名</button>
+          <button><span class="mi"></span>移动到…</button>
+          <button><span class="mi"></span>复制</button>
+          <button><span class="mi"></span>查看版本历史</button>
+          <i class="sep"></i>
+          <button><span class="mi"></span>删除</button>
+        </div>
+      </div>
+    </div></div>
+  </aside>
+</template>
+
+<script>
+  const VARIANTS = [
+    ['a', 'A · 单行，路径作尾注', '固定区在树里，跟树一起滚动'],
+    ['b', 'B · 两行（名称 / 路径）', '同 A，但同名请求更好分辨'],
+    ['c', 'C · 固定区钉在顶部', '树滚动时收藏区不动（sticky）'],
+  ];
+
+  const stage = document.getElementById('stage');
+  const tpl = document.getElementById('sb');
+  for (const [id, title, note] of VARIANTS) {
+    const col = document.createElement('div');
+    col.className = 'col';
+    col.dataset.variant = id;
+    col.dataset.scene = 'expand';
+    const head = document.createElement('div');
+    head.className = 'col-head';
+    head.innerHTML = `${title} <span>${note}</span>`;
+    const wrap = document.createElement('div');
+    wrap.className = 'col-stage';
+    wrap.append(tpl.content.cloneNode(true));
+    // 树够长才看得出「跟树一起滚动」和「钉在顶部」的区别
+    const tree = wrap.querySelector('.tree');
+    for (let i = 1; i <= 18; i += 1) {
+      const row = document.createElement('div');
+      row.className = 'tree-row folder';
+      row.style.setProperty('--depth', '0');
+      row.innerHTML = `
+        <span class="tree-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></span>
+        <svg class="tree-node-icon tree-folder-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span class="tree-name">归档 ${String(i).padStart(2, '0')}</span><span class="tree-meta">${i % 4 + 1}</span>`;
+      tree.append(row);
+    }
+    col.append(head, wrap);
+    stage.append(col);
+  }
+
+  const bar = document.querySelector('.proto-bar');
+
+  function setScene(scene) {
+    document.querySelectorAll('.col').forEach((c) => {
+      c.dataset.scene = scene;
+      // 菜单贴在被右键的那一行下面
+      const hot = c.querySelector('.tree-row.hot');
+      const menu = c.querySelector('.proto-menu');
+      if (hot && menu) {
+        const row = hot.getBoundingClientRect();
+        const box = c.querySelector('.sidebar').getBoundingClientRect();
+        let top = row.bottom - box.top - 6;
+        menu.style.top = `${Math.round(top)}px`;
+        const height = menu.offsetHeight;
+        if (top + height > box.height - 8) top = row.top - box.top - height + 6;
+        menu.style.top = `${Math.round(Math.max(8, top))}px`;
+      }
+    });
+    bar.querySelectorAll('[data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === scene));
+  }
+
+  bar.addEventListener('click', (event) => {
+    const btn = event.target.closest('button');
+    if (!btn) return;
+    if (btn.dataset.scene) { setScene(btn.dataset.scene); return; }
+    if (btn.dataset.scroll) {
+      document.querySelectorAll('.tree-scroll').forEach((el) => {
+        el.scrollTop = btn.dataset.scroll === 'down' ? 240 : 0;
+      });
+      bar.querySelectorAll('[data-scroll]').forEach((b) => b.classList.toggle('on', b === btn));
+      return;
+    }
+    if (btn.dataset.inline) {
+      document.body.classList.toggle('hide-inline-star', btn.dataset.inline === 'off');
+      bar.querySelectorAll('[data-inline]').forEach((b) => b.classList.toggle('on', b === btn));
+      return;
+    }
+    if (btn.dataset.themeBtn) {
+      document.documentElement.dataset.theme = btn.dataset.themeBtn;
+      bar.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('on', b === btn));
+    }
+  });
+</script>
+</body>
+</html>

@@ -110,6 +110,8 @@ interface AppConfig {
     lastFolderId: string | null;   // 新请求默认落到的文件夹
     treeExpanded: Record<string, string[]>;        // workspaceId -> 展开的文件夹 id
     hiddenCaseFolderIds: Record<string, string[]>; // workspaceId -> 隐藏了请求的文件夹 id
+    pinnedNodeIds: Record<string, string[]>;       // workspaceId -> 固定到树顶的请求/流程 id
+    pinnedCollapsed: boolean;                      // 固定区是否折叠
     activeEnvironmentIds: Record<string, string>; // 本机当前环境，不进 Git
   };
 }

@@ -868,6 +868,131 @@
   opacity: 0.78;
 }
 
+/* --------------------------------------------------------------------------
+   Pinned shortcuts
+   A flat list of requests/flows the user wants within reach. It sits above the
+   folders, is never a drop target, and carries no tree semantics: rows open,
+   unpin and show their menu, nothing else.
+   -------------------------------------------------------------------------- */
+
+.pinned-block {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.pinned-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  color: var(--text-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pinned-head:hover {
+  color: var(--text-2);
+  background: var(--press-bg);
+}
+
+.pinned-head:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+.pinned-chev {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.pinned-head .tree-count {
+  margin-left: auto;
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pinned-list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The name gives way first, but only to 45%: a deep folder trail can be long
+   enough to squeeze it to nothing, and the trail ellipsizes acceptably. */
+.pinned-row .tree-name {
+  flex: 0 1 auto;
+  min-width: 45%;
+}
+
+.pinned-row .tree-path {
+  flex: 0 1 auto;
+  margin-left: auto;
+  padding-left: 8px;
+  max-width: 48%;
+}
+
+.pinned-unpin {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-1);
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.pinned-row:hover .pinned-unpin,
+.pinned-row:focus-within .pinned-unpin {
+  display: grid;
+}
+
+/* The star replaces the trail on hover, so the row does not grow a third slot. */
+.pinned-row:hover .tree-path,
+.pinned-row:focus-within .tree-path {
+  display: none;
+}
+
+.pinned-unpin:hover {
+  opacity: 1;
+}
+
+.pinned-unpin:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+  border-radius: var(--radius-2xs);
+}
+
+/* In-tree marker for a node that also appears in the pinned block. */
+.tree-pin-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--accent-1);
+  opacity: 0.85;
+}
+
 /* Persistent anchor: a container has request nodes hidden somewhere below. */
 .tree-hidden-badge {
   flex: none;

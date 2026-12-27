@@ -125,6 +125,8 @@ const defaultConfig: AppConfig = {
     lastFolderId: null,
     hiddenWorkspaceIds: [],
     hiddenCaseFolderIds: {},
+    pinnedNodeIds: {},
+    pinnedCollapsed: false,
     activeEnvironmentIds: {},
   },
   cookies: { sessionPolicy: 'keep', limitPerWorkspace: 500, maxHeaderBytes: 8192 },
@@ -368,6 +370,9 @@ export interface AppStoreActions {
   deleteNode: (id: string) => Promise<void>;
   moveNode: (nodeId: string, parentId: string | null, index?: number) => Promise<void>;
   duplicateNode: (id: string) => Promise<void>;
+  /** Pin or unpin a request/flow in the current workspace's pinned block. */
+  togglePinnedNode: (id: string) => void;
+  setPinnedCollapsed: (collapsed: boolean) => void;
 
   updateRequest: (id: string, patch: RequestPatch) => void;
   saveRequestNow: (id: string) => Promise<void>;
@@ -1338,6 +1343,21 @@ export const useApp = create<AppStore>((set, get) => ({
         }),
       );
     }
+  },
+
+  togglePinnedNode(id) {
+    const data = get().data;
+    if (!data) return;
+    const wsId = data.workspace.id;
+    const current = get().config.ui.pinnedNodeIds?.[wsId] ?? [];
+    const next = current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current, id];
+    get().patchConfig({ ui: { pinnedNodeIds: { [wsId]: next } } });
+  },
+
+  setPinnedCollapsed(collapsed) {
+    get().patchConfig({ ui: { pinnedCollapsed: collapsed } });
   },
 
   updateRequest(id, patch) {
