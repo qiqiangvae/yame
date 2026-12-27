@@ -23,8 +23,8 @@ mod watcher;
 mod wire;
 
 use state::AppState;
-use tauri::menu::{MenuBuilder, SubmenuBuilder};
-use tauri::Manager;
+use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::{Emitter, Manager};
 
 /// Development-only UI state hints used by the screenshot/QA pipeline.
 /// Values come from environment variables and are absent in normal use.
@@ -174,8 +174,16 @@ fn capture_webview_pdf(window: &tauri::WebviewWindow, path: String) -> Result<()
 }
 
 fn install_menu(app: &mut tauri::App) -> tauri::Result<()> {
+    let settings_item = MenuItemBuilder::with_id("settings", "设置…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let check_update_item = MenuItemBuilder::with_id("check-update", "检查更新…").build(app)?;
+    let view_changelog_item =
+        MenuItemBuilder::with_id("view-changelog", "查看更新日志").build(app)?;
     let app_menu = SubmenuBuilder::new(app, "Yame")
         .about(None)
+        .separator()
+        .items(&[&settings_item, &check_update_item, &view_changelog_item])
         .separator()
         .services()
         .separator()
@@ -185,7 +193,7 @@ fn install_menu(app: &mut tauri::App) -> tauri::Result<()> {
         .separator()
         .quit()
         .build()?;
-    let edit_menu = SubmenuBuilder::new(app, "Edit")
+    let edit_menu = SubmenuBuilder::new(app, "编辑")
         .undo()
         .redo()
         .separator()
@@ -194,13 +202,28 @@ fn install_menu(app: &mut tauri::App) -> tauri::Result<()> {
         .paste()
         .select_all()
         .build()?;
-    let view_menu = SubmenuBuilder::new(app, "View").fullscreen().build()?;
-    let window_menu = SubmenuBuilder::new(app, "Window").minimize().build()?;
+    let view_menu = SubmenuBuilder::new(app, "显示").fullscreen().build()?;
+    let window_menu = SubmenuBuilder::new(app, "窗口").minimize().build()?;
     let menu = MenuBuilder::new(app)
         .items(&[&app_menu, &edit_menu, &view_menu, &window_menu])
         .build()?;
     app.set_menu(menu)?;
     Ok(())
+}
+
+/// Menu clicks are forwarded to the webview, which owns the panels.
+fn forward_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
+    let name = match event.id().as_ref() {
+        "settings" => "yame://menu/settings",
+        "check-update" => "yame://menu/check-update",
+        "view-changelog" => "yame://menu/view-changelog",
+        _ => return,
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.emit(name, ());
+    } else {
+        let _ = app.emit(name, ());
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -280,6 +303,7 @@ pub fn run() {
 
             Ok(())
         })
+        .on_menu_event(forward_menu_event)
         .invoke_handler(tauri::generate_handler![
             commands::storage::bootstrap,
             commands::storage::patch_config,
@@ -343,6 +367,9 @@ pub fn run() {
             commands::version::version_switch_branch,
             commands::update::update_check,
             commands::update::update_download,
+            commands::update::update_cancel,
+            commands::update::update_notes,
+            commands::update::update_menu_state,
             commands::update::update_install,
             commands::update::update_restart,
             commands::agent::agent_status,

@@ -37,6 +37,8 @@ const mockSnapshots = new Map<string, HistorySnapshot>();
 let mockBranch = 'main';
 let mockCliInstalled = false;
 let mockSkillInstalled = false;
+let mockUpdateDownloaded: string | null = null;
+let mockUpdateCancel = false;
 
 /**
  * Mirrors the Rust storage rule: a key that is secret anywhere is secret in
@@ -1105,6 +1107,45 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       throw new Error('Background images are unavailable in the browser preview');
     case 'remove_background':
       return null;
+    case 'update_check': {
+      // A real-looking release so the settings row and the rail can be
+      // reviewed in the browser preview.
+      mockUpdateDownloaded = mockUpdateDownloaded ? '~/Library/Caches/yame/updates/0.8.4/Yame_0.8.4_aarch64.dmg' : null;
+      return {
+        currentVersion: __APP_VERSION__,
+        latestVersion: '0.8.4',
+        available: true,
+        assetName: 'Yame_0.8.4_aarch64.dmg',
+        assetUrl: 'https://example.com/Yame_0.8.4_aarch64.dmg',
+        downloadedPath: mockUpdateDownloaded,
+        notes: MOCK_RELEASE_NOTES,
+      };
+    }
+    case 'update_download': {
+      const total = 8_800_000;
+      mockUpdateCancel = false;
+      for (let step = 1; step <= 8; step += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        if (mockUpdateCancel) throw new Error('update cancelled');
+        emitMockEvent('yame://update-progress', {
+          downloaded: Math.round((total * step) / 8),
+          total,
+        });
+      }
+      mockUpdateDownloaded = '~/Library/Caches/yame/updates/0.8.4/Yame_0.8.4_aarch64.dmg';
+      return mockUpdateDownloaded;
+    }
+    case 'update_cancel':
+      mockUpdateCancel = true;
+      return null;
+    case 'update_notes':
+      return MOCK_RELEASE_NOTES;
+    case 'update_menu_state':
+      return null;
+    case 'update_install':
+      return { installed: false };
+    case 'update_restart':
+      return null;
     case 'plugin:dialog|open':
       return args?.options?.filters ? '/Users/demo/Kun-AI.apifox.json' : null;
     case 'import_project':
@@ -1173,6 +1214,36 @@ async function invoke(command: string, args: any = {}): Promise<any> {
   }
 }
 
+
+const MOCK_RELEASE_NOTES = [
+  '这一版把更新流程从头做了一遍：下载有进度，安装一次点击。',
+  '',
+  '## 新功能',
+  '- 标签页键盘导航：`⌃Tab` 循环、`⌘1`–`⌘9` 直达',
+  '- yame-cli 可以新建、改名、复制环境，并从 `.env` 导入',
+  '- **更新日志面板**：更新后首次启动自动弹出，按三节分组',
+  '',
+  '## 优化',
+  '- 长流程的步骤列表在面板内滚动，不再顶破面板',
+  '- 更新：下载显示进度，超过 10 秒没有新数据会转琥珀色',
+  '',
+  '## 修复',
+  '- 界面和 CLI 同时改一条请求时，不再丢掉后写入的那份',
+  '',
+  '## 安装',
+  '把 `Yame.app` 拖进 Applications。',
+  '',
+].join('\n');
+
+/** Tauri emits through an internal IPC; the preview keeps a local registry. */
+function emitMockEvent(event: string, payload: unknown) {
+  const handlers = mockEventHandlers.get(event);
+  if (!handlers) return;
+  for (const handler of handlers) handler({ event, payload, id: 0 });
+}
+
+const mockEventHandlers = new Map<string, ((event: unknown) => void)[]>();
+
 export function installMockBackend(): void {
   const global = window as unknown as {
     __YAME_BROWSER_MOCK__?: boolean;
@@ -1181,6 +1252,23 @@ export function installMockBackend(): void {
   global.__YAME_BROWSER_MOCK__ = true;
   global.__TAURI_INTERNALS__ = {
     invoke,
+    // Minimal event bus: the app's `listen()` calls land here so mock commands
+    // can emit `yame://update-progress` the way Rust does.
+    event: {
+      listen: async (event: string, handler: (payload: unknown) => void) => {
+        const list = mockEventHandlers.get(event) ?? [];
+        list.push(handler);
+        mockEventHandlers.set(event, list);
+        return Math.floor(Math.random() * 1_000_000);
+      },
+      unlisten: async (event: string, id: number) => {
+        void event;
+        void id;
+      },
+      emit: async (event: string, payload: unknown) => {
+        emitMockEvent(event, payload);
+      },
+    },
     transformCallback: (callback: unknown) => {
       const id = Math.floor(Math.random() * 1_000_000);
       (window as unknown as Record<string, unknown>)[`_${id}`] = callback;

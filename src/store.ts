@@ -44,6 +44,7 @@ import type {
   ChangeEntity,
   FlowNode,
   CommitOutcome,
+  ChangelogState,
   ConfirmOptions,
   Environment,
   EnvironmentInput,
@@ -69,6 +70,7 @@ import type {
   ThemeConfig,
   ToastItem,
   TreeNode,
+  UpdateProgress,
   UpdateStatus,
   WorkspaceData,
   VersionFilter,
@@ -110,7 +112,7 @@ const defaultConfig: AppConfig = {
     backgroundBlur: 0,
   },
   request: { timeoutMs: 30000, followRedirects: true, maxRedirects: 10, verifyTls: true },
-  updates: { autoDownload: false },
+  updates: { autoDownload: false, lastSeenVersion: '' },
   history: { limit: 150 },
   agent: { skillsDir: '~/.agents/skills' },
   ui: {
@@ -168,6 +170,85 @@ let versionRefreshFull = false;
 let versionDetailToken = 0;
 let updateTimer: ReturnType<typeof setInterval> | null = null;
 const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/**
+ * Fires when a download has gone quiet: no `yame://update-progress` event for
+ * `UPDATE_STALL_MS`. Restarted by every event, so it only ever measures the
+ * gap since the last byte.
+ */
+let updateStallTimer: ReturnType<typeof setTimeout> | null = null;
+const UPDATE_STALL_MS = 10_000;
+let updateProgressListening = false;
+/** Timestamp of the last progress event, for the stall message. */
+let lastProgressAt = 0;
+
+function clearUpdateStallTimer() {
+  if (updateStallTimer !== null) clearTimeout(updateStallTimer);
+  updateStallTimer = null;
+}
+
+/** Arms the stall watchdog; `stalled` flips only while downloading. */
+function armUpdateStallTimer() {
+  clearUpdateStallTimer();
+  lastProgressAt = Date.now();
+  updateStallTimer = setTimeout(() => {
+    updateStallTimer = null;
+    const state = useApp.getState();
+    if (state.update.phase !== 'downloading' || state.update.stalled) return;
+    const silent = lastProgressAt ? Math.round((Date.now() - lastProgressAt) / 1000) : null;
+    setUpdate({ ...state.update, stalled: true, stalledSeconds: silent });
+  }, UPDATE_STALL_MS);
+}
+
+/** Percent downloaded, or null when the size is unknown. */
+function updatePercentOf(status: UpdateStatus): number | null {
+  const { progress } = status;
+  if (!progress || !progress.total || progress.total <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((progress.downloaded / progress.total) * 100)));
+}
+
+/** Tauri with a real Rust backend; the `?mock` preview has neither. */
+function inNativeTauri(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in window &&
+    !(window as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__
+  );
+}
+
+/**
+ * Mirrors the update phase into the app menu's "check for updates" item: its
+ * label carries the progress or the version waiting for a restart, and it is
+ * disabled while a check or download is running.
+ */
+function syncUpdateMenu(status: UpdateStatus) {
+  if (!inNativeTauri()) return;
+  api
+    .updateMenuState(
+      status.phase,
+      status.info?.latestVersion ?? null,
+      status.phase === 'downloading' ? updatePercentOf(status) : null,
+    )
+    .catch((error) => console.warn('[yame] update menu state failed', error));
+}
+
+/**
+ * A cancelled download rejects like any other failure; the Rust side names it,
+ * so this is the only place that decides "not an error, just stopped".
+ */
+function isUpdateCancelled(message: string): boolean {
+  return /cancel/i.test(message);
+}
+
+/** Writes the updater slice and keeps the app menu in step with it. */
+function setUpdate(next: UpdateStatus) {
+  useApp.setState({ update: next });
+  // The menu is a native affordance; syncing it must never block the state.
+  try {
+    syncUpdateMenu(next);
+  } catch (error) {
+    console.warn('[yame] update menu sync failed', error);
+  }
+}
 
 export interface ConfirmState {
   options: ConfirmOptions;
@@ -182,6 +263,8 @@ interface Overlays {
   workspaceSettingsSection: WorkspaceSettingsSection;
   newWorkspace: boolean;
   curlPaste: { open: boolean; parentId: string | null };
+  /** Release notes overlay; null means closed. */
+  changelog: ChangelogState | null;
 }
 
 export interface AppStoreState {
@@ -329,7 +412,12 @@ export interface AppStoreActions {
 
   checkUpdate: (manual?: boolean) => Promise<void>;
   downloadUpdate: () => Promise<void>;
+  cancelUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
+  /** Reads the download stream into `update.progress` and clears `stalled`. */
+  trackUpdateProgress: (progress: UpdateProgress) => void;
+  openChangelog: (version?: string, firstRun?: boolean) => Promise<void>;
+  closeChangelog: () => void;
 
   toast: (
     kind: ToastItem['kind'],
@@ -748,7 +836,14 @@ export const useApp = create<AppStore>((set, get) => ({
   searchQuery: '',
   newFolderSignal: 0,
   revealedSecrets: {},
-  update: { phase: 'idle', info: null, error: null },
+  update: {
+    phase: 'idle',
+    info: null,
+    error: null,
+    progress: null,
+    stalled: false,
+    stalledSeconds: null,
+  },
   toasts: [],
   confirmState: null,
   overlays: {
@@ -759,6 +854,7 @@ export const useApp = create<AppStore>((set, get) => ({
     workspaceSettingsSection: 'general',
     newWorkspace: false,
     curlPaste: { open: false, parentId: null },
+    changelog: null,
   },
   cursor: null,
   dragNodeId: null,
@@ -770,7 +866,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...boot.config,
         language: boot.config.language ?? 'system',
         appIcon: boot.config.appIcon ?? 'ivory',
-        updates: boot.config.updates ?? { autoDownload: false },
+        updates: boot.config.updates ?? { autoDownload: false, lastSeenVersion: '' },
         agent: boot.config.agent ?? { skillsDir: '~/.agents/skills' },
       });
       applyLanguage(config.language);
@@ -813,19 +909,47 @@ export const useApp = create<AppStore>((set, get) => ({
         get().persistTabs();
       }
       void get().refreshGit();
-      const native =
-        typeof window !== 'undefined' &&
-        '__TAURI_INTERNALS__' in window &&
-        !(window as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
-      if (native && !updateTimer) {
+      if (inNativeTauri() && !updateTimer) {
         updateTimer = setInterval(
           () => void get().checkUpdate(false),
           UPDATE_INTERVAL_MS,
         );
         void get().checkUpdate(false);
       }
+      // First launch after an update: show what changed. A release the user has
+      // already seen never opens itself again.
+      if (__APP_VERSION__ !== config.updates.lastSeenVersion) {
+        void get().openChangelog(__APP_VERSION__, true);
+        try {
+          await api.patchConfig({ updates: { lastSeenVersion: __APP_VERSION__ } });
+          set((state) => ({
+            config: {
+              ...state.config,
+              updates: { ...state.config.updates, lastSeenVersion: __APP_VERSION__ },
+            },
+          }));
+        } catch (error) {
+          // Losing the marker only means the panel shows once more next time.
+          console.warn('[yame] could not record the seen version', error);
+        }
+      }
     } catch (error) {
       set({ ready: true, bootError: String(error) });
+    }
+    // Installed once per process: the download stream reports here regardless
+    // of which view started the download.
+    if (inNativeTauri() && !updateProgressListening) {
+      updateProgressListening = true;
+      void (async () => {
+        try {
+          const { listen } = await import('@tauri-apps/api/event');
+          await listen<UpdateProgress>('yame://update-progress', (event) => {
+            useApp.getState().trackUpdateProgress(event.payload);
+          });
+        } catch (error) {
+          console.warn('[yame] update progress listener unavailable', error);
+        }
+      })();
     }
   },
 
@@ -2467,30 +2591,32 @@ export const useApp = create<AppStore>((set, get) => ({
   async checkUpdate(manual = false) {
     const phase = get().update.phase;
     if (phase === 'checking' || phase === 'downloading') return;
-    set((state) => ({ update: { ...state.update, phase: 'checking', error: null } }));
+    setUpdate({ ...get().update, phase: 'checking', error: null });
     try {
       const info = await api.updateCheck();
       const downloaded = info.downloadedPath !== null;
-      set({
-        update: {
-          phase: downloaded ? 'downloaded' : info.available ? 'available' : 'idle',
-          info,
-          error: null,
-        },
+      setUpdate({
+        phase: downloaded ? 'downloaded' : info.available ? 'available' : 'idle',
+        info,
+        error: null,
+        progress: null,
+        stalled: false,
+        stalledSeconds: null,
       });
       if (manual && !info.available) get().toast('info', t('update.latest'));
       if (info.available && !downloaded && get().config.updates.autoDownload) {
         await get().downloadUpdate();
       }
     } catch (error) {
-      set((state) => {
-        const previous = state.update;
-        const phase = previous.info?.downloadedPath
+      const previous = get().update;
+      setUpdate({
+        ...previous,
+        phase: previous.info?.downloadedPath
           ? 'downloaded'
           : previous.info?.available
             ? 'available'
-            : 'error';
-        return { update: { ...previous, phase, error: String(error) } };
+            : 'error',
+        error: String(error),
       });
       if (manual) {
         get().toast('error', t('update.checkFailed', { error: String(error) }));
@@ -2503,33 +2629,94 @@ export const useApp = create<AppStore>((set, get) => ({
     if (phase === 'downloading' || !info?.available || info.downloadedPath) return;
     const { latestVersion, assetName, assetUrl } = info;
     if (!latestVersion || !assetName || !assetUrl) return;
-    set((state) => ({ update: { ...state.update, phase: 'downloading' } }));
+    setUpdate({
+      ...get().update,
+      phase: 'downloading',
+      progress: null,
+      stalled: false,
+      stalledSeconds: null,
+      error: null,
+    });
+    armUpdateStallTimer();
     try {
-      const path = await api.updateDownload(latestVersion, assetName, assetUrl);
-      set((state) => ({
-        update: {
-          phase: 'downloaded',
-          info: state.update.info ? { ...state.update.info, downloadedPath: path } : null,
-          error: null,
-        },
-      }));
+      const path = await api.updateDownload(latestVersion, assetName, assetUrl, info.notes);
+      clearUpdateStallTimer();
+      const finished = get().update;
+      setUpdate({
+        phase: 'downloaded',
+        info: finished.info ? { ...finished.info, downloadedPath: path } : null,
+        error: null,
+        progress: finished.progress,
+        stalled: false,
+        stalledSeconds: null,
+      });
       get().toast('success', t('update.downloaded', { version: latestVersion }));
     } catch (error) {
-      set((state) => ({ update: { ...state.update, phase: 'available', error: String(error) } }));
-      get().toast('error', t('update.downloadFailed', { error: String(error) }));
+      clearUpdateStallTimer();
+      const message = String(error);
+      // A cancelled download is not a failure: the partial file is kept and
+      // the next attempt resumes from it.
+      if (isUpdateCancelled(message)) {
+        setUpdate({
+          ...get().update,
+          phase: 'available',
+          progress: null,
+          stalled: false,
+          stalledSeconds: null,
+          error: null,
+        });
+        return;
+      }
+      setUpdate({
+        ...get().update,
+        phase: 'error',
+        progress: null,
+        stalled: false,
+        stalledSeconds: null,
+        error: message,
+      });
+      get().toast('error', t('update.downloadFailed', { error: message }));
     }
   },
 
-  async installUpdate() {
-    const { info, phase } = get().update;
-    if (phase !== 'downloaded' || !info?.downloadedPath) return;
-    const version = info.latestVersion ?? '';
-    const ok = await get().askConfirm({
-      title: t('update.install.title', { version }),
-      message: t('update.install.message'),
-      confirmLabel: t('update.install.confirm'),
+  async cancelUpdate() {
+    if (get().update.phase !== 'downloading') return;
+    clearUpdateStallTimer();
+    try {
+      await api.updateCancel();
+    } catch (error) {
+      console.warn('[yame] update cancel failed', error);
+    }
+    // The in-flight download rejects on its own; settling here makes the UI
+    // react immediately instead of waiting for that rejection.
+    setUpdate({
+      ...get().update,
+      phase: 'available',
+      progress: null,
+      stalled: false,
+      stalledSeconds: null,
+      error: null,
     });
-    if (!ok) return;
+    get().toast('info', t('update.cancelled'));
+  },
+
+  trackUpdateProgress(progress) {
+    if (get().update.phase !== 'downloading') return;
+    armUpdateStallTimer();
+    setUpdate({ ...get().update, progress, stalled: false, stalledSeconds: null });
+  },
+
+  async installUpdate() {
+    const { info, phase, progress } = get().update;
+    if (phase !== 'downloaded' || !info?.downloadedPath) return;
+    // One click replaces the app and restarts it, so nothing may be left
+    // unsaved: flush every pending request edit before the process goes away.
+    try {
+      await get().flushSaves();
+      await api.patchConfig(get().config);
+    } catch (error) {
+      console.warn('[yame] install flush failed', error);
+    }
     try {
       const result = await api.updateInstall(info.downloadedPath);
       if (result.installed) {
@@ -2539,8 +2726,55 @@ export const useApp = create<AppStore>((set, get) => ({
         get().toast('info', t('update.fallback'));
       }
     } catch (error) {
+      setUpdate({ ...get().update, progress, error: String(error) });
       get().toast('error', t('update.installFailed', { error: String(error) }));
     }
+  },
+
+  async openChangelog(version, firstRun = false) {
+    const state = get();
+    const target =
+      version ??
+      state.update.info?.latestVersion ??
+      __APP_VERSION__;
+    // The check result already carries the release body; no request needed.
+    const cached =
+      state.update.info?.latestVersion === target ? state.update.info?.notes : null;
+    if (cached !== null && cached !== undefined) {
+      set({
+        overlays: {
+          ...get().overlays,
+          changelog: { version: target, notes: cached, loading: false, error: null, firstRun },
+        },
+      });
+      return;
+    }
+    set({
+      overlays: {
+        ...get().overlays,
+        changelog: { version: target, notes: '', loading: true, error: null, firstRun },
+      },
+    });
+    try {
+      const notes = await api.updateNotes(target);
+      const current = get().overlays.changelog;
+      // The user may have closed or switched the panel while this was in flight.
+      if (!current || current.version !== target) return;
+      set({ overlays: { ...get().overlays, changelog: { ...current, notes, loading: false } } });
+    } catch (error) {
+      const current = get().overlays.changelog;
+      if (!current || current.version !== target) return;
+      set({
+        overlays: {
+          ...get().overlays,
+          changelog: { ...current, loading: false, error: String(error) },
+        },
+      });
+    }
+  },
+
+  closeChangelog() {
+    set({ overlays: { ...get().overlays, changelog: null } });
   },
 
   toast(kind, message, action) {

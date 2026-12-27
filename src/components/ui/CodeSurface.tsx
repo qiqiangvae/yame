@@ -1,7 +1,15 @@
-import { useState } from 'react';
-import { Wand2, WrapText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Search, Wand2, WrapText, X } from 'lucide-react';
 import { CodeArea } from './CodeArea';
+import { IconButton } from './IconButton';
+import { findMatches, stepFindIndex } from '../../lib/find';
 import { useT } from '../../i18n';
+
+/**
+ * Only one find bar is open at a time across the app: opening it in the
+ * response body puts the request body's away, and the other way round.
+ */
+const openFindClosers = new Set<() => void>();
 
 export type CodeSurfaceFormat =
   | { mode: 'action'; onFormat: () => void; disabled?: boolean }
@@ -19,13 +27,17 @@ interface CodeSurfaceProps {
   codeClassName?: string;
   ariaLabel?: string;
   format?: CodeSurfaceFormat;
-  findQuery?: string | null;
-  findCurrent?: number;
 }
 
 /**
- * Shared code body surface: owns word-wrap state and renders the standard
- * format / wrap actions in its top-right corner.
+ * Shared code body surface: owns word-wrap state, the find bar and the standard
+ * format / wrap actions, all in one floating pill over the code's top-right
+ * corner so none of them costs a row of content.
+ *
+ * Find is scoped to the surrounding panel: ⌘F opens it only when focus sits
+ * inside the nearest `[data-find-scope]` ancestor (or the surface itself), so
+ * the request pane searches the request body and the response pane searches
+ * the response body. Where there is no text surface, the shortcut does nothing.
  */
 export function CodeSurface({
   value,
@@ -39,11 +51,98 @@ export function CodeSurface({
   codeClassName,
   ariaLabel,
   format,
-  findQuery,
-  findCurrent,
 }: CodeSurfaceProps) {
   const t = useT();
   const [wrap, setWrap] = useState(defaultWrap);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCurrent, setFindCurrent] = useState(0);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+
+  // The query survives closing, so ⌘F reopens on the last search.
+  const findResult = useMemo(
+    () => (findOpen ? findMatches(value, findQuery) : null),
+    [findOpen, value, findQuery],
+  );
+  const findTotal = findResult?.matches.length ?? 0;
+  const findCapped = findResult?.capped ?? false;
+  const findIndex = findTotal ? Math.min(findCurrent, findTotal - 1) : 0;
+
+  useEffect(() => {
+    if (!findOpen) return;
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }, [findOpen]);
+
+  useEffect(() => {
+    const close = () => setFindOpen(false);
+    openFindClosers.add(close);
+    return () => {
+      openFindClosers.delete(close);
+    };
+  }, []);
+
+  const openFind = () => {
+    openFindClosers.forEach((close) => close());
+    setFindOpen(true);
+  };
+
+  // A new or reformatted body renumbers every hit from the top.
+  useEffect(() => {
+    setFindCurrent(0);
+  }, [value]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const surface = surfaceRef.current;
+      if (!surface) return;
+      // Keys belong to the pane that owns the focus: the request body, the
+      // response body and the flow step share one surface component.
+      const scope = surface.closest('[data-find-scope]') ?? surface;
+      const active = document.activeElement;
+      if (!active || !scope.contains(active)) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (event.defaultPrevented || !value) return;
+        event.preventDefault();
+        if (findOpen) {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        } else {
+          openFind();
+        }
+        return;
+      }
+      if (!findOpen) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setFindOpen(false);
+        return;
+      }
+      if (event.key === 'Enter' && !mod) {
+        // Editable fields own Enter; the read-only code area and the panel do not.
+        const tag = (event.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON') return;
+        if (tag === 'TEXTAREA' && !(event.target as HTMLTextAreaElement).readOnly) return;
+        event.preventDefault();
+        setFindCurrent(stepFindIndex(findIndex, findTotal, event.shiftKey ? -1 : 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [value, findOpen, findIndex, findTotal]);
+
+  // The bar closes with the text it was searching.
+  useEffect(() => {
+    if (!value) setFindOpen(false);
+  }, [value]);
+
+  const changeFindQuery = (next: string) => {
+    setFindQuery(next);
+    setFindCurrent(0);
+  };
 
   const formatButton =
     format === undefined ? null : format.mode === 'action' ? (
@@ -73,9 +172,75 @@ export function CodeSurface({
       </button>
     );
 
+  const noHit = findQuery.length > 0 && findTotal === 0;
+  const count = findTotal > 0 ? findIndex + 1 : 0;
+
   return (
-    <div className={`code-surface ${className}`}>
-      <div className="code-surface-actions">
+    <div className={`code-surface ${className}`} ref={surfaceRef}>
+      <div className={`code-surface-tools ${findOpen ? 'is-searching' : ''}`}>
+        {findOpen ? (
+          <div className="code-find" role="search" aria-label={t('find.placeholder')}>
+            <Search size={13} aria-hidden="true" />
+            <input
+              ref={findInputRef}
+              className="code-find-input"
+              type="text"
+              value={findQuery}
+              placeholder={t('find.placeholder')}
+              aria-label={t('find.placeholder')}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => changeFindQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  setFindCurrent(
+                    stepFindIndex(findIndex, findTotal, event.shiftKey ? -1 : 1),
+                  );
+                }
+              }}
+            />
+            <span
+              className={`code-find-count ${noHit ? 'no-hit' : ''}`}
+              aria-live="polite"
+              aria-label={
+                findQuery
+                  ? findTotal > 0
+                    ? t('find.position', {
+                        current: count,
+                        total: `${findTotal}${findCapped ? '+' : ''}`,
+                      })
+                    : t('find.noMatches')
+                  : undefined
+              }
+            >
+              {count}/{findTotal}
+              {findCapped ? '+' : ''}
+            </span>
+            <span className="code-find-divider" aria-hidden="true" />
+            <IconButton
+              size="sm"
+              label={t('find.previous')}
+              icon={<ChevronUp size={13} />}
+              disabled={findTotal === 0}
+              onClick={() => setFindCurrent(stepFindIndex(findIndex, findTotal, -1))}
+            />
+            <IconButton
+              size="sm"
+              label={t('find.next')}
+              icon={<ChevronDown size={13} />}
+              disabled={findTotal === 0}
+              onClick={() => setFindCurrent(stepFindIndex(findIndex, findTotal, 1))}
+            />
+            <IconButton
+              size="sm"
+              label={t('find.close')}
+              icon={<X size={13} />}
+              onClick={() => setFindOpen(false)}
+            />
+            <span className="code-find-divider" aria-hidden="true" />
+          </div>
+        ) : null}
         {formatButton}
         <button
           type="button"
@@ -98,8 +263,8 @@ export function CodeSurface({
         placeholder={placeholder}
         className={codeClassName}
         ariaLabel={ariaLabel}
-        findQuery={findQuery}
-        findCurrent={findCurrent}
+        findQuery={findOpen ? findQuery : null}
+        findCurrent={findIndex}
       />
     </div>
   );

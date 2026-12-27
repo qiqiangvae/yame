@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Yame 菜单原型</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/sidebar.css" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 0 0 36px;
+    font-family: var(--font-ui); color: var(--text);
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  svg { stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- prototype chrome ---- */
+  .pv-top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 14px; padding: 14px 24px;
+    background: rgba(10, 10, 18, 0.82); backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  [data-theme='light'] .pv-top { background: rgba(250, 250, 253, 0.86); }
+  .pv-brand { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .pv-scenes { display: flex; gap: 4px; flex: 1; }
+  .pv-scenes button {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .pv-scenes button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .pv-scenes button:hover { background: rgba(20, 20, 50, 0.06); }
+  .pv-scenes button.on {
+    color: var(--text); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.26);
+  }
+  .pv-theme {
+    height: 27px; padding: 0 11px; border-radius: 999px; font-size: 11.5px;
+    color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-theme:hover { color: var(--text); }
+
+  .pv-stage { display: flex; gap: 22px; align-items: flex-start; padding: 26px 24px 0; }
+  .pv-col { flex: 1; min-width: 0; display: flex; justify-content: center; }
+  .pv-side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .pv-card {
+    padding: 13px 14px 14px; border-radius: var(--radius-md);
+    background: var(--card-bg-top); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-card h3 {
+    margin: 0 0 7px; font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-3);
+  }
+  .pv-card ul { margin: 0; padding-left: 15px; }
+  .pv-card li { font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
+  .pv-card li + li { margin-top: 4px; }
+  .pv-card li b { color: var(--text); font-weight: 600; }
+  .pv-card code { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); }
+
+  /* ---- 屏幕：菜单栏 + 窗口 ---- */
+  .pv-screen {
+    position: relative; width: 980px; max-width: 100%; height: 560px;
+    border-radius: var(--radius-xl); overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--shadow-window), 0 30px 80px rgba(0, 0, 0, 0.4);
+    background: linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+  }
+  [data-theme='light'] .pv-screen {
+    border-color: rgba(255, 255, 255, 0.9);
+    background: linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+  .pv-screen .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+
+  /* macOS 菜单栏 */
+  .pv-menubar {
+    position: relative; z-index: 5; height: 26px;
+    display: flex; align-items: center; gap: 2px;
+    padding: 0 8px; font-size: 12px; color: rgba(255, 255, 255, 0.9);
+    background: rgba(24, 24, 40, 0.62);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+  }
+  [data-theme='light'] .pv-menubar { color: #1b1b28; background: rgba(248, 248, 252, 0.72); }
+  .pv-menubar > span, .pv-menubar > button { padding: 0 8px; height: 20px; display: flex; align-items: center; border-radius: 5px; }
+  .pv-menubar > button:hover { background: rgba(255, 255, 255, 0.12); }
+  .pv-menubar .pv-apple { font-size: 14px; padding: 0 9px; }
+  .pv-menubar .pv-menu-open { background: rgba(255, 255, 255, 0.18); border-radius: 5px; }
+  .pv-menubar .pv-clock { margin-left: auto; font-size: 11.5px; opacity: 0.85; }
+
+  /* 下拉菜单 */
+  .pv-menu {
+    position: absolute; top: 26px; left: 44px; z-index: 6; width: 246px;
+    padding: 5px; border-radius: 10px;
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-highlight);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+    animation: pv-menu-in var(--dur-fast) var(--ease-out);
+  }
+  @keyframes pv-menu-in { from { opacity: 0; transform: translateY(-3px) scale(0.99); } to { opacity: 1; transform: none; } }
+  .pv-mi {
+    display: flex; align-items: center; gap: 8px;
+    height: 22px; padding: 0 7px; border-radius: 5px;
+    font-size: 12.5px; color: var(--text);
+    white-space: nowrap;
+  }
+  .pv-mi .pv-key {
+    margin-left: auto; font-size: 11.5px; color: var(--text-3);
+    display: inline-flex; align-items: center; gap: 2px;
+  }
+  .pv-mi.is-hover { background: var(--accent-1); color: #fff; }
+  .pv-mi.is-hover .pv-key { color: rgba(255, 255, 255, 0.78); }
+  .pv-mi.is-disabled { color: var(--text-4); }
+  .pv-mi .pv-sub { margin-left: auto; color: var(--text-3); font-size: 11px; }
+  .pv-sep { height: 1px; margin: 4px 7px; background: var(--line); }
+  .pv-menu .pv-new { color: var(--text); }
+
+  /* 窗口本体（只作为背景，不需要细节） */
+  .pv-winbg {
+    position: relative; z-index: 1; height: calc(100% - 26px);
+    display: grid; grid-template-columns: 68px 232px minmax(0, 1fr);
+  }
+  .pv-winbg .rail { padding-top: 0; }
+  .pv-winbg .sidebar { width: 232px; }
+  .pv-winbg__search {
+    margin: 12px 10px 10px; height: 27px; padding: 0 8px;
+    display: flex; align-items: center; gap: 6px;
+    border-radius: var(--radius-sm); font-size: 11.5px; color: var(--text-3);
+    background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-winbg__tree { padding: 0 8px; display: flex; flex-direction: column; gap: 1px; }
+  .pv-winbg__empty { display: grid; place-items: center; text-align: center; font-size: 11.5px; color: var(--text-3); line-height: 1.7; }
+  .pv-winbg__empty b { display: block; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+  <div class="pv-brand">Yame · Yame 菜单</div>
+  <div class="pv-scenes" id="scenes">
+    <button type="button" data-scene="idle">默认</button>
+    <button type="button" data-scene="downloading">下载中</button>
+    <button type="button" data-scene="ready">待重启</button>
+  </div>
+  <button type="button" class="pv-theme" id="themeBtn">亮色</button>
+</header>
+
+<div class="pv-stage">
+  <div class="pv-col">
+    <div class="pv-screen">
+      <div class="ambient" aria-hidden="true"></div>
+
+      <div class="pv-menubar">
+        <span class="pv-apple"></span>
+        <button type="button" class="pv-menu-open">Yame</button>
+        <span>Edit</span>
+        <span>View</span>
+        <span>Window</span>
+        <span class="pv-clock">14:08</span>
+      </div>
+
+      <div class="pv-menu" id="menu"></div>
+
+      <div class="pv-winbg" aria-hidden="true">
+        <aside class="rail">
+          <div class="rail-drag-space"></div>
+          <div class="rail-workspaces">
+            <button type="button" class="rail-ws active" data-color="violet">P</button>
+            <button type="button" class="rail-ws" data-color="mint">D</button>
+            <button type="button" class="rail-ws rail-ws-add">+</button>
+          </div>
+          <div class="rail-divider"></div>
+          <div class="rail-spacer"></div>
+        </aside>
+        <aside class="sidebar">
+          <div class="pv-winbg__search">
+            <svg width="12" height="12" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            搜索请求
+          </div>
+          <div class="pv-winbg__tree">
+            <div class="tree-row folder">订单</div>
+            <div class="tree-row request" style="--depth: 1"><span class="method-badge xs get">GET</span>列出订单</div>
+            <div class="tree-row request" style="--depth: 1"><span class="method-badge xs post">POST</span>创建订单</div>
+            <div class="tree-row folder">用户</div>
+            <div class="tree-row request" style="--depth: 1"><span class="method-badge xs patch">PATCH</span>改资料</div>
+          </div>
+        </aside>
+        <section class="pv-winbg__empty">
+          <div>
+            <b>没有打开的标签页</b>
+            按 ⌘K 打开命令面板，或从左侧选一条请求
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <aside class="pv-side">
+    <div class="pv-card">
+      <h3>新增的三个入口</h3>
+      <ul>
+        <li><b>设置…</b> <code>⌘,</code>：打开设置面板，按 ⌘, 也是同一条路径</li>
+        <li><b>检查更新…</b>：检查一次；下载进行中时禁用并显示进度</li>
+        <li><b>查看更新日志</b>：打开当前版本的更新日志面板，随时可点</li>
+      </ul>
+    </div>
+    <div class="pv-card">
+      <h3>为什么放这儿</h3>
+      <ul>
+        <li>macOS 上「设置」和「检查更新」本来就在应用菜单里，用户第一个会往这看。</li>
+        <li>更新日志跟「检查更新」放一起，更新完想回看它就在原地。</li>
+        <li>不动 Edit / View / Window 三个菜单的内容。</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+  // 菜单栏最左的标志：macOS 系统字体的 Apple 字形，取不到时用圆点兜底
+  document.querySelector('.pv-apple').innerHTML =
+    '<span style="font-size:14px;line-height:1">&#63743;</span>';
+
+  const menus = {
+    idle: [
+      { label: '关于 Yame' },
+      { sep: true },
+      { label: '设置…', key: '⌘,' },
+      { label: '检查更新…' },
+      { label: '查看更新日志' },
+      { sep: true },
+      { label: '服务', sub: '▸' },
+      { sep: true },
+      { label: '隐藏 Yame', key: '⌘H' },
+      { label: '隐藏其他', key: '⌥⌘H' },
+      { label: '全部显示' },
+      { sep: true },
+      { label: '退出 Yame', key: '⌘Q' },
+    ],
+    downloading: [
+      { label: '关于 Yame' },
+      { sep: true },
+      { label: '设置…', key: '⌘,' },
+      { label: '正在下载 41%…', disabled: true },
+      { label: '查看更新日志' },
+      { sep: true },
+      { label: '服务', sub: '▸' },
+      { sep: true },
+      { label: '隐藏 Yame', key: '⌘H' },
+      { label: '隐藏其他', key: '⌥⌘H' },
+      { label: '全部显示' },
+      { sep: true },
+      { label: '退出 Yame', key: '⌘Q' },
+    ],
+    ready: [
+      { label: '关于 Yame' },
+      { sep: true },
+      { label: '设置…', key: '⌘,' },
+      { label: '重启更新到 0.8.4…' },
+      { label: '查看更新日志' },
+      { sep: true },
+      { label: '服务', sub: '▸' },
+      { sep: true },
+      { label: '隐藏 Yame', key: '⌘H' },
+      { label: '隐藏其他', key: '⌥⌘H' },
+      { label: '全部显示' },
+      { sep: true },
+      { label: '退出 Yame', key: '⌘Q' },
+    ],
+  };
+
+  function render(scene) {
+    document.getElementById('menu').innerHTML = menus[scene]
+      .map((item, index) => {
+        if (item.sep) return '<div class="pv-sep"></div>';
+        const classes = ['pv-mi'];
+        if (item.disabled) classes.push('is-disabled');
+        // 高亮「设置…」以外的第一个新增项，说明 hover 形态
+        if (index === 2) classes.push('is-hover');
+        return (
+          '<div class="' + classes.join(' ') + '">' +
+          '<span>' + item.label + '</span>' +
+          (item.sub ? '<span class="pv-sub">' + item.sub + '</span>' : '') +
+          (item.key ? '<span class="pv-key">' + item.key + '</span>' : '') +
+          '</div>'
+        );
+      })
+      .join('');
+    for (const button of document.querySelectorAll('#scenes button')) {
+      button.classList.toggle('on', button.dataset.scene === scene);
+    }
+  }
+
+  for (const button of document.querySelectorAll('#scenes button')) {
+    button.addEventListener('click', () => render(button.dataset.scene));
+  }
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '亮色' : '暗色';
+  });
+
+  render('idle');
+</script>
+</body>
+</html>

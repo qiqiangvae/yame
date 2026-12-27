@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 更新体验原型</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/settings.css" />
+<link rel="stylesheet" href="../src/styles/sidebar.css" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 0 0 36px;
+    font-family: var(--font-ui);
+    color: var(--text);
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  /* ---------------- prototype chrome (不被产品沿用) ---------------- */
+  .pv-top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 24px;
+    background: rgba(10, 10, 18, 0.82);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  [data-theme='light'] .pv-top { background: rgba(250, 250, 253, 0.86); }
+  .pv-brand { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .pv-scenes { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+  .pv-scenes button {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .pv-scenes button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .pv-scenes button:hover { background: rgba(20, 20, 50, 0.06); }
+  .pv-scenes button.on {
+    color: var(--text); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.26);
+  }
+  .pv-theme {
+    height: 27px; padding: 0 11px; border-radius: 999px; font-size: 11.5px;
+    color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-theme:hover { color: var(--text); }
+
+  .pv-stage { display: flex; gap: 22px; align-items: flex-start; padding: 26px 24px 0; }
+  .pv-col { position: relative; flex: 1; min-width: 0; display: flex; justify-content: center; }
+  .pv-side { width: 292px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+
+  .pv-card {
+    padding: 13px 14px 14px;
+    border-radius: var(--radius-md);
+    background: var(--card-bg-top);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-card h3 {
+    margin: 0 0 7px; font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-3);
+  }
+  .pv-card ul { margin: 0; padding-left: 15px; }
+  .pv-card li { font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
+  .pv-card li + li { margin-top: 3px; }
+  .pv-card li b { color: var(--text); font-weight: 600; }
+
+  .pv-railcards { display: flex; gap: 10px; }
+  .pv-railcards figure { margin: 0; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .pv-railcards figcaption { font-size: 9.5px; color: var(--text-3); text-align: center; }
+  .pv-railcards .rail-btn { display: grid; place-items: center; }
+
+  /* 首启弹更新日志时，背后是应用主界面而不是设置页 */
+  .pv-app {
+    position: relative; width: 900px; max-width: 100%; height: 566px;
+    border-radius: var(--radius-xl); overflow: hidden;
+    display: grid; grid-template-columns: 68px 232px minmax(0, 1fr);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--shadow-window), 0 30px 80px rgba(0, 0, 0, 0.4);
+  }
+  [data-theme='light'] .pv-app { border-color: rgba(255, 255, 255, 0.9); }
+  .pv-win[hidden], .pv-app[hidden] { display: none !important; }
+  .pv-app .rail { padding-top: 0; }
+  .pv-app .sidebar { width: 232px; }
+  .pv-app__search {
+    margin: 12px 10px 10px; height: 27px; padding: 0 8px;
+    display: flex; align-items: center; gap: 6px;
+    border-radius: var(--radius-sm); font-size: 11.5px; color: var(--text-3);
+    background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-app__tree { padding: 0 8px; display: flex; flex-direction: column; gap: 1px; }
+  .pv-app__content { display: grid; place-items: center; padding: 20px; }
+  .pv-app__empty { text-align: center; font-size: 11.5px; color: var(--text-3); line-height: 1.7; }
+  .pv-app__empty b { display: block; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+
+  /* ---------------- 窗口：真实 .settings-window 收窄后复用 ---------------- */
+  .pv-win.settings-window {
+    grid-template-columns: minmax(0, 1fr);
+    width: 620px; height: auto;
+    max-width: 100%; max-height: none;
+  }
+  .pv-win .settings-scroll { padding: 6px 26px 18px 30px; overflow: visible; }
+  .pv-win .settings-content h1 { font-size: 19px; }
+
+  /* 下载进度：一条真进度条，不借用按钮 */
+  .pv-progress { display: flex; align-items: center; gap: 9px; }
+  .pv-track {
+    position: relative; width: 116px; height: 6px; flex: none;
+    border-radius: 999px; overflow: hidden;
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.045);
+  }
+  [data-theme='light'] .pv-track {
+    background: rgba(20, 18, 40, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.05);
+  }
+  .pv-track > i {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    width: var(--p, 0%); border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+    box-shadow: 0 0 10px rgba(95, 216, 255, 0.35);
+    transition: width var(--dur-slow) var(--ease-out);
+  }
+  .pv-track.is-stalled > i {
+    background: linear-gradient(90deg, #c08a2a, var(--warning));
+    box-shadow: none;
+  }
+  .pv-pct {
+    font-family: var(--font-mono); font-size: 10.5px; min-width: 30px;
+    color: var(--text-2); font-variant-numeric: tabular-nums;
+  }
+  .pv-pct.is-stalled { color: var(--warning); }
+  .pv-warn { color: var(--warning); }
+  .pv-danger { color: var(--danger); }
+  .pv-dim { color: var(--text-3); }
+
+  /* 更新后首启：直接弹更新日志 */
+  .pv-modal-backdrop {
+    position: absolute; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    padding: 22px;
+    background: rgba(6, 6, 12, 0.42);
+  }
+  [data-theme='light'] .pv-modal-backdrop { background: rgba(30, 30, 60, 0.26); }
+  .pv-modal-backdrop .modal { width: 396px; max-width: 100%; }
+  .pv-modal-backdrop .modal-body { padding: 4px 18px 14px; }
+  .pv-changelog section + section { margin-top: 13px; }
+  .pv-changelog h3 {
+    margin: 0 0 5px; font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-3);
+  }
+  .pv-changelog ul { margin: 0; padding-left: 14px; }
+  .pv-changelog li { font-size: 11.5px; line-height: 1.62; color: var(--text-2); }
+  .pv-changelog li + li { margin-top: 2px; }
+  .pv-changelog kbd {
+    font-family: var(--font-mono); font-size: 10px; padding: 1px 4px;
+    border-radius: var(--radius-2xs); color: var(--text-2);
+    background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-modal-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 12px 16px;
+    border-top: 1px solid var(--line-faint); background: rgba(0, 0, 0, 0.08);
+  }
+  .pv-modal-foot a {
+    font-size: 11px; color: var(--text-3); text-decoration: none;
+    border-bottom: 1px dashed var(--line-strong);
+  }
+  .pv-modal-foot a:hover { color: var(--text-2); }
+
+  svg {
+    stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; fill: none;
+  }
+  /* 说明行里的嵌套 span 默认会被 .settings-row-text span 顶成块级 */
+  .settings-row-text span span { display: inline; }
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+  <div class="pv-brand">Yame · 更新体验</div>
+  <div class="pv-scenes" id="scenes">
+    <button type="button" data-scene="available">发现新版本</button>
+    <button type="button" data-scene="downloading">下载中</button>
+    <button type="button" data-scene="stalled">下载变慢</button>
+    <button type="button" data-scene="ready">待重启</button>
+    <button type="button" data-scene="failed">下载失败</button>
+    <button type="button" data-scene="updated">更新后首启</button>
+  </div>
+  <button type="button" class="pv-theme" id="themeBtn">亮色</button>
+</header>
+
+<div class="pv-stage">
+  <div class="pv-col" id="stageCol">
+    <div class="settings-window pv-win" id="settingsWin" role="dialog" aria-label="设置">
+      <header class="window-bar">
+        <button type="button" class="window-bar-light" aria-label="关闭"></button>
+        <div class="window-bar-title">设置</div>
+      </header>
+
+      <section class="settings-content">
+        <div class="settings-scroll">
+          <div class="settings-section-view">
+            <h1>通用</h1>
+            <p class="settings-sub">语言、启动与更新。</p>
+
+            <section class="settings-section">
+              <h2>启动</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>重新打开上次的工作区</b>
+                    <span>Yame 启动时总会恢复上次的工作区、标签页和面板布局。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <span class="pill success">
+                      <svg width="10" height="10" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+                      始终开启
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2>更新</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>自动下载更新</b>
+                    <span>每 6 小时检查一次；发现新版本后后台下载，完成后在侧边栏提示。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <button type="button" class="switch on" role="switch" aria-checked="true" aria-label="自动下载更新">
+                      <span class="switch-thumb"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>当前版本</b>
+                    <span id="verHint">Yame 0.8.3</span>
+                  </div>
+                  <div class="settings-row-control" id="verCtrl"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2>数据文件夹</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>工作区根目录</b>
+                    <span>请求、环境、历史与执行记录都存在这里。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <button type="button" class="btn btn-ghost">在访达中显示</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <footer class="settings-footer">
+          <span class="settings-footer-ok">
+            <svg width="11" height="11" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+            所有更改已保存
+          </span>
+        </footer>
+      </section>
+    </div>
+
+    <div class="pv-app" id="appMock" hidden>
+      <div class="ambient" aria-hidden="true"></div>
+      <aside class="rail">
+        <div class="rail-drag-space" aria-hidden="true"></div>
+        <div class="rail-workspaces">
+          <button type="button" class="rail-ws active" data-color="violet" aria-label="Personal">P</button>
+          <button type="button" class="rail-ws" data-color="mint" aria-label="Docs">D</button>
+          <button type="button" class="rail-ws rail-ws-add" aria-label="新建工作区">+</button>
+        </div>
+        <div class="rail-divider" aria-hidden="true"></div>
+        <div class="rail-spacer" aria-hidden="true"></div>
+        <div class="rail-actions">
+          <button type="button" class="btn rail-btn" aria-label="设置">
+            <svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15H4.4a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4.4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          </button>
+        </div>
+      </aside>
+      <aside class="sidebar">
+        <div class="pv-app__search">
+          <svg width="12" height="12" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          搜索请求
+        </div>
+        <div class="pv-app__tree">
+          <div class="tree-row folder">订单</div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs get">GET</span>列出订单
+          </div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs post">POST</span>创建订单
+          </div>
+          <div class="tree-row folder">用户</div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs patch">PATCH</span>改资料
+          </div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs delete">DEL</span>删除会话
+          </div>
+        </div>
+      </aside>
+      <section class="pv-app__content">
+        <div class="pv-app__empty">
+          <b>没有打开的标签页</b>
+          按 ⌘K 打开命令面板，或从左侧选一条请求
+        </div>
+      </section>
+    </div>
+
+    <div id="updatedModal"></div>
+  </div>
+
+  <aside class="pv-side">
+    <div class="pv-card">
+      <h3>这一屏改了什么</h3>
+      <ul id="noteList"></ul>
+    </div>
+
+    <div class="pv-card">
+      <h3>侧边栏图标</h3>
+      <div class="pv-railcards">
+        <figure>
+          <button type="button" class="btn rail-btn rail-update" aria-label="v0.8.4 可用">
+            <svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M5 21h14" /></svg>
+          </button>
+          <figcaption>可下载</figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="btn rail-btn rail-update" aria-label="正在下载 41%">
+            <svg width="16" height="16" viewBox="0 0 24 24" class="rail-update-spin"><path d="M21 12a9 9 0 1 1-6.22-8.56" /></svg>
+          </button>
+          <figcaption>下载中 41%</figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="btn rail-btn rail-update ready" aria-label="点一下重启更新">
+            <svg width="16" height="16" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+          </button>
+          <figcaption>待重启</figcaption>
+        </figure>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const notes = {
+    available: [
+      '<b>去掉了状态 pill</b>，版本对比直接写在说明行：<code>Yame 0.8.3 → v0.8.4 可用</code>。',
+      '动作只剩一个按钮，不再出现「一个状态两处重复」。',
+    ],
+    downloading: [
+      '<b>一条真正的进度条</b>：6px 圆角轨道 + 渐变填充，右边是等宽的百分比数字。',
+      '说明行给已下载 / 总大小；旁边一个 <b>取消</b>，取消保留已下载部分，下次续传。',
+      '侧边栏图标同步转圈，不出现第二个「下载中」。',
+    ],
+    stalled: [
+      '超过 10 秒没有新字节：<b>进度条转琥珀色停住</b>，不再假装还在跑。',
+      '按钮换成「继续下载」，并说明原因。',
+    ],
+    ready: [
+      '<b>安装一次点击</b>：不再弹确认框，「安装」和「重启」合成一个动作。',
+      '说明行明确告诉用户重启后会回到当前标签页。',
+      '侧边栏图标变成实心「待重启」，点一下同样是这条路径。',
+    ],
+    failed: [
+      '<b>失败原因留在行内</b>，不再只弹一个 3 秒就消失的 toast。',
+      '重试是同一个按钮位置，不用回头找。',
+      '进度条退回空轨，不留在半截。',
+    ],
+    updated: [
+      '重启回来后<b>直接弹更新日志面板</b>，盖在应用主界面上，不打开设置页。',
+      '按新功能 / 优化 / 修复分组，看两行就能决定要不要细看。',
+      '关掉就没了，不残留横幅；想知道详情点底部的 GitHub 链接。',
+    ],
+  };
+
+  const track = (percent, stalled) =>
+    '<div class="pv-progress">' +
+    '<div class="pv-track' + (stalled ? ' is-stalled' : '') + '" style="--p:' + percent + '%">' +
+    '<i></i></div>' +
+    '<span class="pv-pct' + (stalled ? ' is-stalled' : '') + '">' + percent + '%</span>' +
+    '</div>';
+
+  const changelog =
+    '<div class="pv-modal-backdrop">' +
+    '<div class="modal" role="dialog" aria-modal="true" aria-label="Yame 0.8.4">' +
+    '<header class="modal-head">' +
+    '<div class="modal-title-wrap"><h2>Yame 0.8.4</h2><p>刚刚更新完成，这版改了这些</p></div>' +
+    '<button type="button" class="btn btn-subtle pv-modal-x" aria-label="关闭">' +
+    '<svg width="14" height="14" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg></button>' +
+    '</header>' +
+    '<div class="modal-body pv-changelog">' +
+    '<section><h3>新功能</h3><ul>' +
+    '<li>标签页键盘导航：<kbd>⌃Tab</kbd> 循环、<kbd>⌘1</kbd>–<kbd>⌘9</kbd> 直达、<kbd>⇧⌘T</kbd> 重开刚关掉的</li>' +
+    '<li>yame-cli 可以新建、改名、复制环境，并从 <code>.env</code> 导入</li>' +
+    '<li>yame-cli <code>flow run --from N</code> 从第 N 步开始跑</li>' +
+    '</ul></section>' +
+    '<section><h3>优化</h3><ul>' +
+    '<li>长流程的步骤列表在面板内滚动，不再顶破面板</li>' +
+    '<li>更新：下载有进度、一次点击安装并回到原来的标签页</li>' +
+    '</ul></section>' +
+    '<section><h3>修复</h3><ul>' +
+    '<li>界面和 CLI 同时改一条请求时，不再丢掉后写入的那份</li>' +
+    '</ul></section>' +
+    '</div>' +
+    '<footer class="pv-modal-foot">' +
+    '<a href="#">在 GitHub 上看完整更新日志</a>' +
+    '<button type="button" class="btn btn-primary pv-modal-x">开始使用</button>' +
+    '</footer>' +
+    '</div></div>';
+
+  const scenes = {
+    available: {
+      hint: 'Yame 0.8.3 <span class="pv-dim">→</span> v0.8.4 可用',
+      ctrl: '<button type="button" class="btn btn-ghost">下载更新</button>',
+      modal: '',
+    },
+    downloading: {
+      hint: '正在下载 v0.8.4 <span class="pv-dim">·</span> <span id="dlBytes">3.4 / 8.4 MB</span>',
+      ctrl: '<span id="dlTrack">' + track(41, false) + '</span>' +
+        '<button type="button" class="btn btn-subtle">取消</button>',
+      modal: '',
+      animate: true,
+    },
+    stalled: {
+      hint: '<span class="pv-warn">网络较慢，已 12 秒没有新数据</span> <span class="pv-dim">·</span> 3.4 / 8.4 MB',
+      ctrl: track(41, true) + '<button type="button" class="btn btn-ghost">继续下载</button>',
+      modal: '',
+    },
+    ready: {
+      hint: 'v0.8.4 已下载 <span class="pv-dim">·</span> 点一次就安装并回到当前标签页',
+      ctrl:
+        '<button type="button" class="btn btn-primary">重启更新</button>' +
+        '<button type="button" class="btn btn-subtle">稍后</button>',
+      modal: '',
+    },
+    failed: {
+      hint: '<span class="pv-danger">下载失败：更新包签名校验没通过</span>',
+      ctrl: track(0, true) + '<button type="button" class="btn btn-ghost">重试下载</button>',
+      modal: '',
+    },
+    updated: {
+      hint: 'Yame 0.8.4 <span class="pv-dim">·</span> 已是最新版本',
+      ctrl: '<button type="button" class="btn btn-subtle">检查更新</button>',
+      modal: changelog,
+    },
+  };
+
+  let timer = null;
+
+  function render(scene) {
+    if (timer) { clearInterval(timer); timer = null; }
+    const spec = scenes[scene];
+    document.getElementById('verHint').innerHTML = spec.hint;
+    document.getElementById('verCtrl').innerHTML = spec.ctrl;
+    const showChangelog = scene === 'updated';
+    document.getElementById('settingsWin').hidden = showChangelog;
+    document.getElementById('appMock').hidden = !showChangelog;
+    document.getElementById('updatedModal').innerHTML = spec.modal;
+    document.getElementById('noteList').innerHTML = notes[scene]
+      .map((line) => '<li>' + line + '</li>')
+      .join('');
+    for (const button of document.querySelectorAll('#scenes button')) {
+      button.classList.toggle('on', button.dataset.scene === scene);
+    }
+
+    for (const button of document.querySelectorAll('.pv-modal-x')) {
+      button.addEventListener('click', () => {
+        document.getElementById('updatedModal').innerHTML = '';
+      });
+    }
+
+    if (spec.animate) {
+      let percent = 41;
+      let bytes = 3.4;
+      timer = setInterval(() => {
+        percent = Math.min(92, percent + 1);
+        bytes = Math.min(8.2, bytes + 0.09);
+        const holder = document.getElementById('dlTrack');
+        const out = document.getElementById('dlBytes');
+        if (!holder) return;
+        holder.innerHTML = track(percent, false);
+        if (out) out.textContent = bytes.toFixed(1) + ' / 8.4 MB';
+      }, 420);
+    }
+  }
+
+  for (const button of document.querySelectorAll('#scenes button')) {
+    button.addEventListener('click', () => render(button.dataset.scene));
+  }
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '亮色' : '暗色';
+  });
+
+  render('downloading');
+</script>
+</body>
+</html>

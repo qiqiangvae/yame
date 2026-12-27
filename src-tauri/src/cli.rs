@@ -3884,9 +3884,11 @@ async fn update_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<
                         (Some(version), Some(name), Some(url)) => (version, name, url),
                         _ => return Err("The latest release has no matching installer".into()),
                     };
-                    update::download(&state.root, &version, &name, &url).await?
+                    update::download(&state.root, &version, &name, &url, None, |_, _| {}).await?
                 }
-                [version, name, url] => update::download(&state.root, version, name, url).await?,
+                [version, name, url] => {
+                    update::download(&state.root, version, name, url, None, |_, _| {}).await?
+                }
                 _ => {
                     return Err(
                         "Usage: yame-cli update download [version asset-name asset-url]".into(),

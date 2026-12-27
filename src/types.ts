@@ -72,7 +72,11 @@ export interface AppConfig {
   appIcon: AppIcon;
   theme: ThemeConfig;
   request: RequestDefaults;
-  updates: { autoDownload: boolean };
+  updates: {
+    autoDownload: boolean;
+    /** Version whose changelog was already shown; `''` means never shown. */
+    lastSeenVersion: string;
+  };
   history: { limit: number };
   agent: { skillsDir: string };
   ui: UiConfig;
@@ -104,6 +108,14 @@ export interface UpdateInfo {
   assetName: string | null;
   assetUrl: string | null;
   downloadedPath: string | null;
+  /** Markdown body of the release, as published on GitHub. */
+  notes: string | null;
+}
+
+/** One `yame://update-progress` payload; `total` is null when the size is unknown. */
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
 }
 
 export type UpdatePhase =
@@ -118,6 +130,22 @@ export interface UpdateStatus {
   phase: UpdatePhase;
   info: UpdateInfo | null;
   error: string | null;
+  /** Bytes reported by the download stream; null before the first event. */
+  progress: UpdateProgress | null;
+  /** No progress event for longer than the stall window while downloading. */
+  stalled: boolean;
+  /** Seconds of silence that triggered `stalled`; null while it is false. */
+  stalledSeconds: number | null;
+}
+
+/** The changelog overlay: one release's notes, rendered from markdown. */
+export interface ChangelogState {
+  version: string;
+  notes: string;
+  loading: boolean;
+  error: string | null;
+  /** True only for the panel that opens by itself right after an update. */
+  firstRun: boolean;
 }
 
 export interface WorkspaceMeta {

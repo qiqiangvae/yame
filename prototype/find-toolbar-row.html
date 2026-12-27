@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 搜索条与格式化/换行合成一行</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/shell.css" />
+<link rel="stylesheet" href="../src/styles/request.css" />
+<link rel="stylesheet" href="../src/styles/response.css" />
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    /* 真机上底色来自原生窗口 + Ambient 层，原型自己铺一层 */
+    background:
+      radial-gradient(120% 80% at 12% -10%, rgba(96, 74, 220, 0.22), transparent 60%),
+      radial-gradient(90% 70% at 92% 0%, rgba(40, 120, 220, 0.14), transparent 58%),
+      #0b0b14;
+    color: var(--text);
+    font-family: var(--font-ui);
+    overflow: hidden;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(120% 80% at 8% -10%, rgba(120, 95, 255, 0.16), transparent 60%),
+      radial-gradient(90% 70% at 95% 0%, rgba(80, 150, 255, 0.14), transparent 58%),
+      #eceef7;
+  }
+
+  /* ---------- 原型自己的控制条（场景切换全部在页面上） ---------- */
+  .proto-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.25);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+  }
+  [data-theme='light'] .proto-bar { background: rgba(255, 255, 255, 0.6); }
+  .proto-grp { display: flex; align-items: center; gap: 4px; }
+  .proto-lbl {
+    margin-right: 4px;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    color: var(--text-4);
+  }
+  .proto-btn {
+    height: 24px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--bg-3);
+    color: var(--text-3);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+  .proto-btn:hover { color: var(--text-2); background: var(--bg-2); }
+  .proto-btn.on {
+    color: var(--text);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.32);
+  }
+  .proto-sep { width: 1px; height: 16px; background: var(--line); }
+
+  /* ---------- 舞台 ---------- */
+  .proto-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 8px 9px;
+    overflow: hidden;
+  }
+  .panes { flex: 1; }
+
+  .proto-note {
+    flex: none;
+    min-height: 34px;
+    padding: 7px 16px 10px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-3);
+    border-top: 1px solid var(--line-faint);
+  }
+  .proto-note b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- 焦点徽标 ---------- */
+  .focus-chip {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 6;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 9px;
+    font-size: 9.5px;
+    letter-spacing: 0.02em;
+    color: #b9a8ff;
+    background: rgba(139, 123, 255, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.34);
+    pointer-events: none;
+  }
+  [data-theme='light'] .focus-chip {
+    color: #5747c9;
+    background: rgba(120, 95, 255, 0.12);
+  }
+  .pane.is-focus .focus-chip { display: inline-flex; }
+
+  /* ---------- 假代码区 ---------- */
+  .mock-surface { position: relative; overflow: hidden; }
+  .mock-surface .code-area { position: relative; }
+  .mock-line { white-space: pre; }
+  .mock-hit {
+    border-radius: 2px;
+    background: var(--find-hit);
+    box-shadow: 0 0 0 1px transparent;
+  }
+  .mock-hit.no-mark { background: transparent; box-shadow: none; }
+  .mock-hit.is-current {
+    background: var(--find-current);
+    box-shadow: inset 0 0 0 1px var(--find-current-ring);
+  }
+
+  /* ---------- 变体 0：现状（搜索条一行 + 按钮组一行） ---------- */
+  .mock-finder { z-index: 3; }
+  .v-now .mock-finder { position: static; }
+  .v-now .mock-finder .find-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--line-faint);
+    background: rgba(0, 0, 0, 0.13);
+  }
+  [data-theme='light'] .v-now .mock-finder .find-row { background: rgba(255, 255, 255, 0.55); }
+  .v-now .mock-finder .actions-row {
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 8px 0;
+  }
+
+  /* ---------- 变体 A：整行悬浮 ---------- */
+  .v-a .mock-finder {
+    position: absolute;
+    inset: 0 0 auto 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 12px;
+    min-height: 34px;
+  }
+  .v-a .mock-finder.has-search {
+    background: rgba(23, 23, 38, 0.97);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.26);
+  }
+  [data-theme='light'] .v-a .mock-finder.has-search { background: rgba(252, 252, 255, 0.95); }
+  .v-a .mock-finder:not(.has-search) {
+    justify-content: flex-end;
+    padding: 6px 8px;
+  }
+  .v-a .find-row {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ---------- 变体 B：一颗药丸（右上角） ---------- */
+  .v-b .mock-finder {
+    position: absolute;
+    top: 7px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px;
+    border-radius: 9px;
+    background: rgba(18, 18, 30, 0.78);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(0, 0, 0, 0.22);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+  }
+  [data-theme='light'] .v-b .mock-finder {
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(20, 20, 60, 0.08);
+  }
+  .v-b .find-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    width: 216px;
+    padding: 0 2px 0 7px;
+  }
+  .v-b .find-row input { width: 100%; }
+  .v-b .find-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--line);
+    flex: none;
+  }
+
+  /* ---------- 变体 C：两个浮块（搜索左上 / 按钮右上） ---------- */
+  .v-c .mock-finder {
+    position: absolute;
+    inset: 7px 8px auto 8px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .v-c .mock-finder > * { pointer-events: auto; }
+  .v-c .find-pill,
+  .v-c .code-surface-actions { margin: 0; }
+  .v-c .find-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 8px 0 9px;
+    border-radius: 9px;
+    background: rgba(18, 18, 30, 0.78);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(0, 0, 0, 0.22);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+  }
+  [data-theme='light'] .v-c .find-pill {
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(20, 20, 60, 0.08);
+  }
+  .v-c .find-pill input { width: 168px; }
+  .v-c .find-spacer { flex: 1; }
+
+  /* ---------- 共用的搜索控件样式 ---------- */
+  .mock-finder .lucide {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text-4);
+  }
+  .mock-finder input {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .mock-finder .count {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .mock-finder .count.no-hit { color: var(--danger); }
+  .mock-finder .divider {
+    flex: none;
+    width: 1px;
+    height: 14px;
+    margin: 0 1px;
+    background: var(--line);
+  }
+  .mock-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .mock-step:hover { background: rgba(255, 255, 255, 0.07); color: var(--text-2); }
+  [data-theme='light'] .mock-step:hover { background: rgba(20, 18, 40, 0.06); }
+  .mock-step svg { width: 13px; height: 13px; }
+
+  /* 面板头部里的小部件（只为让画面像真机） */
+  .mock-head-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); }
+  .mock-badge {
+    height: 19px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #6ee7a8;
+    background: rgba(60, 200, 130, 0.14);
+  }
+  .mock-subtabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 33px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .mock-subtab {
+    height: 24px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-3);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: default;
+  }
+  .mock-subtab.on { color: var(--text); background: var(--bg-3); }
+  .mock-subtab .pill {
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    background: var(--bg-3);
+    color: var(--text-3);
+  }
+  .mock-body-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 33px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .mock-seg { display: inline-flex; gap: 2px; }
+  .mock-seg span {
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    color: var(--text-3);
+  }
+  .mock-seg span.on { color: var(--text); background: var(--bg-3); }
+  .mock-url-row {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+  }
+  .mock-method {
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #6ee7a8;
+    background: rgba(60, 200, 130, 0.13);
+  }
+  .mock-url {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-2);
+    background: var(--bg-2);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .mock-send {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(180deg, #8b7bff, #6f5cf0);
+    cursor: default;
+  }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-grp">
+    <span class="proto-lbl">方案</span>
+    <button class="proto-btn" data-variant="now">现状（两行）</button>
+    <button class="proto-btn on" data-variant="a">A 整行悬浮</button>
+    <button class="proto-btn" data-variant="b">B 单颗药丸</button>
+    <button class="proto-btn" data-variant="c">C 两浮块</button>
+  </div>
+  <div class="proto-sep"></div>
+  <div class="proto-grp">
+    <span class="proto-lbl">搜索</span>
+    <button class="proto-btn" data-find="closed">关闭</button>
+    <button class="proto-btn on" data-find="hit">有命中</button>
+    <button class="proto-btn" data-find="miss">无命中</button>
+  </div>
+  <div class="proto-sep"></div>
+  <div class="proto-grp">
+    <span class="proto-lbl">焦点</span>
+    <button class="proto-btn" data-focus="request">请求面板</button>
+    <button class="proto-btn on" data-focus="response">响应面板</button>
+    <button class="proto-btn" data-focus="none">不在面板内</button>
+  </div>
+  <div class="proto-sep"></div>
+  <div class="proto-grp">
+    <span class="proto-lbl">主题</span>
+    <button class="proto-btn on" data-theme-btn="dark">暗</button>
+    <button class="proto-btn" data-theme-btn="light">亮</button>
+  </div>
+</header>
+
+<main class="proto-stage">
+  <div class="panes">
+    <div class="pane-request pane" id="pane-request">
+      <section class="request-panel content-card">
+        <span class="focus-chip">⌘F 作用于此</span>
+        <header class="request-head">
+          <div class="request-title">
+            <h2 style="margin:0;font-size:13px;font-weight:600;">查询媒体元数据</h2>
+            <span class="mock-head-meta">已保存</span>
+          </div>
+          <div class="mock-head-meta"></div>
+        </header>
+        <div class="mock-url-row">
+          <span class="mock-method">POST</span>
+          <span class="mock-url">https://api.example.com/v1/media/meta</span>
+          <button class="mock-send">发送</button>
+        </div>
+        <div class="mock-subtabs">
+          <button class="mock-subtab">Params<span class="pill">2</span></button>
+          <button class="mock-subtab">Headers<span class="pill">3</span></button>
+          <button class="mock-subtab on">Body</button>
+          <button class="mock-subtab">断言<span class="pill">2</span></button>
+        </div>
+        <div class="body-panel" style="flex:1;min-height:0;">
+          <div class="mock-body-toolbar">
+            <div class="mock-seg">
+              <span>无</span><span class="on">JSON</span><span>Text</span><span>XML</span>
+            </div>
+          </div>
+          <div class="body-editor">
+            <div class="code-surface body-code mock-surface" data-pane="request">
+              <div class="mock-finder"></div>
+              <div class="code-area">
+                <div class="code-gutter">
+                  <span class="ln">1</span><span class="ln">2</span><span class="ln">3</span>
+                  <span class="ln">4</span><span class="ln">5</span><span class="ln">6</span>
+                </div>
+                <div class="code-scroll">
+<pre class="code-pre" data-body="request"><span class="tok-punc">{</span>
+  <span class="tok-key">"ids"</span><span class="tok-punc">:</span> <span class="tok-punc">[</span><span class="tok-string">"8c2f41a0"</span><span class="tok-punc">]</span><span class="tok-punc">,</span>
+  <span class="tok-key">"since"</span><span class="tok-punc">:</span> <span class="tok-string">"<span class="mock-hit" data-hit>2026</span>-12-23"</span><span class="tok-punc">,</span>
+  <span class="tok-key">"limit"</span><span class="tok-punc">:</span> <span class="tok-number">20</span><span class="tok-punc">,</span>
+  <span class="tok-key">"includeMeta"</span><span class="tok-punc">:</span> <span class="tok-bool">true</span>
+<span class="tok-punc">}</span></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="split-handle"></div>
+
+    <div class="pane-response pane" id="pane-response">
+      <section class="response-panel content-card">
+        <span class="focus-chip">⌘F 作用于此</span>
+        <header class="response-head">
+          <div class="mock-head-meta">
+            <span class="mock-badge">200 OK</span>
+            <span>286 ms</span>
+            <span>8.4 KB</span>
+          </div>
+        </header>
+        <div class="mock-subtabs">
+          <button class="mock-subtab on">正文</button>
+          <button class="mock-subtab">Cookie<span class="pill">0</span></button>
+          <button class="mock-subtab">耗时</button>
+          <button class="mock-subtab">钩子<span class="pill">0</span></button>
+          <button class="mock-subtab">断言<span class="pill">0</span></button>
+        </div>
+        <div class="response-body" style="flex:1;min-height:0;">
+          <div class="response-main">
+            <div class="code-surface response-code-wrap mock-surface" data-pane="response">
+              <div class="mock-finder"></div>
+              <div class="code-area">
+                <div class="code-gutter">
+                  <span class="ln">1</span><span class="ln">2</span><span class="ln">3</span>
+                  <span class="ln">4</span><span class="ln">5</span><span class="ln">6</span>
+                  <span class="ln">7</span><span class="ln">8</span><span class="ln">9</span>
+                  <span class="ln">10</span><span class="ln">11</span><span class="ln">12</span>
+                  <span class="ln">13</span><span class="ln">14</span>
+                </div>
+                <div class="code-scroll">
+<pre class="code-pre" data-body="response"><span class="tok-punc">{</span>
+  <span class="tok-key">"code"</span><span class="tok-punc">:</span> <span class="tok-string">"OK"</span><span class="tok-punc">,</span>
+  <span class="tok-key">"data"</span><span class="tok-punc">:</span> <span class="tok-punc">{</span>
+    <span class="tok-key">"id"</span><span class="tok-punc">:</span> <span class="tok-string">"8c2f41a0"</span><span class="tok-punc">,</span>
+    <span class="tok-key">"length"</span><span class="tok-punc">:</span> <span class="tok-number">286106</span><span class="tok-punc">,</span>
+    <span class="tok-key">"fileType"</span><span class="tok-punc">:</span> <span class="tok-string">"jpg"</span><span class="tok-punc">,</span>
+    <span class="tok-key">"encrypt"</span><span class="tok-punc">:</span> <span class="tok-bool">false</span><span class="tok-punc">,</span>
+    <span class="tok-key">"md5"</span><span class="tok-punc">:</span> <span class="tok-string">"827F7D20E341AB605FBB2D6C83744A12"</span><span class="tok-punc">,</span>
+    <span class="tok-key">"createTime"</span><span class="tok-punc">:</span> <span class="tok-string">"<span class="mock-hit" data-hit>2026</span>-12-23 05:00:29"</span><span class="tok-punc">,</span>
+    <span class="tok-key">"createTimestamp"</span><span class="tok-punc">:</span> <span class="tok-number">1798002029000</span><span class="tok-punc">,</span>
+    <span class="tok-key">"publicRead"</span><span class="tok-punc">:</span> <span class="tok-bool">false</span>
+  <span class="tok-punc">}</span>
+<span class="tok-punc">}</span></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="proto-note" id="note"></footer>
+
+<script>
+const state = { variant: 'a', find: 'hit', focus: 'response' };
+
+const ICONS = {
+  search: '<svg class="lucide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  wand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 21 12-12"/><path d="M15 5.5 18.5 9"/><path d="M19 3v4M17 5h4M6 3v3M4.5 4.5h3"/></svg>',
+  wrap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h15a3 3 0 0 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h6"/></svg>',
+};
+
+function actionsMarkup() {
+  return `<div class="code-surface-actions" style="margin:0">
+    <button class="surface-btn">${ICONS.wand}<span>格式化</span></button>
+    <button class="surface-btn">${ICONS.wrap}<span>换行</span></button>
+  </div>`;
+}
+
+function searchRowMarkup(pane) {
+  const miss = state.find === 'miss';
+  const total = miss ? 0 : document.querySelectorAll(`[data-body="${pane}"] .mock-hit`).length;
+  const count = total > 0 ? `1/${total}` : '0/0';
+  const query = miss ? 'notify' : '2026';
+  return `<div class="find-row">
+      ${ICONS.search}
+      <input type="text" value="${query}" readonly />
+      <span class="count ${miss ? 'no-hit' : ''}">${count}</span>
+      <span class="divider"></span>
+      <button class="mock-step">${ICONS.up}</button>
+      <button class="mock-step">${ICONS.down}</button>
+      <button class="mock-step">${ICONS.close}</button>
+    </div>`;
+}
+
+function renderFinder(pane) {
+  const surface = document.querySelector(`.mock-surface[data-pane="${pane}"]`);
+  const host = surface.querySelector('.mock-finder');
+  const searching = state.find !== 'closed' && state.focus === pane;
+
+  if (state.variant === 'now') {
+    host.innerHTML = (searching ? `<div class="find-row">${searchRowMarkup(pane).replace(/^<div class="find-row">/, '').replace(/<\/div>$/, '')}</div>` : '')
+      + `<div class="actions-row">${actionsMarkup()}</div>`;
+  } else if (state.variant === 'a') {
+    host.className = `mock-finder ${searching ? 'has-search' : ''}`;
+    host.innerHTML = searching
+      ? `${searchRowMarkup(pane)}${actionsMarkup()}`
+      : actionsMarkup();
+  } else if (state.variant === 'b') {
+    host.className = 'mock-finder';
+    host.innerHTML = searching
+      ? `${searchRowMarkup(pane).replace('<div class="find-row">', '<div class="find-row">')}<span class="find-divider"></span>${actionsMarkup()}`
+      : actionsMarkup();
+  } else {
+    host.className = 'mock-finder';
+    host.innerHTML = searching
+      ? `<div class="find-pill">${searchRowMarkup(pane).replace(/^<div class="find-row">/, '').replace(/<\/div>$/, '')}</div>${actionsMarkup()}`
+      : `<span class="find-spacer"></span>${actionsMarkup()}`;
+  }
+
+  // 变体 B 的输入框宽度靠 CSS 控制，这里保证 count 不被压缩
+  if (state.variant === 'b' && searching) {
+    const input = host.querySelector('input');
+    if (input) input.style.width = '100%';
+  }
+}
+
+function renderMarks() {
+  // 只有正在搜索的那个面板才画高亮；未命中时不画任何命中。
+  document.querySelectorAll('.mock-surface').forEach((surface) => {
+    const active = state.find === 'hit' && state.focus === surface.dataset.pane;
+    let first = true;
+    surface.querySelectorAll('.mock-hit').forEach((hit) => {
+      hit.classList.toggle('is-current', active && first);
+      if (active) first = false;
+      hit.classList.toggle('no-mark', !active);
+    });
+  });
+}
+
+const NOTES = {
+  now: '<b>现状</b>：搜索条是 36px 独立一行，格式化/换行按钮组又在代码区里占一行 —— 两行都真占内容高度，收起搜索后第一行仍然留着。',
+  a: '<b>A 整行悬浮</b>：搜索框和格式化/换行合成一根通栏悬浮条，浮在代码上方（覆盖最上面约一行代码）。搜索关闭时只留右端的按钮组，不再占行。',
+  b: '<b>B 单颗药丸</b>：搜索框 + 按钮组缩成一颗靠右的悬浮药丸，输入框固定 216px；搜索关闭时只剩按钮组那颗小药丸。',
+  c: '<b>C 两浮块</b>：搜索药丸贴左上、按钮组贴右上，同一水平线上互不干扰；搜索关闭时只剩右上那颗。',
+};
+
+function render() {
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme || 'dark';
+  document.body.dataset.variant = state.variant;
+  document.querySelectorAll('.pane').forEach((pane) => {
+    pane.classList.toggle('is-focus', state.focus === pane.id.replace('pane-', ''));
+  });
+  ['request', 'response'].forEach(renderFinder);
+  renderMarks();
+
+  const findNote = state.find === 'closed'
+    ? '搜索条收起。'
+    : state.find === 'hit'
+      ? '查询 “2026”，命中已高亮。'
+      : '查询 “notify”，0 命中，计数变红。';
+  const focusNote = state.focus === 'none'
+    ? '<b>焦点不在任何面板里 → ⌘F 什么都不发生</b>（两条面板都保持无搜索状态）。'
+    : `焦点在<b>${state.focus === 'request' ? '请求面板' : '响应面板'}</b>，⌘F 只在本面板内搜索。`;
+  document.getElementById('note').innerHTML = `${NOTES[state.variant]} ${focusNote} ${findNote}`;
+}
+
+const stage = document.querySelector('.proto-stage');
+document.querySelectorAll('[data-variant]').forEach((btn) => {
+  btn.onclick = () => {
+    state.variant = btn.dataset.variant;
+    document.querySelectorAll('[data-variant]').forEach((b) => b.classList.toggle('on', b === btn));
+    stage.dataset.variant = state.variant;
+    render();
+  };
+});
+document.querySelectorAll('[data-find]').forEach((btn) => {
+  btn.onclick = () => {
+    state.find = btn.dataset.find;
+    document.querySelectorAll('[data-find]').forEach((b) => b.classList.toggle('on', b === btn));
+    render();
+  };
+});
+document.querySelectorAll('[data-focus]').forEach((btn) => {
+  btn.onclick = () => {
+    state.focus = btn.dataset.focus;
+    document.querySelectorAll('[data-focus]').forEach((b) => b.classList.toggle('on', b === btn));
+    render();
+  };
+});
+document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+  btn.onclick = () => {
+    document.documentElement.dataset.theme = btn.dataset.themeBtn;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('on', b === btn));
+    render();
+  };
+});
+
+// 变体的样式挂在 body 的 data-variant 上（.v-a / .v-b / .v-c / .v-now）
+const applyVariantClass = () => {
+  document.body.classList.remove('v-a', 'v-b', 'v-c', 'v-now');
+  document.body.classList.add(`v-${state.variant}`);
+};
+new MutationObserver(applyVariantClass).observe(document.body, { attributes: true, attributeFilter: ['data-variant'] });
+applyVariantClass();
+stage.dataset.variant = state.variant;
+render();
+</script>
+</body>
+</html>

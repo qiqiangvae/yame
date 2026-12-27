@@ -26,7 +26,8 @@
     "test:docs": "node scripts/check-docs.mjs",
     "test:curl": "node scripts/curl-test.mjs",
     "test:urlquery": "node scripts/url-query-test.mjs",
-    "test:dotenv": "node scripts/dotenv-test.mjs"
+    "test:dotenv": "node scripts/dotenv-test.mjs",
+    "test:notes": "node scripts/release-notes-test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

@@ -212,8 +212,21 @@ export const api = {
     invoke<BranchSwitchOutcome>('version_switch_branch', { workspaceId, branch, force }),
 
   updateCheck: () => invoke<UpdateInfo>('update_check'),
-  updateDownload: (version: string, assetName: string, assetUrl: string) =>
-    invoke<string>('update_download', { version, assetName, assetUrl }),
+  // `notes` travels with the download so the installer's fallback and the
+  // changelog cache both see the release body without a second GitHub call.
+  updateDownload: (
+    version: string,
+    assetName: string,
+    assetUrl: string,
+    notes: string | null = null,
+  ) => invoke<string>('update_download', { version, assetName, assetUrl, notes }),
+  updateCancel: () => invoke<void>('update_cancel'),
+  updateNotes: (version: string) => invoke<string>('update_notes', { version }),
+  updateMenuState: (
+    phase: string,
+    version: string | null = null,
+    percent: number | null = null,
+  ) => invoke<void>('update_menu_state', { phase, version, percent }),
   updateInstall: (path: string) =>
     invoke<{ installed: boolean }>('update_install', { path }),
   updateRestart: () => invoke<void>('update_restart'),

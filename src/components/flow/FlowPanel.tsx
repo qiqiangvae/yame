@@ -502,7 +502,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   }
 
   return (
-    <section className="flow-panel">
+    <section className="flow-panel" data-find-scope="flow">
       <header className="request-head flow-head">
         <div className="request-title">
           <input
