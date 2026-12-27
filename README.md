@@ -164,6 +164,9 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 | `⌘S` | Save request |
 | `⌘T` | New request |
 | `⌘W` | Close tab |
+| `⌃Tab` / `⌃⇧Tab` | Cycle tabs |
+| `⌘1`–`⌘9` | Jump to tab |
+| `⇧⌘T` | Reopen closed tab |
 | `⇧⌘L` | Toggle appearance |
 | `⇧⌘N` | New workspace |
 | `⌘,` | Settings |

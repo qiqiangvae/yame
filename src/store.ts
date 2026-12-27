@@ -17,6 +17,7 @@ import {
   walkRequests,
 } from './lib/tree';
 import { buildWireRequest } from './lib/wire';
+import { rememberClosedTab, takeReopenableTab, type ClosedTab } from './lib/tabNav';
 import { normalizeAuthConfig, normalizeWorkspaceAuth } from './lib/auth';
 import {
   environmentForWire,
@@ -198,6 +199,8 @@ export interface AppStoreState {
   previewTabId: string | null;
   /** History entries opened as read-only snapshot tabs, keyed by history id. */
   historyTabs: Record<string, HistoryEntry>;
+  /** Closed request/flow tabs, newest last, for ⇧⌘T. Memory only. */
+  recentlyClosed: ClosedTab[];
   /** Resolved request stored with each open snapshot tab. */
   snapshotRequests: Record<string, SendRequestInput>;
   dirty: Record<string, boolean>;
@@ -278,6 +281,7 @@ export interface AppStoreActions {
   openRequest: (id: string, pinned?: boolean) => void;
   promoteTab: (id: string) => void;
   closeTab: (id: string) => void;
+  reopenClosedTab: () => void;
   closeOtherTabs: (id: string) => void;
   closeAllTabs: () => void;
   setActiveTab: (id: string) => void;
@@ -719,6 +723,7 @@ export const useApp = create<AppStore>((set, get) => ({
   activeTabId: null,
   previewTabId: null,
   historyTabs: {},
+  recentlyClosed: [],
   snapshotRequests: {},
   dirty: {},
   saving: {},
@@ -788,6 +793,7 @@ export const useApp = create<AppStore>((set, get) => ({
         activeTabId: resolved.active,
         previewTabId: resolved.preview,
         historyTabs: resolved.historyTabs,
+        recentlyClosed: [],
         snapshotRequests: {},
         responses: {},
         responseCollapsed: {},
@@ -877,6 +883,7 @@ export const useApp = create<AppStore>((set, get) => ({
         activeTabId: resolved.active,
         previewTabId: resolved.preview,
         historyTabs: resolved.historyTabs,
+        recentlyClosed: [],
         snapshotRequests: {},
         responses: {},
         responseCollapsed: {},
@@ -974,6 +981,7 @@ export const useApp = create<AppStore>((set, get) => ({
             activeTabId: null,
             previewTabId: null,
             historyTabs: {},
+            recentlyClosed: [],
             snapshotRequests: {},
             responses: {},
             responseCollapsed: {},
@@ -1285,9 +1293,12 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   closeTab(id) {
-    const { tabs, activeTabId, previewTabId } = get();
+    const { tabs, activeTabId, previewTabId, historyTabs, data } = get();
     const index = tabs.indexOf(id);
     if (index < 0) return;
+    const node = data ? findNode(data.tree, id) : null;
+    // History snapshots are read-only copies, not tabs worth reopening.
+    const remember = Boolean(node && node.type !== 'folder' && !historyTabs[id]);
     const next = tabs.filter((tabId) => tabId !== id);
     let active = activeTabId;
     if (active === id) active = next[Math.min(index, next.length - 1)] ?? null;
@@ -1317,10 +1328,36 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs,
         snapshotRequests,
         flowRuns,
+        recentlyClosed: remember
+          ? rememberClosedTab(current.recentlyClosed, { id, index })
+          : current.recentlyClosed,
         responseCollapsed: withoutKey(current.responseCollapsed, id),
         responseGranted: withoutKey(current.responseGranted, id),
       };
     });
+    get().persistTabs();
+  },
+
+  reopenClosedTab() {
+    const data = get().data;
+    if (!data) return;
+    const { stack, entry } = takeReopenableTab(
+      get().recentlyClosed,
+      (id) => {
+        const node = findNode(data.tree, id);
+        return Boolean(node && node.type !== 'folder');
+      },
+    );
+    set({ recentlyClosed: stack });
+    if (!entry) return;
+    const tabs = get().tabs;
+    if (tabs.includes(entry.id)) {
+      get().setActiveTab(entry.id);
+      return;
+    }
+    const next = [...tabs];
+    next.splice(Math.min(entry.index, next.length), 0, entry.id);
+    set({ tabs: next, activeTabId: entry.id });
     get().persistTabs();
   },
 

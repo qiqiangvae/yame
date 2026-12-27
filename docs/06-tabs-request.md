@@ -24,6 +24,7 @@
 - 历史快照标签：id 使用 `hist_`，显示方法徽标 + 名称 + 时钟「快照」标记；点击历史记录时新开标签，同一历史已打开则聚焦已有标签，不定位到原请求。
 - 快照标签按 pinned 打开（不走 preview），随 `ui.tabs` 持久化；启动/切换工作区时只恢复历史仍存在且 `hasSnapshot` 为真的标签。
 - 关闭标签或切换工作区时删除该标签的 `responses`、`hookRuns`、`sending`、`snapshotRequests` 与 `historyTabs` 条目；内存只保留当前打开标签的数据，磁盘快照不受影响。
+- 键盘导航：⌃Tab / ⌃⇧Tab 循环，⌘1–⌘9 跳转，⇧⌘T 按原索引重开最近关闭的请求或流程标签（历史快照不记）；快捷键清单见 [docs/09-palette-shortcuts.md](09-palette-shortcuts.md)。
 
 ## 3. 请求面板
 
