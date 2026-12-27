@@ -41,7 +41,7 @@ const VIEWPORT_PAD = 8;
 
 /**
  * Shared, pointer-positioned glass context menu used by the workspace rail and
- * the collection tree. Rendered in a portal so it is never clipped.
+ * the request tree. Rendered in a portal so it is never clipped.
  */
 export function ContextMenu({ menu, onClose }: ContextMenuProps) {
   const { mounted, closing } = useExitPresence(!!menu);

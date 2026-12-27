@@ -681,10 +681,6 @@
   color: var(--text-2);
 }
 
-.request-picker-folder.collection {
-  color: var(--text-2);
-}
-
 .request-picker-folder svg {
   flex: none;
   opacity: 0.8;

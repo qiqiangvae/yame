@@ -39,7 +39,7 @@ import type {
 
 const GROUPS: { level: ChangeLevel; key: MessageKey }[] = [
   { level: 'request', key: 'version.groupRequest' },
-  { level: 'collection', key: 'version.groupCollection' },
+  { level: 'folder', key: 'version.groupFolder' },
   { level: 'project', key: 'version.groupProject' },
 ];
 
@@ -67,7 +67,6 @@ const SECTION_KEY: Record<string, MessageKey> = {
   Hooks: 'version.diffHooks',
   环境信息: 'version.diffEnvInfo',
   环境变量: 'version.diffEnvVars',
-  集合信息: 'version.diffCollection',
   文件夹信息: 'version.diffFolder',
   项目设置: 'version.diffWorkspace',
   文件内容: 'version.diffFile',
@@ -215,12 +214,13 @@ function diffSummary(summary: string, t: ReturnType<typeof useT>): string {
 }
 
 function entityContext(entity: ChangeEntity, t: ReturnType<typeof useT>): string {
-  if (entity.level === 'request') return entity.collection ?? '';
-  if (entity.level === 'collection') {
+  if (entity.level === 'request') return entity.container ?? '';
+  if (entity.level === 'folder') {
     if (entity.cascade.length) {
       return t('version.containsRequests', { count: entity.cascade.length });
     }
-    return entity.detail === 'folder' ? t('version.folder') : '';
+    // Root-level folders have no parent container to show.
+    return entity.container ?? '';
   }
   return entity.detail === 'environment' ? t('version.environment') : '';
 }
@@ -976,7 +976,7 @@ export function VersionPanel() {
           </span>
           {entity.level === 'request' && entity.method ? (
             <MethodBadge method={entity.method} size="xs" />
-          ) : entity.level === 'collection' ? (
+          ) : entity.level === 'folder' ? (
             <Folder size={13} className="version-entity-icon" />
           ) : (
             <Layers size={13} className="version-entity-icon" />
@@ -1410,20 +1410,19 @@ export function VersionPanel() {
                   </span>
                   {selectedEntity.level === 'request' && selectedEntity.method ? (
                     <MethodBadge method={selectedEntity.method} size="xs" />
-                  ) : selectedEntity.level === 'collection' ? (
+                  ) : selectedEntity.level === 'folder' ? (
                     <Folder size={13} className="version-entity-icon" />
                   ) : (
                     <Layers size={13} className="version-entity-icon" />
                   )}
                   <b>{selectedEntity.name}</b>
                   <span className="version-diff-path">
-                    {selectedEntity.level === 'request'
-                      ? [selectedEntity.collection, selectedEntity.name]
+                    {selectedEntity.level === 'request' ||
+                    selectedEntity.level === 'folder'
+                      ? [selectedEntity.container, selectedEntity.name]
                           .filter(Boolean)
                           .join(' / ')
-                      : selectedEntity.level === 'collection'
-                        ? `${t('version.groupCollection')} / ${selectedEntity.name}`
-                        : `${t('version.projectSettings')} / ${selectedEntity.name}`}
+                      : `${t('version.projectSettings')} / ${selectedEntity.name}`}
                   </span>
                   <span className="version-diff-compare">
                     {mode === 'current'
@@ -2004,7 +2003,7 @@ export function VersionPanel() {
                   <AlertTriangle size={13} />
                   <b>{conflict.name}</b>
                   <span>
-                    {[conflict.workspace, conflict.collection].filter(Boolean).join(' · ')}
+                    {[conflict.workspace, conflict.container].filter(Boolean).join(' · ')}
                   </span>
                 </div>
                 <div className="version-conflict-choices">

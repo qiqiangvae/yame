@@ -47,15 +47,16 @@ export interface TabState {
 
 export interface UiConfig {
   sidebarWidth: number;
-  /** When true the collection sidebar collapses to the workspace rail. */
+  /** When true the request sidebar collapses to the workspace rail. */
   sidebarCollapsed: boolean;
   split: number;
   /** Width of the response details sidebar in pixels. */
   responseDetailsWidth: number;
   tabs: Record<string, TabState>;
-  /** Expanded container ids per workspace; nodes absent here start collapsed. */
+  /** Expanded folder ids per workspace; nodes absent here start collapsed. */
   treeExpanded: Record<string, string[]>;
-  lastCollectionId: string | null;
+  /** Folder that new requests land in. */
+  lastFolderId: string | null;
   /** Workspace ids hidden from the rail; the active workspace always shows. */
   hiddenWorkspaceIds: string[];
   /** Folder ids whose request nodes are hidden in the tree, per workspace. Local view state only. */
@@ -339,20 +340,12 @@ export type RequestPatch = Partial<
   >
 >;
 
-export interface CollectionNode {
-  type: 'collection';
-  id: string;
-  name: string;
-  description: string;
-  order: number;
-  relPath: string;
-  children: TreeNode[];
-}
-
 export interface FolderNode {
   type: 'folder';
   id: string;
   name: string;
+  /** Optional for every folder; older `folder.yaml` files omit it. */
+  description: string;
   order: number;
   relPath: string;
   children: TreeNode[];
@@ -374,7 +367,7 @@ export interface FlowNode {
 
 export type FlowPatch = Partial<Pick<FlowNode, 'name' | 'steps'>>;
 
-export type TreeNode = CollectionNode | FolderNode | RequestNode | FlowNode;
+export type TreeNode = FolderNode | RequestNode | FlowNode;
 
 export type FlowStepStatus = 'idle' | 'running' | 'ok' | 'failed' | 'skipped';
 
@@ -486,7 +479,7 @@ export interface Bootstrap {
 export interface CreateNodeInput {
   workspaceId: string;
   parentId: string | null;
-  type: 'collection' | 'folder' | 'request' | 'flow';
+  type: 'folder' | 'request' | 'flow';
   name: string;
 }
 
@@ -728,7 +721,7 @@ export interface ConfirmOptions {
   requireText?: string;
 }
 
-export type SidebarTab = 'collections' | 'history';
+export type SidebarTab = 'requests' | 'history';
 export type SettingsSection =
   | 'general'
   | 'appearance'
@@ -749,7 +742,8 @@ export interface ImportSummary {
   /** Detected source: Apifox, Postman, OpenAPI or Swagger. */
   format: string;
   project: string;
-  folders: number;
+  /** Folders created below the imported root folder; the root is not counted. */
+  containers: number;
   requests: number;
   environments: number;
 }
@@ -758,7 +752,7 @@ export interface ImportSummary {
 /* version history                                                     */
 /* ------------------------------------------------------------------ */
 
-export type ChangeLevel = 'request' | 'collection' | 'project';
+export type ChangeLevel = 'request' | 'folder' | 'project';
 export type ChangeKind = 'add' | 'mod' | 'del' | 'ren';
 
 export interface ChangeEntity {
@@ -766,7 +760,8 @@ export interface ChangeEntity {
   level: ChangeLevel;
   kind: ChangeKind;
   name: string;
-  collection: string | null;
+  /** Display name of the parent folder; null for a root-level entity. */
+  container: string | null;
   method: string | null;
   detail: string | null;
   cascade: ChangeEntity[];
@@ -779,7 +774,7 @@ export interface SensitiveFinding {
   id: string;
   level: ChangeLevel;
   name: string;
-  collection: string | null;
+  container: string | null;
   requestId: string | null;
   field: string;
   code:
@@ -848,7 +843,7 @@ export interface ConflictEntity {
   workspace: string | null;
   level: ChangeLevel;
   name: string;
-  collection: string | null;
+  container: string | null;
   method: string | null;
   local: string;
   remote: string;

@@ -99,7 +99,7 @@ function normalizeTree(nodes: TreeNode[]): TreeNode[] {
     if (node.type === 'request') {
       return { ...node, auth: normalizeAuthConfig(node.auth) };
     }
-    if (node.type === 'collection' || node.type === 'folder') {
+    if (node.type === 'folder') {
       return { ...node, children: normalizeTree(node.children) };
     }
     return node;

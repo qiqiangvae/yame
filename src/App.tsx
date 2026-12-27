@@ -263,7 +263,7 @@ export default function App() {
             };
             const snapshot = useApp.getState();
             const treeSummary = (snapshot.data?.tree ?? [])
-              .map((node) => `${node.name}:${node.type === 'collection' || node.type === 'folder' ? node.children.length : 0}`)
+              .map((node) => `${node.name}:${node.type === 'folder' ? node.children.length : 0}`)
               .join(', ');
             pre.textContent = [
               `viewport ${window.innerWidth}x${window.innerHeight}`,

@@ -1,16 +1,13 @@
 import type {
-  CollectionNode,
   FlowNode,
   FolderNode,
   RequestNode,
   TreeNode,
 } from '../types';
 
-/** Collections and folders hold children; requests and flows are leaves. */
-export function isContainer(
-  node: TreeNode,
-): node is CollectionNode | FolderNode {
-  return node.type === 'collection' || node.type === 'folder';
+/** Folders hold children; requests and flows are leaves. */
+export function isContainer(node: TreeNode): node is FolderNode {
+  return node.type === 'folder';
 }
 
 export function isLeaf(node: TreeNode): node is RequestNode | FlowNode {
@@ -85,8 +82,9 @@ export function collectRequestIds(node: TreeNode): string[] {
   return node.children.flatMap(collectRequestIds);
 }
 
-export function collectCollections(tree: TreeNode[]): CollectionNode[] {
-  return tree.filter((node): node is CollectionNode => node.type === 'collection');
+/** Root-level folders; the tree array is itself the container list. */
+export function rootFolders(tree: TreeNode[]): FolderNode[] {
+  return tree.filter((node): node is FolderNode => node.type === 'folder');
 }
 
 export function firstRequest(tree: TreeNode[]): RequestNode | null {
@@ -96,7 +94,7 @@ export function firstRequest(tree: TreeNode[]): RequestNode | null {
 export interface HiddenCaseState {
   /** Folders whose requests are hidden, including folders under a hidden ancestor. */
   effectiveFolders: Set<string>;
-  /** Hidden request count under each collection or folder, including descendants. */
+  /** Hidden request count under each folder, including descendants. */
   hiddenCounts: Map<string, number>;
 }
 
@@ -116,8 +114,7 @@ export function resolveHiddenCases(
         continue;
       }
       if (node.type === 'flow') continue;
-      const folderHidden =
-        node.type === 'folder' && (inheritedHidden || flaggedIds.has(node.id));
+      const folderHidden = inheritedHidden || flaggedIds.has(node.id);
       if (folderHidden) effectiveFolders.add(node.id);
       const childHidden = visit(node.children, folderHidden);
       hiddenCounts.set(node.id, childHidden);
@@ -163,7 +160,7 @@ export function updateNodeInTree(
     const children = updateNodeInTree(node.children, id, updater);
     if (children === node.children) return node;
     changed = true;
-    return { ...node, children } as FolderNode | CollectionNode;
+    return { ...node, children };
   });
   // Returning the original array keeps untouched branches referentially stable
   // (one keystroke should not clone the whole tree).
@@ -180,7 +177,7 @@ export function removeNodeFromTree(tree: TreeNode[], id: string): TreeNode[] {
   return out;
 }
 
-export function findContainer(tree: TreeNode[], id: string | null): CollectionNode | FolderNode | null {
+export function findContainer(tree: TreeNode[], id: string | null): FolderNode | null {
   if (!id) return null;
   const node = findNode(tree, id);
   return node && isContainer(node) ? node : null;

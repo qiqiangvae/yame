@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
-  Layers,
   Search,
 } from 'lucide-react';
 import type { RequestNode, TreeNode } from '../../types';
@@ -106,17 +105,16 @@ export function RequestPicker({ tree, value, onChange }: RequestPickerProps) {
     }
     if (node.type === 'flow') return null;
     const isCollapsed = collapsed.has(node.id);
-    const Icon = node.type === 'collection' ? Layers : Folder;
     return (
       <div key={node.id} className="request-picker-group">
         <button
           type="button"
-          className={`request-picker-folder ${node.type}`}
+          className="request-picker-folder"
           style={{ paddingLeft: 8 + depth * 14 }}
           onClick={() => toggleFolder(node.id)}
         >
           {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-          <Icon size={12} />
+          <Folder size={12} />
           <span>{node.name}</span>
         </button>
         {isCollapsed

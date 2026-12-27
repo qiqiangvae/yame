@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Module 05 · workspace rail, collection tree, history
+   Module 05 · workspace rail, request tree, history
    ========================================================================== */
 
 /* Workspace identity hues. These are fixed identity colours (not theme
@@ -577,7 +577,7 @@
    -------------------------------------------------------------------------- */
 
 /* --------------------------------------------------------------------------
-   Collections / History underline tabs
+   Requests / History underline tabs
    -------------------------------------------------------------------------- */
 
 /* Look comes from .search-field (ui.css); this is just placement. */
@@ -643,18 +643,18 @@
   outline-offset: -2px;
 }
 
-.sidebar-new-collection {
+.sidebar-new-folder {
   border-radius: var(--radius-sm);
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.06);
   box-shadow: inset 0 0 0 1px var(--line-faint);
 }
 
-[data-theme='light'] .sidebar-new-collection {
+[data-theme='light'] .sidebar-new-folder {
   background: rgba(20, 20, 50, 0.045);
 }
 
-.sidebar-new-collection:disabled {
+.sidebar-new-folder:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -782,7 +782,7 @@
   outline-offset: -2px;
 }
 
-.tree-row.collection {
+.tree-row.folder {
   height: 30px;
   font-weight: 560;
 }
@@ -813,26 +813,6 @@
   height: 14px;
   flex: none;
   color: var(--text-3);
-}
-
-.tree-collection-icon.c0 {
-  color: var(--accent-1);
-}
-
-.tree-collection-icon.c1 {
-  color: var(--accent-2);
-}
-
-.tree-collection-icon.c2 {
-  color: var(--success);
-}
-
-.tree-collection-icon.c3 {
-  color: var(--warning);
-}
-
-.tree-collection-icon.c4 {
-  color: var(--method-patch);
 }
 
 .tree-folder-icon {
@@ -1613,11 +1593,6 @@ body.sidebar-resizing * {
   background: rgba(20, 20, 50, 0.05);
 }
 
-.move-row.collection {
-  font-weight: 560;
-  color: var(--text);
-}
-
 .move-row.is-selected {
   color: var(--text);
   background: linear-gradient(
@@ -1632,10 +1607,6 @@ body.sidebar-resizing * {
 .move-icon {
   flex: none;
   color: var(--text-3);
-}
-
-.move-row.collection .move-icon {
-  color: var(--text-2);
 }
 
 .move-row.is-selected .move-icon {

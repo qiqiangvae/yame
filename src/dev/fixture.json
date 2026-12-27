@@ -34,7 +34,7 @@
           "active": "req_create_customer"
         }
       },
-      "lastCollectionId": "col_acme",
+      "lastFolderId": "dir_acme",
       "hiddenCaseFolderIds": {},
       "activeEnvironmentIds": {
         "ws_playground": "env_default",
@@ -80,19 +80,19 @@
     },
     "tree": [
       {
-        "type": "collection",
-        "id": "col_acme",
+        "type": "folder",
+        "id": "dir_acme",
         "name": "Acme Pay API",
         "description": "Payments, customers and webhooks",
         "order": 1,
-        "relPath": "collections/acme-pay",
+        "relPath": "tree/acme-pay",
         "children": [
           {
             "type": "folder",
             "id": "dir_customers",
             "name": "Customers",
             "order": 1,
-            "relPath": "collections/acme-pay/customers",
+            "relPath": "tree/acme-pay/customers",
             "children": [
               {
                 "type": "request",
@@ -182,7 +182,7 @@
                 "disabledGlobalHookIds": ["hook_global_rate"],
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "relPath": "collections/acme-pay/customers/create-customer.req.yaml"
+                "relPath": "tree/acme-pay/customers/create-customer.req.yaml"
               },
               {
                 "type": "request",
@@ -225,7 +225,7 @@
                 "docs": "",
                 "order": 2,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "relPath": "collections/acme-pay/customers/list-customers.req.yaml"
+                "relPath": "tree/acme-pay/customers/list-customers.req.yaml"
               },
               {
                 "type": "request",
@@ -261,7 +261,7 @@
                 "docs": "",
                 "order": 3,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "relPath": "collections/acme-pay/customers/retrieve-customer.req.yaml"
+                "relPath": "tree/acme-pay/customers/retrieve-customer.req.yaml"
               }
             ]
           },
@@ -270,7 +270,7 @@
             "id": "dir_payments",
             "name": "Payments",
             "order": 2,
-            "relPath": "collections/acme-pay/payments",
+            "relPath": "tree/acme-pay/payments",
             "children": [
               {
                 "type": "request",
@@ -306,7 +306,7 @@
                 "docs": "",
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "relPath": "collections/acme-pay/payments/list-payments.req.yaml"
+                "relPath": "tree/acme-pay/payments/list-payments.req.yaml"
               }
             ]
           },
@@ -315,7 +315,7 @@
             "id": "dir_webhooks",
             "name": "Webhooks",
             "order": 3,
-            "relPath": "collections/acme-pay/webhooks",
+            "relPath": "tree/acme-pay/webhooks",
             "children": [
               {
                 "type": "request",
@@ -351,7 +351,7 @@
                 "docs": "",
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
-                "relPath": "collections/acme-pay/webhooks/deliver-webhook.req.yaml"
+                "relPath": "tree/acme-pay/webhooks/deliver-webhook.req.yaml"
               }
             ]
           },
@@ -382,17 +382,17 @@
             "docs": "",
             "order": 4,
             "createdAt": "2026-12-19T00:00:00Z",
-            "relPath": "collections/acme-pay/health-check.req.yaml"
+            "relPath": "tree/acme-pay/health-check.req.yaml"
           }
         ]
       },
       {
-        "type": "collection",
-        "id": "col_internal",
+        "type": "folder",
+        "id": "dir_internal",
         "name": "Internal tooling",
         "description": "Feature flags and maintenance",
         "order": 2,
-        "relPath": "collections/internal-tools",
+        "relPath": "tree/internal-tools",
         "children": [
           {
             "type": "request",
@@ -421,7 +421,7 @@
             "docs": "",
             "order": 1,
             "createdAt": "2026-12-19T00:00:00Z",
-            "relPath": "collections/internal-tools/feature-flags.req.yaml"
+            "relPath": "tree/internal-tools/feature-flags.req.yaml"
           }
         ]
       }
