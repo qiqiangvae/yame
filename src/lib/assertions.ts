@@ -594,6 +594,32 @@ export function assertionStats(runs: AssertionRun[]): AssertionStats {
   };
 }
 
+/** Operators whose expected value the actual value can stand in for. */
+const EXPECTED_FROM_ACTUAL: AssertionOperator[] = [
+  'equals',
+  'notEquals',
+  'contains',
+  'notContains',
+];
+
+/**
+ * The `expected` text that writes the value just returned: display quotes are
+ * dropped for strings, everything else keeps the literal JSON form.
+ */
+export function expectedFromActual(
+  assertion: Pick<Assertion, 'operator'>,
+  actual: string | null | undefined,
+): string | null {
+  if (!EXPECTED_FROM_ACTUAL.includes(assertion.operator)) return null;
+  if (actual === null || actual === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(actual);
+    return typeof parsed === 'string' ? parsed : actual;
+  } catch {
+    return actual;
+  }
+}
+
 export function assertionBadge(assertion: Pick<Assertion, 'expression'>): string {
   try {
     const parsed = parseExpression(assertion.expression);
