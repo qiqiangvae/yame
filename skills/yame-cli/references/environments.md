@@ -20,13 +20,26 @@ $YAME env show Default --show-secrets   # real values
 | `env set <name> KEY=VALUE... [--secret\|--no-secret] [--disabled\|--enabled]` | add or update keys |
 | `env unset <name> KEY...` | remove keys |
 | `env create <name> [--use]` | new empty environment; `--use` makes it active |
+| `env rename <name\|id> <new-name>` | rename in place; rejects a name another environment already has |
+| `env duplicate <name\|id> [--name NEW]` | copy every variable (secret flags too) into a new environment |
+| `env import <name\|id> --file <path\|->` | merge `KEY=VALUE` lines from a `.env` file or stdin |
 | `env rm <name> --yes` | delete an environment |
 | `env use <name\|id\|null>` | set the active environment; `null` clears it |
 
 - **`<name>`** is the display name or the id (`env_…`), in every command.
 - **`env create`** refuses a name that already exists (exit 3) instead of
   creating a second one. `env set` is how you add variables to an existing
-  environment.
+  environment. `env rename` and an explicit `--name` on `env duplicate` follow
+  the same rule.
+- **`env duplicate` without `--name`** uses the app's copy naming: `Default
+  copy`, then `Default copy 2`, `Default copy 3`. The copy is not made active.
+- **`env import`** merges instead of replacing: a key already in the
+  environment gets a new value and keeps its secret/enabled state; a new key is
+  added enabled and non-secret. Later duplicate keys in the file win. A file
+  with no parsable line is exit 3 and writes nothing.
+  Parsing matches the app: one `KEY=VALUE` per line, optional `export` prefix,
+  paired single or double quotes stripped, `#` comments and unparsable lines
+  ignored, `=` after the first one kept in the value.
 - **`env rm` needs `--yes`** — it removes the environment file and every secret
   value stored for it. Without the flag it exits 3 and names what would go. It
   never prompts. Deleting the active environment prints which one becomes
@@ -42,6 +55,10 @@ $YAME env create Staging --use
 $YAME env set Staging baseUrl=https://api.staging.example.com token=abc --secret
 $YAME env unset Staging token
 $YAME --json env unset Staging token      # {"environment": …, "removed": [], "missing": ["token"]}
+$YAME env rename Staging Staging-EU
+$YAME env duplicate Staging-EU --name Staging-US
+$YAME env import Staging-EU --file .env.staging
+$YAME env import Staging-EU --file - < .env.local
 $YAME env use null
 $YAME env rm Staging --yes
 ```

@@ -54,11 +54,11 @@ yame（唯一可执行文件）
 | `req update --patch` | 按 `RequestPatch` 更新请求的字段 | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 只发一次请求给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>` | 解析并发送一条请求（或流程），写历史 | `skills/yame-cli/references/assertions.md` |
-| `flow create` / `flow update` | 建流程、整份改写名称与步骤 | `skills/yame-cli/references/flows.md` |
+| `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
 | `history` / `history show` / `history clear` | 最近的执行历史、读某条快照、清空历史 | `skills/yame-cli/references/io.md` |
-| `env list` / `show` / `set` / `unset` / `create` / `rm` / `use` | 环境与变量（含 secret 标记与掩码） | `skills/yame-cli/references/environments.md` |
+| `env list` / `show` / `set` / `unset` / `create` / `rename` / `duplicate` / `import` / `rm` / `use` | 环境与变量（含 secret 标记与掩码、重命名、复制、.env 导入） | `skills/yame-cli/references/environments.md` |
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |
 | `cookies ls` / `rm` / `clear` | 工作区 Cookie jar 的读取与清理 | `skills/yame-cli/references/cookies.md` |
@@ -94,7 +94,7 @@ yame（唯一可执行文件）
 
 每个子命令都直通一个 storage 函数，不自带第二套规则：`set` 走 `set_environment_variables`（只更新指定的 key）、`unset` 用 `remove: true` 增量删除（key 不存在不算失败，退出码仍是 0，所以清理脚本可重复执行）、`create` 调 `save_environment`（id 传空由 storage 生成，同名大小写不敏感时拒绝而不是建第二个）、`rm` 调 `delete_environment`（删的是活动环境时由 storage 选出下一个）、`use` 走 `set_active_environment`（置空后 `run` 回退到第一个环境）。
 
-secret 的存储事实（标记存在 key 上、跨环境传播、值写入 `.secrets.yaml`）见 [模块 01 · 存储](01-storage.md)；掩码规则与 `env set` 的三态 flag 见 `skills/yame-cli/references/environments.md`，命令形态也在同一份 reference。
+secret 的存储事实（标记存在 key 上、跨环境传播、值写入 `.secrets.yaml`）见 [模块 01 · 存储](01-storage.md)；掩码规则、`env set` 的三态 flag、`env rename` / `env duplicate` / `env import` 的合并规则见 `skills/yame-cli/references/environments.md`，命令形态也在同一份 reference。
 
 ### 5.4 钩子
 
@@ -188,11 +188,11 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 
 | 界面区域 | 对应命令 | 边界 |
 | --- | --- | --- |
-| 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 完整 |
+| 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` / `flow duplicate` | 完整 |
 | 请求面板 | `req update --patch`（字段级） | 完整，但是整份覆盖 |
 | 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
 | 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
-| 流程 | `flow *`、`flow step *` | 完整；「停止」与运行中的变量快照只存在于界面 |
+| 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
 | 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
 | 历史 | `history`、`history show`、`history clear` | 完整；重发等于取快照里的请求再 `run` |
 | 环境与变量 | `env *` | 完整，含 secret 与活动环境 |

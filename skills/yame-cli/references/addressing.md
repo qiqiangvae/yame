@@ -58,6 +58,8 @@ $YAME rename "Invoices/List items" "List invoices"
 $YAME --json rename "Invoices/List invoices" "Invoices"   # prints the renamed TreeNode
 $YAME req duplicate "Invoices/List invoices"             # "List invoices copy"
 $YAME req duplicate "Invoices/List invoices" --name "Draft"
+$YAME flow duplicate "E2E/Checkout"                      # "Checkout copy"
+$YAME flow duplicate "E2E/Checkout" --name "Checkout v2"
 ```
 
 `rename` goes through `storage::rename_node`, so the file or directory on disk
@@ -71,4 +73,8 @@ Prefer distinct names.
 `req duplicate` copies **into the same folder**, right after the source, with a
 new `req_` id and the same method/url/params/headers/body/auth/assertions.
 Without `--name` the copy is called `{name} copy` (storage's own default). The
-copy is a plain request — duplicate the folder instead if you wanted a subtree.
+copy is a plain request.
+
+`flow duplicate` works the same way for flows: same steps and `requestId`
+references, a new `flow_` id, placed right after the source. There is no folder
+duplicate — copy the requests individually or re-import a spec.

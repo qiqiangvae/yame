@@ -40,6 +40,17 @@ The whole-list escape hatch still exists: `flow update --patch`, whose
 `FlowPatch` has exactly `name` and `steps`; unknown fields fail with exit 4.
 Keep it for bulk rewrites only.
 
+## Duplicate
+
+```bash
+yame-cli flow duplicate "E2E/Checkout"              # "Checkout copy"
+yame-cli flow duplicate "E2E/Checkout" --name "Checkout v2"
+```
+
+The copy keeps the same step list (same `requestId` references) and gets a new
+`flow_` id; it lands in the same folder, right after the source. `--json` prints
+the new flow node.
+
 ## Run
 
 ```bash

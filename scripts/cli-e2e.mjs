@@ -19,13 +19,14 @@ const secretValue = 'test-token-value';
 
 // Exit codes: 0 success, 1 assertion failed, 2 transport failed,
 // 3 usage error, 4 data error.
-function run(args, { json = true, expectFailure = false, expectCode } = {}) {
+function run(args, { json = true, expectFailure = false, expectCode, input } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, json ? ['--json', ...args] : args, { cwd: root, env });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
+    if (input !== undefined) child.stdin.end(input);
     child.on('error', reject);
     child.on('close', (code) => {
       if (expectCode !== undefined) {
@@ -284,6 +285,37 @@ async function main() {
     const clearedActive = await json([...workspace, 'env', 'use', 'null']);
     assert.equal(clearedActive.activeEnvironmentId, null);
     await json([...workspace, 'env', 'use', 'Default']);
+
+    // env rename/duplicate/import: rename into an existing name is refused;
+    // duplicate copies variables (secret flags included) under the app's
+    // "copy" naming; import merges .env text and keeps existing flags.
+    await json([...workspace, 'env', 'create', 'PreProd']);
+    await json([...workspace, 'env', 'set', 'PreProd', 'url=https://pp.test', `secretKey=${secretValue}`, '--secret']);
+    await run([...workspace, 'env', 'rename', 'PreProd', 'Default'], { expectCode: 3 });
+    const renamedEnv = await json([...workspace, 'env', 'rename', 'PreProd', 'Production']);
+    assert.equal(renamedEnv.name, 'Production');
+    const duplicateEnv = await json([...workspace, 'env', 'duplicate', 'Production']);
+    assert.equal(duplicateEnv.name, 'Production copy');
+    assert.equal(duplicateEnv.variables.find((item) => item.key === 'secretKey').secret, true);
+    assert.equal(duplicateEnv.variables.find((item) => item.key === 'secretKey').value, secretValue);
+    const importedEnv = await run(
+      [...workspace, 'env', 'import', 'Production copy', '--file', '-'],
+      { input: "NEW=1\nexport OTHER='two'\nurl=override\nnot a line\n" },
+    );
+    const imported = JSON.parse(importedEnv.stdout);
+    const importedValue = (key) => imported.variables.find((item) => item.key === key);
+    assert.equal(importedValue('NEW').value, '1');
+    assert.equal(importedValue('NEW').secret, false);
+    assert.equal(importedValue('OTHER').value, 'two');
+    assert.equal(importedValue('url').value, 'override');
+    assert.equal(importedValue('secretKey').secret, true, 'import dropped an existing secret flag');
+    await run([...workspace, 'env', 'import', 'Production copy', '--file', '-'], {
+      expectCode: 3,
+      input: '# nothing here\n',
+    });
+    for (const name of ['Production', 'Production copy']) {
+      await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
+    }
 
     // Hooks: request scope by path, workspace scope by --scope.
     const requestId = (await json([...workspace, 'show', 'Demo/Inner/Ping'])).id;
@@ -545,6 +577,22 @@ async function main() {
       'Demo/FromExtract',
       'Demo/FromNeedsToken',
     ]) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
+
+    // Flow duplicate: same steps and request ids, a new flow id, and it
+    // refuses a request path instead of copying something else.
+    await json([...workspace, 'flow', 'create', 'Demo/CopySource', '--steps', 'Demo/Inner/Ping']);
+    const flowCopy = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource']);
+    assert.equal(flowCopy.type, 'flow');
+    assert.equal(flowCopy.name, 'CopySource copy');
+    const flowSource = await json([...workspace, 'show', 'Demo/CopySource']);
+    assert.notEqual(flowCopy.id, flowSource.id);
+    assert.deepEqual(flowCopy.steps, flowSource.steps);
+    const namedCopy = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource', '--name', 'CopyDraft']);
+    assert.equal(namedCopy.name, 'CopyDraft');
+    await run([...workspace, 'flow', 'duplicate', 'Demo/Inner/Ping'], { expectCode: 3 });
+    for (const node of ['Demo/CopySource', 'Demo/CopySource copy', 'Demo/CopyDraft']) {
       await run([...workspace, 'rm', node], { json: false });
     }
 

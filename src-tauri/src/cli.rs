@@ -76,6 +76,11 @@ Environments:
                                   variable keeps its secret and enabled state
   env unset <name> KEY...         remove variables by key
   env create <name> [--use]       create an empty environment; --use makes it active
+  env rename <name|id> <new>      rename in place
+  env duplicate <name|id> [--name NEW]
+                                  copy every variable, secret flags included
+  env import <name|id> --file <path|->
+                                  merge KEY=VALUE lines from a .env file or stdin
   env rm <name> --yes             delete an environment; prints what becomes active
   env use <name|id|null>          set the active environment; null clears it
 
@@ -121,6 +126,7 @@ Flows:
   flow step add <flow-path> <request> [--index N]
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
+  flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
   flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
@@ -1388,6 +1394,7 @@ async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()
         "create" => flow_create(globals, args),
         "update" => flow_update(globals, args),
         "step" => flow_step_command(globals, args),
+        "duplicate" => flow_duplicate(globals, args),
         "run" => flow_run(globals, args).await,
         other => Err(CliError::usage(format!(
             "Unknown flow action: {other}\n\n{F_HELP}"
@@ -1402,6 +1409,7 @@ Usage: yame-cli flow <action>
   flow step add <flow-path> <request-path-or-id> [--index N]
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
+  flow duplicate <flow-path> [--name NEW]
   flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
   (flow steps are numbered from 1; --json prints the updated flow node)";
 
@@ -1594,6 +1602,27 @@ fn flow_step_mv(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     steps.insert(to, step);
     let updated = write_steps(&state, &data, &flow, steps)?;
     print_node(globals, &updated)
+}
+
+fn flow_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let path = rest
+        .first()
+        .ok_or("Usage: yame-cli flow duplicate <flow-path> [--name NEW]")?;
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let (_, node) = resolve(&data, path)?;
+    if !matches!(node, TreeNode::Flow(_)) {
+        return Err(CliError::usage(format!("{path} is not a flow")));
+    }
+    let copy = storage::duplicate_flow(
+        &state,
+        &data.workspace.id,
+        node_id(node),
+        name.as_deref().unwrap_or_default(),
+    )?;
+    print_node(globals, &copy)
 }
 
 fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
@@ -2258,6 +2287,9 @@ Usage: yame-cli env <action>
   env set    <name> KEY=VALUE... [--secret|--no-secret] [--disabled|--enabled]
   env unset  <name> KEY...
   env create <name> [--use]
+  env rename <name|id> <new-name>
+  env duplicate <name|id> [--name NEW]
+  env import <name|id> --file <path|->
   env rm     <name> --yes
   env use    <name|id|null>
 
@@ -2276,6 +2308,9 @@ fn env_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         "set" => env_set(globals, args),
         "unset" => env_unset(globals, args),
         "create" => env_create(globals, args),
+        "rename" => env_rename(globals, args),
+        "duplicate" => env_duplicate(globals, args),
+        "import" => env_import(globals, args),
         "rm" => env_rm(globals, args),
         "use" => env_use(globals, args),
         other => Err(CliError::usage(format!(
@@ -2568,6 +2603,225 @@ fn env_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         if make_active { "; it is now active" } else { "" }
     );
     Ok(())
+}
+
+fn env_rename(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let rest = positionals(std::mem::take(args))?;
+    let [selector, new_name] = rest.as_slice() else {
+        return Err("Usage: yame-cli env rename <name|id> <new-name>".into());
+    };
+    let new_name = new_name.trim();
+    if new_name.is_empty() {
+        return Err(CliError::usage("The environment name cannot be empty"));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, selector)?;
+    let renamed = if env.name == new_name {
+        env
+    } else {
+        ensure_environment_name_free(&data, new_name, Some(&env.id))?;
+        storage::save_environment(
+            &state,
+            SaveEnvironmentInput {
+                workspace_id: data.workspace.id.clone(),
+                env: EnvironmentInput {
+                    id: Some(env.id),
+                    name: new_name.to_string(),
+                    variables: env.variables,
+                    make_active: false,
+                },
+            },
+        )?
+    };
+    if globals.json {
+        return print_json(&renamed);
+    }
+    println!("Environment {} ({})", renamed.name, renamed.id);
+    Ok(())
+}
+
+fn env_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let name = take_value(args, "--name")?;
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli env duplicate <name|id> [--name NEW]".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let source = environment_in(&data, selector)?;
+    let new_name = match name {
+        Some(raw) if !raw.trim().is_empty() => raw.trim().to_string(),
+        Some(_) => return Err(CliError::usage("The environment name cannot be empty")),
+        None => copy_environment_name(&source.name, &data.environments),
+    };
+    ensure_environment_name_free(&data, &new_name, None)?;
+    let env = storage::save_environment(
+        &state,
+        SaveEnvironmentInput {
+            workspace_id: data.workspace.id.clone(),
+            env: EnvironmentInput {
+                id: None,
+                name: new_name,
+                variables: source.variables,
+                make_active: false,
+            },
+        },
+    )?;
+    if globals.json {
+        return print_json(&env);
+    }
+    println!(
+        "Duplicated environment {} as {} ({}), {} variables",
+        source.name,
+        env.name,
+        env.id,
+        env.variables.len()
+    );
+    Ok(())
+}
+
+fn ensure_environment_name_free(
+    data: &WorkspaceData,
+    name: &str,
+    except_id: Option<&str>,
+) -> CliResult<()> {
+    if let Some(existing) = data.environments.iter().find(|item| {
+        item.name.eq_ignore_ascii_case(name) && Some(item.id.as_str()) != except_id
+    }) {
+        return Err(CliError::usage(format!(
+            "Environment \"{}\" already exists ({}). Rename or delete it first",
+            existing.name, existing.id
+        )));
+    }
+    Ok(())
+}
+
+/// The app's copy naming: "Default copy", then "Default copy 2", 3, ...
+fn copy_environment_name(source: &str, environments: &[Environment]) -> String {
+    let taken = |name: &str| {
+        environments
+            .iter()
+            .any(|item| item.name.eq_ignore_ascii_case(name))
+    };
+    let first = format!("{source} copy");
+    if !taken(&first) {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{source} copy {n}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn env_import(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let file = take_value(args, "--file")?;
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err("Usage: yame-cli env import <name|id> --file <path|->".into());
+    };
+    let file = file.ok_or("Usage: yame-cli env import <name|id> --file <path|->")?;
+    let text = read_file_or_stdin(&file)?;
+    let (entries, ignored) = parse_dotenv(&text);
+    if entries.is_empty() {
+        return Err(CliError::usage(format!(
+            "No KEY=VALUE lines found in {file}; nothing was written"
+        )));
+    }
+    let count = entries.len();
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_in(&data, selector)?;
+    let updates = entries
+        .into_iter()
+        .map(|(key, value)| {
+            let existing = env.variables.iter().find(|item| item.key == key);
+            environment_update(key, value, existing, None, None)
+        })
+        .collect();
+    let env = storage::set_environment_variables(
+        &state,
+        SetEnvironmentVariablesInput {
+            workspace_id: data.workspace.id.clone(),
+            env_id: env.id.clone(),
+            updates,
+        },
+    )?;
+    if globals.json {
+        return print_json(&env);
+    }
+    println!(
+        "Imported {count} variable(s) into {} ({ignored} line(s) ignored)",
+        env.name
+    );
+    Ok(())
+}
+
+fn read_file_or_stdin(path: &str) -> Result<String, String> {
+    if path == "-" {
+        let mut raw = String::new();
+        std::io::stdin()
+            .read_to_string(&mut raw)
+            .map_err(|e| format!("Could not read stdin: {e}"))?;
+        Ok(raw)
+    } else {
+        std::fs::read_to_string(path).map_err(|e| format!("Could not read {path}: {e}"))
+    }
+}
+
+/// The app's `parseDotEnv` rules: `KEY=VALUE` per line, optional `export`
+/// prefix, paired quotes stripped, comments and unparsable lines counted as
+/// ignored. Later duplicates win when the storage applies them in order.
+fn parse_dotenv(text: &str) -> (Vec<(String, String)>, usize) {
+    let mut entries = Vec::new();
+    let mut ignored = 0;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let body = match line.strip_prefix("export") {
+            Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+            _ => line,
+        };
+        if body.starts_with('#') {
+            ignored += 1;
+            continue;
+        }
+        let Some((key, value)) = body.split_once('=') else {
+            ignored += 1;
+            continue;
+        };
+        let key = key.trim_end();
+        if !is_dotenv_key(key) {
+            ignored += 1;
+            continue;
+        }
+        entries.push((key.to_string(), unquote(value.trim()).to_string()));
+    }
+    (entries, ignored)
+}
+
+fn is_dotenv_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+fn unquote(value: &str) -> &str {
+    let mut chars = value.chars();
+    let Some(quote) = chars.next() else {
+        return value;
+    };
+    if value.len() >= 2 && (quote == '"' || quote == '\'') && value.ends_with(quote) {
+        &value[1..value.len() - 1]
+    } else {
+        value
+    }
 }
 
 /// `delete_environment` already decides which environment becomes active when
@@ -4154,6 +4408,41 @@ mod tests {
         assert!(step_index("x", "step", 3).unwrap_err().message.contains("must be a number"));
         // Appending to an empty flow targets position 1.
         assert_eq!(step_index("1", "step", 1).unwrap(), 0);
+    }
+
+    #[test]
+    fn dotenv_import_matches_the_app_parser() {
+        let (entries, ignored) = super::parse_dotenv(
+            "# comment\n\nexport API_URL=https://x.test\nTOKEN = 'abc'\nDB=\"a=b\"\nnot a line\n",
+        );
+        assert_eq!(
+            entries,
+            vec![
+                ("API_URL".to_string(), "https://x.test".to_string()),
+                ("TOKEN".to_string(), "abc".to_string()),
+                ("DB".to_string(), "a=b".to_string()),
+            ]
+        );
+        // One comment and one unparsable line; blank lines are not counted.
+        assert_eq!(ignored, 2);
+        assert!(super::is_dotenv_key("A_1.x-y"));
+        assert!(!super::is_dotenv_key("1A"));
+        assert!(!super::is_dotenv_key("A B"));
+    }
+
+    #[test]
+    fn copy_environment_names_skip_taken_ones() {
+        let environment = |name: &str| Environment {
+            id: name.to_string(),
+            name: name.into(),
+            order: 0,
+            variables: Vec::new(),
+            rel_path: String::new(),
+        };
+        let taken = vec![environment("Default"), environment("Default copy")];
+        assert_eq!(super::copy_environment_name("Default", &taken), "Default copy 2");
+        let free = vec![environment("Default")];
+        assert_eq!(super::copy_environment_name("Default", &free), "Default copy");
     }
 
     #[test]
