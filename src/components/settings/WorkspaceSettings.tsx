@@ -9,6 +9,7 @@ import {
   Droplet,
   Eye,
   EyeOff,
+  FileDown,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
@@ -27,6 +28,7 @@ import { useApp } from '../../store';
 import { findRequest, rootFolders, walkRequests } from '../../lib/tree';
 import { enabledVariables, templateWithEnvironment } from '../../lib/wire';
 import { relativeTime } from '../../lib/format';
+import { parseDotEnv } from '../../lib/dotenv';
 import {
   ENV_GROUP_ALL,
   environmentGroupKey,
@@ -425,6 +427,8 @@ function EnvironmentsSection({
   const [envQuery, setEnvQuery] = useState('');
   /** null means "follow the active environment's group" until a tab is picked. */
   const [envGroupKey, setEnvGroupKey] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
 
   const draftRef = useRef<EnvDraft | null>(draft);
   draftRef.current = draft;
@@ -707,6 +711,40 @@ function EnvironmentsSection({
       rows: previous.rows.filter((row) => row.uid !== uid),
     }));
   };
+
+  const closeImport = () => {
+    setImportOpen(false);
+    setImportText('');
+  };
+
+  const applyImport = () => {
+    const { entries } = parseDotEnv(importText);
+    if (!entries.length) return;
+    commitDraft((previous) => {
+      const rows = [...previous.rows];
+      for (const entry of entries) {
+        // A repeated key overwrites the value only; row flags stay as they were.
+        const index = rows.findIndex((row) => row.key === entry.key);
+        if (index >= 0) {
+          rows[index] = { ...rows[index], value: entry.value };
+        } else {
+          rows.push({
+            uid: crypto.randomUUID(),
+            key: entry.key,
+            value: entry.value,
+            enabled: true,
+            secret: false,
+          });
+        }
+      }
+      return { ...previous, rows };
+    });
+    closeImport();
+  };
+
+  const imported = parseDotEnv(importText);
+  const importKeys = new Set(draft?.rows.map((row) => row.key) ?? []);
+  const importConflicts = imported.entries.filter((entry) => importKeys.has(entry.key)).length;
 
   const environments = data.environments;
   const unsavedDraft = draft && !draft.id ? draft : null;
@@ -1059,12 +1097,115 @@ function EnvironmentsSection({
               </div>
             </div>
 
-            <button type="button" className="project-add-var" onClick={addRow}>
-              <Plus size={11} />
-              {t('wsettings.env.addVariable')}
-            </button>
+            <div className="project-env-actions">
+              <button type="button" className="project-add-var" onClick={addRow}>
+                <Plus size={11} />
+                {t('wsettings.env.addVariable')}
+              </button>
+              <button
+                type="button"
+                className="project-env-import-trigger"
+                onClick={() => setImportOpen(true)}
+              >
+                <FileDown size={11} />
+                {t('wsettings.env.import')}
+              </button>
+            </div>
           </div>
 
+          <Modal
+            open={importOpen}
+            onClose={closeImport}
+            title={t('wsettings.env.importTitle')}
+            subtitle={t('wsettings.env.importDesc', {
+              name: draft.name.trim() || t('wsettings.env.untitled'),
+            })}
+            width={540}
+            className="project-env-import-modal"
+            footer={
+              <>
+                <button type="button" className="btn btn-ghost" onClick={closeImport}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!imported.entries.length}
+                  onClick={applyImport}
+                >
+                  {imported.entries.length
+                    ? t('wsettings.env.importConfirm', { count: imported.entries.length })
+                    : t('wsettings.env.importAction')}
+                </button>
+              </>
+            }
+          >
+            <div className="project-env-import-body">
+              <textarea
+                className="project-env-import-text"
+                value={importText}
+                onChange={(event) => setImportText(event.target.value)}
+                placeholder={t('wsettings.env.importPlaceholder')}
+                aria-label={t('wsettings.env.importTitle')}
+                spellCheck={false}
+                autoFocus
+              />
+
+              <div className="project-env-import-meta">
+                <span className="project-env-import-count">
+                  {imported.entries.length
+                    ? t('wsettings.env.importCount', { count: imported.entries.length })
+                    : t('wsettings.env.importNothing')}
+                </span>
+                {importConflicts ? (
+                  <span className="project-env-import-badge">
+                    {t('wsettings.env.importConflict', { count: importConflicts })}
+                  </span>
+                ) : null}
+                {imported.ignored ? (
+                  <span className="project-env-import-ignored">
+                    {t('wsettings.env.importIgnored', { count: imported.ignored })}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="project-env-import-list">
+                {imported.entries.length ? (
+                  imported.entries.map((entry, index) => {
+                    const conflict = importKeys.has(entry.key);
+                    return (
+                      <div
+                        key={`${entry.key}-${index}`}
+                        className={`project-env-import-row ${conflict ? 'is-conflict' : ''}`}
+                      >
+                        <span className="project-env-import-key">{entry.key}</span>
+                        <span
+                          className={`project-env-import-value ${entry.value ? '' : 'is-empty'}`}
+                        >
+                          {entry.value || t('wsettings.env.importEmptyValue')}
+                        </span>
+                        <span
+                          className={`project-env-import-tag ${conflict ? 'is-overwrite' : ''}`}
+                        >
+                          {conflict
+                            ? t('wsettings.env.importOverwrite')
+                            : t('wsettings.env.importNew')}
+                        </span>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="project-env-import-empty">
+                    {importText.trim()
+                      ? t('wsettings.env.importNothing')
+                      : t('wsettings.env.importPreviewEmpty')}
+                  </div>
+                )}
+              </div>
+
+              <p className="project-env-import-hint">{t('wsettings.env.importHint')}</p>
+            </div>
+          </Modal>
         </>
       ) : (
         <EmptyState
