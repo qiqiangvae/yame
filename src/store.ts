@@ -155,6 +155,7 @@ const cancelledSends = new Set<string>();
 const cancelledFlows = new Set<string>();
 /** Bumped whenever a folder batch run starts or is stopped; stale writes are dropped. */
 let batchRunToken = 0;
+let compareSequence = 0;
 /** The flow a batch was awaiting when it was stopped, so its row can settle. */
 let batchStoppedFlowId: string | null = null;
 const editVersions = new Map<string, number>();
@@ -267,6 +268,15 @@ interface Overlays {
   changelog: ChangelogState | null;
 }
 
+export interface SnapshotCompare {
+  a: HistoryEntry;
+  b: HistoryEntry;
+  status: 'loading' | 'ready' | 'error';
+  aResponse: HttpResponse | null;
+  bResponse: HttpResponse | null;
+  error: string | null;
+}
+
 export interface AppStoreState {
   ready: boolean;
   bootError: string | null;
@@ -286,6 +296,8 @@ export interface AppStoreState {
   recentlyClosed: ClosedTab[];
   /** Resolved request stored with each open snapshot tab. */
   snapshotRequests: Record<string, SendRequestInput>;
+  /** The two snapshots in the side-by-side compare overlay. Memory only. */
+  snapshotCompare: SnapshotCompare | null;
   dirty: Record<string, boolean>;
   saving: Record<string, boolean>;
   sending: Record<string, boolean>;
@@ -397,6 +409,9 @@ export interface AppStoreActions {
   openHistorySnapshot: (entry: HistoryEntry) => Promise<void>;
   loadHistorySnapshot: (id: string) => Promise<void>;
   resendHistory: (id: string) => Promise<void>;
+  /** Reads both snapshots (serially) and opens the compare overlay. */
+  compareSnapshots: (a: HistoryEntry, b: HistoryEntry) => Promise<void>;
+  closeSnapshotCompare: () => void;
 
   importProject: (
     path: string,
@@ -813,6 +828,7 @@ export const useApp = create<AppStore>((set, get) => ({
   historyTabs: {},
   recentlyClosed: [],
   snapshotRequests: {},
+  snapshotCompare: null,
   dirty: {},
   saving: {},
   sending: {},
@@ -891,6 +907,7 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs: resolved.historyTabs,
         recentlyClosed: [],
         snapshotRequests: {},
+        snapshotCompare: null,
         responses: {},
         responseCollapsed: {},
         responseGranted: {},
@@ -993,6 +1010,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async switchWorkspace(id) {
     if (get().data?.workspace.id === id) return;
+    // Any compare read still in flight belongs to the workspace being left.
+    compareSequence += 1;
     // Abandon a live batch so its loop stops writing into the new workspace.
     if (get().batchRun?.status === 'running') get().stopBatchRun();
     await get().flushSaves();
@@ -1009,6 +1028,7 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs: resolved.historyTabs,
         recentlyClosed: [],
         snapshotRequests: {},
+        snapshotCompare: null,
         responses: {},
         responseCollapsed: {},
         responseGranted: {},
@@ -2244,9 +2264,12 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     try {
       await api.clearHistory(data.workspace.id);
+      compareSequence += 1;
       for (const id of Object.keys(get().historyTabs)) get().closeTab(id);
       set((state) =>
-        state.data ? { data: { ...state.data, history: [] } } : state,
+        state.data
+          ? { data: { ...state.data, history: [] }, snapshotCompare: null }
+          : state,
       );
       get().toast('success', t('toast.historyCleared'));
       queueGitRefresh(get);
@@ -2475,6 +2498,59 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
       get().toast('error', t('history.resendFailed', { error: String(error) }));
     }
+  },
+
+  async compareSnapshots(a, b) {
+    const data = get().data;
+    if (!data) return;
+    const workspaceId = data.workspace.id;
+    const seq = ++compareSequence;
+    set({
+      snapshotCompare: {
+        a,
+        b,
+        status: 'loading',
+        aResponse: null,
+        bResponse: null,
+        error: null,
+      },
+    });
+    try {
+      // Snapshots are files: read them one at a time, not in parallel.
+      const first = await api.readHistorySnapshot(workspaceId, a.id);
+      if (seq !== compareSequence) return;
+      if (!first) throw new Error(t('compare.snapshotMissing', { side: 'A' }));
+      const second = await api.readHistorySnapshot(workspaceId, b.id);
+      if (seq !== compareSequence) return;
+      if (!second) throw new Error(t('compare.snapshotMissing', { side: 'B' }));
+      set({
+        snapshotCompare: {
+          a,
+          b,
+          status: 'ready',
+          aResponse: first.response,
+          bResponse: second.response,
+          error: null,
+        },
+      });
+    } catch (error) {
+      if (seq !== compareSequence) return;
+      set({
+        snapshotCompare: {
+          a,
+          b,
+          status: 'error',
+          aResponse: null,
+          bResponse: null,
+          error: String(error),
+        },
+      });
+    }
+  },
+
+  closeSnapshotCompare() {
+    compareSequence += 1;
+    set({ snapshotCompare: null });
   },
 
   async refreshGit() {

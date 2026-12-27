@@ -435,6 +435,13 @@ export const en = {
   'history.readonly': 'Read-only',
   'history.resend': 'Resend',
   'history.resendTitle': 'Send the saved request again and record a new history entry',
+  'history.open': 'Open snapshot',
+  'history.compare': 'Compare snapshots',
+  'history.compareWith': 'Compare with {side}',
+  'history.compareBase': 'Base {side} · {time}',
+  'history.compareHint': 'Right-click another history entry → “Compare with A”',
+  'history.compareCancel': 'Clear compare base',
+  'history.noSnapshotHint': 'No snapshot',
   'history.resendFailed': 'Resend failed: {error}',
 
   /* ------------------------------------------------------------------ */
@@ -1731,6 +1738,33 @@ export const en = {
   'response.useActual': 'Use actual',
   'response.useActualTitle': 'Set this assertion\u2019s expected value to the value just returned',
   'response.useActualSaved': 'Expected value of \u201c{name}\u201d now uses the actual value',
+
+  /* ------------------------------------------------------------------ */
+  /* Snapshot compare                                                    */
+  /* ------------------------------------------------------------------ */
+  'compare.title': 'Compare snapshots',
+  'compare.loading': 'Reading both snapshots…',
+  'compare.failed': 'Could not read the snapshots',
+  'compare.retry': 'Retry',
+  'compare.snapshotMissing': 'Snapshot {side} is missing from disk',
+  'compare.binary': 'Binary responses cannot be compared side by side',
+  'compare.binaryDesc': 'Open each snapshot on its own to inspect the binary body.',
+  'compare.bodyJson': 'Response body · JSON canonicalised',
+  'compare.bodyRaw': 'Response body · Raw text',
+  'compare.rawNotice':
+    'Body is over 1 MB ({size}); compared as raw lines with no JSON formatting.',
+  'compare.ignoreWhitespace': 'Ignore whitespace',
+  'compare.addedTitle': '{count} lines added',
+  'compare.removedTitle': '{count} lines removed',
+  'compare.equalTitle': '{count} unchanged lines',
+  'compare.unchanged': '{count} unchanged',
+  'compare.zero': 'Both bodies are identical',
+  'compare.snapshotAt': 'Snapshot from {time}',
+  'compare.swap': 'Swap sides',
+  'compare.legendAdded': 'Added',
+  'compare.legendRemoved': 'Removed',
+  'compare.legendEqual': 'Unchanged',
+  'compare.note': 'One scrollbar for both sides · JSON compared in stable key order',
 
 } as const;
 

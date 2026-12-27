@@ -22,6 +22,7 @@
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs",
     "test:find": "node scripts/find-test.mjs",
+    "test:diff": "node scripts/text-diff-test.mjs",
     "test:tabs": "node scripts/tab-nav-test.mjs",
     "test:docs": "node scripts/check-docs.mjs",
     "test:curl": "node scripts/curl-test.mjs",
