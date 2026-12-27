@@ -39,7 +39,7 @@ import {
 import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
 import { AssertionRunList } from '../assertions/AssertionRunList';
 import { assertionStats } from '../../lib/assertions';
-import { CodeSurface, IconButton, MethodBadge, SearchField, Spinner } from '../ui';
+import { CodeSurface, IconButton, MethodBadge, PinButton, SearchField, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import {
   ContextMenu,
@@ -528,6 +528,9 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
               {path}
             </span>
           ) : null}
+        </div>
+        <div className="request-head-right">
+          <PinButton id={flow.id} />
         </div>
       </header>
       <div className="request-url-row flow-toolbar">

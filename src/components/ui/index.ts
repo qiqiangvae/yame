@@ -1,4 +1,5 @@
 export { IconButton } from './IconButton';
+export { PinButton } from './PinButton';
 export { WindowBar } from './WindowBar';
 export { Segmented } from './Segmented';
 export { Kbd, Shortcut } from './Kbd';

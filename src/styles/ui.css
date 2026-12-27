@@ -31,6 +31,11 @@
   color: var(--accent-2);
   background: var(--accent-faint);
 }
+/* Pin toggle: same accent as the star it paints in the tree. */
+.icon-btn.is-pinned,
+.icon-btn.is-pinned:hover {
+  color: var(--accent-1);
+}
 .icon-btn.is-danger:hover {
   color: var(--danger);
   background: var(--danger-bg);
