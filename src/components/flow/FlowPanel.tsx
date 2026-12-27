@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  ExternalLink,
   FolderPlus,
   ListFilter,
   MinusCircle,
+  Play,
   Search,
   Send,
   Terminal,
@@ -38,6 +40,10 @@ import { AssertionRunList } from '../assertions/AssertionRunList';
 import { assertionStats } from '../../lib/assertions';
 import { CodeSurface, IconButton, MethodBadge, SearchField, Spinner } from '../ui';
 import { useT } from '../../i18n';
+import {
+  ContextMenu,
+  type ContextMenuState,
+} from '../sidebar/ContextMenu';
 import type {
   FlowNode,
   FlowRunMode,
@@ -82,6 +88,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const stopFlow = useApp((state) => state.stopFlow);
   const updateFlow = useApp((state) => state.updateFlow);
   const toast = useApp((state) => state.toast);
+  const openRequest = useApp((state) => state.openRequest);
   const env = useApp((state) => activeEnvironmentOf(state));
   const revealedSecrets = useApp((state) => state.revealedSecrets);
   const toggleSecretVisibility = useApp((state) => state.toggleSecretVisibility);
@@ -145,6 +152,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const [dropAt, setDropAt] = useState<{ index: number; after: boolean } | null>(null);
   const [assertCollapsed, setAssertCollapsed] = useState(true);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const [stepMenu, setStepMenu] = useState<ContextMenuState | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
   const runSplitRef = useRef<HTMLDivElement>(null);
@@ -154,6 +162,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     setFilter('');
     setAssertOnly(false);
     setRunMenuOpen(false);
+    setStepMenu(null);
   }, [flow.id]);
 
   useEffect(() => {
@@ -714,6 +723,31 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                     onDrop={onStepDrop}
                     onDragEnd={endStepDrag}
                     onClick={() => setSelected(index)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setSelected(index);
+                      setStepMenu({
+                        x: event.clientX,
+                        y: event.clientY,
+                        items: [
+                          {
+                            id: 'open',
+                            label: t('flow.openRequest'),
+                            icon: <ExternalLink size={14} />,
+                            disabled: !request,
+                            onSelect: () => openRequest(step.requestId),
+                          },
+                          {
+                            id: 'run-from',
+                            label: t('flow.runFromStep'),
+                            icon: <Play size={14} />,
+                            separator: true,
+                            disabled: running,
+                            onSelect: () => void runFlow(flow.id, 'stop', index),
+                          },
+                        ],
+                      });
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
@@ -1090,6 +1124,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
         </div>
       </div>
 
+      <ContextMenu menu={stepMenu} onClose={() => setStepMenu(null)} />
     </section>
   );
 }

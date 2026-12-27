@@ -286,7 +286,7 @@ export interface AppStoreActions {
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
-  runFlow: (id: string, mode?: FlowRunMode) => Promise<void>;
+  runFlow: (id: string, mode?: FlowRunMode, fromIndex?: number) => Promise<void>;
   stopFlow: (id: string) => void;
   /** Runs every flow under a folder, one after another. */
   runFolderFlows: (containerId: string, mode: FlowRunMode) => Promise<void>;
@@ -1624,7 +1624,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async runFlow(id, mode = 'stop') {
+  async runFlow(id, mode = 'stop', fromIndex = 0) {
     const state = get();
     const data = state.data;
     if (!data) return;
@@ -1639,15 +1639,19 @@ export const useApp = create<AppStore>((set, get) => ({
         [id]: {
           status: 'running',
           runMode: mode,
-          steps: flow.steps.map((step) => ({
+          steps: flow.steps.map((step, index) => ({
             requestId: step.requestId,
             requestName: findRequest(data.tree, step.requestId)?.name ?? step.requestId,
-            status: 'idle',
+            status: index < fromIndex ? 'skipped' : 'idle',
             sentRequest: null,
             response: null,
             hooks: [],
             assertions: [],
             durationMs: 0,
+            error:
+              index < fromIndex
+                ? t('flow.skippedBeforeStart', { index: fromIndex + 1 })
+                : undefined,
           })),
           variables: {},
           secretKeys: [],
@@ -1664,6 +1668,7 @@ export const useApp = create<AppStore>((set, get) => ({
         defaults: state.config.request,
         workspaceId: data.workspace.id,
         runMode: mode,
+        fromIndex,
         onUpdate: (run) =>
           set((current) => ({
             flowRuns: { ...current.flowRuns, [id]: { ...run, startedAt } },
