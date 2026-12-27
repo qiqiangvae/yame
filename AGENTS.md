@@ -11,10 +11,11 @@
 
 ## 分支规范
 
-1. `main` 是唯一稳定分支，不直接提交、不移动到其他 worktree；一个任务一个 worktree 一个分支，验证完 `--no-ff` 合并后立刻删分支和 worktree；
+1. `main` 是唯一稳定分支，不直接提交、不移动到其他 worktree；一个任务一个 worktree 一个分支，**验收通过后**才 `--no-ff` 合并并立刻删分支和 worktree；
 2. 分支命名 `<type>/<slug>`（`feat` / `fix` / `refactor` / `docs` / `test` / `release` / `design`），工具自动生成的随机名开工后立刻 `git branch -m` 改掉；
 3. 合并前必须 `npm run build`、`npm run test:docs` 全绿，并按改动范围跑对应测试；UI 改动先过原型确认；
-4. 默认不推送，只有发布流程在用户明确授权后才 push `main` 与 tag，禁止 force push。详见 `docs/20-branching.md`。
+4. 测试全绿不等于功能可用：验收前不合 `main`，多条待验收时开一条一次性 `accept/<date>` 汇总分支整体验，通过后逐条合并；一次只起一个 dev 应用（端口与数据目录都是单实例）；
+5. 默认不推送，只有发布流程在用户明确授权后才 push `main` 与 tag，禁止 force push。详见 `docs/20-branching.md`。
 
 ## 发布规范
 
