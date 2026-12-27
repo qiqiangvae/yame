@@ -55,7 +55,7 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 - 下划线使用共享指示器（Motion layoutId）。
 - 标签栏右侧不放置任何控件；各区块自己的工具栏位于内容区顶部。
   - Params / Headers：底部 `+ Add` 按钮（见 3.4）。
-  - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）。
+  - Body：类型 Segmented（内容区首行）+ `Format`（JSON 格式化）；代码区的格式化 / 换行 / 查找共用右上角一颗悬浮药丸，见 [docs/15-ui-design.md](15-ui-design.md) 4.9。
   - Auth：类型 Segmented（内容区首行）。
   - Headers 顶部常驻 Cookie Jar 条（见 3.3.1）。
 - 内容区高度自适应；请求面板整体高度由主控 split 控制（`base.css` 最小 230px）。
@@ -88,7 +88,7 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 
 - 类型：None / JSON / Text / XML / Form URL-encoded / Form Data / Binary，以一行 Segmented 全部平铺在工具栏左侧，窄宽度时横向滚动，右侧 `Wrap`/`Format` 不被挤压。
   - None：空状态文案。
-  - JSON/Text/XML：`CodeArea`（共享）with line numbers, syntax highlight (JSON only), wrap toggle, format button. JSON 非法时显示黄色警告条，不阻止发送。
+  - JSON/Text/XML：`CodeArea`（共享）with line numbers, syntax highlight (JSON only), wrap toggle, format button（三者收在右上角悬浮药丸里，见 [docs/15-ui-design.md](15-ui-design.md) 4.9）。JSON 非法时显示黄色警告条，不阻止发送。
   - URL-encoded：EditableTable（key/value），Content-Type 由 wire builder 设置。
   - Form Data：表格，每行可切换 text/file；file 行显示 Choose File 按钮（`@tauri-apps/plugin-dialog` open），显示文件名；调用 `send` 时 Rust 读取 path。
   - Binary：Choose File 按钮 + 文件名 + 清除；无文件时禁用发送并提示。

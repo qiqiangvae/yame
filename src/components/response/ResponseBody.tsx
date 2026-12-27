@@ -9,7 +9,6 @@ import {
 import { contentTypeKind, formatBytes } from '../../lib/format';
 import type { HttpResponse } from '../../types';
 import { CodeSurface, EmptyState, type CodeSurfaceFormat } from '../ui';
-import { ResponseFindBar, type ResponseFindState } from './ResponseFindBar';
 import {
   contentTypeLabel,
   countLines,
@@ -24,8 +23,6 @@ interface ResponseBodyProps {
   jsonLanguage: boolean;
   onSave: () => void;
   format?: CodeSurfaceFormat;
-  /** Null when the find bar is closed. */
-  find?: ResponseFindState | null;
 }
 
 export function ResponseBody({
@@ -34,7 +31,6 @@ export function ResponseBody({
   jsonLanguage,
   onSave,
   format,
-  find,
 }: ResponseBodyProps) {
   const t = useT();
   const showLineNumbers = useMemo(
@@ -51,8 +47,6 @@ export function ResponseBody({
         </div>
       ) : null}
 
-      {find && displayText !== null ? <ResponseFindBar {...find} /> : null}
-
       {displayText !== null ? (
         <CodeSurface
           className="response-code-wrap"
@@ -63,8 +57,6 @@ export function ResponseBody({
           lineNumbers={showLineNumbers}
           ariaLabel={t('body.aria')}
           format={format}
-          findQuery={find?.query ?? null}
-          findCurrent={find?.current ?? 0}
         />
       ) : response.bodyBase64 ? (
         <BinaryBody response={response} onSave={onSave} />

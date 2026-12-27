@@ -475,7 +475,7 @@ export default function App() {
                 data-response-view={responseFolding ? 'bar' : responseStatus ?? 'idle'}
                 style={panesStyle}
               >
-                <div className="pane-request">
+                <div className="pane-request" data-find-scope="request">
                   <RequestPanel />
                 </div>
                 <PaneSplitter
@@ -486,7 +486,7 @@ export default function App() {
                       : undefined
                   }
                 />
-                <div className="pane-response">
+                <div className="pane-response" data-find-scope="response">
                   <ResponsePanel />
                 </div>
               </div>
