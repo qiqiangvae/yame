@@ -35,6 +35,8 @@ Exit codes:
   4  data error (invalid patch JSON, unknown patch field, bad assertion)
   5  write conflict (the file changed on disk after this command read it;
      nothing was written — re-read it, or pass --force to keep your change)
+  6  no unique match (req update --ops named an assertion predicate that hit
+     zero or several assertions; nothing was written)
 
 Workspaces:
   ws list
@@ -51,8 +53,13 @@ Tree:
   folder create <path>            a bare name creates a root-level folder
   req create <path> [--method M] [--url U]
   req update <path> --patch <json|@file|-> [--force]
+                                  replaces the fields the patch names; use --ops to
+                                  append/remove list entries instead of resending them
                                   --force writes over a change another process (the app) made
                                   to the same file instead of exiting 5
+  req update <path> --ops <json|@file|-> [--force]
+                                  incremental: headers/params append|remove, assertions
+                                  replace by predicate (a match must hit exactly one)
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
                                   is called \"{name} copy\"
@@ -190,6 +197,12 @@ impl CliError {
         Self { message: message.into(), code: 4, json: None }
     }
 
+    /// Exit 6: an `--ops` assertion predicate hit zero or several assertions,
+    /// so there was no single entry to replace.
+    fn no_unique_match(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 6, json: None }
+    }
+
     /// Exit 5: the file changed on disk since this command read it, so the
     /// write was refused instead of silently dropping the other edit.
     fn conflict(path: Option<&str>) -> Self {
@@ -217,6 +230,12 @@ impl CliError {
 /// usage error it already was.
 impl From<String> for CliError {
     fn from(message: String) -> Self {
+        if let Some(text) = message.strip_prefix(storage::OPS_NO_MATCH) {
+            return Self::no_unique_match(text);
+        }
+        if let Some(text) = message.strip_prefix(storage::OPS_INVALID) {
+            return Self::data(text);
+        }
         if storage::is_write_conflict(&message) {
             return Self::conflict(storage::conflict_path(&message));
         }
@@ -978,29 +997,58 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     print_node(globals, &node)
 }
 
+enum RequestEditArg {
+    Patch(RequestPatch),
+    Ops(RequestOps),
+}
+
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    let patch_source = take_value(args, "--patch")?
-        .ok_or("Usage: yame-cli req update <path> --patch <json|@file|->")?;
+    const USAGE: &str =
+        "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|->";
+    let patch_source = take_value(args, "--patch")?;
+    let ops_source = take_value(args, "--ops")?;
+    let edit = match (patch_source, ops_source) {
+        (Some(_), Some(_)) => {
+            return Err(CliError::usage("Use either --patch or --ops, not both"))
+        }
+        (Some(source), None) => {
+            let raw = read_patch(&source)?;
+            let patch: RequestPatch = serde_json::from_str(&raw)
+                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+            RequestEditArg::Patch(patch)
+        }
+        (None, Some(source)) => {
+            let raw = read_patch(&source)?;
+            let ops: RequestOps = serde_json::from_str(&raw)
+                .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
+            RequestEditArg::Ops(ops)
+        }
+        (None, None) => return Err(USAGE.into()),
+    };
     let force = take_force(args);
     let rest = positionals(std::mem::take(args))?;
-    let path = rest.first().ok_or("Usage: yame-cli req update <path> --patch ...")?;
-    let raw = read_patch(&patch_source)?;
-    let patch: RequestPatch =
-        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+    let path = rest.first().ok_or(USAGE)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
         return Err(CliError::usage(format!("{path} is not a request")));
     };
-    let updated = with_scope(&state, force, || {
-        storage::update_request_with_hint(
+    let updated = with_scope(&state, force, || match &edit {
+        RequestEditArg::Patch(patch) => storage::update_request_with_hint(
             &state,
             &data.workspace.id,
             &request.id,
             Some(&request.rel_path),
-            patch,
-        )
+            patch.clone(),
+        ),
+        RequestEditArg::Ops(ops) => storage::update_request_ops_with_hint(
+            &state,
+            &data.workspace.id,
+            &request.id,
+            Some(&request.rel_path),
+            ops.clone(),
+        ),
     })?;
     print_node(globals, &updated)
 }

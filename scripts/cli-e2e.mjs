@@ -206,6 +206,88 @@ async function main() {
     );
     assert.match(badJson.stderr, /Invalid patch JSON/);
 
+    // `--ops` names only the entries it changes, so the caller never resends
+    // the whole list (or the body).
+    const appended = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--ops',
+      JSON.stringify({
+        headers: { append: [{ key: 'X-Trace', value: 'cli', enabled: true }] },
+      }),
+    ]);
+    assert.equal(appended.headers.find((item) => item.key === 'X-Trace').value, 'cli');
+    assert.equal(appended.headers.find((item) => item.key === 'X-Test').value, '1');
+
+    // Appending a name that exists is exit 4 instead of silently overwriting.
+    const collision = await run(
+      [
+        ...workspace,
+        'req',
+        'update',
+        'Demo/Inner/Ping',
+        '--ops',
+        JSON.stringify({ headers: { append: [{ key: 'x-test', value: '2', enabled: true }] } }),
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(collision.stderr, /already exists/);
+    // An unknown ops field is a data error, like an unknown patch field.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--ops', '{"header":{}}'],
+      { expectCode: 4 },
+    );
+    // The two edit shapes are exclusive.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{}', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+
+    await json([
+      ...workspace,
+      'assert',
+      'add',
+      'Demo/Inner/Ping',
+      '--expr',
+      'json("$.ok")',
+      '--op',
+      'equals',
+      '--expected',
+      'true',
+      '--name',
+      'ok',
+    ]);
+    const replaced = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--ops',
+      JSON.stringify({
+        assertions: { replace: [{ match: { name: 'ok' }, with: { expected: '201' } }] },
+      }),
+    ]);
+    assert.equal(replaced.assertions.find((item) => item.name === 'ok').expected, '201');
+    // A predicate that hits zero assertions has its own exit code.
+    const noMatch = await run(
+      [
+        ...workspace,
+        'req',
+        'update',
+        'Demo/Inner/Ping',
+        '--ops',
+        JSON.stringify({
+          assertions: { replace: [{ match: { name: 'missing' }, with: { expected: '1' } }] },
+        }),
+      ],
+      { expectCode: 6 },
+    );
+    assert.match(noMatch.stderr, /0 assertions match/);
+    // Later runs of this request must not see the assertion this block added.
+    await json([...workspace, 'assert', 'rm', 'Demo/Inner/Ping', 'ok']);
+
     await json([...workspace, 'env', 'set', 'Default', `token=${secretValue}`, '--secret']);
     const masked = await json([...workspace, 'env', 'show', 'Default']);
     assert.equal(masked.variables.find((item) => item.key === 'token').value, '********');

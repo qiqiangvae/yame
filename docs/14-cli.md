@@ -51,7 +51,7 @@ yame（唯一可执行文件）
 | `ws list` / `current` / `create` / `use` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、重命名、删除与排序 | `skills/yame-cli/references/io.md` |
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
-| `req update --patch` | 按 `RequestPatch` 更新请求的字段 | `skills/yame-cli/references/requests.md` |
+| `req update --patch` / `--ops` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言 | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 只发一次请求给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>` | 解析并发送一条请求（或流程），写历史 | `skills/yame-cli/references/assertions.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
@@ -68,6 +68,8 @@ yame（唯一可执行文件）
 | `update check` / `download` / `install` | 检查、下载、安装更新 | `skills/yame-cli/references/io.md` |
 
 两条跨命令组的固定行为：`import` **总是新建一个根级文件夹**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
+
+`req update` 的两种写法面向两类调用：`--patch` 是 `RequestPatch` 的整份字段替换，与界面保存同一契约；`--ops` 是 CLI 专用的增量编辑，只对 `headers` / `params` 追加或按键删除条目，并按谓词替换单条断言。分开的理由是一条 300 行 body 的请求加一个请求头，不该把整条请求读出来再逐字抄回去 —— 读、改、回写三步和「抄漏一段就把别处改动改回去」的风险都随 body 长度增长，而增量写法只需要发送那一个条目。`--ops` 复用同一把写锁、同一份基线校验和同一套序列化，落盘结果与等价整份改写逐字节一致；失败（含谓词命中 0 条或多条）时什么都不写。字段形状、匹配规则与退出码 6 见 `skills/yame-cli/references/requests.md`。
 
 ### 5.1 `run` 语义
 
@@ -157,8 +159,9 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到 |
 | 4 | 数据校验失败 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截 |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
+| 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 
-`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5；`flow run` 里传输失败优先于断言失败。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」。
+`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5/6；`flow run` 里传输失败优先于断言失败。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」，6 是「断言谓词没唯一命中，先 show 再收窄」。storage 用 `OPS_INVALID` / `OPS_NO_MATCH` 两个错误前缀把后两类交给 CLI 分档，不靠匹配整句。
 
 退出码 5 由 `storage::is_write_conflict` 统一识别，不靠匹配整句：storage 在写入口比对内容 hash，发现文件已不是本进程上次读到的样子就拒绝写入并返回 `write-conflict: <path> was changed by another process since it was read`；`CliError::conflict` 把它转成 5，`--json` 下 stderr 带 `{"error":"write-conflict","path":…,"hint":…}`。
 
@@ -194,7 +197,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 界面区域 | 对应命令 | 边界 |
 | --- | --- | --- |
 | 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` / `flow duplicate` | 完整 |
-| 请求面板 | `req update --patch`（字段级） | 完整，但是整份覆盖 |
+| 请求面板 | `req update --patch`（字段级）/ `--ops`（列表增量） | 完整；`--patch` 整份覆盖，`--ops` 增删 headers/params、按谓词替换断言 |
 | 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
 | 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
 | 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
