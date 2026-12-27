@@ -59,6 +59,10 @@ impl Default for RequestDefaults {
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateConfig {
     pub auto_download: bool,
+    /// Version whose changelog was already shown; empty means never shown.
+    /// Owned by the frontend so the changelog opens once per update, but it has
+    /// to exist here or the bootstrap snapshot would drop it from config.yaml.
+    pub last_seen_version: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -221,6 +225,25 @@ mod config_tests {
     fn app_icon_is_deserialized() {
         let config: AppConfig = serde_json::from_str(r#"{"appIcon":"celadon"}"#).unwrap();
         assert_eq!(config.app_icon, "celadon");
+    }
+
+    #[test]
+    fn last_seen_version_survives_a_round_trip() {
+        // Written unquoted by serde_yaml (`lastSeenVersion: 0.8.4`), so it must
+        // read back as a string both from YAML and from the bootstrap snapshot.
+        let yaml = "updates:\n  autoDownload: true\n  lastSeenVersion: 0.8.4\n";
+        let config: AppConfig = serde_yaml::from_str(yaml).unwrap();
+        assert!(config.updates.auto_download);
+        assert_eq!(config.updates.last_seen_version, "0.8.4");
+        let json = serde_json::to_value(&config).unwrap();
+        let back: AppConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(back.updates.last_seen_version, "0.8.4");
+    }
+
+    #[test]
+    fn legacy_config_without_seen_version_shows_changelog() {
+        let config: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.updates.last_seen_version, "");
     }
 
     #[test]
