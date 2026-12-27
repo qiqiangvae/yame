@@ -2280,6 +2280,211 @@
   color: var(--text-2);
 }
 
+.project-env-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='light'] .project-env-actions {
+  border-top-color: rgba(20, 18, 40, 0.045);
+}
+
+.project-env-actions .project-add-var {
+  width: auto;
+  flex: 1;
+  border-top: 0;
+}
+
+.project-env-import-trigger {
+  flex: none;
+  height: 31px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  font-size: 10.5px;
+  color: var(--text-3);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.project-env-import-trigger:hover {
+  color: var(--text);
+  background: rgba(139, 123, 255, 0.14);
+}
+
+[data-theme='light'] .project-env-import-trigger:hover {
+  background: rgba(120, 95, 255, 0.12);
+}
+
+/* Import from .env ------------------------------------------------- */
+
+.project-env-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.project-env-import-text {
+  width: 100%;
+  height: 132px;
+  min-height: 92px;
+  resize: vertical;
+  padding: 9px 10px;
+  border: 0;
+  outline: none;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg-strong);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.project-env-import-text::placeholder {
+  color: var(--text-4);
+}
+
+.project-env-import-text:focus {
+  background: var(--field-bg);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-faint);
+}
+
+.project-env-import-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.project-env-import-count {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.project-env-import-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--warning);
+  background: var(--warning-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.24);
+}
+
+[data-theme='light'] .project-env-import-badge {
+  box-shadow: inset 0 0 0 1px rgba(200, 140, 0, 0.24);
+}
+
+.project-env-import-ignored {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-4);
+}
+
+.project-env-import-list {
+  border-radius: var(--radius-sm);
+  overflow: hidden auto;
+  max-height: 218px;
+  background: rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .project-env-import-list {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.project-env-import-row {
+  display: grid;
+  grid-template-columns: minmax(0, 148px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line-faint);
+}
+
+.project-env-import-row:first-child {
+  border-top: 0;
+}
+
+.project-env-import-row.is-conflict {
+  background: rgba(255, 200, 80, 0.045);
+}
+
+.project-env-import-key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text);
+}
+
+.project-env-import-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.project-env-import-value.is-empty {
+  color: var(--text-4);
+}
+
+.project-env-import-tag {
+  flex: none;
+  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--radius-2xs);
+  font-size: 9px;
+  color: var(--text-4);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.project-env-import-tag.is-overwrite {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+
+[data-theme='light'] .project-env-import-tag {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+.project-env-import-empty {
+  padding: 22px 12px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-4);
+}
+
+.project-env-import-hint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-4);
+}
+
+.project-env-import-hint code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+
 [data-theme='light'] .project-add-var:hover {
   background: rgba(20, 20, 50, 0.035);
 }
