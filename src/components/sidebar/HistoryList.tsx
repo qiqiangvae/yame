@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Clock, CornerUpRight, Search } from 'lucide-react';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Clock, Columns2, CornerUpRight, Search, X } from 'lucide-react';
 import { useApp } from '../../store';
 import type { HistoryEntry } from '../../types';
 import { formatDuration, relativeTime, statusClass } from '../../lib/format';
 import { EmptyState, MethodBadge } from '../ui';
 import { useT } from '../../i18n';
+import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 
 const EMPTY: HistoryEntry[] = [];
 
@@ -14,8 +15,13 @@ export function HistoryList() {
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
   const openHistorySnapshot = useApp((state) => state.openHistorySnapshot);
+  const compareSnapshots = useApp((state) => state.compareSnapshots);
   const tabs = useApp((state) => state.tabs);
 
+  // Side A of a pending comparison lives here, not in the store: it only
+  // matters to this pane, and leaving History drops it.
+  const [compareBase, setCompareBase] = useState<HistoryEntry | null>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [, setTick] = useState(0);
 
   // Keep relative timestamps fresh while the history pane is visible.
@@ -32,6 +38,52 @@ export function HistoryList() {
           .includes(query),
       )
     : history;
+
+  /**
+   * Right-click is the only way in: the first entry becomes side A, the next
+   * one offers "Compare with A". No mode toggle in the panel header.
+   */
+  const openRowMenu = (entry: HistoryEntry, event: MouseEvent) => {
+    event.preventDefault();
+    const unavailable = entry.hasSnapshot ? undefined : t('history.noSnapshotHint');
+    const items: ContextMenuItem[] = [];
+    if (compareBase && compareBase.id !== entry.id) {
+      items.push({
+        id: 'compare-with',
+        label: t('history.compareWith', { side: 'A' }),
+        icon: <Columns2 size={13} />,
+        disabled: !entry.hasSnapshot,
+        hint: unavailable,
+        onSelect: () => {
+          const base = compareBase;
+          setCompareBase(null);
+          void compareSnapshots(base, entry);
+        },
+      });
+    }
+    items.push({
+      id: 'open',
+      label: t('history.open'),
+      icon: <CornerUpRight size={13} />,
+      disabled: !entry.hasSnapshot,
+      hint: unavailable,
+      separator: Boolean(compareBase && compareBase.id !== entry.id),
+      onSelect: () => void openHistorySnapshot(entry),
+    });
+    items.push({
+      id: 'compare',
+      label:
+        compareBase?.id === entry.id
+          ? t('history.compareCancel')
+          : t('history.compare'),
+      icon: <Columns2 size={13} />,
+      disabled: !entry.hasSnapshot,
+      hint: unavailable,
+      onSelect: () =>
+        setCompareBase((current) => (current?.id === entry.id ? null : entry)),
+    });
+    setMenu({ x: event.clientX, y: event.clientY, items });
+  };
 
   return (
     <div className="history-pane">
@@ -67,10 +119,13 @@ export function HistoryList() {
               <button
                 key={entry.id}
                 type="button"
-                className={`history-row ${tabs.includes(entry.id) ? 'is-open' : ''}`}
+                className={`history-row ${tabs.includes(entry.id) ? 'is-open' : ''} ${
+                  compareBase?.id === entry.id ? 'is-compare-base' : ''
+                }`}
+                onContextMenu={(event) => openRowMenu(entry, event)}
                 title={
                   entry.hasSnapshot
-                    ? t('history.openSnapshot')
+                    ? `${t('history.openSnapshot')} · ${t('history.compare')}`
                     : t('history.snapshotUnavailable')
                 }
                 aria-label={
@@ -108,7 +163,11 @@ export function HistoryList() {
                     <span className="history-time">{relativeTime(entry.at)}</span>
                   </span>
                 </span>
-                {entry.hasSnapshot ? (
+                {compareBase?.id === entry.id ? (
+                  <span className="history-anchor" aria-hidden="true">
+                    A
+                  </span>
+                ) : entry.hasSnapshot ? (
                   <span className="history-open-hint" aria-hidden="true">
                     <CornerUpRight size={12} />
                   </span>
@@ -118,6 +177,31 @@ export function HistoryList() {
           })}
         </div>
       )}
+
+      {compareBase ? (
+        <div className="history-compare-bar">
+          <div className="history-compare-text">
+            <span>
+              {t('history.compareBase', {
+                side: 'A',
+                time: relativeTime(compareBase.at),
+              })}
+            </span>
+            <span className="history-compare-hint">{t('history.compareHint')}</span>
+          </div>
+          <button
+            type="button"
+            className="history-compare-cancel"
+            title={t('history.compareCancel')}
+            aria-label={t('history.compareCancel')}
+            onClick={() => setCompareBase(null)}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

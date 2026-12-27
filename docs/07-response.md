@@ -1,7 +1,7 @@
 # 模块 07 · 响应面板
 
 **Owner**：前端子 agent G
-**文件**：`src/components/response/*`、`src/styles/response.css`
+**文件**：`src/components/response/*`、`src/components/compare/*`、`src/lib/textDiff.ts`、`src/styles/response.css`、`src/styles/compare.css`
 **冻结**：store / types / api / ui primitives（含 CodeArea）
 
 ## 1. 职责
@@ -110,7 +110,18 @@ Details 栏的简版 Timing 只展示主请求的等待 / 下载 / 总耗时，�
 - resize split 时两侧内容不溢出；Details 左边缘可横向拖动调整宽度，宽度写入 `config.ui.responseDetailsWidth`，窄窗口（< 1100px）下以浮层显示并复用该宽度（不显示拖拽条）。
 - reduce motion：加载 spinner 仍可（低强度），骨架渐隐关闭。
 
-## 8. 验收
+## 8. 快照对比
+
+- 入口在历史侧栏的右键菜单：先「对比快照」选基准 A，再对另一条记录「与 A 对比」；只对比响应正文，请求差异仍在各自的快照标签里看。
+- 侧栏选中基准后行尾显示 `A` 徽标，底部基准条列出时间与下一步提示，可取消；基准不写入 store，离开 History 即失效。
+- 点击对比后串行调用两次 `read_history_snapshot`（先 A 后 B），面板先显示加载态；任一文件缺失或读取失败显示错误与重试。对比状态是内存里的 `snapshotCompare`，不落盘；切换工作区或清空历史即关闭，进行中的读取用序号作废。
+- 文本来源是 `response.bodyText`；任一侧是二进制（`bodyBase64` 且无 `bodyText`）时面板只提示无法并排对比。
+- 两侧都能按 JSON 解析且各自不超过 1 MB 时，先按稳定键序（对象键递归排序）和 2 空格缩进规范化再逐行比较，因此重新格式化、键序变化判为零差异；否则按原文逐行比较。超过 1 MB 时不做格式化，面板顶部提示实际大小与 Raw 降级。
+- 行级三态：未变 / 新增 / 删除；同一变更块内的删除与新增按顺序配对成并排行，剩余行单独占一侧。给出新增、删除、未变行数；零差异时只显示「两份正文一致」。
+- 「忽略空白」按行匹配时去掉全部空白字符（显示不变），与 GNU `diff -w` 一致；交换按钮只交换显示与比较方向，不重新读文件。
+- 大文本行用 `content-visibility: auto` 跳过屏外排版；纯函数 `src/lib/textDiff.ts` 先剥公共前后缀、再按唯一行锚点切块，块内才用 LCS，超出预算的块退化为整块删除 + 新增（`coarse`）。机制测试见 `e2e/text-diff.ts`。
+
+## 9. 验收
 
 - GET / POST / 4xx / 5xx / 网络错误 / 超时 / 取消 六种状态显示正确。
 - JSON pretty/raw、wrap、复制、另存、清空正确；另存的文件内容与显示一致。
@@ -118,4 +129,5 @@ Details 栏的简版 Timing 只展示主请求的等待 / 下载 / 总耗时，�
 - 图片响应预览；10MB 截断提示。
 - Headers 重复项与 Cookies 解析正确；Timing 与总耗时一致（不伪造阶段）。
 - 切换标签时每个响应互不串台；发送中切换回来仍是 loading。
+- 快照对比：同一请求的两份快照显示新增 / 删除 / 未变三态与行数；同一内容经 JSON 重格式化或键序变化后判零差异；> 1 MB 走 Raw 降级并提示；对比自身零差异；二进制响应只提示不支持。
 - 最小窗口与深浅主题下布局正常；无控制台错误。

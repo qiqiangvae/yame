@@ -14,6 +14,7 @@ import { CommandPalette } from './components/palette/CommandPalette';
 import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
+import { ComparePanel } from './components/compare/ComparePanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
 import { api } from './api';
@@ -504,6 +505,7 @@ export default function App() {
       <SystemSettings />
       <WorkspaceSettings />
       <VersionPanel />
+      <ComparePanel />
       <ToastStack />
       <BatchRunDock />
       <ConfirmDialog />

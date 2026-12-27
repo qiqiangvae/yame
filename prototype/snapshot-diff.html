@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 响应快照对比原型</title>
+<style>
+  * { box-sizing: border-box; }
+  button, input { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  svg { display: block; }
+  body {
+    margin: 0; padding: 22px 24px 34px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1160px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+  .head-right { display: flex; align-items: center; gap: 10px; flex: none; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20,20,50,.06); flex: none; }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20,20,50,.14); }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1160px; height: 720px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 68px 268px minmax(0, 1fr);
+    border-radius: 16px; color: var(--text);
+    background:
+      radial-gradient(900px 640px at 8% 0%, var(--accent-wash), transparent 62%),
+      radial-gradient(760px 640px at 90% 104%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    box-shadow: 0 30px 70px rgba(20,18,60,.3), 0 0 0 1px rgba(255,255,255,.1);
+    font-size: 13px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-strong: rgba(255,255,255,.14);
+    --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16);
+    --accent-faint: rgba(139,123,255,.09);
+    --accent-glow: rgba(139,123,255,.35);
+    --accent-wash: rgba(139,123,255,.34); --accent-2-wash: rgba(95,216,255,.16);
+    --glass-bg: rgba(20,20,35,.57);
+    --glass-highlight: rgba(255,255,255,.12);
+    --card-bg-top: rgba(25,25,43,.72); --card-bg-bottom: rgba(11,11,21,.77);
+    --field-bg: rgba(3,3,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11); --success-line: rgba(80,230,150,.2);
+    --warning: #ffd47e; --warning-bg: rgba(255,200,80,.12);
+    --danger: #ff9daa; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.22);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --method-get: #7fe6ff; --method-get-bg: rgba(56,217,255,.11);
+    --method-post: #8ef0b0; --method-post-bg: rgba(80,230,150,.12);
+    --method-put: #ffd47e; --method-put-bg: rgba(255,200,80,.12);
+    --method-delete: #ff9daa; --method-delete-bg: rgba(255,105,125,.12);
+    --syn-key: #a8b8ff; --syn-str: #a8f0c8; --syn-num: #ffd28f; --syn-punc: #8686a3;
+    --scroll-thumb: rgba(255,255,255,.14);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background:
+      radial-gradient(900px 640px at 8% 0%, rgba(139,123,255,.22), transparent 62%),
+      radial-gradient(760px 640px at 90% 104%, rgba(95,216,255,.12), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+    box-shadow: 0 30px 70px rgba(40,40,90,.18), 0 0 0 1px rgba(20,18,40,.06);
+    --text: #14131e;
+    --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --accent-wash: rgba(139,123,255,.22); --accent-2-wash: rgba(95,216,255,.12);
+    --glass-bg: rgba(255,255,255,.66);
+    --glass-highlight: rgba(255,255,255,.9);
+    --card-bg-top: rgba(255,255,255,.9); --card-bg-bottom: rgba(255,255,255,.8);
+    --field-bg: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11); --success-line: rgba(12,150,90,.2);
+    --warning: #9a6300; --warning-bg: rgba(200,140,0,.12);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.2);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --method-get: #067b9c; --method-get-bg: rgba(6,140,180,.1);
+    --method-post: #0c7f4e; --method-post-bg: rgba(12,150,90,.11);
+    --syn-key: #4a5cc4; --syn-str: #0c7f4e; --syn-num: #9a6300; --syn-punc: #7b7b8c;
+    --scroll-thumb: rgba(20,20,50,.16);
+  }
+  .window[data-theme="light"] .rail,
+  .window[data-theme="light"] .sidebar { background: linear-gradient(180deg, rgba(252,252,255,.64), rgba(248,248,254,.44)); }
+  .window[data-theme="light"] .search { background: rgba(255,255,255,.62); }
+  .window[data-theme="light"] .side-seg { background: rgba(20,20,50,.05); }
+  .window[data-theme="light"] .side-seg button.on { background: #fff; box-shadow: 0 1px 2px rgba(40,40,90,.1); }
+  .window[data-theme="light"] .h-row:hover { background: rgba(20,20,50,.045); }
+  .window[data-theme="light"] .h-row.picked { background: rgba(120,95,255,.09); }
+  .window[data-theme="light"] .tab.active { background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(255,255,255,.6));
+    border-color: rgba(255,255,255,.95); box-shadow: 0 8px 22px rgba(40,40,90,.1), inset 0 1px 0 #fff; }
+  .window[data-theme="light"] .card { box-shadow: inset 0 1px 0 var(--glass-highlight), 0 24px 60px rgba(40,40,90,.12); }
+  .window[data-theme="light"] .icon-btn:hover { background: rgba(20,20,50,.06); }
+  .window[data-theme="light"] .chip { background: rgba(255,255,255,.44); }
+  .window[data-theme="light"] .cmp-panel { background: linear-gradient(180deg, rgba(255,255,255,.96), rgba(248,248,253,.985)); }
+  .window[data-theme="light"] .cmp-cell.empty { background-image: repeating-linear-gradient(135deg, rgba(20,18,40,.035) 0 1px, transparent 1px 6px); }
+
+  /* ---------------- rail / sidebar ---------------- */
+  .rail { position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center;
+    min-height: 0; padding: 0 0 14px;
+    background: linear-gradient(180deg, rgba(22,22,38,.44), rgba(12,12,22,.26));
+    box-shadow: inset 1px 0 0 var(--line-faint); }
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 8; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+  .rail-drag { width: 100%; height: 52px; flex: none; }
+  .rail-ws { width: 40px; height: 40px; margin-top: 10px; border-radius: 13px; display: grid; place-items: center;
+    font-size: 14px; font-weight: 650; color: rgba(255,255,255,.94); text-shadow: 0 1px 2px rgba(0,0,0,.28);
+    background: linear-gradient(145deg, #b9aaff, #7d63ff);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(0,0,0,.18); }
+  .rail-ws.active { box-shadow: 0 0 0 3px rgba(139,123,255,.32), 0 8px 20px rgba(0,0,0,.28); }
+  .rail-spacer { flex: 1; }
+  .rail-btn { width: 34px; height: 34px; margin-bottom: 8px; border-radius: 10px; display: grid; place-items: center; color: var(--text-3); }
+  .rail-btn:hover { color: var(--text); background: rgba(255,255,255,.06); }
+
+  .sidebar { position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0;
+    padding: 10px 16px 12px;
+    background: linear-gradient(180deg, rgba(22,22,38,.44), rgba(12,12,22,.26));
+    border-right: 1px solid var(--line); }
+  .ws-head { display: flex; align-items: center; gap: 8px; height: 42px; flex: none; }
+  .ws-mark { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 12.5px; font-weight: 700; color: #17132c;
+    background: linear-gradient(145deg, var(--accent-1), var(--accent-2));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.62), 0 4px 12px var(--accent-glow); }
+  .ws-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+  .ws-name b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.055); }
+  .icon-btn.on { color: var(--accent-2); background: rgba(95,216,255,.12); box-shadow: inset 0 0 0 1px rgba(95,216,255,.2); }
+  .search { display: flex; align-items: center; gap: 8px; height: 34px; margin-top: 12px; padding: 0 10px;
+    border-radius: 9px; color: var(--text-3); background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
+  .search span { color: var(--text-4); }
+
+  .side-row { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex: none; }
+  .side-seg { display: flex; gap: 2px; flex: 1; padding: 2px; border-radius: 8px; background: rgba(255,255,255,.045); }
+  .side-seg button { flex: 1; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; color: var(--text-3); }
+  .side-seg button.on { color: var(--text); background: rgba(255,255,255,.075); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .seg-count { font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px;
+    color: var(--text-3); background: rgba(255,255,255,.055); }
+  .side-seg button.on .seg-count { color: #c9c2ff; background: rgba(139,123,255,.14); }
+
+  .history { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+  .h-row { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    text-align: left; color: var(--text-2); }
+  .h-row:hover { color: var(--text); background: rgba(255,255,255,.045); }
+  .h-row.open { color: var(--text); background: rgba(139,123,255,.1); box-shadow: inset 2px 0 0 var(--accent-1); }
+  .h-row.picked { color: var(--text); background: rgba(139,123,255,.12); box-shadow: inset 0 0 0 1px rgba(139,123,255,.34); }
+  .h-pick { flex: none; width: 15px; height: 15px; margin-top: 2px; border-radius: 5px; display: grid; place-items: center;
+    color: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); background: rgba(255,255,255,.03); }
+  .h-row.picked .h-pick { color: #0a0a14; background: var(--accent-1); box-shadow: none; }
+  .h-method { flex: none; width: 32px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: .03em; }
+  .h-method.get { color: var(--method-get); }
+  .h-method.post { color: var(--method-post); }
+  .h-method.del { color: var(--method-delete); }
+  .h-main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .h-url { font-size: 11.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-meta { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .h-meta .ok { color: var(--success); }
+  .h-meta .err { color: var(--danger); }
+  .h-time { margin-left: auto; }
+  .h-open-hint { position: absolute; right: 8px; top: 6px; width: 20px; height: 20px; border-radius: 6px;
+    display: grid; place-items: center; color: var(--accent-2); background: rgba(95,216,255,.1); opacity: 0; }
+  .h-row:hover .h-open-hint { opacity: 1; }
+
+  .cmp-bar { display: none; flex: none; align-items: center; gap: 8px; padding: 8px; margin-top: 4px;
+    border-radius: 10px; background: rgba(139,123,255,.1); box-shadow: inset 0 0 0 1px rgba(139,123,255,.24); }
+  .window[data-scene="anchor"] .cmp-bar { display: flex; }
+  .cmp-bar-text { flex: 1; min-width: 0; font-size: 11px; line-height: 1.35; color: var(--text-2); }
+  .cmp-bar-text b { color: var(--text); font-family: var(--font-mono); font-size: 10.5px; }
+
+  /* anchor badge: the snapshot already picked as side A */
+  .h-anchor { display: none; flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 5px;
+    place-items: center; font-family: var(--font-mono); font-size: 9px; font-weight: 700;
+    color: #0a0a14; background: var(--accent-2); }
+  .window[data-scene="anchor"] .h-row.anchor { color: var(--text); background: rgba(95,216,255,.08);
+    box-shadow: inset 0 0 0 1px rgba(95,216,255,.24); }
+  .window[data-scene="anchor"] .h-row.anchor .h-anchor { display: grid; }
+
+  /* right-click menu */
+  .ctx-menu { display: none; position: absolute; z-index: 20; width: 178px; padding: 5px;
+    border-radius: 10px; background: rgba(34,34,56,.97);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 22px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1); }
+  .window[data-scene="menu"] .ctx-menu[data-menu="1"],
+  .window[data-scene="anchor"] .ctx-menu[data-menu="2"] { display: block; }
+  .ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px;
+    border-radius: 7px; font-size: 11.5px; color: var(--text-2); text-align: left; white-space: nowrap; }
+  .ctx-item:hover, .ctx-item.on { color: var(--text); background: rgba(255,255,255,.06); }
+  .ctx-item svg { flex: none; color: var(--text-3); }
+  .ctx-item .ctx-hint { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: var(--text-3); }
+  .ctx-sep { height: 1px; margin: 4px 5px; background: var(--line-faint); }
+  .window[data-theme="light"] .ctx-menu { background: rgba(255,255,255,.96); }
+  .window[data-theme="light"] .ctx-item:hover, .window[data-theme="light"] .ctx-item.on { background: rgba(20,20,50,.055); }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 7px;
+    font-size: 11px; color: var(--text-2); background: rgba(255,255,255,.055); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .btn:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,.09); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { color: #0a0a14; font-weight: 600; background: linear-gradient(145deg, #c3b6ff, #8b7bff);
+    box-shadow: 0 4px 14px rgba(139,123,255,.32), inset 0 1px 0 rgba(255,255,255,.5); }
+  .btn.primary:hover:not(:disabled) { background: linear-gradient(145deg, #cfc5ff, #9a8bff); }
+  .mini-x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--text-3); }
+  .mini-x:hover { color: var(--text); background: rgba(255,255,255,.08); }
+
+  .side-foot { flex: none; padding-top: 10px; border-top: 1px solid var(--line-faint); }
+  .chip { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px;
+    font-size: 11.5px; color: var(--text-2); background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .chip b { font-weight: 600; color: var(--text); }
+  .chip .dim { color: var(--text-3); font-weight: 400; }
+  .chip + .chip { margin-top: 6px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+  /* ---------------- main ---------------- */
+  .main { position: relative; z-index: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    padding: 0 14px 9px; }
+  .tabbar { height: 52px; flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tab { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; max-width: 260px;
+    padding: 0 8px 0 11px; border-radius: 11px; border: 1px solid rgba(255,255,255,.1);
+    color: var(--text); font-size: 12.5px; white-space: nowrap;
+    background: linear-gradient(180deg, rgba(255,255,255,.105), rgba(255,255,255,.042));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 8px 22px rgba(0,0,0,.22); }
+  .tab-name { overflow: hidden; text-overflow: ellipsis; }
+  .tab .status { flex: none; font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; padding: 2px 4px; border-radius: 4px; }
+  .status.m-get { color: var(--method-get); background: var(--method-get-bg); }
+  .status.m-post { color: var(--method-post); background: var(--method-post-bg); }
+  .snap-tag { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 5px;
+    font-size: 9.5px; color: var(--accent-2); background: rgba(95,216,255,.1); box-shadow: inset 0 0 0 1px rgba(95,216,255,.18); }
+  .tab-x { width: 18px; height: 18px; margin-right: -3px; border-radius: 5px; display: grid; place-items: center; color: var(--text-3); }
+  .panes { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .pane { display: flex; min-height: 0; }
+  .pane.request { flex: 0 0 46%; }
+  .pane.response { flex: 1 1 0; }
+  .pane > .card { flex: 1; min-height: 0; }
+  .split { height: 12px; flex: none; }
+  .card { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    border-radius: 20px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--card-bg-top), var(--card-bg-bottom));
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 24px 60px rgba(0,0,0,.38); }
+  .card-head { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px;
+    border-bottom: 1px solid var(--line-faint); }
+  .method { flex: none; height: 32px; min-width: 84px; display: flex; align-items: center; gap: 7px; padding: 0 10px;
+    border-radius: 9px; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.04));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.09); }
+  .method.get { color: var(--method-get); }
+  .method.post { color: var(--method-post); }
+  .url { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .url b { color: var(--accent-2); font-weight: 500; }
+  .body-pad { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px; font-family: var(--font-mono);
+    font-size: 11.5px; line-height: 18px; color: var(--text-2); white-space: pre; }
+  .body-pad .k { color: var(--syn-key); }
+  .body-pad .s { color: var(--syn-str); }
+  .body-pad .n { color: var(--syn-num); }
+  .pill-row { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+  .res-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 7px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--success); background: var(--success-bg); }
+  .res-pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .meta-pill { height: 22px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 7px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-3); background: rgba(255,255,255,.035); }
+
+  /* ---------------- compare overlay ---------------- */
+  .overlay { position: absolute; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; padding: 22px; }
+  .window[data-scene="loading"] .overlay[data-for="loading"],
+  .window[data-scene="diff"] .overlay[data-for="diff"],
+  .window[data-scene="zero"] .overlay[data-for="diff"],
+  .window[data-scene="big"] .overlay[data-for="big"] { display: flex; }
+  .window[data-scene="zero"] .overlay[data-for="diff"] .cmp-panel { --zero: 1; }
+  .scrim { position: absolute; inset: 0; background: rgba(4,4,10,.42);
+    -webkit-backdrop-filter: blur(10px) saturate(.95); backdrop-filter: blur(10px) saturate(.95); }
+  .cmp-panel { position: relative; z-index: 1; width: 1116px; max-width: 100%; height: 676px; max-height: 100%;
+    display: grid; grid-template-rows: 40px 70px 40px 28px minmax(0,1fr) 30px;
+    border-radius: 20px; overflow: hidden; color: var(--text);
+    background: linear-gradient(180deg, rgba(33,33,53,.97), rgba(15,15,27,.985));
+    border: 1px solid rgba(255,255,255,.15);
+    box-shadow: 0 50px 120px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.16);
+    -webkit-backdrop-filter: blur(40px) saturate(1.6); backdrop-filter: blur(40px) saturate(1.6); }
+
+  .winbar { display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line-faint); }
+  .winbar .tl { position: static; }
+  .winbar-title { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: var(--text-2); margin-right: 52px; }
+  .winbar-close { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--text-3); }
+  .winbar-close:hover { color: var(--text); background: rgba(255,255,255,.08); }
+
+  .cmp-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px 8px; }
+  .snap-card { flex: 1; min-width: 0; height: 50px; display: flex; align-items: center; gap: 9px; padding: 0 10px;
+    border-radius: 11px; background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .snap-card .side-idx { flex: none; width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; color: var(--accent-2); background: rgba(95,216,255,.1); }
+  .snap-card .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .snap-card .url { font-size: 11.5px; }
+  .snap-line { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+  .snap-line .ok { color: var(--success); }
+  .snap-line .err { color: var(--danger); }
+  .swap { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .swap svg { opacity: .8; }
+
+  .cmp-tool { display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+  .stat { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 6px;
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; }
+  .stat.add { color: var(--success); background: var(--success-bg); }
+  .stat.del { color: var(--danger); background: var(--danger-bg); }
+  .stat.eq { color: var(--text-3); background: rgba(255,255,255,.035); }
+  .tool-spacer { flex: 1; }
+  .tool-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px;
+    font-size: 10px; color: var(--text-3); background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .tool-chip .dot { width: 5px; height: 5px; }
+  .switch-wrap { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-2); }
+  .switch { position: relative; width: 30px; height: 17px; border-radius: 999px; background: rgba(255,255,255,.14);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); transition: background .18s; }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .18s; }
+  .switch.on { background: var(--accent-1); }
+  .switch.on::after { transform: translateX(13px); }
+
+  .col-heads { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line-faint);
+    border-bottom: 1px solid var(--line-faint); background: rgba(255,255,255,.02); }
+  .col-head { display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 10.5px; color: var(--text-3);
+    font-family: var(--font-mono); }
+  .col-head + .col-head { border-left: 1px solid var(--line); }
+  .col-head b { color: var(--text-2); font-weight: 600; font-family: var(--font-ui); font-size: 11px; }
+
+  .diff-wrap { min-height: 0; overflow: auto; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; }
+  .diff-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .diff-cell { display: grid; grid-template-columns: 42px minmax(0,1fr); min-width: 0; }
+  .diff-cell + .diff-cell { border-left: 1px solid var(--line); }
+  .no { padding-right: 9px; text-align: right; color: var(--text-4); font-size: 10px; user-select: none;
+    background: rgba(255,255,255,.015); }
+  .code { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+  .diff-row.add .right .code { background: var(--success-bg); color: var(--success); }
+  .diff-row.del .left .code { background: var(--danger-bg); color: var(--danger); }
+  .diff-row.chg .left .code { background: var(--danger-bg); color: var(--danger); }
+  .diff-row.chg .right .code { background: var(--success-bg); color: var(--success); }
+  .diff-row.add .right .no { background: rgba(80,230,150,.07); color: rgba(126,231,168,.75); }
+  .diff-row.del .left .no { background: rgba(255,105,125,.07); color: rgba(255,157,170,.75); }
+  .diff-row.chg .left .no { background: rgba(255,105,125,.07); color: rgba(255,157,170,.75); }
+  .diff-row.chg .right .no { background: rgba(80,230,150,.07); color: rgba(126,231,168,.75); }
+  .diff-cell.empty { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.03) 0 1px, transparent 1px 6px); }
+  .diff-cell.empty .no { background: transparent; }
+
+  .diff-foot { display: flex; align-items: center; gap: 12px; padding: 0 16px; border-top: 1px solid var(--line-faint);
+    font-size: 10.5px; color: var(--text-3); }
+  .legend { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; }
+  .legend .l-add { background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .legend .l-del { background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .legend .l-eq { background: rgba(255,255,255,.06); }
+  .foot-note { margin-left: auto; }
+
+  .load-body { grid-row: 2 / 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--text-3); }
+  .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,.14);
+    border-top-color: var(--accent-1); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .load-body b { font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .load-body span { font-size: 10.5px; font-family: var(--font-mono); }
+
+  .notice { grid-row: 2; display: none; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 0 10px; height: 32px;
+    border-radius: 9px; font-size: 11px; color: var(--warning); background: var(--warning-bg);
+    box-shadow: inset 0 0 0 1px rgba(255,200,80,.22); }
+  .window[data-scene="big"] .notice { display: flex; }
+  .window[data-scene="big"] .cmp-panel { grid-template-rows: 40px auto 70px 40px 28px minmax(0,1fr); }
+  .window[data-scene="big"] .cmp-head { grid-row: 3; }
+  .window[data-scene="big"] .cmp-tool { grid-row: 4; }
+  .window[data-scene="big"] .col-heads { grid-row: 5; }
+  .window[data-scene="big"] .diff-wrap { grid-row: 6; }
+  .window[data-scene="big"] .diff-foot { display: none; }
+  .notice svg { flex: none; }
+
+  .zero-note { display: none; align-items: center; gap: 7px; height: 26px; font-size: 11px; color: var(--success); }
+  .window[data-scene="zero"] .zero-note { display: inline-flex; }
+  .window[data-scene="zero"] .stat.add, .window[data-scene="zero"] .stat.del { display: none; }
+</style>
+</head>
+<body>
+<header class="head">
+  <div>
+    <h1>响应快照并排对比</h1>
+    <p>右键任意历史快照 →「对比快照」设为基准 A，再右键另一份 →「与 A 对比」打开面板。面板只对比响应正文；JSON 两侧先规范化为稳定键序再逐行对比，键序或空白不同不算差异。</p>
+  </div>
+  <div class="head-right">
+    <div class="seg" id="scenes">
+      <button class="on" data-scene="menu">右键</button>
+      <button data-scene="anchor">已选</button>
+      <button data-scene="loading">加载</button>
+      <button data-scene="diff">对比</button>
+      <button data-scene="zero">零差异</button>
+      <button data-scene="big">大文本</button>
+    </div>
+    <div class="seg" id="themes">
+      <button class="on" data-theme="dark">深色</button>
+      <button data-theme="light">浅色</button>
+    </div>
+  </div>
+</header>
+
+<div class="window" id="win" data-theme="dark" data-scene="menu">
+  <aside class="rail">
+    <div class="rail-drag"></div>
+    <div class="rail-ws active">Y</div>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" title="设置">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
+    </button>
+  </aside>
+
+  <aside class="sidebar">
+    <div class="ws-head">
+      <span class="ws-mark">Y</span>
+      <span class="ws-name"><b>Yame 示例</b></span>
+      <button class="icon-btn" title="工作区设置">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 19.4 11a2 2 0 1 1 0 4Z"/></svg>
+      </button>
+    </div>
+
+    <div class="search">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></svg>
+      <span>Search requests and flows</span>
+    </div>
+
+    <div class="side-row">
+      <div class="side-seg">
+        <button>集合 <span class="seg-count">3</span></button>
+        <button class="on">历史 <span class="seg-count">24</span></button>
+      </div>
+      <button class="icon-btn" title="清空历史">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+      </button>
+    </div>
+
+    <div class="history">
+      <button class="h-row">
+        <span class="h-method post">POST</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/customers?page=1</span>
+          <span class="h-meta"><span class="ok">200</span><span>·</span><span>182 ms</span><span class="h-time">刚刚</span></span>
+        </span>
+      </button>
+      <button class="h-row anchor" data-menu-row="1">
+        <span class="h-method post">POST</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/customers?page=1</span>
+          <span class="h-meta"><span class="ok">200</span><span>·</span><span>176 ms</span><span class="h-time">4 分钟前</span></span>
+        </span>
+        <span class="h-anchor">A</span>
+      </button>
+      <button class="h-row" data-menu-row="2">
+        <span class="h-method post">POST</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/customers?page=1</span>
+          <span class="h-meta"><span class="ok">200</span><span>·</span><span>191 ms</span><span class="h-time">12 分钟前</span></span>
+        </span>
+      </button>
+      <button class="h-row">
+        <span class="h-method get">GET</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/customers/101</span>
+          <span class="h-meta"><span class="ok">200</span><span>·</span><span>64 ms</span><span class="h-time">26 分钟前</span></span>
+        </span>
+      </button>
+      <button class="h-row">
+        <span class="h-method del">DELETE</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/customers/109</span>
+          <span class="h-meta"><span class="err">404</span><span>·</span><span>38 ms</span><span class="h-time">1 小时前</span></span>
+        </span>
+      </button>
+      <button class="h-row">
+        <span class="h-method get">GET</span>
+        <span class="h-main">
+          <span class="h-url">https://api.example.com/v1/health</span>
+          <span class="h-meta"><span class="ok">200</span><span>·</span><span>12 ms</span><span class="h-time">2 小时前</span></span>
+        </span>
+      </button>
+    </div>
+
+    <div class="cmp-bar">
+      <span class="cmp-bar-text">对比基准 <b>A</b> · 4 分钟前<br>右键另一条历史快照 →「与 A 对比」</span>
+      <button class="mini-x" title="取消对比基准">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="ctx-menu" data-menu="1" style="left: 150px; top: 208px" role="menu" aria-label="历史快照操作">
+      <button class="ctx-item">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        打开快照
+      </button>
+      <button class="ctx-item on">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+        对比快照
+      </button>
+    </div>
+
+    <div class="ctx-menu" data-menu="2" style="left: 150px; top: 250px" role="menu" aria-label="历史快照操作">
+      <button class="ctx-item on">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+        与 A 对比
+      </button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        打开快照
+      </button>
+    </div>
+
+    <div class="side-foot">
+      <button class="chip"><span class="dot"></span><b>Local</b><span class="dim">· 5 vars</span></button>
+      <button class="chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><b>版本历史</b><span class="dim">· 2 项更改</span></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="tabbar">
+      <div class="tab">
+        <span class="status m-post">POST</span>
+        <span class="tab-name">创建客户</span>
+        <span class="snap-tag">快照</span>
+        <button class="tab-x"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="panes">
+      <div class="pane request">
+        <div class="card">
+          <div class="card-head">
+            <span class="method post">POST</span>
+            <span class="url">https://api.example.com/v1/customers?page=1</span>
+          </div>
+          <div class="body-pad"><span class="k">Content-Type</span>: application/json
+
+{
+  <span class="k">"name"</span>: <span class="s">"Katherine Johnson"</span>,
+  <span class="k">"email"</span>: <span class="s">"katherine@example.com"</span>,
+  <span class="k">"plan"</span>: <span class="s">"pro"</span>
+}</div>
+        </div>
+      </div>
+      <div class="split"></div>
+      <div class="pane response">
+        <div class="card">
+          <div class="card-head">
+            <span class="res-pill"><i></i>200 OK</span>
+            <span class="meta-pill">182 ms</span>
+            <span class="meta-pill">1.31 KB</span>
+            <span class="pill-row"><span class="meta-pill">Pretty</span><span class="meta-pill">Raw</span></span>
+          </div>
+          <div class="body-pad">{
+  <span class="k">"data"</span>: [
+    {
+      <span class="k">"email"</span>: <span class="s">"ada@example.com"</span>,
+      <span class="k">"id"</span>: <span class="n">101</span>,
+      <span class="k">"name"</span>: <span class="s">"Ada Lovelace"</span>,
+      <span class="k">"plan"</span>: <span class="s">"pro"</span>,
+      <span class="k">"seats"</span>: <span class="n">5</span>
+    },
+    …
+  ],
+  <span class="k">"page"</span>: <span class="n">1</span>,
+  <span class="k">"total"</span>: <span class="n">2</span>
+}</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- loading -->
+  <div class="overlay" data-for="loading">
+    <div class="scrim"></div>
+    <section class="cmp-panel" aria-label="对比快照">
+      <div class="winbar">
+        <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <div class="winbar-title">对比快照</div>
+        <button class="winbar-close"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="load-body">
+        <div class="spinner"></div>
+        <b>正在读取两份快照…</b>
+        <span>snapshots/hist_9f3a… · 2 / 2</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- diff -->
+  <div class="overlay" data-for="diff">
+    <div class="scrim"></div>
+    <section class="cmp-panel" aria-label="对比快照">
+      <div class="winbar">
+        <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <div class="winbar-title">对比快照</div>
+        <button class="winbar-close"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+
+      <div class="cmp-head">
+        <div class="snap-card">
+          <span class="side-idx">A</span>
+          <span class="meta">
+            <span class="url">https://api.example.com/v1/customers?page=1</span>
+            <span class="snap-line"><span class="ok">200</span><span>· 176 ms · 1.31 KB</span><span>· 4 分钟前</span></span>
+          </span>
+          <span class="h-method post" style="width:auto">POST</span>
+        </div>
+        <span class="swap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></span>
+        <div class="snap-card">
+          <span class="side-idx">B</span>
+          <span class="meta">
+            <span class="url">https://api.example.com/v1/customers?page=1</span>
+            <span class="snap-line"><span class="ok">200</span><span>· 191 ms · 1.44 KB</span><span>· 12 分钟前</span></span>
+          </span>
+          <span class="h-method post" style="width:auto">POST</span>
+        </div>
+      </div>
+
+      <div class="cmp-tool">
+        <span class="stat add" id="stat-add">+10</span>
+        <span class="stat del" id="stat-del">−3</span>
+        <span class="stat eq" id="stat-eq">未变 17</span>
+        <span class="zero-note"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m4 12 5 5L20 6"/></svg>两份正文一致</span>
+        <span class="tool-spacer"></span>
+        <span class="tool-chip"><span class="dot" style="background:var(--accent-2)"></span>响应正文 · JSON 已规范化</span>
+        <label class="switch-wrap">忽略空白
+          <button class="switch" role="switch" aria-checked="false" aria-label="忽略空白" onclick="this.classList.toggle('on');this.setAttribute('aria-checked', this.classList.contains('on'))"></button>
+        </label>
+      </div>
+
+      <div class="col-heads">
+        <div class="col-head"><b>A</b><span>4 分钟前的快照</span></div>
+        <div class="col-head"><b>B</b><span>12 分钟前的快照</span></div>
+      </div>
+
+      <div class="diff-wrap" id="diff-body"></div>
+
+      <div class="diff-foot">
+        <span class="legend"><i class="l-add"></i>新增</span>
+        <span class="legend"><i class="l-del"></i>删除</span>
+        <span class="legend"><i class="l-eq"></i>未变</span>
+        <span class="foot-note">左右共用一条滚动条 · JSON 按稳定键序排列后再比较</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- big text -->
+  <div class="overlay" data-for="big">
+    <div class="scrim"></div>
+    <section class="cmp-panel" aria-label="对比快照">
+      <div class="winbar">
+        <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <div class="winbar-title">对比快照</div>
+        <button class="winbar-close"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+
+      <div class="notice">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5M12 17.5v.5"/></svg>
+        <span>正文超过 1 MB（1.7 MB），已按原文逐行对比，未格式化 JSON。</span>
+      </div>
+
+      <div class="cmp-head">
+        <div class="snap-card">
+          <span class="side-idx">A</span>
+          <span class="meta">
+            <span class="url">https://api.example.com/v1/events/export</span>
+            <span class="snap-line"><span class="ok">200</span><span>· 640 ms · 1.70 MB</span><span>· 昨天 18:02</span></span>
+          </span>
+          <span class="h-method get" style="width:auto">GET</span>
+        </div>
+        <span class="swap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></span>
+        <div class="snap-card">
+          <span class="side-idx">B</span>
+          <span class="meta">
+            <span class="url">https://api.example.com/v1/events/export</span>
+            <span class="snap-line"><span class="ok">200</span><span>· 612 ms · 1.72 MB</span><span>· 今天 09:20</span></span>
+          </span>
+          <span class="h-method get" style="width:auto">GET</span>
+        </div>
+      </div>
+
+      <div class="cmp-tool">
+        <span class="stat add">+2</span>
+        <span class="stat del">−2</span>
+        <span class="stat eq">未变 24,810</span>
+        <span class="tool-spacer"></span>
+        <span class="tool-chip"><span class="dot" style="background:var(--warning)"></span>响应正文 · 原文（Raw）</span>
+        <label class="switch-wrap">忽略空白
+          <button class="switch" role="switch" aria-checked="false" aria-label="忽略空白"></button>
+        </label>
+      </div>
+
+      <div class="col-heads">
+        <div class="col-head"><b>A</b><span>昨天 18:02 的快照</span></div>
+        <div class="col-head"><b>B</b><span>今天 09:20 的快照</span></div>
+      </div>
+
+      <div class="diff-wrap" id="big-body"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+  /* ---- scene + theme switches (visible on the page, no URL state) ---- */
+  const win = document.getElementById('win');
+  document.querySelectorAll('#scenes button').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#scenes button').forEach((b) => b.classList.toggle('on', b === button));
+      const scene = button.dataset.scene;
+      win.dataset.scene = scene;
+      paint(diffBody, scene === 'zero' ? zeroSource : rows);
+      setStats(scene);
+      win.querySelectorAll('.switch').forEach((sw) => {
+        sw.classList.remove('on');
+        sw.setAttribute('aria-checked', 'false');
+      });
+    });
+  });
+  document.querySelectorAll('#themes button').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#themes button').forEach((b) => b.classList.toggle('on', b === button));
+      win.dataset.theme = button.dataset.theme;
+    });
+  });
+
+  /* ---- diff rows ---- */
+  // [kind, aNo, aText, bNo, bText]
+  const rows = [
+    ['eq','1','{','1','{'],
+    ['eq','2','  "data": [','2','  "data": ['],
+    ['eq','3','    {','3','    {'],
+    ['eq','4','      "email": "ada@example.com",','4','      "email": "ada@example.com",'],
+    ['eq','5','      "id": 101,','5','      "id": 101,'],
+    ['eq','6','      "name": "Ada Lovelace",','6','      "name": "Ada Lovelace",'],
+    ['chg','7','      "plan": "pro",','7','      "plan": "enterprise",'],
+    ['chg','8','      "seats": 5','8','      "seats": 8'],
+    ['eq','9','    },','9','    },'],
+    ['eq','10','    {','10','    {'],
+    ['eq','11','      "email": "grace@example.com",','11','      "email": "grace@example.com",'],
+    ['eq','12','      "id": 102,','12','      "id": 102,'],
+    ['eq','13','      "name": "Grace Hopper",','13','      "name": "Grace Hopper",'],
+    ['eq','14','      "plan": "team",','14','      "plan": "team",'],
+    ['eq','15','      "seats": 12','15','      "seats": 12'],
+    ['eq','16','    },','16','    },'],
+    ['add',null,null,'17','    {'],
+    ['add',null,null,'18','      "email": "katherine@example.com",'],
+    ['add',null,null,'19','      "id": 103,'],
+    ['add',null,null,'20','      "name": "Katherine Johnson",'],
+    ['add',null,null,'21','      "plan": "pro",'],
+    ['add',null,null,'22','      "seats": 2'],
+    ['add',null,null,'23','    }'],
+    ['eq','17','  ],','24','  ],'],
+    ['eq','18','  "page": 1,','25','  "page": 1,'],
+    ['chg','19','  "total": 2','26','  "total": 3'],
+    ['eq','20','}','27','}'],
+  ];
+
+  function cell(side, no, text, kind) {
+    if (text === null) return `<div class="diff-cell empty ${side}"><span class="no"></span><span class="code"></span></div>`;
+    return `<div class="diff-cell ${side}"><span class="no">${no}</span><span class="code">${escapeHtml(text)}</span></div>`;
+  }
+  function escapeHtml(text) {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function rowClass(kind) {
+    return kind === 'eq' ? '' : kind === 'chg' ? 'chg' : kind;
+  }
+  function paint(container, list) {
+    container.innerHTML = list.map(([kind, aNo, aText, bNo, bText]) =>
+      `<div class="diff-row ${rowClass(kind)}">${cell('left', aNo, aText, kind)}${cell('right', bNo, bText, kind)}</div>`
+    ).join('');
+  }
+
+  const diffBody = document.getElementById('diff-body');
+  paint(diffBody, rows);
+
+  // zero-diff scene: same canonical content on both sides
+  const zeroSource = [
+    ['eq','1','{','1','{'],
+    ['eq','2','  "data": [','2','  "data": ['],
+    ['eq','3','    {','3','    {'],
+    ['eq','4','      "email": "ada@example.com",','4','      "email": "ada@example.com",'],
+    ['eq','5','      "id": 101,','5','      "id": 101,'],
+    ['eq','6','      "name": "Ada Lovelace",','6','      "name": "Ada Lovelace",'],
+    ['eq','7','      "plan": "pro",','7','      "plan": "pro",'],
+    ['eq','8','      "seats": 5','8','      "seats": 5'],
+    ['eq','9','    },','9','    },'],
+    ['eq','10','  ],','10','  ],'],
+    ['eq','11','  "page": 1,','11','  "page": 1,'],
+    ['eq','12','  "total": 2','12','  "total": 2'],
+    ['eq','13','}','13','}'],
+  ];
+  const bigRows = [
+    ['eq','1','{"type":"order.created","id":"ord_8812","amount":129.00,"currency":"USD"}','1','{"type":"order.created","id":"ord_8812","amount":129.00,"currency":"USD"}'],
+    ['eq','2','{"type":"order.paid","id":"ord_8812","amount":129.00,"currency":"USD"}','2','{"type":"order.paid","id":"ord_8812","amount":129.00,"currency":"USD"}'],
+    ['chg','3','{"type":"order.shipped","id":"ord_8812","carrier":"DHL"}','3','{"type":"order.shipped","id":"ord_8812","carrier":"UPS"}'],
+    ['eq','4','{"type":"order.updated","id":"ord_8812","note":"address corrected"}','4','{"type":"order.updated","id":"ord_8812","note":"address corrected"}'],
+    ['chg','5','{"type":"order.delivered","id":"ord_8812","at":"2026-12-21T09:14:02Z"}','5','{"type":"order.delivered","id":"ord_8812","at":"2026-12-21T09:14:09Z"}'],
+    ['eq','6','{"type":"order.refunded","id":"ord_8813","amount":40.00,"currency":"USD"}','6','{"type":"order.refunded","id":"ord_8813","amount":40.00,"currency":"USD"}'],
+    ['eq','7','{"type":"order.created","id":"ord_8814","amount":12.50,"currency":"EUR"}','7','{"type":"order.created","id":"ord_8814","amount":12.50,"currency":"EUR"}'],
+    ['eq','8','{"type":"order.paid","id":"ord_8814","amount":12.50,"currency":"EUR"}','8','{"type":"order.paid","id":"ord_8814","amount":12.50,"currency":"EUR"}'],
+  ];
+  paint(document.getElementById('big-body'), bigRows);
+
+  const statAdd = document.getElementById('stat-add');
+  const statDel = document.getElementById('stat-del');
+  const statEq = document.getElementById('stat-eq');
+  function setStats(scene) {
+    if (scene === 'zero') {
+      statAdd.textContent = '+0';
+      statDel.textContent = '−0';
+      statEq.textContent = '未变 13';
+      return;
+    }
+    statAdd.textContent = '+10';
+    statDel.textContent = '−3';
+    statEq.textContent = '未变 17';
+  }
+
+  // Initial scene (the head buttons drive later changes).
+  if (win.dataset.scene === 'zero') {
+    paint(diffBody, zeroSource);
+    setStats('zero');
+  } else {
+    paint(diffBody, rows);
+  }
+</script>
+</body>
+</html>
