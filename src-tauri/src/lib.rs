@@ -301,6 +301,7 @@ pub fn run() {
             commands::storage::delete_node,
             commands::storage::move_node,
             commands::storage::duplicate_request,
+            commands::storage::duplicate_flow,
             commands::storage::save_environment,
             commands::storage::set_environment_variables,
             commands::storage::delete_environment,

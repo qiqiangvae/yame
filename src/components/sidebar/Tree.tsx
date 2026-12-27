@@ -987,6 +987,12 @@ export function Tree({ active = true }: { active?: boolean }) {
             onSelect: () => startMove(node),
           },
           {
+            id: 'duplicate',
+            label: t('tree.duplicate'),
+            icon: <Copy size={14} />,
+            onSelect: () => void duplicateNode(node.id),
+          },
+          {
             id: 'delete',
             label: t('tree.delete'),
             icon: <Trash2 size={14} />,
