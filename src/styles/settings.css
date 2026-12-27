@@ -3869,3 +3869,182 @@
   line-height: 1.5;
   color: var(--text-3);
 }
+
+/* ---------------------------------------------------------------- */
+/* Updates: one progress bar in the settings row, plus the changelog  */
+/* overlay. Numbers come from prototype/update-flow.html.             */
+/* ---------------------------------------------------------------- */
+
+.update-row-control {
+  gap: 9px;
+}
+
+/* Nested spans in the hint would otherwise inherit `.settings-row-text span`
+   and break onto their own line. */
+.settings-row-text span.update-hint-warning,
+.settings-row-text span.update-hint-danger {
+  display: inline;
+  color: var(--warning);
+}
+
+.settings-row-text span.update-hint-danger {
+  color: var(--danger);
+}
+
+.update-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.update-track {
+  position: relative;
+  width: 116px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.045);
+}
+
+[data-theme='light'] .update-track {
+  background: rgba(20, 18, 40, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.05);
+}
+
+.update-track > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--p, 0%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  box-shadow: 0 0 10px rgba(95, 216, 255, 0.35);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+
+.update-track.is-stalled > i {
+  background: linear-gradient(90deg, #c08a2a, var(--warning));
+  box-shadow: none;
+}
+
+.update-pct {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  min-width: 30px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-pct.is-stalled {
+  color: var(--warning);
+}
+
+/* Changelog overlay */
+
+.changelog-modal .modal-body {
+  padding: 4px 18px 14px;
+}
+
+.changelog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.changelog-intro {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.62;
+  color: var(--text-2);
+}
+
+.changelog-section h3 {
+  margin: 0 0 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.changelog-section ul {
+  margin: 0;
+  padding-left: 14px;
+}
+
+.changelog-section li {
+  font-size: 11.5px;
+  line-height: 1.62;
+  color: var(--text-2);
+}
+
+.changelog-section li + li {
+  margin-top: 2px;
+}
+
+.changelog-section code,
+.changelog-intro code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: var(--radius-2xs);
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+[data-theme='light'] .changelog-section code,
+[data-theme='light'] .changelog-intro code {
+  background: rgba(20, 18, 40, 0.05);
+}
+
+.changelog-section strong,
+.changelog-intro strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.changelog-section a,
+.changelog-intro a {
+  color: var(--accent-1);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--line-strong);
+}
+
+.changelog-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.changelog-state.is-error {
+  color: var(--danger);
+}
+
+.changelog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.changelog-link {
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-3);
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--line-strong);
+  cursor: pointer;
+}
+
+.changelog-link:hover {
+  color: var(--text-2);
+}

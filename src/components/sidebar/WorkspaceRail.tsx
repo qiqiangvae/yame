@@ -14,11 +14,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
-import type { WorkspaceMeta } from '../../types';
+import type { UpdateStatus, WorkspaceMeta } from '../../types';
 import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { workspaceInitial } from './workspacePalette';
 import { useT } from '../../i18n';
+
+/** Downloaded share for the rail label; 0 until the first progress event. */
+function railPercent(status: UpdateStatus): number {
+  const progress = status.progress;
+  if (!progress || !progress.total || progress.total <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((progress.downloaded / progress.total) * 100)));
+}
 
 interface DropTarget {
   id: string;
@@ -318,7 +325,10 @@ export function WorkspaceRail() {
                   : update.phase === 'downloading'
                     ? 'rail.updateDownloading'
                     : 'rail.updateAvailable',
-                { version: update.info?.latestVersion ?? '' },
+                {
+                  version: update.info?.latestVersion ?? '',
+                  percent: railPercent(update),
+                },
               )}
               icon={
                 update.phase === 'downloading' ? (

@@ -14,6 +14,7 @@ import { CommandPalette } from './components/palette/CommandPalette';
 import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
+import { ChangelogPanel } from './components/update/ChangelogPanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
 import { api } from './api';
@@ -180,9 +181,6 @@ export default function App() {
         event.preventDefault();
         if (state.overlays.palette) state.closePalette();
         else state.openPalette();
-      } else if (mod && event.key === ',') {
-        event.preventDefault();
-        state.openSettings();
       } else if (mod && event.key === 'Enter') {
         event.preventDefault();
         if (active) {
@@ -395,6 +393,41 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
+  // The Yame menu (settings, check for updates, view changelog) is Rust's; the
+  // front end only reacts to what it emits.
+  useEffect(() => {
+    if (!inTauri) return;
+    const unlisteners: (() => void)[] = [];
+    let cancelled = false;
+    (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        const bind = async (event: string, run: () => void) => {
+          const off = await listen(event, run);
+          if (cancelled) off();
+          else unlisteners.push(off);
+        };
+        await bind('yame://menu/settings', () => useApp.getState().openSettings());
+        // "Check for updates…" installs what is already downloaded; otherwise
+        // it checks again.
+        await bind('yame://menu/check-update', () => {
+          const state = useApp.getState();
+          if (state.update.phase === 'downloaded') void state.installUpdate();
+          else void state.checkUpdate(true);
+        });
+        await bind('yame://menu/view-changelog', () => {
+          void useApp.getState().openChangelog();
+        });
+      } catch (error) {
+        console.warn('[yame] menu listener unavailable', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisteners.forEach((off) => off());
+    };
+  }, []);
+
   if (!ready) {
     return (
       <div className="app-loading">
@@ -504,6 +537,7 @@ export default function App() {
       <SystemSettings />
       <WorkspaceSettings />
       <VersionPanel />
+      <ChangelogPanel />
       <ToastStack />
       <BatchRunDock />
       <ConfirmDialog />
