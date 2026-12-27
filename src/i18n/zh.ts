@@ -1644,4 +1644,7 @@ export const zh: Record<MessageKey, string> = {
   'response.expected': '期望',
   'response.assertionSkipped': '已禁用 · 未评估',
   'response.assertionMissing': '未找到',
+  'response.useActual': '用实际值',
+  'response.useActualTitle': '把这条断言的期望值写成这次的实际值',
+  'response.useActualSaved': '已将“{name}”的期望值改为实际值',
 };

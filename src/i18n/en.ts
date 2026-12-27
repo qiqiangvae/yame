@@ -1687,6 +1687,9 @@ export const en = {
   'response.expected': 'Expected',
   'response.assertionSkipped': 'Disabled · not evaluated',
   'response.assertionMissing': 'Not found',
+  'response.useActual': 'Use actual',
+  'response.useActualTitle': 'Set this assertion\u2019s expected value to the value just returned',
+  'response.useActualSaved': 'Expected value of \u201c{name}\u201d now uses the actual value',
 
 } as const;
 
