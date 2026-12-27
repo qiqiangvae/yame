@@ -182,12 +182,11 @@ fn save_token(
     if let Ok(mut cache) = token_cache().lock() {
         cache.insert(key, token.clone());
     }
-    let _guard = state
-        .fs_lock
-        .lock()
-        .map_err(|_| "Storage is busy; please retry".to_string())?;
-    let ws_dir = storage::workspace_dir(state, workspace_id)?;
-    storage::write_oauth_secret(&ws_dir, &section, Some(token_to_map(token)))
+    let values = token_to_map(token);
+    storage::with_oauth_secret(state, workspace_id, &section, move |section| {
+        section.extend(values);
+        true
+    })
 }
 
 fn needs_refresh(token: &OAuthToken, now: u64) -> bool {
@@ -1120,9 +1119,9 @@ mod tests {
             root,
             config: Mutex::new(AppConfig::default()),
             cancels: Mutex::new(HashMap::new()),
-            fs_lock: Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 

@@ -581,9 +581,9 @@ mod oauth_hook_tests {
             root: std::env::temp_dir().join(format!("yame-flow-oauth-{}", uuid::Uuid::new_v4())),
             config: Mutex::new(AppConfig::default()),
             cancels: Mutex::new(HashMap::new()),
-            fs_lock: Mutex::new(()),
             git: GitRuntime::default(),
             cookies: Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 
@@ -708,9 +708,9 @@ mod run_mode_tests {
             root: std::env::temp_dir().join(format!("yame-flow-mode-{}", uuid::Uuid::new_v4())),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 

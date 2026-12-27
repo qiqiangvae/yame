@@ -147,9 +147,9 @@ mod tests {
             root: std::env::temp_dir().join("yame-parity-flow"),
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: crate::state::GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         };
         let result = crate::flow::run_flow(
             &state,

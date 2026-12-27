@@ -294,9 +294,9 @@ async fn public_api_regression() {
         root: root.clone(),
         config: Mutex::new(AppConfig::default()),
         cancels: Mutex::new(HashMap::new()),
-        fs_lock: Mutex::new(()),
         git: GitRuntime::default(),
         cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+        scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
     };
 
     crate::storage::init(&state).expect("storage init");

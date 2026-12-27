@@ -2197,7 +2197,12 @@ pub fn restore_file(
         fs::create_dir_all(parent)
             .map_err(|err| format!("Create restore directory: {err}"))?;
     }
-    fs::write(&absolute, content).map_err(|err| format!("Write restored file: {err}"))?;
+    // A restore replaces the file on purpose (the state it replaces is in the
+    // backup commit above), so it writes through the lock and skips the
+    // baseline check: the snapshot content is what the user asked for.
+    let _guard = storage::write_guard(&state.root)?;
+    fs::write(&absolute, &content).map_err(|err| format!("Write restored file: {err}"))?;
+    storage::remember_replace(&absolute, &content);
 
     let short = resolved.chars().take(7).collect::<String>();
     let label = target.rsplit('/').next().unwrap_or(&target);
@@ -2283,10 +2288,15 @@ pub fn restore(
             current.insert(line.to_string());
         }
     }
+    // Whole-workspace restore: same reasoning as `restore_file`, one lock for
+    // the delete + checkout pair so the other process never saves into a file
+    // this is about to replace.
+    let _guard = storage::write_guard(&state.root)?;
     for path in current.difference(&target) {
         let absolute = root.join(path);
         if absolute.is_file() {
             let _ = fs::remove_file(&absolute);
+            storage::forget(&absolute);
         }
     }
 
@@ -2296,6 +2306,12 @@ pub fn restore(
             "Restore files: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
+    }
+    // Whatever the checkout wrote is now the content this process knows.
+    for path in &target {
+        if let Ok(content) = fs::read(root.join(path)) {
+            storage::remember_replace(&root.join(path), &content);
+        }
     }
 
     let short = resolved.chars().take(7).collect::<String>();
@@ -3116,9 +3132,9 @@ mod tests {
             root,
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 
@@ -3678,9 +3694,9 @@ mod remote_tests {
             root,
             config: std::sync::Mutex::new(AppConfig::default()),
             cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
-            fs_lock: std::sync::Mutex::new(()),
             git: GitRuntime::default(),
             cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
         }
     }
 
