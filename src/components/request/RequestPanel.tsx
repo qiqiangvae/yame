@@ -5,7 +5,6 @@ import {
   Clock,
   MoreHorizontal,
   Plus,
-  Save,
   Send,
   Terminal,
   Trash2,
@@ -55,12 +54,6 @@ export function RequestPanel() {
   const snapshotRequest = useApp((state) =>
     state.activeTabId ? state.snapshotRequests[state.activeTabId] : undefined,
   );
-  const dirty = useApp((state) =>
-    state.activeTabId ? Boolean(state.dirty[state.activeTabId]) : false,
-  );
-  const saving = useApp((state) =>
-    state.activeTabId ? Boolean(state.saving[state.activeTabId]) : false,
-  );
   const sending = useApp((state) =>
     state.activeTabId ? Boolean(state.sending[state.activeTabId]) : false,
   );
@@ -69,7 +62,6 @@ export function RequestPanel() {
     useApp((state) => state.config.request.timeoutMs) / 1000,
   );
   const updateRequest = useApp((state) => state.updateRequest);
-  const saveRequestNow = useApp((state) => state.saveRequestNow);
   const sendRequest = useApp((state) => state.sendRequest);
   const cancelRequest = useApp((state) => state.cancelRequest);
   const deleteNode = useApp((state) => state.deleteNode);
@@ -209,12 +201,6 @@ export function RequestPanel() {
   const paramsCount = countRows(request.params);
   const headersCount = countRows(request.headers);
   const binaryMissing = request.body.type === 'binary' && !request.body.filePath;
-  const saveState = saving ? 'saving' : dirty ? 'dirty' : 'saved';
-  const saveLabel = saving
-    ? t('request.saving')
-    : dirty
-      ? t('request.unsaved')
-      : t('request.saved');
   const timeoutSeconds =
     request.timeoutMs && request.timeoutMs > 0
       ? Math.round(request.timeoutMs / 1000)
@@ -284,21 +270,11 @@ export function RequestPanel() {
             />
             <span className="unit">s</span>
           </label>
-          <span
-            className={`save-status ${saveState}`}
-            role="status"
-            title={dirty ? t('request.dirtyTitle') : t('request.savedTitle')}
-          >
-            {saving ? <Spinner size={11} /> : null}
-            <span>{saveLabel}</span>
-          </span>
           <IconButton
-            label={t('request.saveAria')}
-            title={t('request.saveTitle')}
-            active={dirty}
-            disabled={saving}
-            icon={saving ? <Spinner size={13} /> : <Save size={14} />}
-            onClick={() => void saveRequestNow(request.id)}
+            label={t('request.copyCurl')}
+            title={hooksCount ? t('request.copyCurlNoHooks') : t('request.copyCurl')}
+            icon={<Terminal size={14} />}
+            onClick={() => void copyCurl()}
           />
           <Dropdown
             align="right"
@@ -337,12 +313,6 @@ export function RequestPanel() {
           onEnter={() => void sendRequest(request.id)}
         />
         <div className="url-actions">
-          <IconButton
-            label={t('request.copyCurl')}
-            title={hooksCount ? t('request.copyCurlNoHooks') : t('request.copyCurl')}
-            icon={<Terminal size={14} />}
-            onClick={() => void copyCurl()}
-          />
           <button
             type="button"
             className={`send-btn ${sending ? 'cancel' : ''}`}

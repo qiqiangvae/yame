@@ -31,7 +31,7 @@
 ### 3.1 头部
 
 - 左侧：可编辑请求名（input，无边框，hover 显示底色）14px semibold；右侧面包屑是请求在树里的祖先链，形如 `Folder / Folder`（11px 三级文本）；请求直接放在根级时面包屑为空、不渲染。
-- 右：请求超时字段（时钟图标 + 秒数输入；留空继承全局，占位显示当前全局秒数，显式值以强调色胶囊显示，可放大也可收紧）、保存状态（`Saved just now` / `Saving…` / `Unsaved` + 云/勾图标）、`···` 菜单（Duplicate? v1 不做；Delete request；Reveal? 无）。
+- 右：请求超时字段（时钟图标 + 秒数输入；留空继承全局，占位显示当前全局秒数，显式值以强调色胶囊显示，可放大也可收紧）、复制为 cURL 按钮（终端图标）、`···` 菜单（仅 Delete request）。保存是自动的，头部不显示保存按钮，也不显示 `Saving…`/`Saved` 之类状态：写盘结果只在失败时 toast；`⌘S` 仍可手动立即保存，未保存状态只由标签栏的 dirty 点表示。
 - 头部下方：URL 行。
 
 ### 3.2 URL 行
@@ -41,17 +41,17 @@
   - 若引用的变量不存在或 disabled：下方/内联显示警告 `Unknown variable "x"`，不阻止发送。
   - Enter 发送（非输入法组合中）。
   - 粘贴带 `?k=v` 的 URL 时拆成 Params：查询串按 `&`、`=` 拆行（值解码一次，`{{var}}` 与重复 key 原样保留），追加在已有 Params 之后，URL 只留 `?` 之前的部分，保证发送的 wire URL 不变；含 fragment、只有 `?` 无参数、或某段不带 `=` 时整条 URL 原样粘贴不拆。
-- 保存按钮（Cmd+S 也触发立即保存）与 Send 按钮：
+- Send 按钮：
   - Send 渐变（accent1→accent2），文字深色，含纸飞机图标。
   - loading 态：按钮变为 `Cancel`（红色调或描边）、内嵌 spinner；再次点击调用 cancel。
   - 禁用条件：URL 为空（仍允许点击但 toast 提示）；发送中禁用重复发送。
-- 复制为 cURL：Send 左侧的终端图标按钮，不需要先发送。内容用 `buildWireRequest` 按当前激活环境解析出的 URL、headers（含 auth 生成的 `Authorization` / API key）、body 拼装；三条边界必须在提示里说明清楚，不能让人误以为等同于响应栏那份：
+- 复制为 cURL：头部右侧「`···` 菜单」左边的终端图标按钮，不需要先发送。内容用 `buildWireRequest` 按当前激活环境解析出的 URL、headers（含 auth 生成的 `Authorization` / API key）、body 拼装；三条边界必须在提示里说明清楚，不能让人误以为等同于响应栏那份：
   - 预请求钩子不执行，脚本对 header / body 的改动不体现在这里（有钩子时按钮 title 追加「不含预请求钩子的改动」）。
   - Cookie jar 只有该请求此前发送过、且 `scope !== 'off'` 时才带上首跳的 `Cookie` 头；没发过则不带。
   - OAuth 2.0 的令牌由后端换发，复制出来不含 `Authorization`，toast 提示令牌需自行补上。
   - 变量未解析完时照常复制，toast 里列出未解析的变量名。
   - 响应栏的 Copy cURL 是另一回事：它取本次实际发出的 wire 请求（`sentRequest`），钩子与 jar 的最终结果都在里面，见 `docs/07-response.md`。
-- 未保存状态：输入后 600ms 自动保存（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；显示 `Saving…` → `Saved`；失败 toast + 保持 dirty。
+- 自动保存：输入后 600ms 落盘（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；保存失败时 toast 并保持 dirty。
 
 ### 3.3 子标签
 
