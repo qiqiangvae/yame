@@ -79,10 +79,33 @@
   .pv-card li + li { margin-top: 3px; }
   .pv-card li b { color: var(--text); font-weight: 600; }
 
-  .pv-rail { display: flex; gap: 10px; }
-  .pv-rail figure { margin: 0; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .pv-rail figcaption { font-size: 9.5px; color: var(--text-3); text-align: center; }
-  .pv-rail .rail-btn { display: grid; place-items: center; }
+  .pv-railcards { display: flex; gap: 10px; }
+  .pv-railcards figure { margin: 0; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .pv-railcards figcaption { font-size: 9.5px; color: var(--text-3); text-align: center; }
+  .pv-railcards .rail-btn { display: grid; place-items: center; }
+
+  /* 首启弹更新日志时，背后是应用主界面而不是设置页 */
+  .pv-app {
+    position: relative; width: 900px; max-width: 100%; height: 566px;
+    border-radius: var(--radius-xl); overflow: hidden;
+    display: grid; grid-template-columns: 68px 232px minmax(0, 1fr);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--shadow-window), 0 30px 80px rgba(0, 0, 0, 0.4);
+  }
+  [data-theme='light'] .pv-app { border-color: rgba(255, 255, 255, 0.9); }
+  .pv-win[hidden], .pv-app[hidden] { display: none !important; }
+  .pv-app .rail { padding-top: 0; }
+  .pv-app .sidebar { width: 232px; }
+  .pv-app__search {
+    margin: 12px 10px 10px; height: 27px; padding: 0 8px;
+    display: flex; align-items: center; gap: 6px;
+    border-radius: var(--radius-sm); font-size: 11.5px; color: var(--text-3);
+    background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-app__tree { padding: 0 8px; display: flex; flex-direction: column; gap: 1px; }
+  .pv-app__content { display: grid; place-items: center; padding: 20px; }
+  .pv-app__empty { text-align: center; font-size: 11.5px; color: var(--text-3); line-height: 1.7; }
+  .pv-app__empty b { display: block; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
 
   /* ---------------- 窗口：真实 .settings-window 收窄后复用 ---------------- */
   .pv-win.settings-window {
@@ -184,7 +207,7 @@
 
 <div class="pv-stage">
   <div class="pv-col" id="stageCol">
-    <div class="settings-window pv-win" role="dialog" aria-label="设置">
+    <div class="settings-window pv-win" id="settingsWin" role="dialog" aria-label="设置">
       <header class="window-bar">
         <button type="button" class="window-bar-light" aria-label="关闭"></button>
         <div class="window-bar-title">设置</div>
@@ -265,6 +288,53 @@
       </section>
     </div>
 
+    <div class="pv-app" id="appMock" hidden>
+      <div class="ambient" aria-hidden="true"></div>
+      <aside class="rail">
+        <div class="rail-drag-space" aria-hidden="true"></div>
+        <div class="rail-workspaces">
+          <button type="button" class="rail-ws active" data-color="violet" aria-label="Personal">P</button>
+          <button type="button" class="rail-ws" data-color="mint" aria-label="Docs">D</button>
+          <button type="button" class="rail-ws rail-ws-add" aria-label="新建工作区">+</button>
+        </div>
+        <div class="rail-divider" aria-hidden="true"></div>
+        <div class="rail-spacer" aria-hidden="true"></div>
+        <div class="rail-actions">
+          <button type="button" class="btn rail-btn" aria-label="设置">
+            <svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15H4.4a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 11 4.6V4.4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          </button>
+        </div>
+      </aside>
+      <aside class="sidebar">
+        <div class="pv-app__search">
+          <svg width="12" height="12" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          搜索请求
+        </div>
+        <div class="pv-app__tree">
+          <div class="tree-row folder">订单</div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs get">GET</span>列出订单
+          </div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs post">POST</span>创建订单
+          </div>
+          <div class="tree-row folder">用户</div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs patch">PATCH</span>改资料
+          </div>
+          <div class="tree-row request" style="--depth: 1">
+            <span class="method-badge xs delete">DEL</span>删除会话
+          </div>
+        </div>
+      </aside>
+      <section class="pv-app__content">
+        <div class="pv-app__empty">
+          <b>没有打开的标签页</b>
+          按 ⌘K 打开命令面板，或从左侧选一条请求
+        </div>
+      </section>
+    </div>
+
     <div id="updatedModal"></div>
   </div>
 
@@ -276,7 +346,7 @@
 
     <div class="pv-card">
       <h3>侧边栏图标</h3>
-      <div class="pv-rail">
+      <div class="pv-railcards">
         <figure>
           <button type="button" class="btn rail-btn rail-update" aria-label="v0.8.4 可用">
             <svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M5 21h14" /></svg>
@@ -326,8 +396,9 @@
       '进度条退回空轨，不留在半截。',
     ],
     updated: [
-      '重启回来<b>直接弹更新日志</b>：按新功能 / 优化 / 修复分组，看两行就够决定要不要细看。',
-      '关掉后不再留横幅，更新区块回到正常态只显示当前版本。',
+      '重启回来后<b>直接弹更新日志面板</b>，盖在应用主界面上，不打开设置页。',
+      '按新功能 / 优化 / 修复分组，看两行就能决定要不要细看。',
+      '关掉就没了，不残留横幅；想知道详情点底部的 GitHub 链接。',
     ],
   };
 
@@ -410,6 +481,9 @@
     const spec = scenes[scene];
     document.getElementById('verHint').innerHTML = spec.hint;
     document.getElementById('verCtrl').innerHTML = spec.ctrl;
+    const showChangelog = scene === 'updated';
+    document.getElementById('settingsWin').hidden = showChangelog;
+    document.getElementById('appMock').hidden = !showChangelog;
     document.getElementById('updatedModal').innerHTML = spec.modal;
     document.getElementById('noteList').innerHTML = notes[scene]
       .map((line) => '<li>' + line + '</li>')
