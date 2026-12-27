@@ -39,7 +39,7 @@
   height: min(748px, 100%);
   display: grid;
   grid-template-rows: 44px 50px auto minmax(0, 1fr);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
   pointer-events: auto;
   color: var(--text);
@@ -1217,7 +1217,7 @@
   right: 14px;
   width: 328px;
   padding: 14px;
-  border-radius: 13px;
+  border-radius: var(--radius-md);
   background: linear-gradient(180deg, rgba(32, 32, 52, 0.99), rgba(17, 17, 29, 0.99));
   border: 1px solid var(--line-strong);
   box-shadow:
@@ -1324,7 +1324,7 @@
 .version-restore-card {
   margin-top: 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 

@@ -535,7 +535,8 @@
   gap: 1px;
 }
 
-.flow-step:hover .flow-step-actions {
+.flow-step:hover .flow-step-actions,
+.flow-step:focus-within .flow-step-actions {
   display: flex;
 }
 

@@ -133,14 +133,14 @@
   padding: 2px 3px;
   border-radius: var(--radius-2xs);
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.03em;
   line-height: 1.35;
 }
 .method-badge.xs {
-  width: 36px;
-  font-size: 7.5px;
+  width: 40px;
+  font-size: 9px;
   padding: 1px 2px;
 }
 .method-badge.md {
@@ -471,6 +471,12 @@
   background-color: rgba(255, 255, 255, 0.06);
   outline: none;
 }
+/* Arrow-key selection needs a ring: the hover wash alone is too faint. */
+.dropdown-item:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
 [data-theme='light'] .dropdown-item:hover,
 [data-theme='light'] .dropdown-item:focus-visible {
   background-color: rgba(20, 20, 50, 0.055);

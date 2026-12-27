@@ -222,11 +222,20 @@ function SidebarFooter() {
         <span className="git-sep" aria-hidden="true">
           ·
         </span>
-        <span className={`git-state ${versionCount ? 'warn' : 'ok'}`}>
+        <span
+          className={`git-state ${versionCount ? 'warn' : 'ok'}`}
+          title={
+            versionCount
+              ? t('version.statusChanges', { count: versionCount })
+              : t('version.statusClean')
+          }
+        >
           <span className="git-dot" aria-hidden="true" />
-          {versionCount
-            ? t('version.statusChanges', { count: versionCount })
-            : t('version.statusClean')}
+          <span className="git-state-text">
+            {versionCount
+              ? t('version.statusChanges', { count: versionCount })
+              : t('version.statusClean')}
+          </span>
         </span>
       </button>
     </footer>

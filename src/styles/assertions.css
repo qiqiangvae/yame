@@ -168,12 +168,12 @@
 }
 
 .assertion-icon.json {
-  color: #b3a7ff;
+  color: var(--tag-script);
   background: rgba(139, 123, 255, 0.15);
 }
 
 .assertion-icon.header {
-  color: #7fe6ff;
+  color: var(--info);
   background: var(--info-bg);
 }
 
@@ -213,7 +213,7 @@
   flex: none;
   padding: 1.5px 5px;
   border-radius: var(--radius-2xs);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;

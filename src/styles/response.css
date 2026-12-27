@@ -470,6 +470,12 @@ body.response-details-resizing * {
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* The unit inside the heading keeps its lowercase spelling ("182 ms"). */
+.response-details-head .response-details-count {
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -1939,7 +1945,7 @@ body.response-details-resizing * {
 .response-header-tag {
   margin-left: 5px;
   font-family: var(--font-ui);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 650;
   letter-spacing: 0;
   padding: 1px 4px;
