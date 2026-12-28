@@ -41,18 +41,30 @@ $YAME import ./openapi.json      # Apifox, Postman v2.1, OpenAPI 3, Swagger 2.0
 ## History
 
 ```bash
-$YAME --json history --limit 10          # list: newest first, default limit 20
+$YAME history --limit 10                 # list: newest first, default limit 20
+$YAME --json history --limit 10          # same list as JSON entries
+$YAME history show last                  # newest entry that still has a snapshot
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
 $YAME history clear --yes                # empty the history of this workspace
 ```
 
 `run` appends an entry; `flow run` does not. There is no per-request filter.
 
-`history show <id>` reads the snapshot behind one entry: `{request, response}`,
-where `request` is the wire request **after** variable substitution (so the
-Authorization header holds the resolved secret, not `{{token}}`). Take the `id`
-from the list; an entry whose `hasSnapshot` is `false` has nothing to read, and
-an unknown id exits 3.
+The text list prints seven columns per line: `id`, `request_name`, `at`,
+`status`, `method`, `url`, `time_ms` — each id is the full `hist_…` value that
+`history show` accepts. Whitespace inside a request name is folded to `_`, and a
+missing name prints `-`, so splitting on whitespace always yields the same
+columns. `--json` keeps the entry fields (`id`, `at`, `method`, `url`, `status`,
+`timeMs`, `size`, `requestId`, `requestName`, `error`, `hasSnapshot`) as they are.
+
+`history show <id|last>` reads the snapshot behind one entry:
+`{request, response}`, where `request` is the wire request **after** variable
+substitution (so the Authorization header holds the resolved secret, not
+`{{token}}`). Take the `id` from the list or pass `last`, which resolves to the
+newest entry with `hasSnapshot: true` (entries whose snapshot was trimmed are
+skipped). If there is no entry with a snapshot, `last` exits 3 and explains on
+stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
+unknown id exits 3.
 
 `history clear` deletes every entry **and** every response snapshot. It has no
 undo, so it refuses with exit 3 unless you pass `--yes`, and the refusal names

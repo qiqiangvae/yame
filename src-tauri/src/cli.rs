@@ -72,7 +72,8 @@ Requests:
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
   history [--limit N]             recent sends, newest first
-  history show <id>               the request that was actually sent plus its response
+  history show <id|last>          the request that was actually sent plus its response;
+                                  last = newest entry that still has a snapshot
   history clear --yes             drop every history entry and response snapshot
 
 Environments:
@@ -2244,16 +2245,30 @@ fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         return print_json(&entries);
     }
     for entry in entries {
-        println!(
-            "{}  {} {:<6} {}  {}",
-            entry.at,
-            entry.status.map(|s| s.to_string()).unwrap_or_else(|| "---".into()),
-            entry.method,
-            entry.url,
-            entry.time_ms.map(|ms| format!("{ms}ms")).unwrap_or_default()
-        );
+        println!("{}", history_list_line(entry));
     }
     Ok(())
+}
+
+/// One flat row of fixed columns; whitespace in the name is folded to `_` so
+/// column-splitting callers cannot shift on a multi-word request name.
+fn history_list_line(entry: &HistoryEntry) -> String {
+    let name = entry
+        .request_name
+        .as_deref()
+        .map(|name| name.split_whitespace().collect::<Vec<_>>().join("_"))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "-".into());
+    format!(
+        "{}  {}  {}  {} {:<6} {}  {}",
+        entry.id,
+        name,
+        entry.at,
+        entry.status.map(|s| s.to_string()).unwrap_or_else(|| "---".into()),
+        entry.method,
+        entry.url,
+        entry.time_ms.map(|ms| format!("{ms}ms")).unwrap_or_default()
+    )
 }
 
 /// The wire request that was actually sent plus the response it got — the
@@ -2265,6 +2280,7 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
+    let id = resolve_history_show_id(&data.history, id)?;
     let snapshot = storage::read_history_snapshot(&state, &data.workspace.id, id)?.ok_or_else(
         || {
             CliError::usage(format!(
@@ -2277,6 +2293,21 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     print!("{}", serde_yaml::to_string(&snapshot).map_err(|e| e.to_string())?);
     Ok(())
+}
+
+fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliResult<&'a str> {
+    if id != "last" {
+        return Ok(id);
+    }
+    history
+        .iter()
+        .find(|entry| entry.has_snapshot)
+        .map(|entry| entry.id.as_str())
+        .ok_or_else(|| {
+            CliError::usage(
+                "No history entry with a snapshot; run a request first (`yame-cli run <path>`)",
+            )
+        })
 }
 
 #[derive(Serialize)]
@@ -4247,14 +4278,15 @@ mod tests {
     use super::{
         build_assertion, build_hook, change_line, confirm_destructive, default_hook_timing,
         diff_row_line, environment_update, env_rm_refusal, flow_failure_code, history_clear_refusal,
-        hook_scope, hook_scope_flag, hook_selector_and_path, parse, restore_sentence,
+        history_list_line, hook_scope, hook_scope_flag, hook_selector_and_path, parse,
+        resolve_history_show_id, restore_sentence,
         select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
         split_parent, step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal,
         CliError, HookScope, Parsed,
     };
     use crate::models::{
-        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, Hook, OAuth2Config,
-        RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
+        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, HistoryEntry, Hook,
+        OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
     };
 
     #[test]
@@ -5179,6 +5211,47 @@ mod tests {
         .unwrap();
         assert!(globals.json);
         assert_eq!(rest, ["hook", "ls", "Demo/Req"]);
+    }
+
+    fn history_entry(id: &str, request_name: Option<&str>, has_snapshot: bool) -> HistoryEntry {
+        HistoryEntry {
+            id: id.into(),
+            at: "2026-12-28T00:00:00Z".into(),
+            method: "GET".into(),
+            url: "http://example.test/".into(),
+            status: Some(200),
+            time_ms: Some(5),
+            size: None,
+            request_id: None,
+            request_name: request_name.map(str::to_string),
+            error: None,
+            has_snapshot,
+        }
+    }
+
+    #[test]
+    fn history_list_line_starts_with_id_and_a_single_token_name() {
+        let line = history_list_line(&history_entry("hist_abc", Some("Get user\nlist"), true));
+        assert!(
+            line.starts_with("hist_abc  Get_user_list  2026-12-28T00:00:00Z  200 GET"),
+            "{line}"
+        );
+        let unnamed = history_list_line(&history_entry("hist_def", None, false));
+        assert!(unnamed.starts_with("hist_def  -  2026-12-28T00:00:00Z"), "{unnamed}");
+    }
+
+    #[test]
+    fn history_show_last_picks_the_newest_entry_with_a_snapshot() {
+        let history = vec![
+            history_entry("hist_new", None, false),
+            history_entry("hist_old", None, true),
+        ];
+        assert_eq!(resolve_history_show_id(&history, "last").unwrap(), "hist_old");
+        assert_eq!(resolve_history_show_id(&history, "hist_new").unwrap(), "hist_new");
+        let error = resolve_history_show_id(&[history_entry("hist_new", None, false)], "last")
+            .unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("snapshot"), "{}", error.message);
     }
 
     #[test]
