@@ -26,7 +26,7 @@ import {
   useResponseBodyModel,
   useResponseSave,
 } from '../response/useResponseBody';
-import { copyToClipboard } from '../response/responseUtils';
+import { copyToClipboard } from '../../lib/clipboard';
 import { buildCurlCommand } from '../../lib/curl';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { RequestPicker } from '../hooks/RequestPicker';

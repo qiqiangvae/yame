@@ -14,7 +14,7 @@ import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
 import { buildWireRequest, missingVariables } from '../../lib/wire';
 import { buildCurlCommand } from '../../lib/curl';
-import { copyToClipboard } from '../response/responseUtils';
+import { copyToClipboard } from '../../lib/clipboard';
 import {
   Dropdown,
   EmptyState,

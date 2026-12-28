@@ -39,11 +39,8 @@ import { ResponseBody } from './ResponseBody';
 import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
 import { ResponseTiming } from './ResponseTiming';
-import {
-  collectResponseCookies,
-  copyToClipboard,
-  timingSummary,
-} from './responseUtils';
+import { collectResponseCookies, timingSummary } from './responseUtils';
+import { copyToClipboard } from '../../lib/clipboard';
 import { buildCurlCommand } from '../../lib/curl';
 import { useResponseBodyModel, useResponseSave } from './useResponseBody';
 import { useExitPresence } from '../../hooks/useExitPresence';
