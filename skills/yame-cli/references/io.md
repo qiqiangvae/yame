@@ -45,6 +45,8 @@ $YAME history --limit 10                 # list: newest first, default limit 20
 $YAME --json history --limit 10          # same list as JSON entries
 $YAME history show last                  # newest entry that still has a snapshot
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
+$YAME history resend hist_0ec99dba       # GET/HEAD only: replay the snapshot as-is
+$YAME history resend hist_0ec99dba --yes # non-GET/HEAD: confirm and replay
 $YAME history clear --yes                # empty the history of this workspace
 ```
 
@@ -65,6 +67,25 @@ newest entry with `hasSnapshot: true` (entries whose snapshot was trimmed are
 skipped). If there is no entry with a snapshot, `last` exits 3 and explains on
 stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
 unknown id exits 3.
+
+`history resend <id>` sends the snapshot's wire request again **as it was sent
+then**: the stored resolved variables and Authorization header are replayed,
+variables are not resolved again, hooks do not run, and assertions are not
+evaluated. Output and exit codes match `run` (`--json` is the `HttpResponse`
+with an empty `assertions` array; transport errors exit 2, HTTP 4xx/5xx exit
+0). A new history entry is appended inheriting the original `requestId` and
+`requestName`.
+
+GET and HEAD need no confirmation. Any other method — including empty or
+unknown methods — exits 3 without sending or writing history unless `--yes` is
+passed, and the refusal says to re-run with `--yes`. With `--yes`, a redacted
+summary (method, URL, body byte count — no headers or body content) is printed
+to stderr before sending. An unknown id, an entry with `hasSnapshot: false`, an
+incomplete or unreadable snapshot (strict deserialization — no partial resend),
+or a snapshot whose local file (binary body or form file field) no longer
+exists cannot be resent: exit 3 and nothing is sent. If the request succeeds
+but the history write fails, the command exits non-zero and says on stderr that
+the request was sent; it does not retry.
 
 `history clear` deletes every entry **and** every response snapshot. It has no
 undo, so it refuses with exit 3 unless you pass `--yes`, and the refusal names

@@ -74,6 +74,8 @@ Requests:
   history [--limit N]             recent sends, newest first
   history show <id|last>          the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
+  history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
+                                  requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
 
 Environments:
@@ -327,7 +329,7 @@ async fn run() -> CliResult<()> {
         "flow" => flow_command(&globals, &mut args).await,
         "assert" => assert_command(&globals, &mut args).await,
         "hook" => hook_command(&globals, &mut args),
-        "history" => history(&globals, &mut args),
+        "history" => history(&globals, &mut args).await,
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
         "cookies" => cookies_command(&globals, &mut args),
@@ -1368,50 +1370,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         Some(request.name.clone()),
     )?;
     let failed_assertion = assertion_runs.iter().find(|run| run.status == "failed");
-    if globals.json {
-        print_json(&RequestRunOutput {
-            response: &response,
-            assertions: &assertion_runs,
-        })?;
-    } else {
-        match &response.error {
-            Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
-            None => println!(
-                "{} {}  {}ms  {}",
-                response.status,
-                response.status_text,
-                response.time_ms,
-                response.size
-            ),
-        }
-        if let Some(body) = &response.body_text {
-            println!("{body}");
-        } else if response.body_base64.is_some() {
-            println!(
-                "[binary {} bytes: {}]",
-                response.size,
-                response.content_type.as_deref().unwrap_or("unknown")
-            );
-        }
-        if !assertion_runs.is_empty() {
-            let enabled = assertion_runs
-                .iter()
-                .filter(|run| run.status != "skipped")
-                .count();
-            let passed = assertion_runs
-                .iter()
-                .filter(|run| run.status == "ok")
-                .count();
-            println!("Assertions: {passed}/{enabled} passed");
-            for run in &assertion_runs {
-                let detail = run
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| run.expression.clone());
-                println!("  {:<7} {} · {}", run.status, run.name, detail);
-            }
-        }
-    }
+    print_request_run(globals, &response, &assertion_runs)?;
     // A transport error means assertions were never evaluated; report it as
     // such instead of pretending the request succeeded against a dead host.
     if let Some(error) = &response.error {
@@ -1422,6 +1381,57 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
     if let Some(failed) = failed_assertion {
         return Err(CliError::assertion(assertions::failure_summary(failed)));
+    }
+    Ok(())
+}
+
+fn print_request_run(
+    globals: &Globals,
+    response: &HttpResponse,
+    assertion_runs: &[AssertionRun],
+) -> CliResult<()> {
+    if globals.json {
+        return print_json(&RequestRunOutput {
+            response,
+            assertions: assertion_runs,
+        });
+    }
+    match &response.error {
+        Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
+        None => println!(
+            "{} {}  {}ms  {}",
+            response.status,
+            response.status_text,
+            response.time_ms,
+            response.size
+        ),
+    }
+    if let Some(body) = &response.body_text {
+        println!("{body}");
+    } else if response.body_base64.is_some() {
+        println!(
+            "[binary {} bytes: {}]",
+            response.size,
+            response.content_type.as_deref().unwrap_or("unknown")
+        );
+    }
+    if !assertion_runs.is_empty() {
+        let enabled = assertion_runs
+            .iter()
+            .filter(|run| run.status != "skipped")
+            .count();
+        let passed = assertion_runs
+            .iter()
+            .filter(|run| run.status == "ok")
+            .count();
+        println!("Assertions: {passed}/{enabled} passed");
+        for run in assertion_runs {
+            let detail = run
+                .message
+                .clone()
+                .unwrap_or_else(|| run.expression.clone());
+            println!("  {:<7} {} · {}", run.status, run.name, detail);
+        }
     }
     Ok(())
 }
@@ -2217,14 +2227,18 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r#"'\''"#))
 }
 
-fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    // `history [--limit N]` keeps the list shape it has always had; `show` and
-    // `clear` are peers of the list, not flags on it.
+async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    // `history [--limit N]` keeps the list shape it has always had; `show`,
+    // `resend` and `clear` are peers of the list, not flags on it.
     if let Some(action) = args.first().filter(|arg| !arg.starts_with('-')).cloned() {
         match action.as_str() {
             "show" => {
                 args.remove(0);
                 return history_show(globals, args);
+            }
+            "resend" => {
+                args.remove(0);
+                return history_resend(globals, args).await;
             }
             "clear" => {
                 args.remove(0);
@@ -2308,6 +2322,166 @@ fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliR
                 "No history entry with a snapshot; run a request first (`yame-cli run <path>`)",
             )
         })
+}
+
+/// Replays the stored wire request exactly as it was sent then: no variable
+/// re-resolution, no hooks and no assertions. The snapshot is the source of
+/// truth, so anything that would need to fall back to a partial request is
+/// refused instead of guessed.
+async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let yes = take_switch(args, "--yes");
+    let rest = positionals(std::mem::take(args))?;
+    let [id] = rest.as_slice() else {
+        return Err("Usage: yame-cli history resend <id> [--yes]".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let entry = match data.history.iter().find(|entry| entry.id == *id) {
+        Some(entry) if entry.has_snapshot => entry,
+        Some(_) => {
+            return Err(resend_refusal(
+                id,
+                "this history entry has no snapshot (hasSnapshot is false)",
+            ))
+        }
+        None => return Err(resend_refusal(id, "no history entry has that id")),
+    };
+    let snapshot = match storage::read_history_snapshot(&state, &data.workspace.id, id) {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return Err(resend_refusal(id, "the snapshot file is missing")),
+        Err(error) => {
+            return Err(resend_refusal(
+                id,
+                &format!("the snapshot is incomplete or unreadable ({error})"),
+            ))
+        }
+    };
+    let request = snapshot.request;
+    if let Some(missing) = resend_missing_file(&request.body) {
+        return Err(resend_refusal(
+            id,
+            &format!("the snapshot references a local file that no longer exists: {missing}"),
+        ));
+    }
+    let method = request.method.trim().to_ascii_uppercase();
+    let label = if method.is_empty() { "(empty)" } else { method.as_str() };
+    if !yes && resend_requires_yes(&request.method) {
+        return Err(CliError::usage(format!(
+            "Refusing to resend {label} {id} without --yes: re-sending a non-GET/HEAD request \
+             can repeat a side effect; re-run with --yes to send it"
+        )));
+    }
+    if yes {
+        eprintln!(
+            "Resending {label} {} (body {} bytes)",
+            request.url,
+            body_byte_len(&request.body)
+        );
+    }
+    let response = http::execute(
+        &state,
+        crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
+        request.clone(),
+    )
+    .await;
+    if let Err(error) = storage::record_send(
+        &state,
+        &data.workspace.id,
+        &request,
+        &response,
+        entry.request_name.clone(),
+    ) {
+        return Err(CliError::usage(format!(
+            "The request was sent, but writing it to history failed: {error}"
+        )));
+    }
+    print_request_run(globals, &response, &[])?;
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
+    }
+    Ok(())
+}
+
+fn resend_refusal(id: &str, reason: &str) -> CliError {
+    CliError::usage(format!("Cannot resend {id}: {reason}"))
+}
+
+/// Empty and unknown methods count as unsafe: only GET and HEAD have no
+/// side effects to repeat.
+fn resend_requires_yes(method: &str) -> bool {
+    !matches!(method.trim().to_ascii_uppercase().as_str(), "GET" | "HEAD")
+}
+
+fn resend_missing_file(body: &WireBody) -> Option<String> {
+    let kind = body.kind.trim().to_ascii_lowercase();
+    if kind == "binary" {
+        return missing_local_file(body.file_path.as_deref());
+    }
+    if kind == "form-data" {
+        for field in &body.form {
+            if !field.enabled || !field.field_type.eq_ignore_ascii_case("file") {
+                continue;
+            }
+            if let Some(missing) = missing_local_file(field.file_path.as_deref()) {
+                return Some(format!("form field {}: {missing}", field.key.trim()));
+            }
+        }
+    }
+    None
+}
+
+fn missing_local_file(path: Option<&str>) -> Option<String> {
+    let path = path.unwrap_or("").trim();
+    if path.is_empty() {
+        return Some("no file selected".into());
+    }
+    if !Path::new(path).is_file() {
+        return Some(path.to_string());
+    }
+    None
+}
+
+fn body_byte_len(body: &WireBody) -> usize {
+    let kind = body.kind.trim().to_ascii_lowercase();
+    match kind.as_str() {
+        "" | "none" => 0,
+        "binary" => local_file_len(body.file_path.as_deref()),
+        "x-www-form-urlencoded" => {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            for field in &body.form {
+                if field.enabled && !field.field_type.eq_ignore_ascii_case("file") {
+                    let key = field.key.trim();
+                    if !key.is_empty() {
+                        serializer.append_pair(key, &field.value);
+                    }
+                }
+            }
+            serializer.finish().len()
+        }
+        "form-data" => body
+            .form
+            .iter()
+            .filter(|field| field.enabled && !field.key.trim().is_empty())
+            .map(|field| {
+                if field.field_type.eq_ignore_ascii_case("file") {
+                    local_file_len(field.file_path.as_deref())
+                } else {
+                    field.value.len()
+                }
+            })
+            .sum(),
+        _ => body.raw.as_deref().unwrap_or("").len(),
+    }
+}
+
+fn local_file_len(path: Option<&str>) -> usize {
+    path.map(str::trim)
+        .and_then(|path| std::fs::metadata(path).ok())
+        .map(|meta| meta.len() as usize)
+        .unwrap_or(0)
 }
 
 #[derive(Serialize)]
@@ -4276,17 +4450,18 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_assertion, build_hook, change_line, confirm_destructive, default_hook_timing,
-        diff_row_line, environment_update, env_rm_refusal, flow_failure_code, history_clear_refusal,
-        history_list_line, hook_scope, hook_scope_flag, hook_selector_and_path, parse,
-        resolve_history_show_id, restore_sentence,
-        select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
-        split_parent, step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal,
-        CliError, HookScope, Parsed,
+        body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
+        default_hook_timing, diff_row_line, environment_update, env_rm_refusal, flow_failure_code,
+        history_clear_refusal, history_list_line, hook_scope, hook_scope_flag,
+        hook_selector_and_path, parse, resend_missing_file, resend_requires_yes,
+        resolve_history_show_id, restore_sentence, select_assertion, select_hook,
+        sensitive_block_message, shell_quote, split_globals, split_parent, step_index, take_switch,
+        take_toggle, take_value, ws_index, ws_rm_refusal, CliError, HookScope, Parsed,
     };
     use crate::models::{
-        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, HistoryEntry, Hook,
-        OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
+        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, FormField, HistoryEntry,
+        Hook, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody,
+        WorkspaceData,
     };
 
     #[test]
@@ -4738,6 +4913,82 @@ mod tests {
         assert!(one.contains("--yes"), "{one}");
         let many = history_clear_refusal(42, "Sandbox");
         assert!(many.contains("42 history entries"), "{many}");
+    }
+
+    #[test]
+    fn resend_requires_yes_for_anything_but_get_and_head() {
+        assert!(!resend_requires_yes("get"));
+        assert!(!resend_requires_yes(" HEAD "));
+        assert!(resend_requires_yes("post"));
+        assert!(resend_requires_yes("DELETE"));
+        assert!(resend_requires_yes(""));
+        assert!(resend_requires_yes("CUSTOM"));
+    }
+
+    #[test]
+    fn resend_refuses_snapshots_whose_local_file_is_gone() {
+        let dir = std::env::temp_dir().join(format!("yame-resend-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("body.bin");
+        std::fs::write(&file, b"abc").unwrap();
+        let binary = |path: &str| WireBody {
+            kind: "binary".into(),
+            file_path: Some(path.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resend_missing_file(&binary(file.to_string_lossy().as_ref())),
+            None
+        );
+        let missing = dir.join("missing.bin");
+        assert_eq!(
+            resend_missing_file(&binary(missing.to_string_lossy().as_ref())),
+            Some(missing.to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            resend_missing_file(&binary("")),
+            Some("no file selected".into())
+        );
+        let form = WireBody {
+            kind: "form-data".into(),
+            form: vec![FormField {
+                key: "avatar".into(),
+                enabled: true,
+                field_type: "file".into(),
+                file_path: Some(missing.to_string_lossy().into_owned()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(resend_missing_file(&form).unwrap().contains("avatar"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn resend_summary_counts_body_bytes_by_kind() {
+        let json = WireBody {
+            kind: "json".into(),
+            raw: Some("{\"a\":1}".into()),
+            ..Default::default()
+        };
+        assert_eq!(body_byte_len(&json), 7);
+        let none = WireBody {
+            kind: "none".into(),
+            raw: Some("ignored".into()),
+            ..Default::default()
+        };
+        assert_eq!(body_byte_len(&none), 0);
+        let form = WireBody {
+            kind: "x-www-form-urlencoded".into(),
+            form: vec![FormField {
+                key: "a".into(),
+                value: "b c".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(body_byte_len(&form), 5);
     }
 
     #[test]

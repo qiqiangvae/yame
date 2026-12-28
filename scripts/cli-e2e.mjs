@@ -59,6 +59,7 @@ async function json(args) {
 async function main() {
   let server;
   let tokenRequests = 0;
+  let echoRequests = 0;
   try {
     const built = spawnSync(
       'cargo',
@@ -105,6 +106,23 @@ async function main() {
           'set-cookie': 'tiny=ab; Path=/; HttpOnly',
         });
         res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.url === '/echo-request') {
+        echoRequests += 1;
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              method: req.method,
+              header: req.headers['x-resend'] ?? null,
+              contentType: req.headers['content-type'] ?? null,
+              body,
+            }),
+          );
+        });
         return;
       }
       if (req.url === '/oauth/token' && req.method === 'POST') {
@@ -982,6 +1000,166 @@ async function main() {
     const lastShow = await run([...workspace, 'history', 'show', 'last'], { json: false });
     const idShow = await run([...workspace, 'history', 'show', history[0].id], { json: false });
     assert.equal(lastShow.stdout, idShow.stdout);
+
+    // history resend replays the snapshot's wire request verbatim: the stored
+    // resolved values are sent even after the env changes, with no hooks or
+    // assertions; non-GET/HEAD needs --yes.
+    const snapshotFile = (id) => {
+      for (const ws of fs.readdirSync(path.join(env.YAME_HOME, 'workspaces'))) {
+        const candidate = path.join(env.YAME_HOME, 'workspaces', ws, 'snapshots', `${id}.json`);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+      return null;
+    };
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/ResendGet',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([...workspace, 'env', 'set', 'Default', 'resendVar=before']);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Resend',
+      '--method',
+      'POST',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Resend',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{resendVar}}', enabled: true }],
+        body: { type: 'json', raw: '{"v":"{{resendVar}}"}' },
+      }),
+    ]);
+    const resendRun = await json([...workspace, 'run', 'Demo/Resend']);
+    assert.equal(resendRun.status, 200);
+    assert.equal(JSON.parse(resendRun.bodyText).header, 'before');
+    await json([...workspace, 'env', 'set', 'Default', 'resendVar=after']);
+    const resendEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    const echoesBefore = echoRequests;
+
+    const noYes = await run([...workspace, 'history', 'resend', resendEntry.id], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(noYes.stderr, /--yes/);
+    assert.equal(echoRequests, echoesBefore, 'refused resend must not send');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1']))[0].id,
+      resendEntry.id,
+      'refused resend must not write history',
+    );
+
+    const resent = await run([...workspace, 'history', 'resend', resendEntry.id, '--yes']);
+    assert.match(resent.stderr, /POST/);
+    assert.match(resent.stderr, /\/echo-request/);
+    assert.match(resent.stderr, /body 14 bytes/);
+    assert.equal(echoRequests, echoesBefore + 1);
+    const resentOutput = JSON.parse(resent.stdout);
+    assert.equal(resentOutput.status, 200);
+    assert.deepEqual(resentOutput.assertions, []);
+    const echoed = JSON.parse(resentOutput.bodyText);
+    assert.equal(echoed.method, 'POST');
+    assert.equal(echoed.header, 'before', 'resend must replay resolved values, not re-resolve');
+    assert.equal(echoed.body, '{"v":"before"}');
+    const resentEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    assert.notEqual(resentEntry.id, resendEntry.id);
+    assert.equal(resentEntry.requestId, resendEntry.requestId);
+    assert.equal(resentEntry.requestName, resendEntry.requestName);
+    const oldSnapshot = await json([...workspace, 'history', 'show', resendEntry.id]);
+    const newSnapshot = await json([...workspace, 'history', 'show', resentEntry.id]);
+    assert.deepEqual(newSnapshot.request, oldSnapshot.request);
+
+    // GET replays without --yes.
+    await json([...workspace, 'run', 'Demo/ResendGet']);
+    const getEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    const getResent = await json([...workspace, 'history', 'resend', getEntry.id]);
+    assert.equal(getResent.status, 200);
+    assert.deepEqual(getResent.assertions, []);
+
+    // Unknown id, missing snapshot, incomplete snapshot and a gone local file
+    // are all "cannot resend" (exit 3) and never send.
+    const unknown = await run([...workspace, 'history', 'resend', 'hist_00000000'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(unknown.stderr, /Cannot resend/);
+
+    await json([...workspace, 'run', 'Demo/ResendGet']);
+    const noSnapEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    const noSnapFile = snapshotFile(noSnapEntry.id);
+    assert.ok(noSnapFile);
+    fs.rmSync(noSnapFile);
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1']))[0].hasSnapshot,
+      false,
+    );
+    const noSnapshot = await run([...workspace, 'history', 'resend', noSnapEntry.id], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(noSnapshot.stderr, /Cannot resend/);
+
+    await json([...workspace, 'run', 'Demo/Resend']);
+    const brokenEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    const brokenFile = snapshotFile(brokenEntry.id);
+    const broken = JSON.parse(fs.readFileSync(brokenFile, 'utf8'));
+    delete broken.request.timeoutMs;
+    fs.writeFileSync(brokenFile, JSON.stringify(broken));
+    const echoesBeforeBroken = echoRequests;
+    const brokenResend = await run(
+      [...workspace, 'history', 'resend', brokenEntry.id, '--yes'],
+      { expectCode: 3, json: false },
+    );
+    assert.match(brokenResend.stderr, /Cannot resend/);
+    assert.equal(echoRequests, echoesBeforeBroken, 'incomplete snapshot must not send');
+
+    const localFile = path.join(tmp, 'resend-upload.bin');
+    fs.writeFileSync(localFile, 'binary-body');
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/ResendFile',
+      '--method',
+      'POST',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/ResendFile',
+      '--patch',
+      JSON.stringify({
+        body: { type: 'binary', filePath: localFile, fileName: 'resend-upload.bin' },
+      }),
+    ]);
+    const fileRun = await json([...workspace, 'run', 'Demo/ResendFile']);
+    assert.equal(fileRun.status, 200);
+    const fileEntry = (await json([...workspace, 'history', '--limit', '1']))[0];
+    fs.rmSync(localFile);
+    const echoesBeforeMissing = echoRequests;
+    const missingFile = await run(
+      [...workspace, 'history', 'resend', fileEntry.id, '--yes'],
+      { expectCode: 3, json: false },
+    );
+    assert.match(missingFile.stderr, /Cannot resend/);
+    assert.match(missingFile.stderr, /no longer exists/);
+    assert.equal(echoRequests, echoesBeforeMissing, 'missing local file must not send');
 
     // mv and rm report their result in --json too.
     assert.deepEqual(await json([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo']), {
