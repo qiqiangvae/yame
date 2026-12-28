@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — JSON 无效警告改成悬浮提示</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/shell.css" />
+<link rel="stylesheet" href="../src/styles/request.css" />
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background:
+      radial-gradient(120% 80% at 12% -10%, rgba(96, 74, 220, 0.22), transparent 60%),
+      radial-gradient(90% 70% at 92% 0%, rgba(40, 120, 220, 0.14), transparent 58%),
+      #0b0b14;
+    color: var(--text);
+    font-family: var(--font-ui);
+    overflow: hidden;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(120% 80% at 8% -10%, rgba(120, 95, 255, 0.16), transparent 60%),
+      radial-gradient(90% 70% at 95% 0%, rgba(80, 150, 255, 0.14), transparent 58%),
+      #eceef7;
+  }
+
+  /* 原型自己的控制条：场景切换都在页面上 */
+  .proto-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(0, 0, 0, 0.25);
+  }
+  [data-theme='light'] .proto-bar { background: rgba(255, 255, 255, 0.6); }
+  .proto-grp { display: flex; align-items: center; gap: 4px; }
+  .proto-lbl { margin-right: 4px; font-size: 10.5px; letter-spacing: 0.04em; color: var(--text-3); }
+  .proto-btn {
+    height: 24px; padding: 0 9px; border: 0; border-radius: 7px;
+    background: var(--bg-3); color: var(--text-3);
+    font-family: inherit; font-size: 11px; cursor: pointer;
+  }
+  .proto-btn:hover { color: var(--text-2); background: var(--bg-2); }
+  .proto-btn.on {
+    color: var(--text);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.32);
+  }
+  .proto-sep { width: 1px; height: 16px; background: var(--line); }
+
+  .proto-stage {
+    flex: 1; min-height: 0;
+    display: flex; flex-direction: column;
+    padding: 0 8px 9px;
+    overflow: hidden;
+  }
+  .panes { flex: 1; min-height: 0; }
+  .mock-request {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    max-width: 620px;
+  }
+  .mock-head {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px 8px;
+    font-size: 13px; font-weight: 600;
+  }
+  .mock-head-meta { font-size: 11px; font-weight: 400; color: var(--text-3); }
+  .mock-url-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; }
+  .mock-method {
+    height: 28px; display: inline-flex; align-items: center; padding: 0 9px;
+    border-radius: 7px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+    color: #6ee7a8; background: rgba(60, 200, 130, 0.13);
+  }
+  .mock-url {
+    flex: 1; min-width: 0; height: 28px; display: flex; align-items: center;
+    padding: 0 10px; border-radius: 7px;
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2);
+    background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line-faint);
+    overflow: hidden; white-space: nowrap;
+  }
+  .mock-send {
+    height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
+    font-size: 11.5px; font-weight: 600; color: #fff;
+    background: linear-gradient(180deg, #8b7bff, #6f5cf0);
+  }
+  .mock-subtabs {
+    flex: none; display: flex; align-items: center; gap: 2px;
+    height: 33px; padding: 0 10px; border-bottom: 1px solid var(--line-faint);
+  }
+  .mock-subtab {
+    height: 24px; padding: 0 9px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--text-3); font: inherit; font-size: 11.5px;
+  }
+  .mock-subtab.on { color: var(--text); background: var(--bg-3); }
+  .mock-subtab .pill {
+    margin-left: 5px; padding: 0 5px; border-radius: 999px; font-size: 9.5px;
+    background: var(--bg-3); color: var(--text-3);
+  }
+  .mock-body-toolbar {
+    flex: none; display: flex; align-items: center; gap: 8px;
+    height: 33px; padding: 0 14px;
+    border-bottom: 1px solid var(--line-faint);
+  }
+  .mock-seg { display: inline-flex; gap: 2px; }
+  .mock-seg span {
+    height: 22px; display: inline-flex; align-items: center; padding: 0 8px;
+    border-radius: 6px; font-size: 10.5px; color: var(--text-3);
+  }
+  .mock-seg span.on { color: var(--text); background: var(--bg-3); }
+  .mock-toolbar-spacer { flex: 1; }
+
+  .mock-surface { position: relative; overflow: hidden; }
+  .mock-surface .code-area { position: relative; }
+  .mock-tools {
+    position: absolute; top: 7px; right: 8px; z-index: 3;
+    display: flex; align-items: center; gap: 2px; padding: 3px;
+    border-radius: 9px;
+    background: rgba(18, 18, 30, 0.78);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(0, 0, 0, 0.18);
+  }
+  [data-theme='light'] .mock-tools {
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px rgba(20, 20, 60, 0.08);
+  }
+  .mock-tools .surface-btn {
+    height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px;
+    border: 0; border-radius: 6px; background: transparent;
+    color: var(--text-3); font: inherit; font-size: 10.5px;
+  }
+  .mock-tools .surface-btn svg { width: 11px; height: 11px; }
+
+  /* ---------- 现状：占一行 ---------- */
+  .mock-line { white-space: pre; }
+  .v-now .body-warning {
+    padding: 5px 14px;
+    display: flex; align-items: center; gap: 6px;
+    font-size: 10.5px; color: var(--warning);
+    background: var(--warning-bg);
+    border-bottom: 1px solid rgba(255, 200, 80, 0.16);
+  }
+  .v-now .body-warning svg { width: 12px; height: 12px; flex: none; }
+
+  /* ---------- A：底部悬浮药丸（完整文案） ---------- */
+  .float-pill {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 28px);
+    padding: 5px 10px 5px 9px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: var(--warning);
+    background: rgba(24, 22, 34, 0.86);
+    box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.22), 0 6px 16px rgba(0, 0, 0, 0.24);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+    pointer-events: none;
+    animation: pill-in var(--dur-fast) var(--ease-out);
+  }
+  [data-theme='light'] .float-pill {
+    background: rgba(255, 250, 238, 0.92);
+    box-shadow: inset 0 0 0 1px rgba(190, 130, 20, 0.24), 0 6px 16px rgba(20, 20, 60, 0.08);
+  }
+  .float-pill svg { width: 12px; height: 12px; flex: none; }
+  @keyframes pill-in {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ---------- B：迷你浮标 + 悬停展开 ---------- */
+  .mini-chip-wrap {
+    position: absolute; left: 14px; bottom: 12px; z-index: 4;
+  }
+  .mini-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 24px; padding: 0 9px 0 8px;
+    border-radius: 8px;
+    font-size: 10.5px; color: var(--warning);
+    background: rgba(24, 22, 34, 0.86);
+    box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.22), 0 6px 16px rgba(0, 0, 0, 0.24);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+    cursor: default;
+  }
+  [data-theme='light'] .mini-chip {
+    background: rgba(255, 250, 238, 0.92);
+    box-shadow: inset 0 0 0 1px rgba(190, 130, 20, 0.24), 0 6px 16px rgba(20, 20, 60, 0.08);
+  }
+  .mini-chip svg { width: 12px; height: 12px; }
+  .mini-tip {
+    position: absolute; left: 0; bottom: calc(100% + 6px);
+    width: max-content; max-width: 300px;
+    padding: 5px 9px; border-radius: 7px;
+    font-size: 10.5px; line-height: 1.45; color: var(--text-2);
+    background: rgba(23, 23, 38, 0.97);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 20px rgba(0, 0, 0, 0.3);
+    opacity: 0; transform: translateY(2px);
+    transition: opacity 120ms ease, transform 120ms ease;
+    pointer-events: none;
+  }
+  [data-theme='light'] .mini-tip {
+    background: rgba(252, 252, 255, 0.97);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 20px rgba(20, 20, 60, 0.12);
+  }
+  .mini-chip-wrap:hover .mini-tip { opacity: 1; transform: none; }
+
+  /* ---------- C：工具栏徽标 + 悬停 tooltip ---------- */
+  .toolbar-warn-wrap { position: relative; display: inline-flex; }
+  .toolbar-warn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border: 0; border-radius: 6px;
+    color: var(--warning); background: transparent;
+    box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.22);
+    cursor: default;
+  }
+  .toolbar-warn svg { width: 12px; height: 12px; }
+  .toolbar-warn-wrap:hover .mini-tip { opacity: 1; transform: none; }
+  .toolbar-warn-wrap .mini-tip { left: auto; right: 0; bottom: calc(100% + 6px); }
+
+  .proto-note {
+    flex: none; min-height: 34px; padding: 7px 16px 10px;
+    font-size: 11px; line-height: 1.6; color: var(--text-3);
+    border-top: 1px solid var(--line-faint);
+  }
+  .proto-note b { color: var(--text-2); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-grp">
+    <span class="proto-lbl">方案</span>
+    <button class="proto-btn" data-variant="now">现状（占一行）</button>
+    <button class="proto-btn on" data-variant="a">A 底部完整药丸</button>
+    <button class="proto-btn" data-variant="b">B 迷你浮标 + 悬停</button>
+    <button class="proto-btn" data-variant="c">C 工具栏徽标 + 悬停</button>
+  </div>
+  <div class="proto-sep"></div>
+  <div class="proto-grp">
+    <span class="proto-lbl">状态</span>
+    <button class="proto-btn on" data-valid="bad">JSON 无效</button>
+    <button class="proto-btn" data-valid="ok">JSON 有效</button>
+  </div>
+  <div class="proto-sep"></div>
+  <div class="proto-grp">
+    <span class="proto-lbl">主题</span>
+    <button class="proto-btn on" data-theme-btn="dark">暗</button>
+    <button class="proto-btn" data-theme-btn="light">亮</button>
+  </div>
+</header>
+
+<main class="proto-stage">
+  <div class="panes">
+    <section class="request-panel content-card mock-request" id="panel">
+      <header class="mock-head">
+        <span>创建订单</span>
+        <span class="mock-head-meta">已保存</span>
+      </header>
+      <div class="mock-url-row">
+        <span class="mock-method">POST</span>
+        <span class="mock-url">https://api.example.com/v1/orders</span>
+        <button class="mock-send">发送</button>
+      </div>
+      <div class="mock-subtabs">
+        <button class="mock-subtab">Params</button>
+        <button class="mock-subtab">Headers<span class="pill">3</span></button>
+        <button class="mock-subtab on">Body</button>
+        <button class="mock-subtab">断言<span class="pill">0</span></button>
+      </div>
+      <div class="body-panel" style="flex:1;min-height:0;">
+        <div class="mock-body-toolbar" id="toolbar">
+          <div class="mock-seg">
+            <span>无</span><span class="on">JSON</span><span>Text</span><span>XML</span>
+          </div>
+          <span class="mock-toolbar-spacer"></span>
+        </div>
+        <div class="body-editor">
+          <div class="code-surface body-code mock-surface" style="cursor:text;user-select:text;">
+            <div class="mock-tools" style="pointer-events:none;">
+              <span class="surface-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 21 12-12"/><path d="M15 5.5 18.5 9"/><path d="M19 3v4M17 5h4M6 3v3M4.5 4.5h3"/></svg>
+                <span>格式化</span>
+              </span>
+              <span class="surface-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h15a3 3 0 0 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h6"/></svg>
+                <span>换行</span>
+              </span>
+            </div>
+            <div class="code-area">
+              <div class="code-gutter">
+                <span class="ln">1</span><span class="ln">2</span><span class="ln">3</span>
+                <span class="ln">4</span><span class="ln">5</span><span class="ln">6</span>
+                <span class="ln">7</span><span class="ln">8</span>
+              </div>
+              <div class="code-scroll">
+<pre class="code-pre"><span class="tok-punc">{</span>
+  <span class="tok-key">"items"</span><span class="tok-punc">:</span> <span class="tok-punc">[</span>
+    <span class="tok-punc">{</span> <span class="tok-key">"sku"</span><span class="tok-punc">:</span> <span class="tok-string">"A-1042"</span><span class="tok-punc">,</span> <span class="tok-key">"qty"</span><span class="tok-punc">:</span> <span class="tok-number">2</span> <span class="tok-punc">}</span>
+  <span class="tok-punc">]</span><span class="tok-punc">,</span>
+  <span class="tok-key">"note"</span><span class="tok-punc">:</span> <span class="tok-string">"加急"</span><span class="tok-punc">,</span>
+  <span class="tok-key">"coupon"</span><span class="tok-punc">:</span> <span class="tok-string">"SPRING"</span><span class="tok-punc">,</span>
+<span class="tok-punc">}</span></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="proto-note" id="note"></footer>
+
+<script>
+const state = { variant: 'a', valid: 'bad' };
+const NOTES = {
+  now: '现状：警告条占一整行，把代码区往下挤了一行。',
+  a: '<b>A 底部完整药丸</b>：完整文案（含“仍会按所写内容发送”）浮在代码区左下角，零布局高度；不拦点击不用悬停。代码区底部留 36px 滚动余量，最后一行可滚到药丸上方。',
+  b: '<b>B 迷你浮标 + 悬停</b>：最不遮挡，只留「⚠ JSON 无效」，悬停才显示完整说明。代价是“仍会发送”这层意思得悬停才知道。',
+  c: '<b>C 工具栏徽标 + 悬停</b>：贴在 Body 类型切换那一行的右侧，完全不覆盖代码；同样把完整说明藏在悬停里。',
+};
+
+const WARN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+const FULL = 'JSON 无效 — 请求仍会按所写内容发送。';
+const SHORT = 'JSON 无效';
+
+function render() {
+  const panel = document.getElementById('panel');
+  panel.classList.remove('v-now');
+  panel.querySelectorAll(':scope .body-warning, :scope .float-pill, :scope .mini-chip-wrap, :scope .toolbar-warn-wrap').forEach((n) => n.remove());
+
+  const surface = panel.querySelector('.code-surface');
+  const toolbar = document.getElementById('toolbar');
+  const bad = state.valid === 'bad';
+  document.getElementById('note').innerHTML = NOTES[state.variant] + (bad ? '' : ' <b>当前 JSON 有效：不出现任何提示，布局与无效时完全一致。</b>');
+
+  if (!bad) return;
+
+  let host = null;
+  if (state.variant === 'now') {
+    panel.classList.add('v-now');
+    host = document.createElement('div');
+    host.className = 'body-warning';
+    host.innerHTML = `${WARN_SVG}<span>${FULL}</span>`;
+    surface.parentElement.before(host);
+  } else if (state.variant === 'a') {
+    host = document.createElement('div');
+    host.className = 'float-pill';
+    host.setAttribute('role', 'status');
+    host.innerHTML = `${WARN_SVG}<span>${FULL}</span>`;
+    surface.appendChild(host);
+  } else if (state.variant === 'b') {
+    host = document.createElement('div');
+    host.className = 'mini-chip-wrap';
+    host.innerHTML = `<span class="mini-chip" role="status">${WARN_SVG}<span>${SHORT}</span></span><span class="mini-tip">${FULL}</span>`;
+    surface.appendChild(host);
+  } else {
+    host = document.createElement('span');
+    host.className = 'toolbar-warn-wrap';
+    host.innerHTML = `<span class="toolbar-warn" role="status" aria-label="${FULL}">${WARN_SVG}</span><span class="mini-tip">${FULL}</span>`;
+    toolbar.appendChild(host);
+  }
+}
+
+document.querySelectorAll('[data-variant]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.variant = btn.dataset.variant;
+    document.querySelectorAll('[data-variant]').forEach((b) => b.classList.toggle('on', b === btn));
+    render();
+  });
+});
+document.querySelectorAll('[data-valid]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.valid = btn.dataset.valid;
+    document.querySelectorAll('[data-valid]').forEach((b) => b.classList.toggle('on', b === btn));
+    render();
+  });
+});
+document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.documentElement.dataset.theme = btn.dataset.themeBtn;
+    document.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('on', b === btn));
+  });
+});
+
+render();
+</script>
+</body>
+</html>
