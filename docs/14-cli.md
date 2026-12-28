@@ -57,7 +57,7 @@ yame（唯一可执行文件）
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
-| `history` / `history show <id\|last>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录）、清空历史 | `skills/yame-cli/references/io.md` |
+| `history` / `history show <id\|last>` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
 | `env list` / `show` / `set` / `unset` / `create` / `rename` / `duplicate` / `import` / `rm` / `use` | 环境与变量（含 secret 标记与掩码、重命名、复制、.env 导入） | `skills/yame-cli/references/environments.md` |
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |
@@ -82,6 +82,8 @@ yame（唯一可执行文件）
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
 `run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook 也不换发 token。有会被跳过的 oauth 工作时 stderr 提示 pre-hooks 未在 dry-run 中执行、Authorization 可能未注入；未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`，受同一掩码规则；`--dry-run` 只支持单条请求，流程路径与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
+
+`history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
 
 ### 5.2 流程运行
 
@@ -204,7 +206,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
 | 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
 | 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
-| 历史 | `history`、`history show`、`history clear` | 完整；重发等于取快照里的请求再 `run` |
+| 历史 | `history`、`history show`、`history resend`、`history clear` | 完整；`history resend` 按快照原样重放当时解析后的 wire 请求（不重新解析变量、不跑钩子、不评断言） |
 | 环境与变量 | `env *` | 完整，含 secret 与活动环境 |
 | 钩子 | `hook *` | 完整，含请求级与工作区级 |
 | 版本中心 | `version changes` / `snapshots` / `show` / `diff` / `restore` | 读取与恢复完整，其余见下 |
