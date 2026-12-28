@@ -14,7 +14,9 @@ import {
   Settings2,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
+import { findRequest } from '../../lib/tree';
 import { useApp } from '../../store';
 import type { Environment } from '../../types';
 import {
@@ -321,8 +323,18 @@ export function Sidebar() {
   const hasWorkspace = useApp((state) => state.data !== null);
   const searchQuery = useApp((state) => state.searchQuery);
   const setSearchQuery = useApp((state) => state.setSearchQuery);
+  const historyOnlyCurrent = useApp((state) => state.historyOnlyCurrent);
+  const setHistoryOnlyCurrent = useApp((state) => state.setHistoryOnlyCurrent);
+  // Same rule as HistoryList: the scope only applies while a request tab is
+  // active, so the chip and the rows can never disagree.
+  const historyScopeRequest = useApp((state) =>
+    state.historyOnlyCurrent && state.data
+      ? findRequest(state.data.tree, state.activeTabId)
+      : null,
+  );
   const sidebarMode = useApp((state) => state.sidebarMode);
   const setSidebarMode = useApp((state) => state.setSidebarMode);
+  const historyScoped = sidebarMode === 'history' && historyScopeRequest !== null;
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
@@ -423,7 +435,7 @@ export function Sidebar() {
             />
           </header>
 
-          <div className="sidebar-body">
+          <div className={`sidebar-body${historyScoped ? ' is-history-scoped' : ''}`}>
             <div className="sidebar-chrome">
               <SearchField
                 className="sidebar-search"
@@ -492,6 +504,24 @@ export function Sidebar() {
                   />
                 )}
               </div>
+
+              {historyScoped && historyScopeRequest ? (
+                <div className="history-scope-bar">
+                  <History size={12} className="history-scope-icon" aria-hidden="true" />
+                  <span className="history-scope-text">
+                    {t('history.onlyCurrent', { name: historyScopeRequest.name })}
+                  </span>
+                  <button
+                    type="button"
+                    className="history-scope-clear"
+                    title={t('history.showAll')}
+                    aria-label={t('history.showAll')}
+                    onClick={() => setHistoryOnlyCurrent(false)}
+                  >
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             <div className="sidebar-content">

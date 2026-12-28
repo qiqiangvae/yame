@@ -1267,6 +1267,55 @@
   width: 100%;
 }
 
+/* The scope bar is the only extra chrome row; the list's fade and padding
+   follow --sidebar-chrome-h, so the body bumps it while the bar is present. */
+.sidebar-body.is-history-scoped {
+  --sidebar-chrome-h: 122px;
+}
+
+.history-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  margin-top: 12px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  background: var(--accent-faint);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.28);
+}
+
+.history-scope-icon {
+  flex: none;
+  color: var(--accent-1);
+}
+
+.history-scope-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-scope-clear {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+.history-scope-clear:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
 /* --------------------------------------------------------------------------
    History
    -------------------------------------------------------------------------- */

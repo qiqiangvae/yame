@@ -337,6 +337,8 @@ export interface AppStoreState {
   versionLoading: boolean;
   versionDetail: { hash: string; entities: ChangeEntity[] } | null;
   sidebarMode: SidebarTab;
+  /** Session-only: the history pane lists only the active request's entries. */
+  historyOnlyCurrent: boolean;
   searchQuery: string;
   /** Incremented when the sidebar `+` asks the tree to create a root folder. */
   newFolderSignal: number;
@@ -461,6 +463,7 @@ export interface AppStoreActions {
   resolveConfirm: (value: boolean) => void;
 
   setSidebarMode: (mode: SidebarTab) => void;
+  setHistoryOnlyCurrent: (value: boolean) => void;
   setSearchQuery: (query: string) => void;
   toggleSidebar: () => void;
   requestNewFolder: () => void;
@@ -866,6 +869,7 @@ export const useApp = create<AppStore>((set, get) => ({
   versionLoading: false,
   versionDetail: null,
   sidebarMode: 'requests',
+  historyOnlyCurrent: false,
   searchQuery: '',
   newFolderSignal: 0,
   revealedSecrets: {},
@@ -3006,6 +3010,10 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSidebarMode(mode) {
     set({ sidebarMode: mode, searchQuery: '' });
+  },
+
+  setHistoryOnlyCurrent(value) {
+    set({ historyOnlyCurrent: value });
   },
 
   toggleSidebar() {

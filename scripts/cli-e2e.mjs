@@ -1402,6 +1402,27 @@ async function main() {
     const idShow = await run([...workspace, 'history', 'show', history[0].id], { json: false });
     assert.equal(lastShow.stdout, idShow.stdout);
 
+    // --request narrows the list before --limit, not after: one unrelated
+    // send in between must not push the scoped row out of a --limit 1 page.
+    const helloUrl = `http://127.0.0.1:${port}/hello`;
+    for (const name of ['HistoryOne', 'HistoryTwo', 'HistoryEmpty']) {
+      await json([...workspace, 'req', 'create', `Demo/${name}`, '--method', 'GET', '--url', helloUrl]);
+    }
+    for (const path of ['Demo/HistoryOne', 'Demo/HistoryTwo', 'Demo/HistoryOne']) {
+      await run([...workspace, 'run', path], { json: false });
+    }
+    const scoped = await run(
+      [...workspace, 'history', '--request', 'Demo/HistoryOne', '--limit', '1'],
+      { json: false },
+    );
+    const scopedRows = scoped.stdout.trim().split('\n');
+    assert.equal(scopedRows.length, 1, scoped.stdout);
+    assert.match(scopedRows[0], /HistoryOne  /);
+    assert.match(scoped.stderr, /Showing 1\/2 entries/);
+    assert.deepEqual(await json([...workspace, 'history', '--request', 'Demo/HistoryEmpty']), []);
+    await run([...workspace, 'history', '--request', 'Demo/Nope'], { expectCode: 3 });
+    await run([...workspace, 'history', '--request', 'Demo'], { expectCode: 3 });
+
     // history resend replays the snapshot's wire request verbatim: the stored
     // resolved values are sent even after the env changes, with no hooks or
     // assertions; non-GET/HEAD needs --yes.

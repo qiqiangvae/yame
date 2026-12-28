@@ -42,6 +42,7 @@ $YAME import ./openapi.json      # Apifox, Postman v2.1, OpenAPI 3, Swagger 2.0
 
 ```bash
 $YAME history --limit 10                 # list: newest first, default limit 20
+$YAME history --request "Folders/Get user list" --limit 5   # one request only
 $YAME --json history --limit 10          # same list as JSON entries
 $YAME history show last                  # newest entry that still has a snapshot
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
@@ -50,7 +51,16 @@ $YAME history resend hist_0ec99dba --yes # non-GET/HEAD: confirm and replay
 $YAME history clear --yes                # empty the history of this workspace
 ```
 
-`run` appends an entry; `flow run` does not. There is no per-request filter.
+`run` appends an entry; `flow run` does not.
+
+`--request <path>` takes a request path (a bare name works when it is unique)
+and keeps only that request's entries. The filter runs **before** `--limit`, so
+`--limit 5` is five of that request's sends, not five rows of the whole list.
+Renaming or moving a request keeps its id, so the filter follows it. An unknown
+path, or a path that is not a request, exits 3; a request that exists but has no
+entries exits 0 with an empty list. When `--limit` cuts the result short, a line
+on stderr says how many matched — stdout (and `--json`) still holds only the
+requested rows.
 
 The text list prints seven columns per line: `id`, `request_name`, `at`,
 `status`, `method`, `url`, `time_ms` — each id is the full `hist_…` value that

@@ -84,7 +84,9 @@ Requests:
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
-  history [--limit N]             recent sends, newest first
+  history [--limit N] [--request <path>]
+                                  recent sends, newest first; --request keeps only one
+                                  request's sends, filtered before --limit applies
   history show <id|last>          the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
@@ -2875,17 +2877,50 @@ async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .map(|value| value.parse::<usize>().map_err(|_| "Invalid --limit"))
         .transpose()?
         .unwrap_or(20);
+    let request_path = take_value(args, "--request")?;
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let entries: Vec<_> = data.history.iter().take(limit).collect();
+    let request_id = match request_path.as_deref() {
+        None => None,
+        Some(path) => {
+            let (_, node) = resolve(&data, path).map_err(CliError::usage)?;
+            if !matches!(node, TreeNode::Request(_)) {
+                return Err(CliError::usage(format!("{path} is not a request")));
+            }
+            Some(node_id(node).to_string())
+        }
+    };
+    let (entries, total) = history_page(&data.history, request_id.as_deref(), limit);
     if globals.json {
         return print_json(&entries);
     }
-    for entry in entries {
+    for entry in &entries {
         println!("{}", history_list_line(entry));
     }
+    if request_id.is_some() && entries.len() < total {
+        eprintln!(
+            "Showing {}/{} entries for this request; raise --limit to see the rest.",
+            entries.len(),
+            total
+        );
+    }
     Ok(())
+}
+
+/// Newest-first entries, optionally for one request. The filter runs before
+/// `limit`, so `--request` never pages through other requests' rows first.
+fn history_page<'a>(
+    history: &'a [HistoryEntry],
+    request_id: Option<&str>,
+    limit: usize,
+) -> (Vec<&'a HistoryEntry>, usize) {
+    let matching: Vec<&HistoryEntry> = history
+        .iter()
+        .filter(|entry| request_id.is_none_or(|id| entry.request_id.as_deref() == Some(id)))
+        .collect();
+    let total = matching.len();
+    (matching.into_iter().take(limit).collect(), total)
 }
 
 /// One flat row of fixed columns; whitespace in the name is folded to `_` so
@@ -5076,7 +5111,8 @@ mod tests {
     use super::{
         body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
-        flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, hook_scope,
+        flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
+        hook_scope,
         hook_scope_flag, hook_selector_and_path, parse, parse_vars, references_secret,
         resend_missing_file, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
@@ -6131,6 +6167,33 @@ mod tests {
         );
         let unnamed = history_list_line(&history_entry("hist_def", None, false));
         assert!(unnamed.starts_with("hist_def  -  2026-12-28T00:00:00Z"), "{unnamed}");
+    }
+
+    #[test]
+    fn history_page_filters_before_the_limit() {
+        let mut other = history_entry("hist_other", None, true);
+        other.request_id = Some("req_other".into());
+        let mut mine_new = history_entry("hist_mine_new", None, true);
+        mine_new.request_id = Some("req_mine".into());
+        let mut mine_old = history_entry("hist_mine_old", None, true);
+        mine_old.request_id = Some("req_mine".into());
+        let unattributed = history_entry("hist_orphan", None, true);
+        let history = vec![other, mine_new, mine_old, unattributed];
+
+        let (page, total) = history_page(&history, Some("req_mine"), 1);
+        assert_eq!(
+            page.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(),
+            ["hist_mine_new"]
+        );
+        assert_eq!(total, 2, "filtering must happen before take(limit)");
+
+        let (none, total) = history_page(&history, Some("req_missing"), 20);
+        assert!(none.is_empty());
+        assert_eq!(total, 0);
+
+        let (all, total) = history_page(&history, None, 2);
+        assert_eq!(all.len(), 2);
+        assert_eq!(total, 4);
     }
 
     #[test]
