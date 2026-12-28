@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check,
   ChevronDown,
   Cookie,
   Copy,
@@ -49,7 +48,6 @@ import {
   Modal,
   Pill,
   SearchField,
-  Spinner,
   Switch,
   TabGroup,
   WindowBar,
@@ -59,7 +57,6 @@ import {
   revealPath,
   shortHash,
   useOverlayFocus,
-  type SaveState,
 } from './shared';
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
@@ -90,15 +87,9 @@ export function WorkspaceSettings() {
   const data = useApp((state) => state.data);
   const workspaces = useApp((state) => state.workspaces);
   const root = useApp((state) => state.root);
-  const [saveState, setSaveState] = useState<SaveState>('saved');
   const { mounted, closing } = useExitPresence(open);
 
   const panelRef = useOverlayFocus(open, closeWorkspaceSettings);
-  const reportSave = useCallback((value: SaveState) => setSaveState(value), []);
-
-  useEffect(() => {
-    if (open) setSaveState('saved');
-  }, [open]);
 
   if (!mounted || !data) return null;
 
@@ -183,15 +174,15 @@ export function WorkspaceSettings() {
               key={section}
             >
               {section === 'general' ? (
-                <WorkspaceGeneralSection data={data} reportSave={reportSave} />
+                <WorkspaceGeneralSection data={data} />
               ) : null}
               {section === 'environments' ? (
-                <EnvironmentsSection data={data} reportSave={reportSave} />
+                <EnvironmentsSection data={data} />
               ) : null}
               {section === 'cookies' ? <CookieJarSection data={data} /> : null}
               {section === 'import' ? <ImportSection /> : null}
               {section === 'hooks' ? (
-                <WorkspaceHooksSection data={data} reportSave={reportSave} />
+                <WorkspaceHooksSection data={data} />
               ) : null}
               {section === 'git' ? <VersionControlSection /> : null}
               {section === 'danger' ? (
@@ -206,23 +197,6 @@ export function WorkspaceSettings() {
         </div>
 
         <footer className="project-foot">
-          {saveState === 'saved' ? (
-            <span className="project-foot-ok">
-              <Check size={11} />
-              {t('wsettings.footer.saved')}
-            </span>
-          ) : saveState === 'saving' ? (
-            <span className="project-foot-saving">
-              <Spinner size={10} />
-              {t('wsettings.footer.saving')}
-            </span>
-          ) : (
-            <span className="project-foot-saving">
-              <i className="project-foot-dot" />
-              {t('wsettings.footer.unsaved')}
-            </span>
-          )}
-          <span className="project-foot-sep">·</span>
           <span>{t('wsettings.footer.yaml')}</span>
           <button type="button" className="project-done" onClick={closeWorkspaceSettings}>
             {t('wsettings.done')}
@@ -238,13 +212,7 @@ export function WorkspaceSettings() {
 /* General                                                             */
 /* ------------------------------------------------------------------ */
 
-function WorkspaceGeneralSection({
-  data,
-  reportSave,
-}: {
-  data: WorkspaceData;
-  reportSave: (state: SaveState) => void;
-}) {
+function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
   const t = useT();
   const workspace = data.workspace;
   const root = useApp((state) => state.root);
@@ -266,11 +234,9 @@ function WorkspaceGeneralSection({
       setName(workspace.name);
       return;
     }
-    reportSave('saving');
     await renameWorkspace(workspace.id, trimmed);
     const current = useApp.getState().data?.workspace;
     setName(current && current.id === workspace.id ? current.name : workspace.name);
-    reportSave('saved');
   };
 
   return (
@@ -333,10 +299,7 @@ function WorkspaceGeneralSection({
             className="project-select"
             value={workspace.activeEnvironmentId ?? ''}
             onChange={(event) => {
-              reportSave('saving');
-              void setActiveEnvironment(event.target.value || null).finally(() =>
-                reportSave('saved'),
-              );
+              void setActiveEnvironment(event.target.value || null);
             }}
           >
             <option value="">{t('wsettings.general.noEnv')}</option>
@@ -401,13 +364,7 @@ function variablesOf(rows: EnvRow[]): EnvironmentVariable[] {
   return rows.map(({ key, value, enabled, secret }) => ({ key, value, enabled, secret }));
 }
 
-function EnvironmentsSection({
-  data,
-  reportSave,
-}: {
-  data: WorkspaceData;
-  reportSave: (state: SaveState) => void;
-}) {
+function EnvironmentsSection({ data }: { data: WorkspaceData }) {
   const t = useT();
   const root = useApp((state) => state.root);
   const activeTabId = useApp((state) => state.activeTabId);
@@ -435,9 +392,6 @@ function EnvironmentsSection({
   const selectedRef = useRef<string | null>(selectedKey);
   selectedRef.current = selectedKey;
 
-  const reportRef = useRef(reportSave);
-  reportRef.current = reportSave;
-
   const timerRef = useRef<number | null>(null);
   const inFlightRef = useRef<Promise<Environment | null> | null>(null);
   const revisionRef = useRef(0);
@@ -460,7 +414,6 @@ function EnvironmentsSection({
     revisionRef.current = 0;
     savedRevisionRef.current = 0;
     activateOnCreateRef.current = false;
-    reportRef.current('saved');
   };
 
   const startSave = useCallback(async (): Promise<Environment | null> => {
@@ -474,7 +427,6 @@ function EnvironmentsSection({
       variables: variablesOf(current.rows),
       makeActive: !current.id && activateOnCreateRef.current,
     };
-    reportRef.current('saving');
     const promise = useApp
       .getState()
       .saveEnvironment(payload)
@@ -490,10 +442,7 @@ function EnvironmentsSection({
           return disk;
         }
         const saved = result.environment;
-        if (!saved) {
-          reportRef.current('dirty');
-          return null;
-        }
+        if (!saved) return null;
         if (!current.id && draftRef.current?.key === current.key) {
           const next: EnvDraft = { ...draftRef.current, id: saved.id, key: saved.id };
           draftRef.current = next;
@@ -507,12 +456,7 @@ function EnvironmentsSection({
           setDraft(next);
         }
         if (!current.id) activateOnCreateRef.current = false;
-        if (revisionRef.current === revision) {
-          savedRevisionRef.current = revision;
-          reportRef.current('saved');
-        } else {
-          reportRef.current('dirty');
-        }
+        if (revisionRef.current === revision) savedRevisionRef.current = revision;
         return saved;
       })
       .finally(() => {
@@ -546,10 +490,6 @@ function EnvironmentsSection({
   }, [persistLatest]);
 
   useEffect(() => {
-    reportRef.current('saved');
-  }, []);
-
-  useEffect(() => {
     return () => {
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
@@ -576,7 +516,6 @@ function EnvironmentsSection({
     draftRef.current = next;
     setDraft(next);
     revisionRef.current += 1;
-    reportRef.current('dirty');
     scheduleSave();
   };
 
@@ -598,7 +537,6 @@ function EnvironmentsSection({
     revisionRef.current = 1;
     savedRevisionRef.current = 0;
     activateOnCreateRef.current = true;
-    reportRef.current('dirty');
     scheduleSave();
     window.requestAnimationFrame(() => {
       nameInputRef.current?.focus();
@@ -622,18 +560,13 @@ function EnvironmentsSection({
         name = t('wsettings.env.copyNameNumbered', { name: sourceName, n });
       }
 
-      reportRef.current('saving');
       const { environment: saved } = await useApp.getState().saveEnvironment({
         name,
         variables: variablesOf(source.rows),
         makeActive: false,
       });
-      if (!saved) {
-        reportRef.current('saved');
-        return;
-      }
+      if (!saved) return;
       applyEnvironment(saved);
-      reportRef.current('saved');
       useApp
         .getState()
         .toast(
@@ -688,9 +621,7 @@ function EnvironmentsSection({
     await flush();
     const id = draftRef.current?.id;
     if (!id) return;
-    reportRef.current('saving');
     await setActiveEnvironment(id);
-    reportRef.current('saved');
   };
 
   const addRow = () => {
@@ -958,7 +889,7 @@ function EnvironmentsSection({
                   </button>
                 ) : null}
                 <span className="project-env-path" title={storedEnvironment?.relPath}>
-                  {storedEnvironment?.relPath || t('wsettings.env.notSaved')}
+                  {storedEnvironment?.relPath || '—'}
                 </span>
                 <button
                   type="button"

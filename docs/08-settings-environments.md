@@ -77,7 +77,7 @@
 
 ## 3. 项目设置
 
-窗口 940×760（小屏 90vw/90vh）；Header 52px：工作空间色块 + 名称 + 路径（与名称同一行）+ Local pill + 关闭；左 nav 198px；右内容；底部 Saved 状态 + Done。
+窗口 940×760（小屏 90vw/90vh）；Header 52px：工作空间色块 + 名称 + 路径（与名称同一行）+ Local pill + 关闭；左 nav 198px；右内容；底部只有 YAML 说明与 Done，不显示保存状态（修改自动保存，失败才 toast）。
 
 ### General
 - Workspace name（input，失焦/Enter 保存，调用 renameWorkspace）。

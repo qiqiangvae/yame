@@ -62,7 +62,7 @@ npm run test:docs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-按改动范围追加：`npm run test:e2e`（存储 / HTTP / 历史 / Git 链路）、`npm run test:hooks`、`npm run test:parity`（TS 与 Rust 共享 golden）、`npm run test:cli`、`npm run test:headers`、`npm run test:envgroups`、`npm run test:overlayscroll`、`npm run test:stale`。
+按改动范围追加：`npm run test:e2e`（存储 / HTTP / 历史 / Git 链路）、`npm run test:hooks`、`npm run test:parity`（TS 与 Rust 共享 golden）、`npm run test:cli`、`npm run test:headers`、`npm run test:envgroups`、`npm run test:overlayscroll`、`npm run test:stale`、`npm run test:merge`。
 
 - UI 改动必须先在原型里得到用户确认，再落代码；验收标准见 [docs/15-ui-design.md](docs/15-ui-design.md)。
 - 改动了数据模型、存储格式、CLI 命令或参数时，同一分支内必须同步 `docs/`、`skills/yame-cli/` 和 README。

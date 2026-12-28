@@ -11,7 +11,9 @@ import {
   findRequest,
   firstRequest,
   isContainer,
+  mergeTree,
   rootFolders,
+  sameJson,
   updateNodeInTree,
   walkFlows,
   walkRequests,
@@ -1210,25 +1212,79 @@ export const useApp = create<AppStore>((set, get) => ({
   async applyExternalChange() {
     try {
       const boot = await api.bootstrap();
-      set({ workspaces: boot.workspaces });
+      if (!sameJson(boot.workspaces, get().workspaces)) {
+        set({ workspaces: boot.workspaces });
+      }
+      const state = get();
       const activeId =
         boot.activeWorkspace?.workspace.id ?? boot.config.activeWorkspaceId;
-      if (activeId && activeId !== get().data?.workspace.id) {
+      if (activeId && activeId !== state.data?.workspace.id) {
         // switchWorkspace flushes local request edits before loading.
         await get().switchWorkspace(activeId);
         return;
       }
-      // The environment panel keeps its own draft. Reloading here would reset
-      // the file baselines behind it, so the next autosave would overwrite an
-      // external edit without ever offering the conflict prompt.
+      // The environment panel keeps its own draft: merging the disk copy in
+      // here would replace that draft and the baselines behind it, so an
+      // external edit must reach its save prompt instead.
       const editingEnvironment =
-        get().overlays.workspaceSettings &&
-        get().overlays.workspaceSettingsSection === 'environments';
-      const pending =
-        editingEnvironment ||
-        Object.values(get().dirty).some(Boolean) ||
-        Object.values(get().saving).some(Boolean);
-      if (!pending) await get().reloadWorkspace();
+        state.overlays.workspaceSettings &&
+        state.overlays.workspaceSettingsSection === 'environments';
+      if (editingEnvironment) return;
+      const data = state.data;
+      if (!data || !boot.activeWorkspace) return;
+      const next = normalizeWorkspaceAuth(boot.activeWorkspace);
+      // A request the user is still typing in (or saving) keeps the local copy;
+      // everything else follows the disk. The merge keeps unchanged nodes as
+      // they are, so nothing the user is looking at is replaced.
+      const keep = new Set(
+        [...Object.keys(state.dirty), ...Object.keys(state.saving)].filter(
+          (id) => state.dirty[id] || state.saving[id],
+        ),
+      );
+      const tree = mergeTree(data.tree, next.tree, keep);
+      const nodeIds = allNodeIds(next.tree);
+      const requestIds = allRequestIds(next.tree);
+      const historyTabs = { ...state.historyTabs };
+      for (const entry of next.history) {
+        if (historyTabs[entry.id]) historyTabs[entry.id] = entry;
+      }
+      const tabs = state.tabs.filter((id) => nodeIds.has(id) || Boolean(historyTabs[id]));
+      let active = state.activeTabId;
+      if (active && !tabs.includes(active)) active = tabs[0] ?? null;
+      const preview =
+        state.previewTabId &&
+        tabs.includes(state.previewTabId) &&
+        requestIds.has(state.previewTabId)
+          ? state.previewTabId
+          : null;
+      const unchanged =
+        tree === data.tree &&
+        sameJson(next.workspace, data.workspace) &&
+        sameJson(next.environments, data.environments) &&
+        sameJson(next.history, data.history) &&
+        sameJson(next.hooks, data.hooks) &&
+        next.dataDir === data.dataDir &&
+        sameJson(tabs, state.tabs) &&
+        active === state.activeTabId &&
+        preview === state.previewTabId &&
+        sameJson(historyTabs, state.historyTabs);
+      if (unchanged) return;
+      set({
+        data: { ...next, tree },
+        tabs,
+        activeTabId: active,
+        previewTabId: preview,
+        historyTabs,
+      });
+      indexBodySizes(tree);
+      if (
+        !sameJson(tabs, state.tabs) ||
+        active !== state.activeTabId ||
+        preview !== state.previewTabId
+      ) {
+        get().persistTabs();
+      }
+      void get().refreshGit();
     } catch (error) {
       get().toast('error', t('toast.loadWorkspace', { error: String(error) }));
     }
@@ -1639,6 +1695,9 @@ export const useApp = create<AppStore>((set, get) => ({
     const request = findRequest(data.tree, id);
     if (!request || state.sending[id]) return;
     if (state.previewTabId === id) get().promoteTab(id);
+    // Sending commits to the request on screen: write it now instead of
+    // waiting for the autosave timer.
+    if (state.dirty[id]) void get().saveRequestNow(id);
     const environment = activeEnvironmentOf(state);
     const workspaceId = data.workspace.id;
     const lifecycleStart = performance.now();
@@ -1871,6 +1930,8 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     const flow = findFlow(data.tree, id);
     if (!flow || state.flowRuns[id]?.status === 'running') return;
+    // Running a flow sends its requests: save pending edits now.
+    void get().flushSaves();
     cancelledFlows.delete(id);
     const environment = activeEnvironmentOf(state);
     const startedAt = Date.now();

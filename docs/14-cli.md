@@ -131,12 +131,12 @@ selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试�
 
 ### 6.2 app 侧文件监听
 
-app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端重载。过滤只关心 `workspaces/` 与 `config.yaml`（忽略 `.git/`、`updates/`、`*.tmp`）；事件后等 600ms 静默做去抖，合并导入等批量写入。
+app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端更新。过滤只关心 `workspaces/` 与 `config.yaml`（忽略 `.git/`、`updates/`、`*.tmp`）；一次写入会产生多个事件（临时文件、rename、目录），事件后等 80ms 静默把这一串合并成一次 `yame://data-changed`。
 
-- 自写抑制：`storage::atomic_write` 记录本进程最后一次写入时间，事件到达时距该时间不足 1.5 秒则忽略，避免 app 自己的自动保存触发重载。CLI 在另一个进程，不更新这个时间戳，所以它的写入会正常触发。
-- 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：先 `bootstrap()` 取最新工作区列表与 active 更新 rail；active 有变化时 `switchWorkspace()`（先 `flushSaves()` 再切）；active 未变且没有请求处于 `dirty` / `saving`、项目设置也没有停在环境面板时 `reloadWorkspace()` 刷新当前树（环境面板保留自己的草稿，外部改动留给它的保存走冲突提示）。
+- 自写抑制：`storage::atomic_write` 按路径记下本进程最后一次写入的内容 hash（10 秒内有效），事件到达时磁盘内容与记录一致就当作自写忽略，避免 app 自己的自动保存触发更新。CLI 在另一个进程，不写这份记录，所以它的写入会正常触发。
+- 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：先 `bootstrap()` 取最新工作区列表与 active；active 有变化时 `switchWorkspace()`（先 `flushSaves()` 再切）；项目设置停在环境面板时整次不合并（面板保留自己的草稿与基线，外部改动留给它的保存走冲突提示）；其余情况把磁盘上的工作区与当前数据合并（`mergeTree`，用例 `npm run test:merge`）：没变的节点保留原对象，只有变化的节点被替换、插入或移除，打开的 tab、当前请求和响应状态都不重建。正在编辑（`dirty` / `saving`）的请求保留本地副本，其余节点立即跟磁盘一致；所有字段都没变时直接返回，不写 store。
 
-因此 `ws create` 会立即出现在 rail，`ws use` 会让运行中的 app 跟随切换且先保存本地编辑；工作区未变时若仍有未保存编辑，只更新 rail、不替换当前数据。外部写入与 app 自己的保存走同一套锁与基线校验（§6.1）：CLI 改了 app 已经读过的文件后，app 的保存会撞上基线校验并弹冲突提示（重新加载 / 保留我的修改），而不是静默覆盖。
+因此 `ws create` 会立即出现在 rail，`ws use` 会让运行中的 app 跟随切换且先保存本地编辑；工作区未变时，正在编辑的那个请求保留本地内容，其它节点的外部改动照常合并进来。外部写入与 app 自己的保存走同一套锁与基线校验（§6.1）：CLI 改了 app 已经读过的文件后，app 的保存会撞上基线校验并弹冲突提示（重新加载 / 保留我的修改），而不是静默覆盖。
 
 ## 7. 更新
 

@@ -11,7 +11,9 @@ use tauri::{AppHandle, Emitter};
 
 pub const EVENT: &str = "yame://data-changed";
 
-const DEBOUNCE: Duration = Duration::from_millis(600);
+/// One write produces several events (temp file, rename, directory); wait this
+/// long for the burst to settle so the UI reloads once instead of per event.
+const DEBOUNCE: Duration = Duration::from_millis(80);
 
 pub fn start(app: AppHandle, root: PathBuf) {
     std::thread::spawn(move || {
