@@ -12,6 +12,7 @@ use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
 use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update, version};
 use serde::Serialize;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -68,10 +69,13 @@ Tree:
   rename <path> <new-name>        rename a folder, request or flow
 
 Requests:
-  run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+  run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
+                                  --var overrides a variable for this send only (no env file
+                                  changed); the key must exist in the selected environment or be
+                                  written by an enabled hook
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
@@ -432,6 +436,23 @@ fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, Stri
         return Ok(Some(args.remove(index)));
     }
     Ok(None)
+}
+
+fn take_values(args: &mut Vec<String>, flag: &str) -> Result<Vec<String>, String> {
+    let mut values = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == flag {
+            args.remove(index);
+            if index >= args.len() {
+                return Err(format!("Option {flag} needs a value"));
+            }
+            values.push(args.remove(index));
+        } else {
+            index += 1;
+        }
+    }
+    Ok(values)
 }
 
 fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
@@ -1258,14 +1279,16 @@ async fn apply_oauth_hooks(
 /// Options every sending command shares: `run`, `flow run` and `assert suggest`.
 struct SendOptions {
     env_name: Option<String>,
+    vars: BTreeMap<String, String>,
     overrides: WireOverrides,
 }
 
 impl SendOptions {
-    /// Lifts `--env`, `--timeout`, `--no-follow-redirects` and `--no-cookie-jar`
-    /// out of `args`.
+    /// Lifts `--env`, `--var`, `--timeout`, `--no-follow-redirects` and
+    /// `--no-cookie-jar` out of `args`.
     fn take(args: &mut Vec<String>) -> CliResult<Self> {
         let env_name = take_value(args, "--env")?;
+        let vars = parse_vars(take_values(args, "--var")?)?;
         let timeout = take_value(args, "--timeout")?
             .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
             .transpose()?;
@@ -1273,6 +1296,7 @@ impl SendOptions {
         let no_cookie_jar = take_switch(args, "--no-cookie-jar");
         Ok(Self {
             env_name,
+            vars,
             overrides: WireOverrides {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
@@ -1280,6 +1304,122 @@ impl SendOptions {
                 ..Default::default()
             },
         })
+    }
+}
+
+fn parse_vars(values: Vec<String>) -> CliResult<BTreeMap<String, String>> {
+    let mut vars = BTreeMap::new();
+    for raw in values {
+        let Some((key, value)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "Invalid --var {raw:?}: expected KEY=VALUE"
+            )));
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(CliError::usage(format!(
+                "Invalid --var {raw:?}: the key cannot be empty"
+            )));
+        }
+        vars.insert(key.to_string(), value.to_string());
+    }
+    Ok(vars)
+}
+
+fn applicable_hooks<'a>(
+    data: &'a WorkspaceData,
+    request: &'a RequestNode,
+) -> impl Iterator<Item = &'a Hook> {
+    let disabled = &request.disabled_global_hook_ids;
+    data.hooks
+        .iter()
+        .filter(move |hook| !disabled.contains(&hook.id))
+        .chain(request.hooks.iter())
+}
+
+fn collect_hook_keys(hook: &Hook, keys: &mut HashSet<String>, secret_only: bool) {
+    if !hook.enabled {
+        return;
+    }
+    let variable = hook.variable.trim();
+    if hook.hook_type == "oauth" && !variable.is_empty() {
+        keys.insert(variable.to_string());
+    }
+    if matches!(hook.hook_type.as_str(), "extract" | "request") {
+        for extraction in &hook.extractions {
+            let variable = extraction.variable.trim();
+            if !variable.is_empty() && (!secret_only || extraction.secret) {
+                keys.insert(variable.to_string());
+            }
+        }
+    }
+}
+
+/// Rejects a `--var` key the environment does not define and no enabled hook
+/// writes, so a typo cannot silently resolve to nothing.
+fn validate_var_keys(
+    data: &WorkspaceData,
+    env: Option<&Environment>,
+    request: &RequestNode,
+    vars: &BTreeMap<String, String>,
+) -> CliResult<()> {
+    if vars.is_empty() {
+        return Ok(());
+    }
+    let mut allowed: HashSet<String> = env
+        .into_iter()
+        .flat_map(|environment| environment.variables.iter())
+        .filter(|variable| !variable.key.is_empty())
+        .map(|variable| variable.key.clone())
+        .collect();
+    for hook in applicable_hooks(data, request) {
+        collect_hook_keys(hook, &mut allowed, false);
+    }
+    if let Some(unknown) = vars.keys().find(|key| !allowed.contains(*key)) {
+        return Err(CliError::usage(format!(
+            "Unknown --var key \"{unknown}\": not defined in the selected environment \
+             and no enabled hook writes it"
+        )));
+    }
+    Ok(())
+}
+
+fn secret_var_keys(
+    env: Option<&Environment>,
+    data: &WorkspaceData,
+    request: &RequestNode,
+) -> HashSet<String> {
+    let mut keys: HashSet<String> = env
+        .into_iter()
+        .flat_map(|environment| environment.variables.iter())
+        .filter(|variable| variable.secret && !variable.key.is_empty())
+        .map(|variable| variable.key.clone())
+        .collect();
+    for hook in applicable_hooks(data, request) {
+        collect_hook_keys(hook, &mut keys, true);
+    }
+    keys
+}
+
+fn mask_secret_values(input: &mut SendRequestInput, values: &[String]) {
+    fn mask(text: &mut String, values: &[String]) {
+        for value in values {
+            if !value.is_empty() && text.contains(value.as_str()) {
+                *text = text.replace(value.as_str(), MASKED_SECRET);
+            }
+        }
+    }
+    mask(&mut input.url, values);
+    for header in &mut input.headers {
+        mask(&mut header.key, values);
+        mask(&mut header.value, values);
+    }
+    if let Some(raw) = &mut input.body.raw {
+        mask(raw, values);
+    }
+    for field in &mut input.body.form {
+        mask(&mut field.key, values);
+        mask(&mut field.value, values);
     }
 }
 
@@ -1321,10 +1461,18 @@ async fn send_request(
     request: &RequestNode,
     options: SendOptions,
 ) -> CliResult<SentResponse> {
-    let env = environment_for(data, options.env_name.as_deref())?;
-    let mut overrides = options.overrides;
+    let SendOptions {
+        env_name,
+        vars,
+        mut overrides,
+    } = options;
+    let env = environment_for(data, env_name.as_deref())?;
+    validate_var_keys(data, env, request, &vars)?;
     let mut variables = wire::env_variables(env);
     apply_oauth_hooks(state, data, request, &mut variables).await?;
+    for (key, value) in &vars {
+        variables.insert(key.clone(), value.clone());
+    }
     if request.auth.auth_type == "oauth2" {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
             state,
@@ -1334,8 +1482,46 @@ async fn send_request(
         )
         .await?;
     }
-    let input = resolve_send_input(state, request, &variables, overrides)?;
-    let snapshot = input.clone();
+    let input = resolve_send_input(state, request, &variables, overrides.clone())?;
+    let secret_keys = if vars.is_empty() {
+        HashSet::new()
+    } else {
+        secret_var_keys(env, data, request)
+    };
+    let secret_overrides: Vec<String> = vars
+        .iter()
+        .filter(|(key, _)| secret_keys.contains(*key))
+        .map(|(_, value)| value.clone())
+        .filter(|value| !value.is_empty())
+        .collect();
+    let snapshot = if secret_overrides.is_empty() {
+        input.clone()
+    } else {
+        let masked_variables: HashMap<String, String> = variables
+            .iter()
+            .map(|(key, value)| {
+                if secret_keys.contains(key) && vars.contains_key(key) {
+                    (key.clone(), MASKED_SECRET.to_string())
+                } else {
+                    (key.clone(), value.clone())
+                }
+            })
+            .collect();
+        match wire::build_send_input_with_variables(
+            request,
+            &masked_variables,
+            &state.config(),
+            &request.id,
+            overrides,
+        ) {
+            Ok((masked, _)) => masked,
+            Err(_) => {
+                let mut fallback = input.clone();
+                mask_secret_values(&mut fallback, &secret_overrides);
+                fallback
+            }
+        }
+    };
     let response = http::execute(
         state,
         crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
@@ -1405,8 +1591,25 @@ fn dry_run_request(
     options: SendOptions,
     show_secrets: bool,
 ) -> CliResult<()> {
-    let env = environment_for(data, options.env_name.as_deref())?;
-    let variables = dry_run_variables(env, show_secrets);
+    let SendOptions {
+        env_name,
+        vars,
+        overrides,
+    } = options;
+    let env = environment_for(data, env_name.as_deref())?;
+    validate_var_keys(data, env, request, &vars)?;
+    let mut variables = dry_run_variables(env, show_secrets);
+    if !vars.is_empty() {
+        let secret_keys = secret_var_keys(env, data, request);
+        for (key, value) in &vars {
+            let value = if !show_secrets && secret_keys.contains(key) {
+                MASKED_SECRET.to_string()
+            } else {
+                value.clone()
+            };
+            variables.insert(key.clone(), value);
+        }
+    }
     if !show_secrets {
         if let Some(env) = env {
             let secret_keys: Vec<&str> = env
@@ -1433,7 +1636,7 @@ fn dry_run_request(
     if show_secrets {
         eprintln!("dry-run: --show-secrets prints secret variable values in plain text");
     }
-    let input = resolve_send_input(state, request, &variables, options.overrides)?;
+    let input = resolve_send_input(state, request, &variables, overrides)?;
     if globals.json {
         return print_json(&input);
     }
@@ -1496,6 +1699,11 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
                 "--dry-run only previews a request, not a flow",
             ));
         }
+        if !options.vars.is_empty() {
+            return Err(CliError::usage(
+                "--var only applies to a single request, not a flow",
+            ));
+        }
         return print_flow_run(
             globals,
             &state,
@@ -1515,12 +1723,16 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         return dry_run_request(globals, &state, &data, request, options, show_secrets);
     }
     let env = environment_for(&data, options.env_name.as_deref())?;
+    let mut assertion_variables = wire::env_variables(env);
+    for (key, value) in &options.vars {
+        assertion_variables.insert(key.clone(), value.clone());
+    }
     let SentResponse { response, snapshot } = send_request(&state, &data, request, options).await?;
     let assertion_runs = if response.error.is_none() {
         assertions::evaluate_all(
             &request.assertions,
             &response,
-            &wire::env_variables(env),
+            &assertion_variables,
         )
     } else {
         Vec::new()
@@ -1859,6 +2071,11 @@ fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
 
 async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let options = SendOptions::take(args)?;
+    if !options.vars.is_empty() {
+        return Err(CliError::usage(
+            "--var only applies to a single request, not a flow",
+        ));
+    }
     let mode = flow_run_mode(args)?;
     let from = take_value(args, "--from")?;
     let rest = positionals(std::mem::take(args))?;
@@ -4616,17 +4833,34 @@ mod tests {
         body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
         flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, hook_scope,
-        hook_scope_flag, hook_selector_and_path, parse, references_secret, resend_missing_file,
-        resend_requires_yes, resolve_history_show_id, restore_sentence, select_assertion,
-        select_hook, sensitive_block_message, shell_quote, split_globals, split_parent,
-        step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal, CliError,
-        HookScope, Parsed,
+        hook_scope_flag, hook_selector_and_path, parse, parse_vars, references_secret,
+        resend_missing_file, resend_requires_yes, resolve_history_show_id, restore_sentence,
+        select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
+        split_parent, step_index, take_switch, take_toggle, take_value, take_values, ws_index,
+        ws_rm_refusal, CliError, HookScope, Parsed,
     };
     use crate::models::{
         Assertion, AuthConfig, ChangeEntity, DiffRow, Environment, EnvironmentVariable, FormField,
         HistoryEntry, Hook, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode,
         WireBody, WorkspaceData,
     };
+
+    #[test]
+    fn repeatable_var_flags_keep_the_last_value_and_reject_bad_pairs() {
+        let mut args: Vec<String> = ["run", "Demo", "--var", "id=1", "--var", "id=42", "--var", "x=a=b"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let vars = parse_vars(take_values(&mut args, "--var").unwrap()).unwrap();
+        assert_eq!(args, ["run", "Demo"]);
+        assert_eq!(vars.get("id").map(String::as_str), Some("42"));
+        assert_eq!(vars.get("x").map(String::as_str), Some("a=b"));
+        for raw in ["nope", "=1"] {
+            let error = parse_vars(vec![raw.into()]).unwrap_err();
+            assert_eq!(error.code, 3);
+            assert!(error.message.contains("--var"), "{}", error.message);
+        }
+    }
 
     #[test]
     fn global_options_are_accepted_after_the_command() {

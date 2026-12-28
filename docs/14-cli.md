@@ -74,9 +74,9 @@ yame（唯一可执行文件）
 ### 5.1 `run` 语义
 
 1. 选环境：`--env` 按名称或 ID 匹配，否则 active environment，再退回第一个环境。
-2. 收集已启用变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换。**未解析的变量保留原样**并在 stderr 列出 —— 保留而不是清空，是为了让「变量拼错了」在输出里看得见。接着合并 enabled 的 params 与 `apiKey` query 参数，注入 Bearer / Basic / API Key 认证。
+2. 收集已启用变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换。**未解析的变量保留原样**并在 stderr 列出 —— 保留而不是清空，是为了让「变量拼错了」在输出里看得见。`--var KEY=VALUE`（可重复）在 oauth pre 钩子写入之后覆盖本次内存变量集，优先级最高、不写环境文件；key 必须已在所选环境中或由启用的钩子写入，否则退出码 3 且不发送。接着合并 enabled 的 params 与 `apiKey` query 参数，注入 Bearer / Basic / API Key 认证。
 3. 通过 `http::execute` 发送；超时取 `--timeout`，否则请求文件的 `timeoutMs`，否则 config 的 `request.timeoutMs`，夹在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置，`--no-cookie-jar` 让本次既不发送也不记录 Cookie（见 §8.3）。
-4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。
+4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。`--var` 覆盖的 secret 键在快照中按 `********` 掩码。
 5. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），断言 `expected` 只用环境变量插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
@@ -94,7 +94,7 @@ yame（唯一可执行文件）
 3. `--from <N>`（1-based）从第 N 步开始：前面的步骤记为 `skipped`、注明起点且不发送；变量基线仍取环境，所以被跳过步骤本该提取的变量在后续步骤里缺失（URL 引用即按未解析变量判定传输失败）。`0` 或超出步骤数是用法错误（退出码 3），并打印步骤总数；可与 `--continue-on-error` 并用。`--json` 结果里的 `fromStep` 是起点。
 4. 不写历史记录（一次流程跑十几个子请求，逐条入历史会让历史面板失去意义）。失败时 stderr 给出一行摘要（步骤序号、步骤名、原因）；退出码断言失败 1、传输失败 2、两者并存以 2 优先。零步骤的流程不再是静默成功：文本模式打印提示，`--json` 的 `status` 仍是 `ok`、`steps` 为空数组。
 
-`--no-cookie-jar` 与 `--no-follow-redirects` 同样适用于 `flow run`；两个运行模式的语义见 [模块 16 · 流程](16-flow.md)。
+`--no-cookie-jar` 与 `--no-follow-redirects` 同样适用于 `flow run`；`--var` 只用于单条请求（`run` / `assert suggest`），`flow run` 或 `run <flow>` 给 `--var` 退出码 3；两个运行模式的语义见 [模块 16 · 流程](16-flow.md)。
 
 ### 5.3 环境与 secret
 
@@ -173,7 +173,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 ### 8.3 敏感值与 Cookie
 
-- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`、`run --dry-run`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`history` 列表与 `version diff` 仍然掩码。
+- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`、`run --dry-run`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`--var` 覆盖的 secret 键在快照中以掩码写入；`history` 列表与 `version diff` 仍然掩码。
 - Cookie 存在 `<workspace>/.cookies.yaml` 且不进 Git；`run`、`flow run` 与钩子的 `request` 子请求自动捕获 `Set-Cookie`（含重定向跳转）并在下一次请求时发送，`--no-cookie-jar` 让本次既不发送也不记录。
 
 ### 8.4 破坏性命令

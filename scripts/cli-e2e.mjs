@@ -84,6 +84,11 @@ async function main() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
+      if (req.url === '/users/42') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, url: req.url }));
+        return;
+      }
       if (req.url === '/login') {
         res.writeHead(302, {
           location: '/session',
@@ -1124,6 +1129,153 @@ async function main() {
 
     for (const node of ['Demo/DryFlow', 'Demo/DryBasic', 'Demo/Dry']) {
       await run([...workspace, 'rm', node], { json: false });
+    }
+
+    // --var overrides a variable for one send without touching env files.
+    const wsDir = path.join(env.YAME_HOME, 'workspaces', 'sandbox');
+    const envSnapshot = () => ({
+      env: fs
+        .readdirSync(path.join(wsDir, 'environments'))
+        .sort()
+        .map((name) => [
+          name,
+          fs.readFileSync(path.join(wsDir, 'environments', name), 'utf8'),
+        ]),
+      secrets: fs.readFileSync(path.join(wsDir, '.secrets.yaml'), 'utf8'),
+    });
+    await json([
+      ...workspace,
+      'env',
+      'set',
+      'Default',
+      `baseUrl=http://127.0.0.1:${port}`,
+      'id=1',
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/VarTarget',
+      '--method',
+      'GET',
+      '--url',
+      '{{baseUrl}}/users/{{id}}',
+    ]);
+    const envBeforeVar = envSnapshot();
+    const activeBeforeVar = (await json([...workspace, 'ws', 'current'])).activeEnvironmentId;
+    const dryVar = await json([...workspace, 'run', 'Demo/VarTarget', '--dry-run', '--var', 'id=42']);
+    assert.equal(dryVar.url, `http://127.0.0.1:${port}/users/42`);
+    const varRun = await json([...workspace, 'run', 'Demo/VarTarget', '--var', 'id=42']);
+    assert.equal(varRun.status, 200);
+    const varSnapshot = await json([...workspace, 'history', 'show', 'last']);
+    assert.equal(varSnapshot.request.url, `http://127.0.0.1:${port}/users/42`);
+    assert.deepEqual(envSnapshot(), envBeforeVar, '--var changed the environment files');
+    assert.equal(
+      (await json([...workspace, 'ws', 'current'])).activeEnvironmentId,
+      activeBeforeVar,
+    );
+
+    // Unknown keys exit 3 before sending, so a typo never reaches the network.
+    const historyBeforeUnknown = (await json([...workspace, 'history', '--limit', '1000']))
+      .length;
+    const unknownVar = await run([...workspace, 'run', 'Demo/VarTarget', '--var', 'nope=1'], {
+      expectCode: 3,
+    });
+    assert.match(unknownVar.stderr, /nope/);
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeUnknown,
+    );
+
+    // --env chooses the environment first, then --var overrides it.
+    await json([...workspace, 'env', 'create', 'VarEnv']);
+    await json([
+      ...workspace,
+      'env',
+      'set',
+      'VarEnv',
+      `baseUrl=http://127.0.0.1:${port}`,
+      'id=7',
+    ]);
+    const envVarRun = await json([
+      ...workspace,
+      'run',
+      'Demo/VarTarget',
+      '--env',
+      'VarEnv',
+      '--var',
+      'id=42',
+    ]);
+    assert.equal(envVarRun.status, 200);
+    assert.equal(
+      (await json([...workspace, 'history', 'show', 'last'])).request.url,
+      `http://127.0.0.1:${port}/users/42`,
+    );
+
+    // A key only an enabled pre-hook writes is accepted, and --var still wins.
+    await json([...workspace, 'env', 'create', 'HookVarEnv']);
+    await json([
+      ...workspace,
+      'env',
+      'set',
+      'HookVarEnv',
+      `baseUrl=http://127.0.0.1:${port}`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/VarHook',
+      '--method',
+      'GET',
+      '--url',
+      '{{baseUrl}}/users/{{id}}',
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/VarHook',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_var',
+            name: 'var oauth',
+            enabled: true,
+            timing: 'pre',
+            type: 'oauth',
+            script: '',
+            requestId: null,
+            extractions: [],
+            continueOnError: false,
+            oauth2: { ...hookOAuth, clientId: 'var-client' },
+            variable: 'id',
+          },
+        ],
+      }),
+    ]);
+    const beforeVarHook = tokenRequests;
+    const varHookRun = await json([
+      ...workspace,
+      'run',
+      'Demo/VarHook',
+      '--env',
+      'HookVarEnv',
+      '--var',
+      'id=42',
+    ]);
+    assert.equal(varHookRun.status, 200);
+    assert.equal(tokenRequests, beforeVarHook + 1, 'the pre-hook still ran before --var won');
+    assert.match(varHookRun.bodyText, /\/users\/42/);
+    const varHookSnapshot = await json([...workspace, 'history', 'show', 'last']);
+    assert.match(varHookSnapshot.request.url, /\/users\/\*{8}$/);
+
+    for (const node of ['Demo/VarTarget', 'Demo/VarHook']) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
+    for (const name of ['VarEnv', 'HookVarEnv']) {
+      await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
     }
 
     const history = await json([...workspace, 'history', '--limit', '1']);
