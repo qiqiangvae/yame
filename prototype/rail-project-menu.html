@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Rail 项目右键菜单去掉删除</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #7b7b88; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; white-space: nowrap; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 60px 244px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --glass-bg-strong: rgba(26, 26, 46, .82);
+    --glass-highlight: rgba(255, 255, 255, .12);
+    --accent-2: #5fd8ff;
+    --danger: #ff7a7a;
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .tl { position: absolute; top: 15px; left: 16px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center;
+    padding-top: 62px; min-height: 0; gap: 10px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .03));
+    border-right: 1px solid rgba(255, 255, 255, .13);
+  }
+  .ws-list { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .ava { position: relative; width: 36px; height: 36px; flex: none; border-radius: 11px;
+    display: grid; place-items: center; font-size: 13px; font-weight: 650; color: #221a46;
+    background: linear-gradient(145deg, #d3c8ff, #8f7bff); cursor: context-menu;
+    transition: transform .18s cubic-bezier(.2, .9, .25, 1.2); }
+  .ava:hover { transform: translateY(-1px) scale(1.04); }
+  .ava.mint { background: linear-gradient(145deg, #9af2cd, #3fd3a0); }
+  .ava.amber { background: linear-gradient(145deg, #ffd79a, #e09a3e); }
+  .ava.ocean { background: linear-gradient(145deg, #a6d8ff, #4b8ee6); }
+  .bar { position: absolute; left: -13px; top: 50%; transform: translateY(-50%); width: 3px; height: 17px;
+    border-radius: 3px; background: #7fe0ff; box-shadow: 0 0 8px rgba(127, 224, 255, .85); }
+  .addsq { width: 36px; height: 36px; border-radius: 11px; border: 1px dashed rgba(255, 255, 255, .3);
+    display: grid; place-items: center; color: rgba(255, 255, 255, .6); }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar { position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column;
+    background: linear-gradient(180deg, rgba(60, 49, 126, .34), rgba(43, 35, 96, .18));
+    border-right: 1px solid rgba(255, 255, 255, .1); }
+  .ws { display: flex; align-items: center; gap: 9px; padding: 18px 14px 12px; }
+  .ws-ava { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #1c1740;
+    background: linear-gradient(145deg, #cdc2ff, #8f7bff); }
+  .ws-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .ws-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .group { padding: 16px 14px 7px; font-size: 9.5px; font-weight: 650; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--text-3); }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; margin: 0 8px; padding: 0 9px;
+    border-radius: 8px; font-size: 11.5px; color: var(--text-2); }
+  .row.on { background: rgba(255, 255, 255, .08); color: var(--text); }
+  .row.indent { padding-left: 28px; color: var(--text-3); }
+
+  .main { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; }
+  .main-head { height: 56px; display: flex; align-items: center; padding: 0 20px;
+    font-size: 12px; color: var(--text-3); }
+  .empty { margin: auto; text-align: center; color: var(--text-3); font-size: 12px; line-height: 1.7; }
+  .empty b { display: block; margin-bottom: 5px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+
+  /* ---------------- workspace settings danger zone ---------------- */
+  .settings { display: none; position: absolute; inset: 0; z-index: 20; padding: 54px 40px;
+    background: linear-gradient(158deg, #35307a 0%, #28225c 55%, #1c1844 100%); }
+  .window[data-scene="c"] .settings { display: block; }
+  .set-title { margin: 0 0 6px; font-size: 15px; font-weight: 650; color: var(--text); }
+  .set-section { margin-bottom: 18px; padding: 16px 18px; border-radius: 14px;
+    background: rgba(255, 255, 255, .05); border: 1px solid var(--line); }
+  .set-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text); }
+  .set-section p { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-3); }
+  .danger-card { display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    padding: 14px 16px; border-radius: 12px; background: rgba(255, 100, 100, .08);
+    border: 1px solid rgba(255, 120, 120, .24); }
+  .danger-card h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: #ffc9c9; }
+  .danger-card p { margin: 0; font-size: 11px; color: var(--text-3); }
+  .danger-btn { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 11.5px;
+    font-weight: 600; color: #fff; background: #d64b4b; }
+
+  /* ---------------- context menu ---------------- */
+  .ctx {
+    position: absolute; z-index: 60; min-width: 208px; padding: 5px; border-radius: 11px;
+    background: var(--glass-bg-strong); border: 1px solid var(--line-strong);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .4), inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(31px) saturate(1.44);
+    backdrop-filter: blur(31px) saturate(1.44);
+    animation: menu-in .15s cubic-bezier(.2, .9, .25, 1.1);
+    outline: none;
+  }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
+  .ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px;
+    padding: 0 8px; border-radius: 7px; font-size: 11.5px; color: var(--text-2);
+    text-align: left; white-space: nowrap; }
+  .ctx-item:hover, .ctx-item:focus-visible { color: var(--text); background: rgba(255, 255, 255, .06); outline: none; }
+  .ctx-item.danger { color: var(--danger); }
+  .ctx-item.danger:hover { background: rgba(255, 100, 100, .12); }
+  .ctx-sep { height: 1px; margin: 5px 6px; background: var(--line); }
+  .ctx-icon { width: 15px; display: inline-flex; justify-content: center; color: var(--text-3); flex: none; }
+  .ctx-item.danger .ctx-icon { color: inherit; }
+  .ctx-icon .ico { width: 13px; height: 13px; stroke-width: 2; }
+
+  .foot { max-width: 1020px; margin: 12px auto 0; font-size: 11px; line-height: 1.6; color: #85858f; }
+  .foot b { color: #56565f; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Yame — Rail 项目右键菜单</h1>
+      <p>右键 Rail 上的项目：现状带「删除」；改后只留切换与重命名，删除统一收在「项目设置 → 危险区」。</p>
+    </div>
+    <div class="seg" id="scenes">
+      <button type="button" data-scene-btn="a" class="on">现状 · 菜单带删除</button>
+      <button type="button" data-scene-btn="b">改后 · 菜单不含删除</button>
+      <button type="button" data-scene-btn="c">改后 · 删除在项目设置</button>
+    </div>
+  </div>
+
+  <div class="window" data-theme="dark" data-scene="a" id="window">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail" id="rail">
+      <div class="ws-list" id="ws-list"></div>
+      <div class="addsq">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws">
+        <div class="ws-ava">Y</div>
+        <div>
+          <div class="ws-name">Yame API</div>
+          <div class="ws-sub">本地 · main</div>
+        </div>
+      </div>
+      <div class="group">集合</div>
+      <div class="row on">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>
+        用户
+      </div>
+      <div class="row indent">列出用户</div>
+      <div class="row indent">创建用户</div>
+      <div class="row">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>
+        订单
+      </div>
+      <div class="row indent">删除订单</div>
+    </aside>
+
+    <main class="main">
+      <div class="main-head">当前工作区 · Yame API</div>
+      <div class="empty">
+        <b>右键 Rail 上的项目</b>
+        试试当前项目「Y」或其他项目「团」
+      </div>
+    </main>
+
+    <section class="settings">
+      <h2 class="set-title">Billing · 项目设置</h2>
+      <div class="set-section">
+        <h3>常规</h3>
+        <p>项目名称、默认环境等基础设置。</p>
+      </div>
+      <div class="set-section">
+        <h3>危险区</h3>
+        <p style="margin-bottom:12px">以下操作不可撤销，请谨慎处理。</p>
+        <div class="danger-card">
+          <div>
+            <h4>删除项目</h4>
+            <p>永久删除 <strong style="color:var(--text)">Billing</strong> 及其全部文件夹、请求、环境和历史，确认时需输入项目名称。</p>
+          </div>
+          <button type="button" class="danger-btn">删除项目</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="ctx" id="ctx" role="menu" hidden></div>
+  </div>
+
+  <p class="foot">
+    <b>规则：</b>Rail 右键不再提供删除；删除入口只保留在项目设置的危险区（需输入项目名称二次确认）。<br />
+    <b>视觉：</b>复用现有 <code>ContextMenu</code> 玻璃面板与 30px 行高；去掉删除后菜单底部分隔线一并去掉。
+  </p>
+
+<script>
+  const workspaces = [
+    { id: 'yame', name: 'Yame API', initial: 'Y', color: '' },
+    { id: 'team', name: '团队网关', initial: '团', color: 'mint' },
+    { id: 'billing', name: 'Billing', initial: 'B', color: 'amber' },
+    { id: 'legacy', name: 'Legacy 服务', initial: 'L', color: 'ocean' },
+  ];
+  const activeId = 'yame';
+
+  const rail = document.getElementById('rail');
+  const list = document.getElementById('ws-list');
+  const ctx = document.getElementById('ctx');
+  const win = document.getElementById('window');
+  const sceneButtons = document.querySelectorAll('[data-scene-btn]');
+
+  const switchIcon = '<svg class="ico" viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
+  const pencilIcon = '<svg class="ico" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+  const trashIcon = '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>';
+
+  let scene = 'a';
+
+  function renderRail() {
+    list.innerHTML = workspaces
+      .map((ws) => `
+        <div class="ava ${ws.color}" title="${ws.name}" data-ws="${ws.id}">
+          ${ws.initial}${ws.id === activeId ? '<span class="bar"></span>' : ''}
+        </div>`)
+      .join('');
+  }
+
+  function renderMenu(ws) {
+    const isActive = ws.id === activeId;
+    const items = [];
+    if (!isActive) {
+      items.push(`<button type="button" class="ctx-item" role="menuitem">
+        <span class="ctx-icon">${switchIcon}</span><span>切换到此工作区</span></button>`);
+    }
+    items.push(`<button type="button" class="ctx-item" role="menuitem">
+      <span class="ctx-icon">${pencilIcon}</span><span>重命名</span></button>`);
+    if (scene === 'a') {
+      items.push('<div class="ctx-sep"></div>');
+      items.push(`<button type="button" class="ctx-item danger" role="menuitem">
+        <span class="ctx-icon">${trashIcon}</span><span>删除</span></button>`);
+    }
+    ctx.innerHTML = items.join('');
+  }
+
+  function openMenu(ws, clientX, clientY) {
+    renderMenu(ws);
+    ctx.hidden = false;
+    ctx.style.left = '0px';
+    ctx.style.top = '0px';
+    const winRect = win.getBoundingClientRect();
+    const menuRect = ctx.getBoundingClientRect();
+    const pad = 8;
+    let left = clientX - winRect.left;
+    let top = clientY - winRect.top;
+    if (left + menuRect.width > winRect.width - pad) left = winRect.width - menuRect.width - pad;
+    if (top + menuRect.height > winRect.height - pad) top = winRect.height - menuRect.height - pad;
+    ctx.style.left = Math.max(pad, left) + 'px';
+    ctx.style.top = Math.max(pad, top) + 'px';
+    ctx.querySelector('.ctx-item')?.focus({ preventScroll: true });
+  }
+
+  function closeMenu() {
+    ctx.hidden = true;
+    ctx.innerHTML = '';
+  }
+
+  function setScene(next) {
+    scene = next;
+    win.dataset.scene = next;
+    closeMenu();
+    for (const button of sceneButtons) {
+      button.classList.toggle('on', button.dataset.sceneBtn === next);
+    }
+    if (next === 'c') return;
+    // 演示：默认右键第二个项目（非当前），能看到最完整的菜单项
+    requestAnimationFrame(() => {
+      const target = list.querySelector('[data-ws="team"]');
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const ws = workspaces.find((w) => w.id === 'team');
+      openMenu(ws, rect.right + 8, rect.top - 4);
+    });
+  }
+
+  rail.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const target = event.target.closest('[data-ws]');
+    if (!target) return;
+    const ws = workspaces.find((w) => w.id === target.dataset.ws);
+    if (ws) openMenu(ws, event.clientX, event.clientY);
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (ctx.hidden) return;
+    if (ctx.contains(event.target)) return;
+    closeMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenu();
+  });
+  window.addEventListener('resize', closeMenu);
+
+  document.getElementById('scenes').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-scene-btn]');
+    if (button) setScene(button.dataset.sceneBtn);
+  });
+
+  renderRail();
+  setScene('a');
+</script>
+</body>
+</html>

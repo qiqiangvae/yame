@@ -339,8 +339,6 @@ export const zh: Record<MessageKey, string> = {
   'rail.current': '当前',
   'rail.switchTo': '切换到此工作区',
   'rail.rename': '重命名',
-  'rail.delete': '删除',
-  'rail.lastWorkspace': '最后一个工作区',
   'dialog.name': '名称',
   'dialog.workspaceNamePlaceholder': '工作区名称',
   'ws.new.title': '新建工作区',
@@ -351,9 +349,6 @@ export const zh: Record<MessageKey, string> = {
   'ws.rename.subtitle': '更新“{name}”的名称。',
   'ws.rename.confirm': '重命名',
   'ws.rename.hint': '重命名也会更新磁盘上的工作区文件夹。',
-  'ws.delete.title': '删除“{name}”？',
-  'ws.delete.message': '这会从磁盘上永久删除该工作区及其所有文件夹、请求、环境和历史。',
-  'ws.delete.confirm': '删除工作区',
 
   'tree.renameAria': '重命名项目',
   'tree.deleteRequestTitle': '删除“{name}”？',

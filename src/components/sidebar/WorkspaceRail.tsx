@@ -11,7 +11,6 @@ import {
   Plus,
   Settings,
   Sun,
-  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../store';
 import type { UpdateStatus, WorkspaceMeta } from '../../types';
@@ -41,7 +40,6 @@ export function WorkspaceRail() {
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const createWorkspace = useApp((state) => state.createWorkspace);
   const renameWorkspace = useApp((state) => state.renameWorkspace);
-  const deleteWorkspace = useApp((state) => state.deleteWorkspace);
   const moveWorkspace = useApp((state) => state.moveWorkspace);
   const toggleTheme = useApp((state) => state.toggleTheme);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
@@ -50,7 +48,6 @@ export function WorkspaceRail() {
   const downloadUpdate = useApp((state) => state.downloadUpdate);
   const installUpdate = useApp((state) => state.installUpdate);
   const openSettings = useApp((state) => state.openSettings);
-  const askConfirm = useApp((state) => state.askConfirm);
   const newWorkspaceOpen = useApp((state) => state.overlays.newWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
 
@@ -79,17 +76,6 @@ export function WorkspaceRail() {
 
   const isDark = mode === 'dark' || (mode === 'system' && systemDark);
 
-  const confirmDelete = async (workspace: WorkspaceMeta) => {
-    if (workspaces.length <= 1) return;
-    const ok = await askConfirm({
-      title: t('ws.delete.title', { name: workspace.name }),
-      message: t('ws.delete.message'),
-      confirmLabel: t('ws.delete.confirm'),
-      danger: true,
-    });
-    if (ok) await deleteWorkspace(workspace.id);
-  };
-
   const openWorkspaceMenu = (workspace: WorkspaceMeta, x: number, y: number) => {
     const items: ContextMenuItem[] = [];
     if (workspace.id !== activeId) {
@@ -105,16 +91,6 @@ export function WorkspaceRail() {
       label: t('rail.rename'),
       icon: <Pencil size={14} />,
       onSelect: () => setRenaming(workspace),
-    });
-    items.push({
-      id: 'delete',
-      label: t('rail.delete'),
-      icon: <Trash2 size={14} />,
-      hint: workspaces.length <= 1 ? t('rail.lastWorkspace') : undefined,
-      danger: true,
-      disabled: workspaces.length <= 1,
-      separator: true,
-      onSelect: () => void confirmDelete(workspace),
     });
     setMenu({ x, y, items });
   };
