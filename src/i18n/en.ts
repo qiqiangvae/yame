@@ -356,8 +356,6 @@ export const en = {
   'rail.current': 'current',
   'rail.switchTo': 'Switch to workspace',
   'rail.rename': 'Rename',
-  'rail.delete': 'Delete',
-  'rail.lastWorkspace': 'Last workspace',
   'dialog.name': 'Name',
   'dialog.workspaceNamePlaceholder': 'Workspace name',
   'ws.new.title': 'New workspace',
@@ -368,9 +366,6 @@ export const en = {
   'ws.rename.subtitle': 'Update the name of “{name}”.',
   'ws.rename.confirm': 'Rename',
   'ws.rename.hint': 'Renaming also updates the workspace folder on disk.',
-  'ws.delete.title': 'Delete “{name}”?',
-  'ws.delete.message': 'This permanently deletes the workspace and all of its folders, requests, environments, and history from disk.',
-  'ws.delete.confirm': 'Delete workspace',
 
   /* ------------------------------------------------------------------ */
   /* Folder tree                                                         */
