@@ -147,13 +147,7 @@ export function BodyEditor({ request, env, updateBody }: BodyEditorProps) {
   }
 
   return (
-    <div className="body-editor">
-      {jsonError ? (
-        <div className="body-warning" role="status">
-          <AlertTriangle size={12} />
-          <span>{t('body.jsonInvalid')}</span>
-        </div>
-      ) : null}
+    <div className={`body-editor ${jsonError ? 'has-json-warning' : ''}`}>
       <CodeSurface
         className="body-code"
         value={body.raw}
@@ -169,6 +163,12 @@ export function BodyEditor({ request, env, updateBody }: BodyEditorProps) {
             : undefined
         }
       />
+      {jsonError ? (
+        <div className="body-json-warning" role="status">
+          <AlertTriangle size={12} />
+          <span>{t('body.jsonInvalid')}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
