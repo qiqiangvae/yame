@@ -69,10 +69,15 @@ Tree:
   rename <path> <new-name>        rename a folder, request or flow
 
 Requests:
-  run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+  run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
+                                  every path runs in order even when one fails; each writes its
+                                  own history entry, then a `passed N/M` line lists the failing
+                                  paths. Exit code is the first failure's. Several paths must be
+                                  requests: a flow in the list is exit 3 (run one at a time with
+                                  `flow run`). Earlier versions silently ignored extra paths.
                                   --var overrides a variable for this send only (no env file
                                   changed); the key must exist in the selected environment or be
                                   written by an enabled hook
@@ -1277,6 +1282,7 @@ async fn apply_oauth_hooks(
 }
 
 /// Options every sending command shares: `run`, `flow run` and `assert suggest`.
+#[derive(Clone)]
 struct SendOptions {
     env_name: Option<String>,
     vars: BTreeMap<String, String>,
@@ -1591,6 +1597,23 @@ fn dry_run_request(
     options: SendOptions,
     show_secrets: bool,
 ) -> CliResult<()> {
+    let input = preview_send_input(state, data, request, options, show_secrets)?;
+    if globals.json {
+        return print_json(&input);
+    }
+    print_dry_run(&input);
+    Ok(())
+}
+
+/// Resolves the request `run --dry-run` would send and warns about everything
+/// the preview skips, without printing the request itself.
+fn preview_send_input(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    options: SendOptions,
+    show_secrets: bool,
+) -> CliResult<SendRequestInput> {
     let SendOptions {
         env_name,
         vars,
@@ -1636,12 +1659,7 @@ fn dry_run_request(
     if show_secrets {
         eprintln!("dry-run: --show-secrets prints secret variable values in plain text");
     }
-    let input = resolve_send_input(state, request, &variables, overrides)?;
-    if globals.json {
-        return print_json(&input);
-    }
-    print_dry_run(&input);
-    Ok(())
+    resolve_send_input(state, request, &variables, overrides)
 }
 
 fn print_dry_run(input: &SendRequestInput) {
@@ -1689,10 +1707,47 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
     let options = SendOptions::take(args)?;
     let rest = positionals(std::mem::take(args))?;
-    let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
+    if rest.is_empty() {
+        return Err("Usage: yame-cli run <path> [<path>...]".into());
+    }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    if rest.len() == 1 {
+        let (_, node) = resolve(&data, &rest[0])?;
+        return run_one(
+            globals,
+            &state,
+            &data,
+            &rest[0],
+            node,
+            options,
+            dry_run,
+            show_secrets,
+        )
+        .await;
+    }
+    run_batch(
+        globals,
+        &state,
+        &data,
+        &rest,
+        options,
+        dry_run,
+        show_secrets,
+    )
+    .await
+}
+
+async fn run_one(
+    globals: &Globals,
+    state: &AppState,
+    data: &WorkspaceData,
+    path: &str,
+    node: &TreeNode,
+    options: SendOptions,
+    dry_run: bool,
+    show_secrets: bool,
+) -> CliResult<()> {
     if let TreeNode::Flow(flow) = node {
         if dry_run {
             return Err(CliError::usage(
@@ -1706,8 +1761,8 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         }
         return print_flow_run(
             globals,
-            &state,
-            &data,
+            state,
+            data,
             flow,
             options.env_name.as_deref(),
             options.overrides,
@@ -1720,44 +1775,233 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         return Err(CliError::usage(format!("{path} is not a request or flow")));
     };
     if dry_run {
-        return dry_run_request(globals, &state, &data, request, options, show_secrets);
+        return dry_run_request(globals, state, data, request, options, show_secrets);
     }
-    let env = environment_for(&data, options.env_name.as_deref())?;
+    let run = send_and_record(state, data, request, options).await?;
+    print_request_run(globals, &run.response, &run.assertion_runs)?;
+    match run.failure() {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+/// Sends one resolved request, evaluates its assertions and writes its history
+/// entry. Printing is left to the caller so a batch can choose the output shape.
+async fn send_and_record(
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    options: SendOptions,
+) -> CliResult<SentRun> {
+    let env = environment_for(data, options.env_name.as_deref())?;
     let mut assertion_variables = wire::env_variables(env);
     for (key, value) in &options.vars {
         assertion_variables.insert(key.clone(), value.clone());
     }
-    let SentResponse { response, snapshot } = send_request(&state, &data, request, options).await?;
+    let SentResponse { response, snapshot } = send_request(state, data, request, options).await?;
     let assertion_runs = if response.error.is_none() {
-        assertions::evaluate_all(
-            &request.assertions,
-            &response,
-            &assertion_variables,
-        )
+        assertions::evaluate_all(&request.assertions, &response, &assertion_variables)
     } else {
         Vec::new()
     };
     storage::record_send(
-        &state,
+        state,
         &data.workspace.id,
         &snapshot,
         &response,
         Some(request.name.clone()),
     )?;
-    let failed_assertion = assertion_runs.iter().find(|run| run.status == "failed");
-    print_request_run(globals, &response, &assertion_runs)?;
-    // A transport error means assertions were never evaluated; report it as
-    // such instead of pretending the request succeeded against a dead host.
-    if let Some(error) = &response.error {
-        return Err(CliError::transport(format!(
-            "{} {}: {}",
-            response.status, response.status_text, error.message
-        )));
+    Ok(SentRun {
+        response,
+        assertion_runs,
+    })
+}
+
+struct SentRun {
+    response: HttpResponse,
+    assertion_runs: Vec<AssertionRun>,
+}
+
+impl SentRun {
+    /// A transport error means assertions were never evaluated; report it as
+    /// such instead of pretending the request succeeded against a dead host.
+    fn failure(&self) -> Option<CliError> {
+        if let Some(error) = &self.response.error {
+            return Some(CliError::transport(format!(
+                "{} {}: {}",
+                self.response.status, self.response.status_text, error.message
+            )));
+        }
+        self.assertion_runs
+            .iter()
+            .find(|run| run.status == "failed")
+            .map(|failed| CliError::assertion(assertions::failure_summary(failed)))
     }
-    if let Some(failed) = failed_assertion {
-        return Err(CliError::assertion(assertions::failure_summary(failed)));
+}
+
+enum BatchResult {
+    Preview(SendRequestInput),
+    Sent(SentRun),
+    Failed(CliError),
+}
+
+/// Runs every path, then reports one summary line. Each path gets the same
+/// treatment as a single `run` (its own history entry, its own output).
+async fn run_batch(
+    globals: &Globals,
+    state: &AppState,
+    data: &WorkspaceData,
+    paths: &[String],
+    options: SendOptions,
+    dry_run: bool,
+    show_secrets: bool,
+) -> CliResult<()> {
+    // Resolve every path before sending anything, so a flow or a typo cannot
+    // leave half the batch already executed.
+    let mut requests = Vec::with_capacity(paths.len());
+    for path in paths {
+        let (resolved, node) = resolve(data, path)?;
+        match node {
+            TreeNode::Request(request) => requests.push((path.as_str(), request)),
+            TreeNode::Flow(_) => {
+                return Err(CliError::usage(format!(
+                    "{resolved} is a flow: run one flow at a time with `flow run`"
+                )))
+            }
+            _ => return Err(CliError::usage(format!("{path} is not a request or flow"))),
+        }
     }
-    Ok(())
+    let total = requests.len();
+    let mut results: Vec<(&str, BatchResult)> = Vec::with_capacity(total);
+    for (path, request) in &requests {
+        if !globals.json {
+            println!("== {path}");
+        }
+        let result = if dry_run {
+            preview_send_input(state, data, request, options.clone(), show_secrets).map(|input| {
+                if !globals.json {
+                    print_dry_run(&input);
+                }
+                BatchResult::Preview(input)
+            })
+        } else {
+            match send_and_record(state, data, request, options.clone()).await {
+                Ok(run) => {
+                    if !globals.json {
+                        print_request_run(globals, &run.response, &run.assertion_runs)?;
+                    }
+                    Ok(BatchResult::Sent(run))
+                }
+                Err(error) => Err(error),
+            }
+        };
+        results.push((
+            path,
+            match result {
+                Ok(result) => result,
+                Err(error) => BatchResult::Failed(error),
+            },
+        ));
+    }
+
+    let mut failures: Vec<(&str, CliError)> = Vec::new();
+    for (path, result) in &results {
+        let error = match result {
+            BatchResult::Preview(_) => None,
+            BatchResult::Sent(run) => run.failure(),
+            BatchResult::Failed(error) => Some(CliError {
+                message: error.message.clone(),
+                code: error.code,
+                json: error.json.clone(),
+            }),
+        };
+        if let Some(error) = error {
+            failures.push((path, error));
+        }
+    }
+    let passed = total - failures.len();
+    if globals.json {
+        print_json(&BatchRunOutput {
+            passed,
+            total,
+            runs: results
+                .iter()
+                .map(|(path, result)| BatchRunItem::new(path, result))
+                .collect(),
+        })?;
+    } else {
+        let verb = if dry_run { "previewed" } else { "passed" };
+        println!("{verb} {passed}/{total}");
+        for (path, error) in &failures {
+            println!("  {path}: {}", error.message);
+        }
+    }
+    match failures.first() {
+        Some((_, error)) => Err(CliError {
+            message: format!("{passed}/{total} passed"),
+            code: error.code,
+            json: None,
+        }),
+        None => Ok(()),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchRunOutput<'a> {
+    passed: usize,
+    total: usize,
+    runs: Vec<BatchRunItem<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchRunItem<'a> {
+    path: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request: Option<&'a SendRequestInput>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response: Option<&'a HttpResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assertions: Option<&'a [AssertionRun]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<i32>,
+}
+
+impl<'a> BatchRunItem<'a> {
+    fn new(path: &'a str, result: &'a BatchResult) -> Self {
+        match result {
+            BatchResult::Preview(input) => Self {
+                path,
+                request: Some(input),
+                response: None,
+                assertions: None,
+                error: None,
+                code: None,
+            },
+            BatchResult::Sent(run) => {
+                let failure = run.failure();
+                Self {
+                    path,
+                    request: None,
+                    response: Some(&run.response),
+                    assertions: Some(&run.assertion_runs),
+                    code: failure.as_ref().map(|error| error.code),
+                    error: failure.map(|error| error.message),
+                }
+            }
+            BatchResult::Failed(error) => Self {
+                path,
+                request: None,
+                response: None,
+                assertions: None,
+                error: Some(error.message.clone()),
+                code: Some(error.code),
+            },
+        }
+    }
 }
 
 fn print_request_run(

@@ -64,7 +64,7 @@ assertions:
 | --- | --- | --- |
 | 应用内单请求 / 流程 | `src/lib/assertions.ts` + `src/lib/flow.ts` | `runRequestWithHooks` 在 post 钩子后评估并随结果返回 |
 | `yame-cli flow run` | `src-tauri/src/assertions.rs` + `flow.rs` | 步骤结果包含 `assertions`，失败停止流程 |
-| `yame-cli run <request>` | `src-tauri/src/assertions.rs` + `cli.rs` | 响应无传输错误时评估；有失败断言退出码为 1；`--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组 |
+| `yame-cli run <request>...` | `src-tauri/src/assertions.rs` + `cli.rs` | 每条响应无传输错误时评估，有失败断言退出码为 1（多路径取第一条失败）；单条 `--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组，多路径则放在 `runs[].assertions` |
 
 TS 与 Rust 保持镜像语义（与 `jsonpath` 相同）；`matches` 的 Rust `regex` 语法与 JS 正则有少量差异（不支持环视、反向引用）。单请求 `yame-cli run` 执行 `oauth` pre 钩子（先工作区全局，再请求自身），**不执行** `extract` / `request` / `script` 钩子；因此断言可用环境变量加上 oauth 钩子写入的令牌插值，而依赖 post extract 变量的断言请用 `flow run` 或应用内发送。
 

@@ -96,6 +96,53 @@ data error (exit 4).
 Ops go through the same lock and baseline check as `--patch`: a concurrent
 write is exit 5 and nothing is written; `--force` keeps your edit instead.
 
+## Running several requests in one call
+
+```bash
+$YAME run "Auth/Login" "Orders/Create" "Orders/Refund"
+$YAME --json run "Auth/Login" "Orders/Create"
+$YAME run "Auth/Login" "Orders/Create" --dry-run
+```
+
+Every path runs in order and each one behaves like a single `run`: its own
+history entry and snapshot, its own oauth pre-hooks, its own `--var` /
+`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` /
+`--dry-run`. A failure does **not** stop the batch (there is no
+`--fail-fast`); fix the failing request and run the whole list again.
+
+Text output prints `== <path>` before each request's normal output, then ends
+with one summary line and one line per failure:
+
+```
+== Auth/Login
+200 OK  ...
+== Orders/Create
+500 Internal Server Error  ...
+passed 1/2
+  Orders/Create: Assertion "status is 201" failed: ...
+```
+
+- Exit code is the **first** failing request's code (1 assertion, 2
+  transport, 3 usage, 4 data, 5 conflict), or 0 when every path passed.
+- `--json` prints one document for the whole batch:
+
+  ```json
+  {"passed": 1, "total": 2, "runs": [
+    {"path": "Auth/Login", "response": {...}, "assertions": [...]},
+    {"path": "Orders/Create", "response": {...}, "assertions": [...], "code": 1, "error": "..."}
+  ]}
+  ```
+
+  A dry-run entry carries `request` (the `SendRequestInput` preview) instead
+  of `response`/`assertions`.
+- Zero paths is exit 3. Every path must be a request: a flow in a multi-path
+  list is exit 3 (`run one flow at a time with \`flow run\``) and nothing in
+  the batch is sent, because all paths are resolved before the first send.
+  Running one flow path alone keeps working as before.
+- **Compatibility note:** older versions silently ignored every path after the
+  first. `run A B` used to send only `A` and exit 0; it now sends both, and
+  may exit non-zero. This is a fix, not a behavior option.
+
 ## Preview before sending: `run --dry-run`
 
 ```bash
@@ -132,7 +179,9 @@ injection (Bearer / Basic / API key) as a real send; `--env`, `--timeout`,
   stderr warns that pre-hooks were not run and `Authorization` may not be
   injected. The preview matches the shared resolution helper, not necessarily
   a real snapshot that depended on such a hook.
-- `--dry-run` previews a single request only; a flow path is exit 3.
+- `--dry-run` previews requests only; a flow path is exit 3, including inside
+  a multi-path list (without `--dry-run`, a single flow path still runs the
+  flow).
 
 ## Cookie jar
 
