@@ -1147,6 +1147,20 @@
   position: absolute;
   background: var(--selection);
 }
+.code-links {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint style;
+}
+.code-link-underline {
+  position: absolute;
+  height: 1px;
+  border-radius: 1px;
+  background: var(--accent-2);
+}
 /* Find hits: absolute bands inside the pre so they scroll with the code text. */
 .code-find-layer {
   position: absolute;

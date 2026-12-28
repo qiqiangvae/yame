@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Modal } from '../ui/Modal';
 import { Spinner } from '../ui';
 import { useApp } from '../../store';
+import { openExternal } from '../../lib/openExternal';
 import {
   NOTE_SECTION_TITLES,
   parseReleaseNotes,
@@ -12,16 +13,6 @@ import { useT } from '../../i18n';
 
 const RELEASE_URL = (version: string) =>
   `https://github.com/qiqiangvae/yame/releases/tag/v${version.replace(/^v/, '')}`;
-
-async function openExternal(url: string): Promise<void> {
-  try {
-    const { openUrl } = await import('@tauri-apps/plugin-opener');
-    await openUrl(url);
-  } catch {
-    // Browser preview and blocked openers still get a working link.
-    window.open(url, '_blank', 'noreferrer');
-  }
-}
 
 /** Sections in release-notes order, whatever order the markdown used. */
 function orderedSections(sections: NoteSection[]): NoteSection[] {

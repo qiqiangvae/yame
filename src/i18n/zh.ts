@@ -703,6 +703,9 @@ export const zh: Record<MessageKey, string> = {
   'find.noMatches': '没有匹配',
   'body.wrapOn': '禁用自动换行',
   'body.wrapOff': '启用自动换行',
+  'code.linkCopied': '已复制链接',
+  'code.linkCopyFailed': '无法复制链接：{error}',
+  'code.linkOpenFailed': '无法打开链接',
 
   'url.placeholder': 'https://api.example.com/v1/resource',
   'url.aria': '请求 URL',

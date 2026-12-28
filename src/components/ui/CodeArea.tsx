@@ -11,7 +11,12 @@ import {
   type ReactNode,
 } from 'react';
 import { findMatches } from '../../lib/find';
+import { findLinkAt, findLinks, type TextLink } from '../../lib/links';
+import { copyToClipboard } from '../../lib/clipboard';
+import { openExternal } from '../../lib/openExternal';
 import { prefersReducedMotion } from '../../lib/motion';
+import { useApp } from '../../store';
+import { useT } from '../../i18n';
 
 interface CodeAreaProps {
   value: string;
@@ -237,8 +242,8 @@ function caretRect(pre: Node, offset: number): { left: number; top: number; heig
   return rect && rect.height ? { left, top: rect.top, height: rect.height } : null;
 }
 
-/** Finds the text offset whose caret is closest to a viewport point. */
-function offsetAtPoint(pre: Element, length: number, x: number, y: number): number {
+/** Index of the first caret that lies after the point (to its right or on a later line). */
+function rawOffsetAtPoint(pre: Element, length: number, x: number, y: number): number {
   const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
   let low = 0;
   let high = length;
@@ -255,6 +260,13 @@ function offsetAtPoint(pre: Element, length: number, x: number, y: number): numb
     if (before) low = middle + 1;
     else high = middle;
   }
+  return low;
+}
+
+/** Finds the text offset whose caret is closest to a viewport point. */
+function offsetAtPoint(pre: Element, length: number, x: number, y: number): number {
+  const lineHeight = Number.parseFloat(getComputedStyle(pre).lineHeight);
+  const low = rawOffsetAtPoint(pre, length, x, y);
   if (low === 0) return 0;
   // The search stops at the first caret past x, which is the right edge of the
   // character under the pointer; land on whichever boundary is closer.
@@ -298,21 +310,80 @@ export function CodeArea({
   const gutterRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const caretRef = useRef<HTMLDivElement>(null);
+  const linkLayerRef = useRef<HTMLDivElement>(null);
+  const hoverLinkRef = useRef<TextLink | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [findMarks, setFindMarks] = useState<FindMark[]>([]);
   const findScrollRef = useRef<{ top: number; left: number } | null>(null);
   const findAppliedRef = useRef<{ value: string; query: string; current: number } | null>(null);
   const [layoutTick, setLayoutTick] = useState(0);
+  const toast = useApp((state) => state.toast);
+  const t = useT();
 
   const highlighted = useMemo(
     () => (language === 'json' ? highlightJson(value) : value),
     [value, language],
+  );
+  const links = useMemo(
+    () => (value.length <= MAX_HIGHLIGHT ? findLinks(value) : []),
+    [value],
   );
   const showGutter = lineNumbers && !wrap;
   const lineCount = useMemo(
     () => (showGutter ? countLines(value) : 0),
     [showGutter, value],
   );
+
+  const drawLinkHover = (link: TextLink | null) => {
+    const layer = linkLayerRef.current;
+    if (!layer) return;
+    if (layer.childElementCount) layer.replaceChildren();
+    const pre = preRef.current;
+    if (!link || !pre) return;
+    const range = rangeAcross(pre, link.from, link.to);
+    if (!range) return;
+    const box = pre.getBoundingClientRect();
+    for (const rect of range.getClientRects()) {
+      if (!rect.width || rect.bottom < box.top || rect.top > box.bottom) continue;
+      const line = document.createElement('div');
+      line.className = 'code-link-underline';
+      line.style.left = `${rect.left - box.left}px`;
+      line.style.top = `${rect.bottom - box.top - 1}px`;
+      line.style.width = `${rect.width}px`;
+      layer.append(line);
+    }
+  };
+
+  const setHoveredLink = (link: TextLink | null) => {
+    const current = hoverLinkRef.current;
+    if (current?.from === link?.from && current?.to === link?.to) return;
+    hoverLinkRef.current = link;
+    const textarea = textareaRef.current;
+    if (textarea) textarea.style.cursor = link ? 'pointer' : '';
+    drawLinkHover(link);
+  };
+
+  // The character under the pointer is the one just before the first caret past it.
+  const linkAt = (x: number, y: number): TextLink | null => {
+    const pre = preRef.current;
+    const textarea = textareaRef.current;
+    if (!pre || !textarea || !links.length) return null;
+    const offset = rawOffsetAtPoint(pre, textarea.value.length, x, y) - 1;
+    return offset >= 0 ? findLinkAt(links, offset) : null;
+  };
+
+  const copyLink = async (href: string) => {
+    try {
+      await copyToClipboard(href);
+      toast('success', t('code.linkCopied'));
+    } catch (error) {
+      toast('error', t('code.linkCopyFailed', { error: String(error) }));
+    }
+  };
+
+  const openLink = async (href: string) => {
+    if (!(await openExternal(href))) toast('error', t('code.linkOpenFailed'));
+  };
 
   const syncScroll = () => {
     const textarea = textareaRef.current;
@@ -326,6 +397,7 @@ export function CodeArea({
     }
     if (gutter) gutter.scrollTop = top;
     syncSelection();
+    drawLinkHover(hoverLinkRef.current);
   };
 
   // WebKit sizes the native caret to line-height, not the glyph box, so draw it from the
@@ -500,9 +572,11 @@ export function CodeArea({
     overlayRef.current?.replaceChildren();
     const caret = caretRef.current;
     if (caret) caret.hidden = true;
+    setHoveredLink(null);
   };
 
   useEffect(() => {
+    setHoveredLink(null);
     syncScroll();
   }, [value, wrap]);
 
@@ -595,8 +669,25 @@ export function CodeArea({
     };
   }, []);
 
+  const handleMouseMove = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
+    if (event.buttons !== 0 || !links.length) {
+      setHoveredLink(null);
+      return;
+    }
+    setHoveredLink(linkAt(event.clientX, event.clientY));
+  };
+
+  const handleMouseLeave = () => setHoveredLink(null);
+
   const handleMouseDown = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
     stopDrag();
+    const link = event.button === 0 ? linkAt(event.clientX, event.clientY) : null;
+    if (link && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      if (event.shiftKey) void copyLink(link.href);
+      else void openLink(link.href);
+      return;
+    }
     // Multi-click and shift-click keep WebKit's own word, line and extend selection.
     if (!event.currentTarget.readOnly || event.detail > 1 || event.shiftKey) return;
     const pre = preRef.current;
@@ -662,6 +753,7 @@ export function CodeArea({
       ) : null}
       <div className="code-scroll">
         <div className="code-selection" ref={overlayRef} aria-hidden="true" />
+        <div className="code-links" ref={linkLayerRef} aria-hidden="true" />
         <pre
           ref={preRef}
           className="code-pre"
@@ -695,6 +787,8 @@ export function CodeArea({
           value={value}
           readOnly={readOnly}
           onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
           onChange={readOnly ? undefined : (event) => handleChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onSelect={handleSelect}

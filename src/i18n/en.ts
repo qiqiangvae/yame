@@ -737,6 +737,9 @@ export const en = {
   'find.noMatches': 'No matches',
   'body.wrapOn': 'Disable word wrap',
   'body.wrapOff': 'Enable word wrap',
+  'code.linkCopied': 'Link copied',
+  'code.linkCopyFailed': 'Could not copy the link: {error}',
+  'code.linkOpenFailed': 'Could not open the link',
 
   'url.placeholder': 'https://api.example.com/v1/resource',
   'url.aria': 'Request URL',
