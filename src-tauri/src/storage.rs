@@ -5688,6 +5688,63 @@ mod tests {
     }
 
     #[test]
+    fn an_environment_save_after_a_cli_write_is_a_conflict_unless_forced() {
+        let state = test_state("env-conflict");
+        let boot = bootstrap(&state).unwrap();
+        let data = boot.active_workspace.unwrap();
+        let ws_id = data.workspace.id.clone();
+        let default_env = data.environments[0].clone();
+        let env_path = Path::new(&data.data_dir).join(&default_env.rel_path);
+
+        // The app loads the workspace; that read is its baseline.
+        load_workspace(&state, &ws_id).unwrap();
+
+        // The CLI runs `env set Default FOO=1`, rewriting the file behind the app.
+        let mut disk: serde_yaml::Value =
+            serde_yaml::from_str(&fs::read_to_string(&env_path).unwrap()).unwrap();
+        let foo: serde_yaml::Value =
+            serde_yaml::from_str("key: FOO\nvalue: '1'\nenabled: true\nsecret: false").unwrap();
+        disk["variables"].as_sequence_mut().unwrap().push(foo);
+        fs::write(&env_path, serde_yaml::to_string(&disk).unwrap()).unwrap();
+
+        let mut local = default_env.variables.clone();
+        local.push(EnvironmentVariable {
+            key: "LOCAL".into(),
+            value: "mine".into(),
+            enabled: true,
+            secret: false,
+        });
+        let save = || {
+            save_environment(
+                &state,
+                SaveEnvironmentInput {
+                    workspace_id: ws_id.clone(),
+                    env: EnvironmentInput {
+                        id: Some(default_env.id.clone()),
+                        name: default_env.name.clone(),
+                        variables: local.clone(),
+                        make_active: false,
+                    },
+                },
+            )
+        };
+
+        let error = save().unwrap_err();
+        assert!(is_write_conflict(&error), "{error}");
+        let after_strict = fs::read_to_string(&env_path).unwrap();
+        assert!(after_strict.contains("FOO"));
+        assert!(!after_strict.contains("LOCAL"));
+
+        // "Keep my edit" forces the whole draft over the CLI's write.
+        state.with_write_scope(WriteScope::Force, save).unwrap();
+        let after_force = fs::read_to_string(&env_path).unwrap();
+        assert!(after_force.contains("LOCAL"));
+        assert!(!after_force.contains("FOO"));
+
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
     fn flows_roundtrip_create_update_rename_move_and_delete() {
         let state = test_state("flows");
         let boot = bootstrap(&state).unwrap();

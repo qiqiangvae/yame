@@ -99,8 +99,9 @@ export const api = {
   duplicateFlow: (workspaceId: string, flowId: string, name: string) =>
     invoke<TreeNode>('duplicate_flow', { workspaceId, flowId, name }),
 
-  saveEnvironment: (input: SaveEnvironmentInput) =>
-    invoke<Environment>('save_environment', { input }),
+  // `force` is the same answer to the conflict prompt as `updateRequest`.
+  saveEnvironment: (input: SaveEnvironmentInput, force = false) =>
+    invoke<Environment>('save_environment', { input, force }),
   deleteEnvironment: (workspaceId: string, envId: string) =>
     invoke<string | null>('delete_environment', { workspaceId, envId }),
   setActiveEnvironment: (workspaceId: string, envId: string | null) =>

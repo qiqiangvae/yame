@@ -49,7 +49,8 @@ export const en = {
   'conflict.reload': 'Reload and discard my edit',
   'conflict.keep': 'Keep my edit',
   'conflict.environment.title': '“{name}” changed on disk',
-  'conflict.environment.message': 'The CLI saved this environment after your edit.',
+  'conflict.environment.message':
+    'The CLI saved this environment after your edit. Keeping your edit overwrites the whole file and discards what the CLI wrote.',
   'toast.dismiss': 'Dismiss notification',
 
   'time.justNow': 'just now',

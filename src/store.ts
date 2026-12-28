@@ -347,6 +347,12 @@ export interface AppStoreState {
   dragNodeId: string | null;
 }
 
+export interface SaveEnvironmentResult {
+  environment: Environment | null;
+  /** The user chose reload after another process changed the environment file. */
+  reloaded?: boolean;
+}
+
 export interface AppStoreActions {
   boot: () => Promise<void>;
   patchConfig: (patch: DeepPartial<AppConfig>) => void;
@@ -405,7 +411,10 @@ export interface AppStoreActions {
   /** Folds or unfolds the response panel of one tab (memory only). */
   setResponseCollapsed: (id: string, collapsed: boolean) => void;
 
-  saveEnvironment: (env: EnvironmentInput) => Promise<Environment | null>;
+  saveEnvironment: (
+    env: EnvironmentInput,
+    force?: boolean,
+  ) => Promise<SaveEnvironmentResult>;
   deleteEnvironment: (envId: string) => Promise<void>;
   setActiveEnvironment: (envId: string | null) => Promise<void>;
   toggleSecretVisibility: (envId: string, key: string) => void;
@@ -1209,7 +1218,14 @@ export const useApp = create<AppStore>((set, get) => ({
         await get().switchWorkspace(activeId);
         return;
       }
+      // The environment panel keeps its own draft. Reloading here would reset
+      // the file baselines behind it, so the next autosave would overwrite an
+      // external edit without ever offering the conflict prompt.
+      const editingEnvironment =
+        get().overlays.workspaceSettings &&
+        get().overlays.workspaceSettingsSection === 'environments';
       const pending =
+        editingEnvironment ||
         Object.values(get().dirty).some(Boolean) ||
         Object.values(get().saving).some(Boolean);
       if (!pending) await get().reloadWorkspace();
@@ -2153,12 +2169,12 @@ export const useApp = create<AppStore>((set, get) => ({
     }));
   },
 
-  async saveEnvironment(env) {
+  async saveEnvironment(env, force = false) {
     const data = get().data;
-    if (!data) return null;
+    if (!data) return { environment: null };
     const workspaceId = data.workspace.id;
     try {
-      const saved = await api.saveEnvironment({ workspaceId, env });
+      const saved = await api.saveEnvironment({ workspaceId, env }, force);
       const previous =
         get().data?.environments.find((item) => item.id === saved.id) ?? null;
       const before = secretVariableKeys(previous);
@@ -2195,10 +2211,29 @@ export const useApp = create<AppStore>((set, get) => ({
       // update above is not enough when a flag changed.
       if (secretsChanged) await get().reloadWorkspace();
       queueGitRefresh(get);
-      return saved;
+      return { environment: saved };
     } catch (error) {
+      // Another process rewrote the environment after this app read it. Ask
+      // once, like requests do: reload the disk copy or force this whole draft
+      // over it. While the prompt is open the caller's save promise stays
+      // in flight, so the 600ms autosave cannot queue a second prompt.
+      if (isWriteConflict(error)) {
+        const keep = await get().askConfirm({
+          title: t('conflict.environment.title', { name: env.name }),
+          message: t('conflict.environment.message'),
+          confirmLabel: t('conflict.keep'),
+          cancelLabel: t('conflict.reload'),
+        });
+        if (!get().data) return { environment: null };
+        if (keep) return get().saveEnvironment(env, true);
+        await get().reloadWorkspace();
+        const environment = env.id
+          ? get().data?.environments.find((item) => item.id === env.id) ?? null
+          : null;
+        return { environment, reloaded: true };
+      }
       get().toast('error', t('toast.saveEnvironment', { error: String(error) }));
-      return null;
+      return { environment: null };
     }
   },
 

@@ -44,7 +44,8 @@ export const zh: Record<MessageKey, string> = {
   'conflict.reload': '重新加载并放弃我的修改',
   'conflict.keep': '保留我的修改',
   'conflict.environment.title': '“{name}”已在磁盘上被改动',
-  'conflict.environment.message': 'CLI 在你的编辑之后保存了这个环境。',
+  'conflict.environment.message':
+    'CLI 在你的编辑之后保存了这个环境。保留我的修改会整份覆盖磁盘内容，CLI 这次的写入会丢失。',
   'toast.dismiss': '关闭通知',
 
   'time.justNow': '刚刚',
