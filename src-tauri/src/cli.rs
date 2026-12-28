@@ -69,8 +69,12 @@ Tree:
 
 Requests:
   run <path> [--env NAME] [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+             [--dry-run] [--show-secrets]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
+                                  --dry-run previews the resolved request without sending or
+                                  writing history, cookies or running hooks; secret variables
+                                  are masked by reference (--show-secrets reveals them)
   history [--limit N]             recent sends, newest first
   history show <id|last>          the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
@@ -1284,6 +1288,28 @@ struct SentResponse {
     snapshot: SendRequestInput,
 }
 
+/// Interpolates `{{variables}}`, merges params and injects static auth
+/// (Bearer, Basic, API key) into the wire request. OAuth tokens are not minted
+/// here; callers pass one in `overrides.oauth_token`.
+fn resolve_send_input(
+    state: &AppState,
+    request: &RequestNode,
+    variables: &std::collections::HashMap<String, String>,
+    overrides: WireOverrides,
+) -> CliResult<SendRequestInput> {
+    let (input, missing) = wire::build_send_input_with_variables(
+        request,
+        variables,
+        &state.config(),
+        &request.id,
+        overrides,
+    )?;
+    if !missing.is_empty() {
+        eprintln!("unresolved variables: {}", missing.join(", "));
+    }
+    Ok(input)
+}
+
 /// Sends one request the way `run` does — the active or `--env` environment,
 /// oauth pre-hooks, then `Request`, including its `disabledGlobalHookIds`.
 /// History is the caller's business: `assert suggest` must not append one.
@@ -1306,16 +1332,7 @@ async fn send_request(
         )
         .await?;
     }
-    let (input, missing) = wire::build_send_input_with_variables(
-        request,
-        &variables,
-        &state.config(),
-        &request.id,
-        overrides,
-    )?;
-    if !missing.is_empty() {
-        eprintln!("unresolved variables: {}", missing.join(", "));
-    }
+    let input = resolve_send_input(state, request, &variables, overrides)?;
     let snapshot = input.clone();
     let response = http::execute(
         state,
@@ -1326,7 +1343,145 @@ async fn send_request(
     Ok(SentResponse { response, snapshot })
 }
 
+/// Variables for a dry-run preview. Secret variables resolve to the mask at
+/// every `{{name}}` reference; values are never replaced globally in the output.
+fn dry_run_variables(
+    env: Option<&Environment>,
+    show_secrets: bool,
+) -> std::collections::HashMap<String, String> {
+    let mut variables = wire::env_variables(env);
+    if !show_secrets {
+        for variable in env.into_iter().flat_map(|env| env.variables.iter()) {
+            if variable.secret && variable.enabled && !variable.key.is_empty() {
+                variables.insert(variable.key.clone(), MASKED_SECRET.into());
+            }
+        }
+    }
+    variables
+}
+
+fn references_secret(text: &str, secret_keys: &[&str]) -> bool {
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else { break };
+        if secret_keys.contains(&after[..end].trim()) {
+            return true;
+        }
+        rest = &after[end + 2..];
+    }
+    false
+}
+
+/// Whether a real `run` would invoke oauth pre-hooks or exchange a token — the
+/// work `--dry-run` skips, leaving `Authorization` potentially missing.
+fn has_oauth_work(data: &WorkspaceData, request: &RequestNode) -> bool {
+    if request.auth.auth_type == "oauth2" {
+        return true;
+    }
+    let disabled = &request.disabled_global_hook_ids;
+    let globals = data
+        .hooks
+        .iter()
+        .filter(|hook| {
+            hook.hook_type == "oauth" && hook.timing == "pre" && !disabled.contains(&hook.id)
+        });
+    let locals = request
+        .hooks
+        .iter()
+        .filter(|hook| hook.hook_type == "oauth" && hook.timing == "pre");
+    globals.chain(locals).any(|hook| hook.enabled)
+}
+
+/// Prints the resolved wire request without sending, writing history, touching
+/// the cookie jar or running hooks.
+fn dry_run_request(
+    globals: &Globals,
+    state: &AppState,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    options: SendOptions,
+    show_secrets: bool,
+) -> CliResult<()> {
+    let env = environment_for(data, options.env_name.as_deref())?;
+    let variables = dry_run_variables(env, show_secrets);
+    if !show_secrets {
+        if let Some(env) = env {
+            let secret_keys: Vec<&str> = env
+                .variables
+                .iter()
+                .filter(|variable| variable.secret && variable.enabled && !variable.key.is_empty())
+                .map(|variable| variable.key.as_str())
+                .collect();
+            if request.auth.auth_type == "basic"
+                && (references_secret(&request.auth.username, &secret_keys)
+                    || references_secret(&request.auth.password, &secret_keys))
+            {
+                eprintln!(
+                    "dry-run: Basic auth is base64-derived and not covered by variable masking; its Authorization header encodes the masks (use --show-secrets for the real value)"
+                );
+            }
+        }
+    }
+    if has_oauth_work(data, request) {
+        eprintln!(
+            "dry-run: pre-hooks and OAuth token exchange are not run; Authorization may not be injected"
+        );
+    }
+    if show_secrets {
+        eprintln!("dry-run: --show-secrets prints secret variable values in plain text");
+    }
+    let input = resolve_send_input(state, request, &variables, options.overrides)?;
+    if globals.json {
+        return print_json(&input);
+    }
+    print_dry_run(&input);
+    Ok(())
+}
+
+fn print_dry_run(input: &SendRequestInput) {
+    println!("{} {}", input.method, input.url);
+    for header in &input.headers {
+        println!("{}: {}", header.key, header.value);
+    }
+    let body = match input.body.kind.trim().to_ascii_lowercase().as_str() {
+        "" | "none" => None,
+        "json" | "text" | "xml" => input.body.raw.clone().filter(|raw| !raw.is_empty()),
+        "x-www-form-urlencoded" | "form-data" => {
+            let lines: Vec<String> = input
+                .body
+                .form
+                .iter()
+                .filter(|field| field.enabled)
+                .map(|field| {
+                    if field.field_type.eq_ignore_ascii_case("file") {
+                        format!("{}: @{}", field.key, field.file_path.as_deref().unwrap_or(""))
+                    } else {
+                        format!("{}={}", field.key, field.value)
+                    }
+                })
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        }
+        "binary" => Some(format!(
+            "[binary file: {}]",
+            input.body.file_path.as_deref().unwrap_or("")
+        )),
+        _ => input.body.raw.clone(),
+    };
+    if let Some(body) = body {
+        println!("\n{body}");
+    }
+}
+
 async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let dry_run = take_switch(args, "--dry-run");
+    let show_secrets = take_switch(args, "--show-secrets");
+    if show_secrets && !dry_run {
+        return Err(CliError::usage(
+            "--show-secrets is only valid with --dry-run",
+        ));
+    }
     let options = SendOptions::take(args)?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli run <path>")?;
@@ -1334,6 +1489,11 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     if let TreeNode::Flow(flow) = node {
+        if dry_run {
+            return Err(CliError::usage(
+                "--dry-run only previews a request, not a flow",
+            ));
+        }
         return print_flow_run(
             globals,
             &state,
@@ -1349,6 +1509,9 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     let TreeNode::Request(request) = node else {
         return Err(CliError::usage(format!("{path} is not a request or flow")));
     };
+    if dry_run {
+        return dry_run_request(globals, &state, &data, request, options, show_secrets);
+    }
     let env = environment_for(&data, options.env_name.as_deref())?;
     let SentResponse { response, snapshot } = send_request(&state, &data, request, options).await?;
     let assertion_runs = if response.error.is_none() {
@@ -4277,16 +4440,17 @@ fn node_kind(node: &TreeNode) -> &'static str {
 mod tests {
     use super::{
         build_assertion, build_hook, change_line, confirm_destructive, default_hook_timing,
-        diff_row_line, environment_update, env_rm_refusal, flow_failure_code, history_clear_refusal,
-        history_list_line, hook_scope, hook_scope_flag, hook_selector_and_path, parse,
-        resolve_history_show_id, restore_sentence,
+        diff_row_line, dry_run_variables, environment_update, env_rm_refusal, flow_failure_code,
+        has_oauth_work, history_clear_refusal, history_list_line, hook_scope, hook_scope_flag,
+        hook_selector_and_path, parse, references_secret, resolve_history_show_id, restore_sentence,
         select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
         split_parent, step_index, take_switch, take_toggle, take_value, ws_index, ws_rm_refusal,
         CliError, HookScope, Parsed,
     };
     use crate::models::{
-        Assertion, ChangeEntity, DiffRow, Environment, EnvironmentVariable, HistoryEntry, Hook,
-        OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WorkspaceData,
+        Assertion, AuthConfig, ChangeEntity, DiffRow, Environment, EnvironmentVariable,
+        HistoryEntry, Hook, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode,
+        WorkspaceData,
     };
 
     #[test]
@@ -5261,5 +5425,107 @@ mod tests {
         assert!(super::is_json_payload(r#"{"a":1}"#));
         assert!(super::is_json_payload("  [1,2]"));
         assert!(!super::is_json_payload("Demo/Req"));
+    }
+
+    /* dry-run                                                        */
+
+    #[test]
+    fn dry_run_masks_secrets_by_reference_only() {
+        let env = Environment {
+            id: "env_1".into(),
+            name: "Default".into(),
+            order: 0,
+            variables: vec![
+                EnvironmentVariable {
+                    key: "token".into(),
+                    value: "s3cr3t".into(),
+                    enabled: true,
+                    secret: true,
+                },
+                EnvironmentVariable {
+                    key: "baseUrl".into(),
+                    value: "https://api.test".into(),
+                    enabled: true,
+                    secret: false,
+                },
+                variable("off", true, false),
+            ],
+            rel_path: String::new(),
+        };
+        let masked = dry_run_variables(Some(&env), false);
+        assert_eq!(masked.get("token").map(String::as_str), Some("********"));
+        assert_eq!(
+            masked.get("baseUrl").map(String::as_str),
+            Some("https://api.test")
+        );
+        assert!(!masked.contains_key("off"));
+        let shown = dry_run_variables(Some(&env), true);
+        assert_eq!(shown.get("token").map(String::as_str), Some("s3cr3t"));
+        assert!(dry_run_variables(None, false).is_empty());
+    }
+
+    #[test]
+    fn basic_auth_secret_references_are_detected() {
+        assert!(references_secret("{{ token }}", &["token"]));
+        assert!(references_secret("user-{{token}}", &["token"]));
+        assert!(!references_secret("{{baseUrl}}", &["token"]));
+        assert!(!references_secret("literal", &["token"]));
+    }
+
+    #[test]
+    fn dry_run_warns_only_for_oauth_work_it_would_skip() {
+        let request = |auth_type: &str, hooks: Vec<Hook>, disabled: Vec<String>| RequestNode {
+            id: "req_1".into(),
+            name: "Req".into(),
+            method: "GET".into(),
+            url: String::new(),
+            params: Vec::new(),
+            headers: Vec::new(),
+            body: Default::default(),
+            auth: AuthConfig {
+                auth_type: auth_type.into(),
+                ..Default::default()
+            },
+            docs: String::new(),
+            hooks,
+            assertions: Vec::new(),
+            disabled_global_hook_ids: disabled,
+            use_cookie_jar: true,
+            timeout_ms: None,
+            order: 0,
+            created_at: String::new(),
+            rel_path: String::new(),
+        };
+        let data = |hooks: Vec<Hook>| WorkspaceData {
+            workspace: crate::models::WorkspaceMeta {
+                id: "ws_1".into(),
+                name: "Sandbox".into(),
+                slug: "sandbox".into(),
+                created_at: String::new(),
+                active_environment_id: None,
+                color: String::new(),
+            },
+            tree: Vec::new(),
+            environments: Vec::new(),
+            history: Vec::new(),
+            hooks,
+            data_dir: String::new(),
+        };
+        let oauth_hook = |id: &str| Hook {
+            id: id.into(),
+            hook_type: "oauth".into(),
+            timing: "pre".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        let plain = request("bearer", Vec::new(), Vec::new());
+        assert!(!has_oauth_work(&data(Vec::new()), &plain));
+        assert!(has_oauth_work(&data(Vec::new()), &request("oauth2", Vec::new(), Vec::new())));
+        assert!(has_oauth_work(&data(vec![oauth_hook("h1")]), &plain));
+        assert!(!has_oauth_work(&data(vec![oauth_hook("h1")]), &request("bearer", Vec::new(), vec!["h1".into()])));
+        assert!(!has_oauth_work(
+            &data(Vec::new()),
+            &request("bearer", vec![Hook { enabled: false, ..oauth_hook("h2") }], Vec::new())
+        ));
     }
 }
