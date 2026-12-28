@@ -48,6 +48,14 @@
 - 写入并发由一把全局锁加基线校验负责，见「写入并发模型」。
 - 旧布局（合并前的根级容器目录与它自己的 meta 文件、旧式容器 id 前缀）**不再读取**：`storage.rs::check_legacy_layout` 在扫描工作区时发现残留就直接报错并提示先跑 `scripts/migrate-tree-layout.mjs`，而不是把工作区当成空树。特征清单见 [模块 19 · 历史迁移](19-migrations.md) 的 M7。
 
+### 2.1 工作区文档与本机状态
+
+判据：**两台机器看到不一致，会不会有人觉得坏了？** 会 → 写进工作区目录，随工作区 Git 提交；不会（视图、选中、本机环境选择）→ `~/.yame/config.yaml` 的 `ui`，或 gitignore 的文件。
+
+- 工作区文档（提交）：`workspace.yaml`、`tree/**/folder.yaml`、`*.req.yaml`、`*.flow.yaml`、`environments/*.yaml`。`name`、`order`、`createdAt`、`color`、`mark`、`hooks`、`assertions`、`disabledGlobalHookIds`、`useCookieJar`、`timeoutMs`、环境变量的 `enabled` 与非 secret 的 `value` 都算这一类——它们是这个工作区的排列方式与执行约定，不是某台机器的临时选择。
+- 本机状态（不提交）：`config.yaml` 整个文件（`activeWorkspaceId`、主题、`request` 默认值，以及 `ui` 下的标签页、展开/折叠、固定、隐藏文件夹、`activeEnvironmentIds`、侧栏宽度与折叠、换行开关、调试/测试模式）与 `backgrounds/`；加上 gitignore 的 `.secrets.yaml`、`.cookies.yaml`、`history.yaml`、`snapshots/`（忽略项怎么维护见 [模块 03 · Git](03-git.md)）。
+- 容易写错的一处是当前环境：它是每个使用者的选择，只存 `config.yaml`，`WorkspaceMeta.activeEnvironmentId` 由存储层注入（见 §4 `config.yaml`）；`workspace.yaml` 里的旧字段仅兼容读取，见 [模块 19 · 历史迁移](19-migrations.md) M1。
+
 ## 3. 写入并发模型
 
 app 与 `yame-cli` 同时读写同一个数据根目录，两边都是直接写文件，没有把 CLI 请求转发给 app 的中间层。丢更新由两层机制挡住：一把全局锁保证一次只有一个写者，基线校验保证写者手里的是它读过之后没被改过的文件。

@@ -22,6 +22,14 @@ Yame 是一个小、快、顺手、agent 友好的 API 客户端。日常动作�
 2. 既像设计契约又像用法的事实（表达式语法表、operator 枚举、hook 字段表、流程步骤与 run mode、secret 的 flag 语义）一律判给 `skills/yame-cli/references/`；`docs/` 只写为什么受控、missing 怎么算、执行顺序、失败语义，并指路到具体 reference 文件。
 3. 新增能力时先判断事实归属，另一处只写一句指路（必须写完整路径，如 `skills/yame-cli/references/assertions.md`），不复述参数、示例与字段清单。
 
+## 数据边界
+
+工作区目录里的 YAML 随工作区 Git 提交、会被克隆到别人的机器上，所以只放「换台机器看到的一样是对的」东西：请求/流程内容、名字、`order`、`createdAt`、`color` 与 `mark`、环境变量与环境列表。
+
+只影响这台机器的人看到什么的状态，一律进 `~/.yame/config.yaml` 的 `ui`（标签页、展开/折叠、固定、选中的环境、隐藏的文件夹、侧栏宽度、换行开关、调试/测试模式），或进 gitignore 的文件（`.secrets.yaml`、`.cookies.yaml`、`history.yaml`、`snapshots/`）。
+
+新增字段先问一句：**两台机器看到不一致，会不会有人觉得坏了？** 会 → 工作区文档；不会（视图、选中、本机环境选择）→ `config.yaml`。判据与现有字段的判法见 `docs/01-storage.md` 第 2.1 节。
+
 ## 分支规范
 
 1. `main` 是稳定分支，不直接提交、不移动到其他 worktree；一个任务一个 worktree 一个分支，**验收通过后合 `release/next`，不直接合 `main`**（`main` 只在发版时由 `release/next` 推进），合完立刻删分支和 worktree；
