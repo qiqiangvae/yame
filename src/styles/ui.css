@@ -247,7 +247,9 @@
 }
 .dropdown-menu {
   position: fixed;
-  z-index: 220;
+  /* Portaled to body, so it has to outrank .modal-backdrop (300) to be usable
+     inside dialogs; still below the toast stack (400). */
+  z-index: 350;
   padding: 5px;
   border-radius: var(--radius-md);
   background: var(--glass-bg-strong);

@@ -85,7 +85,7 @@
 | 浮层 | `--glass-bg-strong` + `blur(var(--glass-blur)) saturate(...)` + 大阴影 + 内高光 |
 | 遮罩 | 径向光 + `--backdrop-dim` + 8–14px 模糊 |
 
-z-index 分层：菜单 220、设置/项目设置 250、命令面板 290、模态 300、Toast 更高。所有浮层通过 `createPortal` 渲染到 `document.body`。
+z-index 分层：设置/项目设置 250、命令面板 290、模态 300、菜单 350、Toast 400。菜单通过 portal 挂在 `document.body`，必须高于模态遮罩才能用在弹窗里。所有浮层通过 `createPortal` 渲染到 `document.body`。
 
 ## 3. 动效
 
