@@ -255,6 +255,19 @@ function offsetAtPoint(pre: Element, length: number, x: number, y: number): numb
     if (before) low = middle + 1;
     else high = middle;
   }
+  if (low === 0) return 0;
+  // The search stops at the first caret past x, which is the right edge of the
+  // character under the pointer; land on whichever boundary is closer.
+  const previous = caretRect(pre, low - 1);
+  const current = caretRect(pre, low);
+  if (!previous || !current) return low;
+  const previousTop = previous.top - (lineHeight - previous.height) / 2;
+  const currentTop = current.top - (lineHeight - current.height) / 2;
+  // A caret on a later line means the pointer is past this line's end.
+  if (currentTop > y) return low - 1;
+  if (Math.abs(currentTop - previousTop) < 0.5 && x < (previous.left + current.left) / 2) {
+    return low - 1;
+  }
   return low;
 }
 
