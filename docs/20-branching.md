@@ -4,11 +4,11 @@
 
 ## 1. 基本模型
 
-- `main` 是唯一稳定分支，任何时刻都能构建、能发布。**不直接在 `main` 上提交**。
-- 一个任务 = 一个 worktree + 一个分支。任务在分支上完成、**在验收环节确认可用**之后，才一次性 `--no-ff` 合并回 `main`，然后立刻删除分支和 worktree。
-- `main` 的语义是「已验收」，不是「待验收集合」。做完了但还没人看过的东西留在自己的分支上（见第 6 节）。
+- 两条常驻分支：`release/next` 汇集下一次发布的已验收改动；`main` 只代表已发布的正式版本，只在发版时由 `release/next` 推进。**不直接在 `main` 或 `release/next` 上提交任务改动**。
+- 一个任务 = 一个 worktree + 一个分支。任务在分支上完成、**在验收环节确认可用**之后，才一次性 `--no-ff` 合并进 `release/next`，不直接合 `main`，然后立刻删除分支和 worktree。
+- `release/next` 的语义是「已验收、待发布」，不是「待验收集合」。做完了但还没人看过的东西留在自己的分支上（见第 6 节）。
 - 一次合并对应一条完整的事实变更：代码、`docs/`、`skills/yame-cli/`、README、官网同步在同一个分支里改完，不把文档留成合并后的补丁。
-- `main` 不移动。合并只能从 `main` 的 worktree 里执行 `git merge`，禁止把 `main` 检出到别的 worktree 或分支名上。
+- 常驻分支不移动。合并只能从检出目标分支的 worktree 里执行 `git merge`，禁止把 `main` 或 `release/next` 检出到别的 worktree 或分支名上。
 
 ## 2. 分支命名
 
@@ -19,7 +19,8 @@
 | 重构 | `refactor/<slug>` | 内部结构调整，行为不变 |
 | 文档 | `docs/<slug>` | 仅文档 |
 | 测试 | `test/<slug>` | 仅测试与验证脚本 |
-| 发布 | `release/vX.Y.Z` | 发版与内测包，见 18 |
+| 发布 | `release/next` | 常驻的下一次发布分支，汇集已验收改动 |
+| 发布 | `release/vX.Y.Z` | 发版与内测包，从 `release/next` 开，发布后删除，见 18 |
 | 验收 | `accept/<date>` | 多条待验收的一次性汇总分支，验完即删，见第 6 节 |
 | 实验 | `design/<slug>` | 原型、方案探索，允许只停留在文档 |
 
@@ -32,7 +33,7 @@ git branch -m feat/response-copy-cookie
 ## 3. 开工
 
 ```bash
-git worktree add ../yame-<slug> -b <type>/<slug> main
+git worktree add ../yame-<slug> -b <type>/<slug> release/next
 cd ../yame-<slug>
 ln -sfn ../yame/node_modules node_modules   # 需要跑前端时
 ```
@@ -66,18 +67,19 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 - UI 改动必须先在原型里得到用户确认，再落代码；验收标准见 [docs/15-ui-design.md](docs/15-ui-design.md)。
 - 改动了数据模型、存储格式、CLI 命令或参数时，同一分支内必须同步 `docs/`、`skills/yame-cli/` 和 README。
 
-合并：
+合并到 `release/next`（不要合进 `main`）：
 
 ```bash
 cd ~/Code/yame
+git switch release/next
 git merge --no-ff <type>/<slug> -m "merge: <一句话，英文，描述这次变更的结果>"
 ```
 
-`--no-ff` 保留「一次任务一个合并点」，历史里能一眼看出哪些提交属于同一个意图。合并后立刻在 `main` 的 worktree 上重跑 `npm run build`；冲突解决涉及逻辑时连测试一起重跑。
+`--no-ff` 保留「一次任务一个合并点」，历史里能一眼看出哪些提交属于同一个意图。合并后立刻在 `release/next` 的 worktree 上重跑 `npm run build`；冲突解决涉及逻辑时连测试一起重跑。
 
 ## 6. 验收
 
-门禁只证明「测试没红」，不证明「功能是对的」。功能对不对由验收环节判断，验收之前不合 `main`。
+门禁只证明「测试没红」，不证明「功能是对的」。功能对不对由验收环节判断，验收之前不合 `release/next`。
 
 **单条验收**：直接在那个任务的 worktree 里起应用，看真实行为。
 
@@ -89,15 +91,15 @@ npm run tauri:dev
 **多条一起验收**：开一条一次性的汇总分支，把所有待验收的分支合进来，跑一轮整体回归（尤其是两处改动互不影响的验证），然后逐条判断。
 
 ```bash
-git worktree add ../yame-accept -b accept/<date> main
+git worktree add ../yame-accept -b accept/<date> release/next
 cd ../yame-accept
 git merge --no-ff feat/a fix/b refactor/c
 npm run tauri:dev
 ```
 
-逐条处理：通过的合回 `main`，不通过的留在自己分支上继续改，`main` 始终没有被半成品污染过。汇总分支是一次性的，验收结束后连同 worktree 一起删；下次重新从 `main` 开，不要长期保留——它会和 `main` 漂移，越积越难合。
+逐条处理：通过的合进 `release/next`，不通过的留在自己分支上继续改，`release/next` 和 `main` 始终没有被半成品污染过。汇总分支是一次性的，验收结束后连同 worktree 一起删；下次重新从 `release/next` 开，不要长期保留——它会和 `release/next` 漂移，越积越难合。
 
-**为什么不能拿 `main` 当验收环境**：验收不通过时，改动已经在 `main` 上了，只能 `revert`。今天链路条配色那次就是（`c010c34` 落地后发现理解错了方案，只能 `9e53719` revert）。有验收分支的话，那次只是「别合」。
+**为什么不能拿 `release/next` 或 `main` 当验收环境**：验收不通过时，改动已经在常驻分支上了，只能 `revert`。今天链路条配色那次就是（`c010c34` 落地后发现理解错了方案，只能 `9e53719` revert）。有验收分支的话，那次只是「别合」。
 
 **一次只能起一个应用**：dev 的 `devUrl` 写死 1420，第二条 dev server 会让应用连到错的 `vite`；数据目录又都在 `~/.yame`。所以验收是串行的，多条待验收走上面的汇总分支，不要并行起多个 app。
 
@@ -116,14 +118,14 @@ git branch -d <type>/<slug>
 
 | 状态 | 判定 | 处置 |
 | --- | --- | --- |
-| 已合并进 `main` | `git branch --merged main` 列出 | 删分支，删对应 worktree |
+| 已合并进 `release/next` 或 `main` | `git branch --merged release/next` 列出 | 删分支，删对应 worktree |
 | 未合并、30 天内无提交 | 最后一次提交早于 30 天 | 决策：合并、放弃或保留；保留需在看板留一张卡说明 |
 | 未合并、仍在进行 | 有近期提交 | 保留，确认 worktree 没有未提交改动 |
-| `release/*` 已打 tag | tag 已存在 | 删除分支与 worktree |
+| `release/v*` 已打 tag | tag 已存在 | 删除分支与 worktree（`release/next` 常驻，不删） |
 
 ```bash
-git branch --merged main
-git branch --no-merged main
+git branch --merged release/next
+git branch --no-merged release/next
 git for-each-ref --sort=committerdate --format='%(committerdate:short) %(refname:short)' refs/heads | head -20
 git worktree list
 ```
@@ -138,5 +140,5 @@ git worktree list
 
 ## 9. 内测包与预发布
 
-- 内测包同样走 `release/vX.Y.Z[-tag]` 分支，产品代码与正式版共用一条主线；内测包的分支可以只打 DMG 不推 tag，产物放 `dist-beta/`（已 gitignore）。
+- 内测包同样走从 `release/next` 开的 `release/vX.Y.Z[-tag]` 分支，产品代码与正式版共用一条主线；内测包的分支可以只打 DMG 不推 tag，产物放 `dist-beta/`（已 gitignore）。
 - 预发布版本号用 SemVer 预发布段（如 `0.9.0-beta.1`），打在「即将发布的那个版本」上；版本分级的定义见 [docs/18-release.md](docs/18-release.md) 第 1 节。

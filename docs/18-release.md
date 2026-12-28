@@ -4,7 +4,7 @@
 
 ## 1. 发布规则
 
-- 对比**上一个正式 tag** 与当前 `main` 的全部差异；中间多次提交的修复合并为一条记录，不逐条罗列。
+- 对比**上一个正式 tag** 与当前 `release/next` 的全部差异；中间多次提交的修复合并为一条记录，不逐条罗列。
 - release log 固定分为**新功能**、**优化**、**修复**三部分。
 - 版本号按「用户要不要动手」分级，不按内容多少分级：
 
@@ -22,12 +22,12 @@
 
 ## 2. 工作区准备
 
-分支命名、合并方式与清理规则见 [docs/20-branching.md](docs/20-branching.md)；发布分支固定为 `release/vX.Y.Z`（预发布同样命名，如 `release/v0.8.0-beta.1`）。
+分支命名、合并方式与清理规则见 [docs/20-branching.md](docs/20-branching.md)；发布分支固定为从 `release/next` 开的 `release/vX.Y.Z`（预发布同样命名，如 `release/v0.8.0-beta.1`），也可以不开发布分支，直接在 `release/next` 上提交版本号与文档改动并打 tag。
 
-`main` 是稳定分支，所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
+`release/next` 是常驻的下一次发布分支，汇集已验收改动；`main` 只代表已发布的正式版本，只在发版时由 `release/next` 推进。所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
 
 ```bash
-git worktree add ../yame-release-vX.Y.Z -b release/vX.Y.Z main
+git worktree add ../yame-release-vX.Y.Z -b release/vX.Y.Z release/next
 cd ../yame-release-vX.Y.Z
 ```
 
@@ -42,9 +42,9 @@ ln -sfn ../yame/node_modules node_modules
 ## 3. 盘点差异与确定版本
 
 ```bash
-git log --oneline vPREV..main
-git diff --stat vPREV..main
-git diff vPREV..main -- website/index.html README.md README.zh-CN.md docs
+git log --oneline vPREV..release/next
+git diff --stat vPREV..release/next
+git diff vPREV..release/next -- website/index.html README.md README.zh-CN.md docs
 ```
 
 根据差异判断版本级别，并整理 release log。示例：
@@ -130,15 +130,21 @@ git add <改动文件>
 git commit -m "chore: release vX.Y.Z" -m "<release log：新功能 / 优化 / 修复>"
 ```
 
-合并回 `main`、打附注 tag 并推送：
+打附注 tag、把 `release/next` 合回 `main` 并推送：
 
 ```bash
-cd ../yame
-git merge --ff-only release/vX.Y.Z
+cd ../yame-release-vX.Y.Z
 git tag -a vX.Y.Z -m "vX.Y.Z: <一句话概述>"
-git push -u origin main
 git push origin vX.Y.Z
+cd ../yame
+git switch release/next
+git merge --ff-only release/vX.Y.Z
+git switch main
+git merge --ff-only release/next
+git push -u origin main
 ```
+
+直接开发布分支时，版本号提交在 `release/next` 上并打 tag，然后从 `main` 执行 `git merge --ff-only release/next` 并推送。
 
 推送后核验远程引用，确认 `vX.Y.Z^{}` 与 `main` 指向同一提交：
 
@@ -174,6 +180,8 @@ git worktree remove ../yame-release-vX.Y.Z
 git branch -d release/vX.Y.Z
 git status --short   # 应为空
 ```
+
+`release/next` 常驻不删，继续汇集下一次发布的已验收改动。
 
 ## 11. Release log 模板
 
