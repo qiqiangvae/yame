@@ -206,6 +206,73 @@ export function isDescendant(tree: TreeNode[], ancestorId: string, nodeId: strin
   return collectRequestIds(ancestor).includes(nodeId) || findNode(ancestor.children, nodeId) !== null;
 }
 
+/** Structural equality for the plain JSON values the workspace is made of. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, index) => sameJson(item, b[index]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every(
+    (key) => Object.prototype.hasOwnProperty.call(right, key) && sameJson(left[key], right[key]),
+  );
+}
+
+/**
+ * Takes a workspace as read from disk and keeps every node object that did not
+ * change, so an external reload only touches what it has to: memoized tree rows
+ * skip re-rendering and the panel the user is looking at keeps its identity.
+ * Nodes in `keep` (requests with unsaved local edits) stay as the local copy.
+ */
+export function mergeTree(
+  current: TreeNode[],
+  next: TreeNode[],
+  keep: ReadonlySet<string>,
+): TreeNode[] {
+  const previous = new Map<string, TreeNode>();
+  const index = (nodes: TreeNode[]) => {
+    for (const node of nodes) {
+      previous.set(node.id, node);
+      if (isContainer(node)) index(node.children);
+    }
+  };
+  index(current);
+
+  function mergeNode(old: TreeNode | undefined, node: TreeNode): TreeNode {
+    if (old && keep.has(node.id)) return old;
+    if (node.type === 'folder') {
+      const oldFolder = old?.type === 'folder' ? old : undefined;
+      const children = mergeNodes(oldFolder?.children ?? [], node.children);
+      if (
+        oldFolder &&
+        children === oldFolder.children &&
+        oldFolder.name === node.name &&
+        oldFolder.description === node.description &&
+        oldFolder.order === node.order &&
+        oldFolder.relPath === node.relPath
+      ) {
+        return oldFolder;
+      }
+      return children === node.children ? node : { ...node, children };
+    }
+    return old && sameJson(old, node) ? old : node;
+  }
+
+  function mergeNodes(oldNodes: TreeNode[], newNodes: TreeNode[]): TreeNode[] {
+    const merged = newNodes.map((node) => mergeNode(previous.get(node.id), node));
+    return merged.length === oldNodes.length && merged.every((node, i) => node === oldNodes[i])
+      ? oldNodes
+      : merged;
+  }
+
+  return mergeNodes(current, next);
+}
+
 export function getMethodClass(method: string): string {
   const m = method.toUpperCase();
   if (m === 'GET') return 'get';
