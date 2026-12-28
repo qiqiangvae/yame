@@ -79,6 +79,7 @@ Read the reference before using a group you have not used in this session.
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
+| `run <path>` (send; `--dry-run` previews resolved request with no side effects) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |
@@ -99,6 +100,8 @@ Read the reference before using a group you have not used in this session.
    are how you clear them, and `--secret` / `--disabled` set them.
 3. **Single `run` executes oauth pre-hooks only.** `extract`, `request` and
    `script` hooks need `flow run` or the app; `script` never runs in the CLI.
+   `run --dry-run` skips oauth pre-hooks and token exchange and warns on
+   stderr that `Authorization` may not be injected.
 4. **Flow variables are run-scoped.** `flow run` never writes hook-written
    variables back to the environment, so the next run starts from the
    environment again.

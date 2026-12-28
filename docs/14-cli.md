@@ -81,6 +81,8 @@ yame（唯一可执行文件）
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
+`run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook 也不换发 token。有会被跳过的 oauth 工作时 stderr 提示 pre-hooks 未在 dry-run 中执行、Authorization 可能未注入；未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`，受同一掩码规则；`--dry-run` 只支持单条请求，流程路径与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
+
 ### 5.2 流程运行
 
 流程由 `flow create` / `flow update` / `flow step` 维护，步骤保存为 `requestId` 列表（数据模型见 [模块 16 · 流程](16-flow.md)）；命令形态见 `skills/yame-cli/references/flows.md`。引擎层语义：
@@ -169,7 +171,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 ### 8.3 敏感值与 Cookie
 
-- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`history` 列表与 `version diff` 仍然掩码。
+- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`、`run --dry-run`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`history` 列表与 `version diff` 仍然掩码。
 - Cookie 存在 `<workspace>/.cookies.yaml` 且不进 Git；`run`、`flow run` 与钩子的 `request` 子请求自动捕获 `Set-Cookie`（含重定向跳转）并在下一次请求时发送，`--no-cookie-jar` 让本次既不发送也不记录。
 
 ### 8.4 破坏性命令

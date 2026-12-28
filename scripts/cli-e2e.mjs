@@ -59,6 +59,7 @@ async function json(args) {
 async function main() {
   let server;
   let tokenRequests = 0;
+  let requestCount = 0;
   try {
     const built = spawnSync(
       'cargo',
@@ -76,6 +77,7 @@ async function main() {
     );
 
     server = http.createServer((req, res) => {
+      requestCount += 1;
       if (req.url === '/hello') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true }));
@@ -967,8 +969,144 @@ async function main() {
     assert.equal(tokenRequests, beforeHook + 1, 'flow run reuses the cached token');
     assert.equal(flowRun.steps[0].hooks[0].writes[0].value, '••••');
 
+    // Dry-run skips oauth pre-hooks and token exchange, says so on stderr,
+    // leaves {{accessToken}} unresolved, and does not hit the token endpoint.
+    const dryHooked = await run([...workspace, 'run', 'Demo/Hooked', '--dry-run'], {
+      json: false,
+    });
+    assert.match(dryHooked.stderr, /pre-hooks/);
+    assert.match(dryHooked.stderr, /not run/);
+    assert.match(dryHooked.stderr, /unresolved variables: accessToken/);
+    assert.match(dryHooked.stdout, /Authorization: Bearer \{\{accessToken\}\}/);
+    assert.equal(tokenRequests, beforeHook + 1, 'dry-run ran the oauth hook');
+
     await run([...workspace, 'rm', 'Demo/HookedFlow'], { json: false });
     await run([...workspace, 'rm', 'Demo/Hooked'], { json: false });
+
+    // run --dry-run: previews the resolved request, masks secret variables by
+    // reference, and has no side effects (no request, history, or cookie write).
+    const drySecret = 'dry-run-secret-value';
+    await json([...workspace, 'env', 'set', 'Default', `baseUrl=http://127.0.0.1:${port}`]);
+    await json([...workspace, 'env', 'set', 'Default', 'plainVar=visible']);
+    await json([...workspace, 'env', 'set', 'Default', `token=${drySecret}`, '--secret']);
+    const dryRequest = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Dry',
+      '--method',
+      'POST',
+      '--url',
+      '{{baseUrl}}/echo-auth',
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Dry',
+      '--patch',
+      JSON.stringify({
+        headers: [
+          { key: 'Content-Type', value: 'application/json', enabled: true },
+          { key: 'X-Token', value: '{{token}}', enabled: true },
+        ],
+        body: {
+          type: 'json',
+          raw: '{"token":"{{token}}","missing":"{{nope}}","plain":"{{plainVar}}"}',
+          form: [],
+        },
+        auth: { type: 'bearer', token: '{{token}}' },
+      }),
+    ]);
+    assert.ok(fs.existsSync(jarFile), 'cookie jar should exist before dry-run check');
+    const jarBefore = fs.readFileSync(jarFile, 'utf8');
+    const historyBefore = await json([...workspace, 'history', '--limit', '1000']);
+    const hitsBefore = requestCount;
+
+    const dryText = await run([...workspace, 'run', 'Demo/Dry', '--dry-run'], {
+      json: false,
+    });
+    assert.match(dryText.stdout, /^POST http:\/\/127\.0\.0\.1:\d+\/echo-auth$/m);
+    assert.match(dryText.stdout, /^Content-Type: application\/json$/m);
+    assert.match(dryText.stdout, /^X-Token: \*{8}$/m);
+    assert.match(dryText.stdout, /^Authorization: Bearer \*{8}$/m);
+    assert.ok(dryText.stdout.includes('"token":"********"'));
+    assert.ok(dryText.stdout.includes('"missing":"{{nope}}"'));
+    assert.ok(dryText.stdout.includes('"plain":"visible"'));
+    assert.ok(!dryText.stdout.includes(drySecret), 'dry-run text leaked a secret');
+    assert.match(dryText.stderr, /unresolved variables: nope/);
+    assert.ok(!dryText.stderr.includes(drySecret), 'dry-run stderr leaked a secret');
+
+    const dryJson = await json([...workspace, 'run', 'Demo/Dry', '--dry-run']);
+    assert.equal(dryJson.requestId, dryRequest.id);
+    assert.equal(dryJson.method, 'POST');
+    assert.equal(dryJson.url, `http://127.0.0.1:${port}/echo-auth`);
+    assert.equal(
+      dryJson.headers.find((header) => header.key === 'Authorization').value,
+      'Bearer ********',
+    );
+    assert.equal(dryJson.headers.find((header) => header.key === 'X-Token').value, '********');
+    assert.equal(dryJson.body.kind, 'json');
+    assert.ok(dryJson.body.raw.includes('"missing":"{{nope}}"'));
+    assert.ok(dryJson.body.raw.includes('"plain":"visible"'));
+    assert.ok(Array.isArray(dryJson.body.form));
+    assert.equal(typeof dryJson.timeoutMs, 'number');
+    assert.equal(typeof dryJson.followRedirects, 'boolean');
+    assert.equal(typeof dryJson.maxRedirects, 'number');
+    assert.equal(typeof dryJson.verifyTls, 'boolean');
+    assert.equal(typeof dryJson.useCookieJar, 'boolean');
+    assert.ok(!JSON.stringify(dryJson).includes(drySecret), 'dry-run JSON leaked a secret');
+
+    // --show-secrets reveals values on request and warns on stderr.
+    const shownDry = await run(
+      [...workspace, 'run', 'Demo/Dry', '--dry-run', '--show-secrets'],
+      { json: false },
+    );
+    assert.ok(shownDry.stdout.includes(drySecret));
+    assert.match(shownDry.stderr, /--show-secrets/);
+    await run([...workspace, 'run', 'Demo/Dry', '--show-secrets'], { expectCode: 3 });
+
+    // Basic auth is a derived (base64) header: masked inputs get encoded and
+    // stderr says the header is not covered by variable masking.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/DryBasic',
+      '--method',
+      'GET',
+      '--url',
+      '{{baseUrl}}/echo-auth',
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/DryBasic',
+      '--patch',
+      JSON.stringify({ auth: { type: 'basic', username: '{{token}}', password: 'pw' } }),
+    ]);
+    const basicDry = await run([...workspace, 'run', 'Demo/DryBasic', '--dry-run'], {
+      json: false,
+    });
+    assert.match(basicDry.stderr, /Basic.*not covered/i);
+    assert.ok(!basicDry.stdout.includes(drySecret));
+
+    // A flow is not a single request preview.
+    await json([...workspace, 'flow', 'create', 'Demo/DryFlow', '--steps', 'Demo/Dry']);
+    await run([...workspace, 'run', 'Demo/DryFlow', '--dry-run'], { expectCode: 3 });
+
+    assert.equal(requestCount, hitsBefore, 'dry-run hit the stub server');
+    assert.deepEqual(
+      await json([...workspace, 'history', '--limit', '1000']),
+      historyBefore,
+      'dry-run wrote history',
+    );
+    assert.equal(fs.readFileSync(jarFile, 'utf8'), jarBefore, 'dry-run changed the cookie jar');
+
+    for (const node of ['Demo/DryFlow', 'Demo/DryBasic', 'Demo/Dry']) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
 
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);

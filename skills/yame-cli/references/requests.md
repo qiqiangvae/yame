@@ -96,6 +96,44 @@ data error (exit 4).
 Ops go through the same lock and baseline check as `--patch`: a concurrent
 write is exit 5 and nothing is written; `--force` keeps your edit instead.
 
+## Preview before sending: `run --dry-run`
+
+```bash
+$YAME run "Orders/Create" --dry-run
+$YAME --json run "Orders/Create" --dry-run
+$YAME run "Orders/Create" --dry-run --show-secrets
+```
+
+`--dry-run` prints the request `run` would send and exits 0 without sending
+anything, writing history/snapshots, reading or writing the cookie jar, or
+running hooks. It uses the same `{{variable}}` resolution and static auth
+injection (Bearer / Basic / API key) as a real send; `--env`, `--timeout`,
+`--no-follow-redirects` and `--no-cookie-jar` affect the preview the same way.
+
+- Text output: request line `METHOD URL`, one `Key: Value` line per enabled
+  header, then the body (`json`/`text`/`xml` raw, form fields, or a binary
+  marker) when the body type has one.
+- `--json` prints the same `SendRequestInput` shape as a history snapshot:
+  `{requestId, method, url, headers, body, timeoutMs, followRedirects,
+  maxRedirects, verifyTls, useCookieJar}`.
+- **Secret variables are masked by reference.** Every `{{secretVar}}`
+  resolves to `********` in the preview, at any position (URL, headers, auth,
+  body). It is not a value search: a literal copy of a secret elsewhere in
+  the request is left alone. Basic auth is base64-encoded, so its derived
+  `Authorization` header cannot be masked per variable — stderr says it is
+  not covered and the shown header encodes the masks.
+- **`--show-secrets`** resolves real values (the same masking switch as
+  `env show` / `cookies ls`) and says so on stderr. It is only valid with
+  `--dry-run` (without it: exit 3).
+- **Undefined variables stay as `{{name}}`** and are listed on stderr:
+  `unresolved variables: name`.
+- **OAuth pre-hooks and token exchange do not run.** When the request has
+  `oauth2` auth or an enabled `oauth` pre-hook (workspace or request),
+  stderr warns that pre-hooks were not run and `Authorization` may not be
+  injected. The preview matches the shared resolution helper, not necessarily
+  a real snapshot that depended on such a hook.
+- `--dry-run` previews a single request only; a flow path is exit 3.
+
 ## Cookie jar
 
 `useCookieJar: false` opts one request out of the workspace jar. `run
