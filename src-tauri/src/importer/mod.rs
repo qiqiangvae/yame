@@ -749,4 +749,76 @@ mod tests {
         assert!(request.body.raw.contains("\"a\":1"));
         assert_eq!(request.docs, "Run it");
     }
+
+    #[test]
+    fn imports_requests_inside_nested_and_duplicate_folders() {
+        let root = std::env::temp_dir().join(format!(
+            "yame-import-nested-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState {
+            root: root.clone(),
+            config: std::sync::Mutex::new(AppConfig::default()),
+            cancels: std::sync::Mutex::new(std::collections::HashMap::new()),
+            git: crate::state::GitRuntime::default(),
+            cookies: std::sync::Mutex::new(std::collections::HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
+        };
+        storage::init(&state).unwrap();
+        let workspace = storage::create_workspace(&state, "Nested import").unwrap();
+        let file = root.join("apifox.json");
+        std::fs::write(
+            &file,
+            json!({
+                "info": { "name": "Nested" },
+                "apiCollection": [{
+                    "name": "根目录",
+                    "items": [{
+                        "name": "用户",
+                        "items": [{
+                            "name": "列表",
+                            "api": { "method": "get", "path": "/users" }
+                        }]
+                    }, {
+                        "name": "用户",
+                        "items": [{
+                            "name": "详情",
+                            "api": { "method": "get", "path": "/users/1" }
+                        }]
+                    }]
+                }],
+                "environments": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let summary = import(&state, &workspace.id, file.to_str().unwrap()).unwrap();
+        assert_eq!(summary.requests, 2);
+
+        let data = storage::load_workspace(&state, &workspace.id).unwrap();
+        let mut names = Vec::new();
+        let mut stack: Vec<&[TreeNode]> = data
+            .tree
+            .iter()
+            .filter(|node| matches!(node, TreeNode::Folder(_)))
+            .map(std::slice::from_ref)
+            .collect();
+        while let Some(nodes) = stack.pop() {
+            for node in nodes {
+                match node {
+                    TreeNode::Folder(folder) => {
+                        names.push(folder.name.as_str());
+                        stack.push(&folder.children);
+                    }
+                    TreeNode::Request(request) => names.push(request.name.as_str()),
+                    _ => {}
+                }
+            }
+        }
+        assert!(names.contains(&"列表"), "nested request missing: {names:?}");
+        assert!(names.contains(&"详情"), "nested request missing: {names:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

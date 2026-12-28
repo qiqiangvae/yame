@@ -1452,7 +1452,12 @@ fn import_batch_inner(
     write_import_nodes(&path, nodes, &now)
 }
 
-fn write_container(parent_dir: &Path, name: &str, order: i64, now: &str) -> Result<(), String> {
+fn write_container(
+    parent_dir: &Path,
+    name: &str,
+    order: i64,
+    now: &str,
+) -> Result<PathBuf, String> {
     let mut used_names: Vec<String> = std::fs::read_dir(parent_dir)
         .map(|entries| {
             entries
@@ -1482,7 +1487,8 @@ fn write_container(parent_dir: &Path, name: &str, order: i64, now: &str) -> Resu
             order,
             created_at: now.to_string(),
         },
-    )
+    )?;
+    Ok(path)
 }
 
 fn write_import_nodes(
@@ -1522,9 +1528,7 @@ fn write_import_nodes(
                 write_yaml(&path, &file)?;
             }
             None => {
-                write_container(parent_dir, &node.name, order, now)?;
-                let name = normalize_name(&node.name, "Imported folder");
-                let path = unique_path_except(parent_dir, &slugify(&name), "", None);
+                let path = write_container(parent_dir, &node.name, order, now)?;
                 write_import_nodes(&path, &node.children, now)?;
             }
         }
