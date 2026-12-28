@@ -100,5 +100,3 @@ export function shortHash(hash: string): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return count === 1 ? one : many;
 }
-
-export type SaveState = 'saved' | 'dirty' | 'saving';

@@ -199,15 +199,6 @@
   font-style: italic;
 }
 
-.tabbar .tab-dirty {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent-2);
-  box-shadow: 0 0 7px rgba(95, 216, 255, 0.9);
-}
-
 .tabbar .tab-close {
   flex: none;
   width: 18px;

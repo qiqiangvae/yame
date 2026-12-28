@@ -1695,6 +1695,9 @@ export const useApp = create<AppStore>((set, get) => ({
     const request = findRequest(data.tree, id);
     if (!request || state.sending[id]) return;
     if (state.previewTabId === id) get().promoteTab(id);
+    // Sending commits to the request on screen: write it now instead of
+    // waiting for the autosave timer.
+    if (state.dirty[id]) void get().saveRequestNow(id);
     const environment = activeEnvironmentOf(state);
     const workspaceId = data.workspace.id;
     const lifecycleStart = performance.now();
@@ -1927,6 +1930,8 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     const flow = findFlow(data.tree, id);
     if (!flow || state.flowRuns[id]?.status === 'running') return;
+    // Running a flow sends its requests: save pending edits now.
+    void get().flushSaves();
     cancelledFlows.delete(id);
     const environment = activeEnvironmentOf(state);
     const startedAt = Date.now();

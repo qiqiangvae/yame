@@ -28,7 +28,6 @@ export function TabBar() {
   const tabs = useApp((state) => state.tabs);
   const activeTabId = useApp((state) => state.activeTabId);
   const previewTabId = useApp((state) => state.previewTabId);
-  const dirty = useApp((state) => state.dirty);
   const setActiveTab = useApp((state) => state.setActiveTab);
   const promoteTab = useApp((state) => state.promoteTab);
   const closeTab = useApp((state) => state.closeTab);
@@ -248,7 +247,6 @@ export function TabBar() {
           const name = request?.name ?? flow?.name ?? snapshot?.requestName ?? snapshot?.url ?? '';
           const method = request?.method ?? snapshot?.method ?? 'GET';
           const active = id === activeTabId;
-          const isDirty = Boolean(dirty[id]);
           const target = dropTarget?.id === id ? dropTarget : null;
           return (
             <div
@@ -262,7 +260,7 @@ export function TabBar() {
               aria-selected={active}
               aria-label={`${name}, ${flow ? t('common.flow') : method}${
                 snapshot ? `, ${t('history.snapshot')}` : ''
-              }${isDirty ? `, ${t('request.unsaved')}` : ''}`}
+              }`}
               data-tab-id={id}
               draggable
               className={[
@@ -310,9 +308,6 @@ export function TabBar() {
                   <Clock size={10} aria-hidden="true" />
                   {t('history.snapshot')}
                 </span>
-              ) : null}
-              {isDirty ? (
-                <span className="tab-dirty" title={t('request.unsaved')} aria-hidden="true" />
               ) : null}
               <button
                 type="button"

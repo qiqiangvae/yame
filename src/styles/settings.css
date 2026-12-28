@@ -1598,31 +1598,6 @@
   border-top-color: rgba(20, 18, 40, 0.06);
 }
 
-.project-foot-ok {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--success);
-}
-
-.project-foot-saving {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-3);
-}
-
-.project-foot-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
-.project-foot-sep {
-  color: var(--text-4);
-}
-
 .project-done {
   margin-left: auto;
   height: 30px;

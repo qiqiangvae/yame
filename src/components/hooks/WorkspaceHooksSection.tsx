@@ -6,7 +6,6 @@ import { walkRequests } from '../../lib/tree';
 import { Switch } from '../ui';
 import { useT, type MessageKey } from '../../i18n';
 import { HookEditor, newHook } from './HookEditor';
-import type { SaveState } from '../settings/shared';
 
 const TYPE_CODE: Record<Hook['type'], string> = {
   script: 'JS',
@@ -49,13 +48,7 @@ function summary(
   return extractions.join('  ·  ') || '—';
 }
 
-export function WorkspaceHooksSection({
-  data,
-  reportSave,
-}: {
-  data: WorkspaceData;
-  reportSave: (state: SaveState) => void;
-}) {
+export function WorkspaceHooksSection({ data }: { data: WorkspaceData }) {
   const t = useT();
   const saveWorkspaceHooks = useApp((state) => state.saveWorkspaceHooks);
   const askConfirm = useApp((state) => state.askConfirm);
@@ -72,9 +65,7 @@ export function WorkspaceHooksSection({
   }, [requests]);
 
   const persist = async (next: Hook[]) => {
-    reportSave('saving');
-    const ok = await saveWorkspaceHooks(next);
-    reportSave(ok ? 'saved' : 'dirty');
+    await saveWorkspaceHooks(next);
   };
 
   const saveHook = (hook: Hook) => {
