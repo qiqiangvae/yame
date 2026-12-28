@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Search, Wand2, WrapText, X } from 'lucide-react
 import { CodeArea } from './CodeArea';
 import { IconButton } from './IconButton';
 import { findMatches, stepFindIndex } from '../../lib/find';
+import { useApp } from '../../store';
 import { useT } from '../../i18n';
 
 /**
@@ -21,6 +22,8 @@ interface CodeSurfaceProps {
   language?: 'json' | 'text' | 'xml';
   readOnly?: boolean;
   lineNumbers?: boolean;
+  /** Key under `ui.editorWrap` where this panel remembers its wrap toggle. */
+  wrapKey: string;
   defaultWrap?: boolean;
   placeholder?: string;
   className?: string;
@@ -30,9 +33,10 @@ interface CodeSurfaceProps {
 }
 
 /**
- * Shared code body surface: owns word-wrap state, the find bar and the standard
- * format / wrap actions, all in one floating pill over the code's top-right
- * corner so none of them costs a row of content.
+ * Shared code body surface: owns the find bar and the standard format / wrap
+ * actions, all in one floating pill over the code's top-right corner so none of
+ * them costs a row of content. The wrap toggle is kept per `wrapKey` in
+ * `config.yaml`'s `ui.editorWrap`, so each panel remembers its own choice.
  *
  * Find is scoped to the surrounding panel: ⌘F opens it only when focus sits
  * inside the nearest `[data-find-scope]` ancestor (or the surface itself), so
@@ -45,6 +49,7 @@ export function CodeSurface({
   language,
   readOnly,
   lineNumbers,
+  wrapKey,
   defaultWrap = false,
   placeholder,
   className = '',
@@ -53,7 +58,13 @@ export function CodeSurface({
   format,
 }: CodeSurfaceProps) {
   const t = useT();
-  const [wrap, setWrap] = useState(defaultWrap);
+  const wrap = useApp(
+    (state) => state.config.ui.editorWrap?.[wrapKey] ?? defaultWrap,
+  );
+  const toggleWrap = () =>
+    useApp.getState().patchConfig({
+      ui: { editorWrap: { [wrapKey]: !wrap } },
+    });
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findCurrent, setFindCurrent] = useState(0);
@@ -245,7 +256,7 @@ export function CodeSurface({
         <button
           type="button"
           className={`surface-btn ${wrap ? 'on' : ''}`}
-          onClick={() => setWrap((current) => !current)}
+          onClick={toggleWrap}
           aria-pressed={wrap}
           title={wrap ? t('body.wrapOn') : t('body.wrapOff')}
         >

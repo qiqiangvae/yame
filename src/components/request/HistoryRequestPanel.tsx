@@ -199,6 +199,7 @@ export function HistoryRequestPanel({ entry, request }: Props) {
             ) : (
               <CodeSurface
                 className="snapshot-body"
+                wrapKey="historyBody"
                 value={bodyDisplay.displayText}
                 readOnly
                 defaultWrap

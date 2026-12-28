@@ -110,9 +110,12 @@ ui:
   pinnedNodeIds: {}         # workspaceId -> request/flow ids pinned to the top of the tree
   pinnedCollapsed: false    # pinned block folded
   activeEnvironmentIds: {}  # workspaceId -> envId（本机当前环境，不进 Git）
+  editorWrap: {}            # 代码区 key -> 是否换行（本机视图状态，不进 Git）
 ```
 
 `ui.lastFolderId` 记住「新请求默认落到哪个文件夹」，是纯本机视图状态：文件夹被删除或不复存在时，前端回退到第一个根级文件夹（没有根级文件夹时先建一个）。
+
+`ui.editorWrap` 按代码区记录换行开关，key 固定为 `requestBody`、`responseBody`、`historyBody`、`flowRequestBody`、`flowResponseBody`（定义见 [模块 15 · UI 设计](15-ui-design.md) 4.9）；某个 key 没有记录时用该面板自己的默认（只有历史快照默认开）。
 
 读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。`activeEnvironmentIds` 以整张表写回，删除工作区或环境时对应条目会从磁盘移除。
 

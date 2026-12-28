@@ -128,6 +128,7 @@ const defaultConfig: AppConfig = {
     pinnedNodeIds: {},
     pinnedCollapsed: false,
     activeEnvironmentIds: {},
+    editorWrap: {},
   },
   cookies: { sessionPolicy: 'keep', limitPerWorkspace: 500, maxHeaderBytes: 8192 },
 };

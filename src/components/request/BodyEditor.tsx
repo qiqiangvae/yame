@@ -150,6 +150,7 @@ export function BodyEditor({ request, env, updateBody }: BodyEditorProps) {
     <div className={`body-editor ${jsonError ? 'has-json-warning' : ''}`}>
       <CodeSurface
         className="body-code"
+        wrapKey="requestBody"
         value={body.raw}
         onChange={(raw) => updateBody({ ...body, raw })}
         language={bodyLanguage(body.type)}

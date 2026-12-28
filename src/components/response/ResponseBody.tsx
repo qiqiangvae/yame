@@ -23,6 +23,7 @@ interface ResponseBodyProps {
   jsonLanguage: boolean;
   onSave: () => void;
   format?: CodeSurfaceFormat;
+  wrapKey: string;
 }
 
 export function ResponseBody({
@@ -31,6 +32,7 @@ export function ResponseBody({
   jsonLanguage,
   onSave,
   format,
+  wrapKey,
 }: ResponseBodyProps) {
   const t = useT();
   const showLineNumbers = useMemo(
@@ -54,6 +56,7 @@ export function ResponseBody({
           value={displayText}
           language={jsonLanguage ? 'json' : 'text'}
           readOnly
+          wrapKey={wrapKey}
           lineNumbers={showLineNumbers}
           ariaLabel={t('body.aria')}
           format={format}
