@@ -31,6 +31,7 @@ import { api } from '../../api';
 import { ACCENTS } from '../../lib/theme';
 import { loadBackgroundUrl, releaseBackgroundUrl } from '../../lib/background';
 import { pickFile } from '../request/filePicker';
+import { openExternal } from '../../lib/openExternal';
 import type {
   Accent,
   AgentStatus,
@@ -952,11 +953,29 @@ function UpdateRow() {
     );
   }
 
+  const releaseUrl = version
+    ? `https://github.com/qiqiangvae/yame/releases/tag/v${version.replace(/^v/, '')}`
+    : 'https://github.com/qiqiangvae/yame/releases';
+  const problem = update.phase === 'error' || (update.stalled && update.phase === 'downloading');
+
   return (
     <div className="settings-row">
       <div className="settings-row-text">
         <b>{t('settings.update.current')}</b>
-        <span>{hint}</span>
+        <span>
+          {hint} ·{' '}
+          <button
+            type="button"
+            className="update-gh-link"
+            title={t('settings.update.githubTitle')}
+            onClick={() => void openExternal(releaseUrl)}
+          >
+            {problem
+              ? t('settings.update.githubDownload')
+              : t('settings.update.githubReleases')}{' '}
+            ↗
+          </button>
+        </span>
       </div>
       <div className="settings-row-control update-row-control">{controls}</div>
     </div>

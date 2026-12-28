@@ -137,7 +137,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 ## 7. 更新
 
 版本源同一：app 用 `AppHandle::package_info().version`，CLI 用 `CARGO_PKG_VERSION`，都来自同一个 crate 版本。检查：GitHub Releases 列表（`/releases?per_page=100`），按 SemVer 比较 `tag_name`（忽略前导 `v`，支持 `-beta` 等预发布）；只在已发布、带匹配当前架构 DMG 与 `.dmg.sig` 的 Release 中取最高版本，`draft` 与未签名 Release 跳过，架构不匹配时退回 `universal`。
-下载到 `<root>/updates/<version>/<asset>`，同时拉 `.sig` 校验 Ed25519，先写 `.part` 再 rename，已存在但签名无效的重新下载。安装再校验一次路径位于 `<root>/updates` 下与签名，挂载 DMG，把 bundle 复制到同级暂存目录后替换，失败回退为打开 DMG 手动拖拽。CLI 从 `.app` 内运行时原地替换，从 `target/debug` 等独立路径运行时只打开 DMG。
+下载到 `<root>/updates/<version>/<asset>`，同时拉 `.sig` 校验 Ed25519，先写 `.part` 再 rename，已存在但签名无效的重新下载；`.part` 与服务器不一致（Range 返回 416）时丢弃 `.part` 整包重下。下载与检查遵循系统代理，环境代理变量优先，loopback / 私有网段 / 系统例外列表直连（见 [模块 02 · HTTP 引擎](02-http-engine.md) §4）；下载 client 的连接超时 15 秒、总时限 30 分钟。安装再校验一次路径位于 `<root>/updates` 下与签名，挂载 DMG，把 bundle 复制到同级暂存目录后替换，失败回退为打开 DMG 手动拖拽。CLI 从 `.app` 内运行时原地替换，从 `target/debug` 等独立路径运行时只打开 DMG。
 
 安全边界：资产 URL 必须是 `https://github.com/...`；版本与资产名不含路径分隔符或 `..`；安装路径 canonicalize 后仍须位于 updates 目录。
 

@@ -58,6 +58,7 @@ pub struct WireBody {
   - `redirect(Policy::limited(max_redirects))` 或 `Policy::none()`
   - 不启用 reqwest 自带的 cookie store；Cookie Jar 由 `src-tauri/src/cookies.rs` 在工作区范围内自行匹配与拼装，见下方「Cookie Jar」。
   - User-Agent 默认 `Yame/0.1`（若用户未设置）。
+  - 代理：所有出站 client（请求引擎、OAuth、更新下载）都经 `src-tauri/src/proxy.rs::configure` 构建。环境变量的代理（`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`，大小写均可，及 `NO_PROXY`）优先，由 reqwest 自己读取；都没设时读取 macOS 系统代理（SCDynamicStore 的 HTTP / HTTPS host 与 port），并把系统例外列表和 loopback（`localhost`、`127.0.0.1`、`::1`）、私有网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、`.local` 合成 `no_proxy`，所以 localhost 与局域网请求永远直连。不启用 reqwest 的 `system-proxy` 特性：它的 macOS 匹配器不读例外列表，会把 localhost 也送去代理。更新下载 client 另设 15 秒 connect timeout（否则直连被阻断时会卡到 30 分钟总超时）。
 - 请求体/上传文件的读取与编码是阻塞 I/O，放到 blocking 线程池执行；响应体按 `Content-Length` 预分配缓冲区（上限 10 MiB）。
 - 取消：`AppState` 持有 `Mutex<HashMap<String, CancellationToken>>`（`tokio_util`）。命令开始时插入 token，`tokio::select!` 等待请求或 token cancelled；取消时映射为 `cancelled` 错误；结束后移除。
 - 计时：

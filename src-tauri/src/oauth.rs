@@ -353,7 +353,7 @@ async fn request_token(
         form.finish()
     };
 
-    let client = reqwest::Client::builder()
+    let client = crate::proxy::configure(reqwest::Client::builder())
         .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
         .redirect(reqwest::redirect::Policy::none())
         .build()

@@ -58,3 +58,4 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", features = ["NSImage", "NSApplication"] }
 objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData", "NSError"] }
 objc2-web-kit = { version = "0.3.2", features = ["WKWebView", "WKSnapshotConfiguration", "WKPDFConfiguration", "block2"] }
+system-configuration = "0.8"
