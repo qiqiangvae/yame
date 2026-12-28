@@ -98,7 +98,7 @@
   - secret 的掩码规则与 CLI 侧 `env set` 的 flag 语义见 `skills/yame-cli/references/environments.md`；secret 值写入 `.secrets.yaml`、环境 YAML 只留空值这条落盘规则见 [模块 01 · 存储](01-storage.md)。
   - Add variable；行删除按钮（hover）。
   - Import .env：卡片底部「Add variable」右侧。弹窗粘贴后实时预览，列出识别到的变量、重名数量与忽略行数；确认后把变量合并进当前环境并走正常的 600ms 保存：同名 key 只覆盖值，保留该行原有的 Secret / On 开关；新 key 追加并默认启用、非 secret；取消不写盘。解析规则：每行 `KEY=VALUE`，可选 `export` 前缀，值两端成对的单/双引号剥除，注释与空行忽略，值内的 `=` 保留；无法识别为键值对的行计入「忽略」。（解析器：`src/lib/dotenv.ts`，用例：`npm run test:dotenv`；CLI 侧的 `env import` 使用同一套解析与合并规则，命令形态见 `skills/yame-cli/references/environments.md`）
-  - 所有修改防抖 600ms 调用 `saveEnvironment`；新环境首次创建后替换临时 id。
+  - 所有修改防抖 600ms 调用 `saveEnvironment`；新环境首次创建后替换临时 id。保存撞到基线冲突（例如 CLI 此时 `env set` / `env rename` 改过环境文件或 `.secrets.yaml`）时弹出与请求保存相同的二选一：「保留我的修改」整份覆盖磁盘并丢弃对方这次写入；「重新加载并放弃我的修改」把面板换成磁盘内容。两种选择都回到已保存且不需要关闭面板，等待选择期间不重排期保存，提示只弹一次。
   - 删除环境按钮（确认，若为 active 提示将切换）。
 - 机密提示与 Resolved preview 跟在变量表之后、同在卡片的滚动区里；Resolved preview 使用当前 active env + 示例 `{{baseUrl}}` 显示解析结果（可静态示例，或读取最后一个请求的真实 URL；优先真实请求）。
 - 环境切换（active）即时影响请求发送与 URL 解析。

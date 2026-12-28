@@ -127,14 +127,14 @@ selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试�
 - **全局写锁**：每个写入口用 `storage::lock_fs`（内部是 `storage::write_guard`）包住整段命令逻辑，进程内是 `Mutex`，跨进程是 `<root>/.write.lock` 上的 `flock(LOCK_EX)`。锁的粒度是「一次命令」而不是「一个文件」，因为一次写常常动多个文件（移动节点、删除节点、恢复快照）。它是阻塞等待，不是拿不到就报错。
 - **基线校验**：`storage::atomic_write` 记住本进程第一次读到某文件时的内容 hash，写前重读磁盘比对。不一致就说明另一个进程（app、另一个 CLI、编辑器）在这之后改过它，于是**什么都不写**，返回 `write-conflict: <path> was changed by another process since it was read`；CLI 把它转成退出码 5（§8.2）。
 - 按条操作的命令（`assert add`、`hook add`、`flow step *`）同样是「读全量 → 改一条 → 整份写回」，但这次整份写回也在锁与基线校验之内：并发改同一节点不会静默丢更新，后到的一方拿到冲突，重读后再改（只有 `req update` 有 `--force`，见 §8.2）。没有字段级合并。
-- 两处例外见 [模块 01 · 存储](01-storage.md) §3.5：cookie jar 只加锁不校验（每次发送都整份重写，校验只会让高频发送互相打断）；环境文件受 app 侧 600ms autosave 影响，CLI 在 app 读过之后改动它会让 app 的保存持续冲突，直到面板重新打开。
+- 例外见 [模块 01 · 存储](01-storage.md) §3.5：cookie jar 只加锁不校验（每次发送都整份重写，校验只会让高频发送互相打断）。环境文件的冲突与请求一样走 app 侧的冲突二选一提示（§6.2）。
 
 ### 6.2 app 侧文件监听
 
 app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端重载。过滤只关心 `workspaces/` 与 `config.yaml`（忽略 `.git/`、`updates/`、`*.tmp`）；事件后等 600ms 静默做去抖，合并导入等批量写入。
 
 - 自写抑制：`storage::atomic_write` 记录本进程最后一次写入时间，事件到达时距该时间不足 1.5 秒则忽略，避免 app 自己的自动保存触发重载。CLI 在另一个进程，不更新这个时间戳，所以它的写入会正常触发。
-- 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：先 `bootstrap()` 取最新工作区列表与 active 更新 rail；active 有变化时 `switchWorkspace()`（先 `flushSaves()` 再切）；active 未变且没有请求处于 `dirty` / `saving` 时 `reloadWorkspace()` 刷新当前树。
+- 前端收到 `yame://data-changed` 后调用 `applyExternalChange()`：先 `bootstrap()` 取最新工作区列表与 active 更新 rail；active 有变化时 `switchWorkspace()`（先 `flushSaves()` 再切）；active 未变且没有请求处于 `dirty` / `saving`、项目设置也没有停在环境面板时 `reloadWorkspace()` 刷新当前树（环境面板保留自己的草稿，外部改动留给它的保存走冲突提示）。
 
 因此 `ws create` 会立即出现在 rail，`ws use` 会让运行中的 app 跟随切换且先保存本地编辑；工作区未变时若仍有未保存编辑，只更新 rail、不替换当前数据。外部写入与 app 自己的保存走同一套锁与基线校验（§6.1）：CLI 改了 app 已经读过的文件后，app 的保存会撞上基线校验并弹冲突提示（重新加载 / 保留我的修改），而不是静默覆盖。
 
@@ -169,7 +169,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 退出码 5 由 `storage::is_write_conflict` 统一识别，不靠匹配整句：storage 在写入口比对内容 hash，发现文件已不是本进程上次读到的样子就拒绝写入并返回 `write-conflict: <path> was changed by another process since it was read`；`CliError::conflict` 把它转成 5，`--json` 下 stderr 带 `{"error":"write-conflict","path":…,"hint":…}`。
 
-处理方式是**重新读一遍再改**（`yame-cli show <path>` 之后再执行），或者给写命令加 **`--force`**：跳过这道校验，用自己的版本覆盖磁盘上的内容。`--force` 与界面的冲突弹窗「保留我的修改」是同一个选择，只作用于用户会手动编辑并保存的写命令（`req update`）；它不是全局开关，因为 `version restore --force` 已经有一个不同含义的 `--force`（跳过敏感值拦截）。`--force` 只是跳过基线校验，不跳过锁：整个写入仍在全局写锁里进行，不会和 app 的保存交错。
+处理方式是**重新读一遍再改**（`yame-cli show <path>` 之后再执行），或者给写命令加 **`--force`**：跳过这道校验，用自己的版本覆盖磁盘上的内容。`--force` 与界面的冲突弹窗「保留我的修改」是同一个选择，CLI 侧只作用于用户会手动编辑并保存的写命令（`req update`）；它不是全局开关，因为 `version restore --force` 已经有一个不同含义的 `--force`（跳过敏感值拦截）。`--force` 只是跳过基线校验，不跳过锁：整个写入仍在全局写锁里进行，不会和 app 的保存交错。
 
 ### 8.3 敏感值与 Cookie
 

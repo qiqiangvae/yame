@@ -75,10 +75,10 @@ app 与 `yame-cli` 同时读写同一个数据根目录，两边都是直接写�
 ### 3.3 冲突的两端表现
 
 - CLI：退出码 `5`，stderr 说明哪个文件被别的进程改过、什么都没写。重新 `yame-cli show` 读一遍再改，或者加 `--force` 用自己的版本覆盖。`--json` 下错误对象带 `{"error":"write-conflict","path":…,"hint":…}`。
-- app：请求编辑的 autosave 撞到冲突时**不弹错误 toast、也不自动重载**，而是停下这个请求的待保存定时器，弹一个选择提示：
-  - 「重新加载并放弃我的修改」：从磁盘重读该请求，替换 store 里的节点，清掉 dirty。
-  - 「保留我的修改」：带 `force` 再写一次，覆盖 CLI 那一版，然后走正常保存成功路径。
-  提示只出现一次——两个选择都会结束这次冲突，不会每 600ms 再弹。
+- app：请求编辑或环境面板的 autosave 撞到冲突时**不弹错误 toast、也不自动重载**，而是停下当前待保存定时器，弹一个选择提示：
+  - 「重新加载并放弃我的修改」：从磁盘重读工作区；请求替换 store 里的节点，环境面板换成磁盘内容（含对方的写入），清掉 dirty / 未保存状态。
+  - 「保留我的修改」：带 `force` 再写一次，整份覆盖 CLI 那一版（环境不做磁盘合并，CLI 这次写入会丢失），然后走正常保存成功路径。
+  提示只出现一次——等待选择期间不会重排期保存，两个选择都会结束这次冲突，不会每 600ms 再弹。
 - app 侧其他写入口：`version_restore` / `version_restore_file` 在 force 作用域下执行，因为恢复整片工作区时会重写大量文件，而恢复对话框已经问过用户要不要丢弃当前状态。
 
 ### 3.4 为什么不把 CLI 接到 app 里当单一写者
@@ -88,7 +88,7 @@ app 与 `yame-cli` 同时读写同一个数据根目录，两边都是直接写�
 ### 3.5 已知取舍
 
 - **cookie jar 只加锁、不做冲突拦截**：`.cookies.yaml` 每次发送都会整份重写，app 和 CLI 各自读到自己的副本、各自合并自己那次响应带回来的 Set-Cookie。给它加基线校验只会让高频发送互相打断，所以它是有意留在「锁保护、不校验」这一档。
-- **环境文件（`environments/*.yaml`）与 `.secrets.yaml`**：编辑环境时 app 每 600ms autosave 一次，无法把用户半途的输入丢回去重来。`save_environment` 用自己刚扫到的那份文件作基底，把本次没提到的变量键保留磁盘上的值，因此同时改不同变量不会互相丢掉。基线校验在写任何东西之前完成，所以冲突时 `.secrets.yaml` 和环境的改名/删除都不会被半途执行。代价是：如果 CLI 在 app 读过之后重名，app 的保存会一直以冲突失败，编辑面板停在未保存状态，直到用户重新打开面板。这是当前已知的粗糙点。
+- **环境文件（`environments/*.yaml`）与 `.secrets.yaml`**：编辑环境时 app 每 600ms autosave 一次，保存提交的是面板当前整份环境快照，**不做变量级磁盘合并**；基线校验在写 `.secrets.yaml` 和改名/删除之前完成，冲突时磁盘不会被半途改动。撞到冲突走 §3.3 的二选一：选「保留我的修改」就是整份覆盖，对方（例如 CLI `env set`）那次写入会丢失。
 - 锁是阻塞等待，不是「拿不到就报错」：CLI 在 app 写一次期间会等，而不是写坏数据。一次写都很短，实际等待是毫秒级。
 
 ## 4. YAML schema
@@ -255,7 +255,7 @@ history:
   - 唯一限制：文件夹不能移进自身或自身的后代（`path_is_same_or_descendant`）；请求 / 流程不能作为 parent。
   - 同一父级内移动即重排 `order`；跨父级移动先 `rename` 到目标目录，再分别重写源/目标目录的 `order`。
   - 跨父级移动时目标文件名按 `slug` 重新生成，撞名自动 `-2`。
-- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 `config.yaml` 的 `ui.activeEnvironmentIds`；同步 secret 标记到其他环境并改写受影响的环境文件；返回完整 Environment（含 secret 真实值）。
+- `save_environment`：无 id 时创建；name 变化时重命名文件；若请求带 `makeActive: true`，更新 `config.yaml` 的 `ui.activeEnvironmentIds`；同步 secret 标记到其他环境并改写受影响的环境文件；`force` 为真时跳过基线校验并整份覆盖；返回完整 Environment（含 secret 真实值）。
 - `delete_environment`：删除文件与 secret；若为 active，自动选下一个并写入 `config.yaml`；返回新的 activeEnvironmentId。
 - `add_history`：prepend，按 `history.limit` 截断；只写元数据，不生成快照。
 - `record_send`（供 `send_request`、CLI、e2e 调用）：写 `snapshots/<hist-id>.json`，prepend 历史并按 `history.limit` 截断，清理不再引用的快照，再按 500MB 上限淘汰最旧记录。

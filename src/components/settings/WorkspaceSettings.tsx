@@ -446,6 +446,23 @@ function EnvironmentsSection({
   const duplicatingRef = useRef(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  const applyEnvironment = (environment: Environment | null) => {
+    if (environment) {
+      const next = fromEnvironment(environment);
+      draftRef.current = next;
+      setDraft(next);
+      setSelectedKey(environment.id);
+    } else {
+      draftRef.current = null;
+      setDraft(null);
+      setSelectedKey(null);
+    }
+    revisionRef.current = 0;
+    savedRevisionRef.current = 0;
+    activateOnCreateRef.current = false;
+    reportRef.current('saved');
+  };
+
   const startSave = useCallback(async (): Promise<Environment | null> => {
     if (inFlightRef.current) return inFlightRef.current;
     const current = draftRef.current;
@@ -461,7 +478,18 @@ function EnvironmentsSection({
     const promise = useApp
       .getState()
       .saveEnvironment(payload)
-      .then((saved) => {
+      .then((result) => {
+        if (result.reloaded) {
+          // The user dropped the local draft; show what is on disk instead.
+          if (timerRef.current) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
+          const disk = result.environment ?? useApp.getState().data?.environments[0] ?? null;
+          applyEnvironment(disk);
+          return disk;
+        }
+        const saved = result.environment;
         if (!saved) {
           reportRef.current('dirty');
           return null;
@@ -516,23 +544,6 @@ function EnvironmentsSection({
     }
     await persistLatest();
   }, [persistLatest]);
-
-  const applyEnvironment = (environment: Environment | null) => {
-    if (environment) {
-      const next = fromEnvironment(environment);
-      draftRef.current = next;
-      setDraft(next);
-      setSelectedKey(environment.id);
-    } else {
-      draftRef.current = null;
-      setDraft(null);
-      setSelectedKey(null);
-    }
-    revisionRef.current = 0;
-    savedRevisionRef.current = 0;
-    activateOnCreateRef.current = false;
-    reportRef.current('saved');
-  };
 
   useEffect(() => {
     reportRef.current('saved');
@@ -612,7 +623,7 @@ function EnvironmentsSection({
       }
 
       reportRef.current('saving');
-      const saved = await useApp.getState().saveEnvironment({
+      const { environment: saved } = await useApp.getState().saveEnvironment({
         name,
         variables: variablesOf(source.rows),
         makeActive: false,

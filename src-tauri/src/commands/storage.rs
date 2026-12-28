@@ -153,11 +153,6 @@ pub fn duplicate_request(
     storage::duplicate_request(&state, &workspace_id, &request_id, &name)
 }
 
-/// Saves one environment. Unlike a request save this takes no `force`: the
-/// environment editor merges per variable key and cannot be sent back to the
-/// user mid-typing, so `storage::save_environment_inner` resolves a baseline
-/// change by taking the disk copy's value for every key this save does not
-/// touch, and the editor adopts the result it gets back.
 #[tauri::command(async)]
 pub fn duplicate_flow(
     state: State<'_, AppState>,
@@ -168,12 +163,21 @@ pub fn duplicate_flow(
     storage::duplicate_flow(&state, &workspace_id, &flow_id, &name)
 }
 
+/// Saves one environment. `force` is the user's answer to the conflict prompt:
+/// "keep my edit" overwrites the whole environment file and discards the other
+/// process's write.
 #[tauri::command(async)]
 pub fn save_environment(
     state: State<'_, AppState>,
     input: SaveEnvironmentInput,
+    force: Option<bool>,
 ) -> Result<Environment, String> {
-    storage::save_environment(&state, input)
+    let scope = if force.unwrap_or(false) {
+        WriteScope::Force
+    } else {
+        WriteScope::Strict
+    };
+    state.with_write_scope(scope, || storage::save_environment(&state, input))
 }
 
 #[tauri::command(async)]

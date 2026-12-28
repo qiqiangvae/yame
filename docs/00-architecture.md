@@ -206,7 +206,7 @@ interface RemoteStatus {
 | `save_workspace_hooks` | 保存工作区级钩子 | 12 |
 | `create_node` / `update_request` / `update_flow` / `rename_node` / `delete_node` / `move_node` | 树；`update_flow` 更新流程名称与步骤（见模块 16） | 01/16 |
 | `duplicate_request` / `duplicate_flow` | 复制节点到原节点正下方并自动打开 | 05 |
-| `save_environment` / `set_environment_variables` / `delete_environment` / `set_active_environment` | 环境；`set_environment_variables` 按 key 增量写入，不覆盖未提及的变量 | 01 |
+| `save_environment` / `set_environment_variables` / `delete_environment` / `set_active_environment` | 环境；`save_environment` 保存整份快照（`force` 用于冲突弹窗覆盖），`set_environment_variables` 按 key 增量写入，不覆盖未提及的变量 | 01 |
 | `add_history` / `read_history_snapshot` / `clear_history` | 历史与响应快照 | 01 |
 | `import_project` | 解析 Apifox / Postman / OpenAPI / Swagger 文件并写入工作区 | 13 |
 | `list_cookies` / `save_cookie` / `delete_cookies` / `clear_cookies` / `preview_cookie_header` | Cookie jar 列表 / 写入 / 删除 / 清空（可按 domain） / 预览某 URL 将发送的 `Cookie` 头 | 01/08 |
