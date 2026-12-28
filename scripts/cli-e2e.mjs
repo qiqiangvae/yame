@@ -1278,6 +1278,117 @@ async function main() {
       await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
     }
 
+    // run with several paths: every path runs (no short-circuit), each writes
+    // its own history entry, a `passed N/M` line ends the text output and the
+    // exit code is the first failing request's.
+    for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar']) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        name === 'BatchVar'
+          ? '{{baseUrl}}/users/{{id}}'
+          : `http://127.0.0.1:${port}/hello`,
+      ]);
+    }
+    await json([
+      ...workspace,
+      'assert',
+      'add',
+      'Demo/BatchFail',
+      '--expr',
+      'json("$.ok")',
+      '--op',
+      'equals',
+      '--expected',
+      'false',
+      '--name',
+      'always fails',
+    ]);
+    const historyBeforeBatch = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const countBeforeBatch = requestCount;
+    const batchText = await run(
+      [...workspace, 'run', 'Demo/Batch1', 'Demo/BatchFail', 'Demo/Batch2'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(requestCount, countBeforeBatch + 3, 'a failure did not short-circuit the batch');
+    assert.match(batchText.stdout, /^passed 2\/3$/m);
+    assert.match(batchText.stdout, /Demo\/BatchFail: Assertion "always fails" failed/);
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeBatch + 3,
+      'each batch path writes its own history entry',
+    );
+
+    // A single path keeps the plain single-run output (no summary, no heading).
+    const singleAgain = await run([...workspace, 'run', 'Demo/Batch1'], { json: false });
+    assert.ok(!singleAgain.stdout.includes('passed '), 'single run grew a batch summary');
+
+    // --json emits one document for the whole batch, each entry carrying its path.
+    const batchJson = await json([...workspace, 'run', 'Demo/Batch1', 'Demo/Batch2']);
+    assert.equal(batchJson.passed, 2);
+    assert.equal(batchJson.total, 2);
+    assert.deepEqual(
+      batchJson.runs.map((entry) => entry.path),
+      ['Demo/Batch1', 'Demo/Batch2'],
+    );
+    assert.equal(batchJson.runs[0].response.status, 200);
+    const failedBatchRun = await run(
+      [...workspace, 'run', 'Demo/BatchFail', 'Demo/Batch1'],
+      { expectCode: 1 },
+    );
+    const failedBatch = JSON.parse(failedBatchRun.stdout);
+    assert.equal(failedBatch.passed, 1);
+    assert.equal(failedBatch.runs[0].code, 1);
+    assert.match(failedBatch.runs[0].error, /always fails/);
+
+    // --dry-run and --var apply to each path, with no side effects.
+    const countBeforeBatchDry = requestCount;
+    const historyBeforeBatchDry = (await json([...workspace, 'history', '--limit', '1000']))
+      .length;
+    const batchDry = await run(
+      [...workspace, 'run', 'Demo/Batch1', 'Demo/Batch2', '--dry-run'],
+      { json: false },
+    );
+    assert.match(batchDry.stdout, /^previewed 2\/2$/m);
+    assert.equal(batchDry.stdout.match(/^== Demo\//gm).length, 2);
+    assert.equal(requestCount, countBeforeBatchDry, 'batch dry-run hit the server');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeBatchDry,
+      'batch dry-run wrote history',
+    );
+    const batchVar = await json([
+      ...workspace,
+      'run',
+      'Demo/BatchVar',
+      'Demo/Batch1',
+      '--var',
+      'id=42',
+    ]);
+    assert.match(batchVar.runs[0].response.bodyText, /\/users\/42/);
+
+    // Zero paths is a usage error, and a flow cannot be mixed into a batch:
+    // it exits 3 before anything is sent instead of being skipped.
+    await run([...workspace, 'run'], { expectCode: 3, json: false });
+    await json([...workspace, 'flow', 'create', 'Demo/BatchFlow', '--steps', 'Demo/Batch1']);
+    const countBeforeFlowList = requestCount;
+    const flowInBatch = await run(
+      [...workspace, 'run', 'Demo/Batch1', 'Demo/BatchFlow'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(flowInBatch.stderr, /flow: run one flow at a time/);
+    assert.equal(requestCount, countBeforeFlowList, 'a rejected batch still sent an earlier path');
+
+    await run([...workspace, 'rm', 'Demo/BatchFlow'], { json: false });
+    for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar']) {
+      await run([...workspace, 'rm', `Demo/${name}`], { json: false });
+    }
+
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
 

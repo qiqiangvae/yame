@@ -79,7 +79,7 @@ Read the reference before using a group you have not used in this session.
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
-| `run <path>` (send; `--dry-run` previews resolved request with no side effects) | [references/requests.md](references/requests.md) |
+| `run <path>...` (send one or several requests; `--dry-run` previews with no side effects) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |

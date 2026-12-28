@@ -53,7 +53,7 @@ yame（唯一可执行文件）
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` / `--ops` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言 | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 只发一次请求给候选 | `skills/yame-cli/references/assertions.md` |
-| `run <path>` | 解析并发送一条请求（或流程），写历史 | `skills/yame-cli/references/assertions.md` |
+| `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
@@ -81,7 +81,9 @@ yame（唯一可执行文件）
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
-`run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook 也不换发 token。有会被跳过的 oauth 工作时 stderr 提示 pre-hooks 未在 dry-run 中执行、Authorization 可能未注入；未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`，受同一掩码规则；`--dry-run` 只支持单条请求，流程路径与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
+`run` 接受多个路径：所有路径**先全部解析**（出现流程即退出码 3 并提示一次只能跑一个流程，此前一条都不会发送），随后按顺序各按单条语义执行 —— 每条各发一次、各跑 pre 钩子、各写一条历史与快照、各套一次 `--var` / `--env` / `--timeout` 等选项。中途失败不短路，后面的路径照跑；文本输出在每条前打印 `== <path>`，末尾一行 `passed N/M` 后再逐条列出失败路径与原因，`--json` 输出单个 `{passed, total, runs}` 文档（每条带 `path`，dry-run 时该条带 `request`）。**退出码取第一条失败请求的既有错误码**（1 断言 / 2 传输 / 3 用法 / 4 数据 / 5 冲突），全过为 0。零路径是用法错误（退出码 3）。单条路径的输出、退出码与历史写入保持不变。历史上多给的路径被静默丢弃（只跑第一条且退出 0），这是修复；命令形态与输出示例见 `skills/yame-cli/references/requests.md`。
+
+`run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook 也不换发 token。有会被跳过的 oauth 工作时 stderr 提示 pre-hooks 未在 dry-run 中执行、Authorization 可能未注入；未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`（多路径时是包含每条 `request` 的批次文档），受同一掩码规则；`--dry-run` 只预览请求，流程路径（包括多路径列表中的流程）与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
 
 `history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
 
