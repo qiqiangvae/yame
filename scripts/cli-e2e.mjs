@@ -973,6 +973,16 @@ async function main() {
     const history = await json([...workspace, 'history', '--limit', '1']);
     assert.equal(history[0].status, 200);
 
+    // Text list rows start with the full id; `show last` matches the id path
+    // byte for byte.
+    const historyText = await run([...workspace, 'history', '--limit', '3'], { json: false });
+    for (const row of historyText.stdout.trim().split('\n')) {
+      assert.match(row, /^hist_[0-9a-f]+  \S+  /, row);
+    }
+    const lastShow = await run([...workspace, 'history', 'show', 'last'], { json: false });
+    const idShow = await run([...workspace, 'history', 'show', history[0].id], { json: false });
+    assert.equal(lastShow.stdout, idShow.stdout);
+
     // mv and rm report their result in --json too.
     assert.deepEqual(await json([...workspace, 'mv', 'Demo/Inner/Ping', 'Demo']), {
       moved: true,
@@ -1010,6 +1020,12 @@ async function main() {
 
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
+    await json(['ws', 'create', 'EmptyHistory']);
+    const emptyLast = await run(
+      ['--workspace', 'EmptyHistory', 'history', 'show', 'last'],
+      { expectCode: 3, json: false },
+    );
+    assert.match(emptyLast.stderr, /snapshot/);
 
     console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove.');
   } finally {
