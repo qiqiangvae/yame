@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ClipboardPaste,
   Clock,
+  History,
   MoreHorizontal,
   Plus,
   Send,
@@ -88,6 +89,12 @@ export function RequestPanel() {
   const askConfirm = useApp((state) => state.askConfirm);
   const newRequest = useApp((state) => state.newRequest);
   const openCurlPaste = useApp((state) => state.openCurlPaste);
+  const setSidebarMode = useApp((state) => state.setSidebarMode);
+  const setHistoryOnlyCurrent = useApp((state) => state.setHistoryOnlyCurrent);
+  const historyOnlyCurrent = useApp((state) => state.historyOnlyCurrent);
+  const sidebarMode = useApp((state) => state.sidebarMode);
+  const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
+  const patchConfig = useApp((state) => state.patchConfig);
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const toast = useApp((state) => state.toast);
   const defaults = useApp((state) => state.config.request);
@@ -290,6 +297,18 @@ export function RequestPanel() {
             />
             <span className="unit">s</span>
           </label>
+          <IconButton
+            label={t('request.history')}
+            active={historyOnlyCurrent && sidebarMode === 'history'}
+            icon={<History size={14} />}
+            onClick={() => {
+              if (sidebarCollapsed) {
+                void patchConfig({ ui: { sidebarCollapsed: false } });
+              }
+              setHistoryOnlyCurrent(true);
+              setSidebarMode('history');
+            }}
+          />
           <IconButton
             label={t('request.copyCurl')}
             title={hooksCount ? t('request.copyCurlNoHooks') : t('request.copyCurl')}

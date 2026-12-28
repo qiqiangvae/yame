@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { Clock, Columns2, CornerUpRight, Search, X } from 'lucide-react';
+import { Clock, Columns2, CornerUpRight, History, Search, X } from 'lucide-react';
 import { useApp } from '../../store';
+import { findRequest } from '../../lib/tree';
 import type { HistoryEntry } from '../../types';
 import { formatDuration, relativeTime, statusClass } from '../../lib/format';
 import { EmptyState, MethodBadge } from '../ui';
@@ -17,6 +18,13 @@ export function HistoryList() {
   const openHistorySnapshot = useApp((state) => state.openHistorySnapshot);
   const compareSnapshots = useApp((state) => state.compareSnapshots);
   const tabs = useApp((state) => state.tabs);
+  // The scope follows the active tab; on a history or flow tab it simply
+  // stops applying, so the list falls back to the whole workspace.
+  const scopeRequest = useApp((state) =>
+    state.historyOnlyCurrent && state.data
+      ? findRequest(state.data.tree, state.activeTabId)
+      : null,
+  );
 
   // Side A of a pending comparison lives here, not in the store: it only
   // matters to this pane, and leaving History drops it.
@@ -31,13 +39,17 @@ export function HistoryList() {
   }, []);
 
   const query = searchQuery.trim().toLowerCase();
+  // Request scope first, then the search box, so a search never widens the scope.
+  const scoped = scopeRequest
+    ? history.filter((entry) => entry.requestId === scopeRequest.id)
+    : history;
   const entries = query
-    ? history.filter((entry) =>
+    ? scoped.filter((entry) =>
         `${entry.method} ${entry.url} ${entry.requestName ?? ''}`
           .toLowerCase()
           .includes(query),
       )
-    : history;
+    : scoped;
 
   /**
    * Right-click is the only way in: the first entry becomes side A, the next
@@ -93,6 +105,13 @@ export function HistoryList() {
           icon={<Clock size={18} />}
           title={t('history.empty')}
           description={t('history.emptyDesc')}
+        />
+      ) : scopeRequest && scoped.length === 0 ? (
+        <EmptyState
+          compact
+          icon={<History size={18} />}
+          title={t('history.onlyCurrentEmpty')}
+          description={t('history.onlyCurrentEmptyDesc')}
         />
       ) : entries.length === 0 ? (
         <EmptyState
