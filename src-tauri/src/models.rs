@@ -139,6 +139,8 @@ pub struct UiConfig {
     pub pinned_collapsed: bool,
     /// Active environment id per workspace; local to this machine, not synced with Git.
     pub active_environment_ids: HashMap<String, String>,
+    /// Word-wrap toggle per code surface key; absent means the panel's default.
+    pub editor_wrap: HashMap<String, bool>,
 }
 
 impl Default for UiConfig {
@@ -156,6 +158,7 @@ impl Default for UiConfig {
             pinned_node_ids: HashMap::new(),
             pinned_collapsed: false,
             active_environment_ids: HashMap::new(),
+            editor_wrap: HashMap::new(),
         }
     }
 }

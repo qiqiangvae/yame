@@ -657,6 +657,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             {tab === 'body' ? (
               <>
                 <ResponseBody
+                  wrapKey="responseBody"
                   response={response}
                   displayText={displayText}
                   jsonLanguage={jsonEligible}

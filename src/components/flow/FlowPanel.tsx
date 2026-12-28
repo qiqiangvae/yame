@@ -1261,6 +1261,7 @@ function FlowRequestContent({
     bodyContent = displayText.length ? (
       <CodeSurface
         className="flow-request-body-wrap"
+        wrapKey="flowRequestBody"
         value={displayText}
         language={jsonEligible ? 'json' : 'text'}
         readOnly
@@ -1465,6 +1466,7 @@ function FlowResponseBody({
 
   return (
     <ResponseBody
+      wrapKey="flowResponseBody"
       response={response}
       displayText={displayText}
       jsonLanguage={jsonEligible}

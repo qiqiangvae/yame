@@ -71,6 +71,8 @@ export interface UiConfig {
   pinnedCollapsed: boolean;
   /** Active environment id per workspace; local to this machine, not synced with Git. */
   activeEnvironmentIds: Record<string, string>;
+  /** Word-wrap toggle per code surface key; absent means the panel's default. */
+  editorWrap: Record<string, boolean>;
 }
 
 export interface AppConfig {
