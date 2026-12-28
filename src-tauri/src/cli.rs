@@ -1283,6 +1283,28 @@ struct SentResponse {
     snapshot: SendRequestInput,
 }
 
+/// Interpolates `{{variables}}`, merges params and injects static auth
+/// (Bearer, Basic, API key) into the wire request. OAuth tokens are not minted
+/// here; callers pass one in `overrides.oauth_token`.
+fn resolve_send_input(
+    state: &AppState,
+    request: &RequestNode,
+    variables: &std::collections::HashMap<String, String>,
+    overrides: WireOverrides,
+) -> CliResult<SendRequestInput> {
+    let (input, missing) = wire::build_send_input_with_variables(
+        request,
+        variables,
+        &state.config(),
+        &request.id,
+        overrides,
+    )?;
+    if !missing.is_empty() {
+        eprintln!("unresolved variables: {}", missing.join(", "));
+    }
+    Ok(input)
+}
+
 /// Sends one request the way `run` does — the active or `--env` environment,
 /// oauth pre-hooks, then `Request`, including its `disabledGlobalHookIds`.
 /// History is the caller's business: `assert suggest` must not append one.
@@ -1305,16 +1327,7 @@ async fn send_request(
         )
         .await?;
     }
-    let (input, missing) = wire::build_send_input_with_variables(
-        request,
-        &variables,
-        &state.config(),
-        &request.id,
-        overrides,
-    )?;
-    if !missing.is_empty() {
-        eprintln!("unresolved variables: {}", missing.join(", "));
-    }
+    let input = resolve_send_input(state, request, &variables, overrides)?;
     let snapshot = input.clone();
     let response = http::execute(
         state,
