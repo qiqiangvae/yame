@@ -11,6 +11,7 @@ mod http;
 mod importer;
 mod jsonpath;
 mod models;
+mod proxy;
 mod oauth;
 #[cfg(test)]
 mod parity;

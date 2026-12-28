@@ -431,7 +431,7 @@ fn client_for(key: ClientKey) -> Result<reqwest::Client, HttpError> {
     }
 
     // Redirects are followed by `send` so every hop's Set-Cookie stays visible.
-    let client = reqwest::Client::builder()
+    let client = crate::proxy::configure(reqwest::Client::builder())
         .danger_accept_invalid_certs(!key.verify_tls)
         .redirect(Policy::none())
         .build()

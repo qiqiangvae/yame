@@ -33,6 +33,7 @@
   - 停滞（下载中超过 10 秒没有新 progress 事件）：说明换成 warning 色 `网络较慢，已 12 秒没有新数据 · 3.4 / 8.4 MB`，进度条与百分比转琥珀并停在最后的值，控件换成进度条 + `继续下载`（btn-ghost，再次走下载以续传）。
   - `downloaded`：`v0.8.4 已下载 · 点一次就安装并回到当前标签页`，控件 `重启更新`（btn-primary）+ `稍后`（btn-subtle，只关闭设置）。
   - `error`：说明行 danger 色显示具体失败原因，进度条退回空轨道，控件 `重试下载`（btn-ghost）。
+  说明行末尾始终跟一个小号虚线文字链接（`· GitHub 发布页 ↗` / `· 从 GitHub 下载 ↗`）：有目标版本时指向 `https://github.com/qiqiangvae/yame/releases/tag/v<version>`，版本未知（如检查失败）时指向 `https://github.com/qiqiangvae/yame/releases`，经系统浏览器打开；`error` 与下载停滞时文案是「从 GitHub 下载」，其余状态是「GitHub 发布页」。检查与下载遵循系统代理（见 [模块 02 · HTTP 引擎](02-http-engine.md) §4）。
   大小格式化在组件内完成（B / KB / MB，KB 以上保留一位小数）。
 - 进度与停滞：`update_download` 通过 `yame://update-progress`（payload `{ downloaded, total }`，`total` 未知时为空）上报字节数，store 在 `boot` 时订阅一次并把 `update.progress` 写进状态、同时清掉 `stalled`；停滞检测用一个 module 级定时器，每个 progress 事件重排 10 秒倒计时，超时且仍在 `downloading` 时置 `stalled = true` 并记下静默秒数。
 - 取消与续传：`update_cancel` 打断下载流，下载的 Promise 以含 `cancel` 的错误被拒绝；store 把它当作「停止」而不是失败——不弹错误 toast、不留错误文案，phase 回到 `available`、清空 progress，并 toast `已取消下载 · 已下载的部分会保留，下次接着下`。已下载的字节留在 `~/.yame/updates/<version>/`，下次下载（`下载更新` / `继续下载` / 菜单）从断点续传。

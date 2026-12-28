@@ -23,6 +23,9 @@ use tokio::io::AsyncWriteExt;
 const RELEASES_URL: &str =
     "https://api.github.com/repos/qiqiangvae/yame/releases?per_page=100";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// A blocked or dead route should fail with a message instead of sitting in
+/// the connect state until the whole transfer deadline expires.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Progress callbacks are throttled: at most one per interval or one per
 /// threshold of downloaded bytes, whichever comes first.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
@@ -58,8 +61,9 @@ fn client() -> Result<&'static reqwest::Client, String> {
     if let Some(client) = CLIENT.get() {
         return Ok(client);
     }
-    let built = reqwest::Client::builder()
+    let built = crate::proxy::configure(reqwest::Client::builder())
         .timeout(DOWNLOAD_TIMEOUT)
+        .connect_timeout(CONNECT_TIMEOUT)
         .build()
         .map_err(|e| format!("Could not create HTTP client: {e}"))?;
     Ok(CLIENT.get_or_init(|| built))
@@ -386,21 +390,33 @@ async fn download_with_cancel(
         .map_err(|e| format!("Could not create update folder: {e}"))?;
 
     let part = dir.join(format!("{asset_name}.part"));
-    let resume_at = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
-    let mut request = client()?
-        .get(url)
-        .header(reqwest::header::USER_AGENT, "Yame-Update");
-    if resume_at > 0 {
-        request = request.header(reqwest::header::RANGE, format!("bytes={resume_at}-"));
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|e| format!("Could not download the update: {e}"))?;
+    let mut resume_at = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    let response = loop {
+        let mut request = client()?
+            .get(url.clone())
+            .header(reqwest::header::USER_AGENT, "Yame-Update");
+        if resume_at > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={resume_at}-"));
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| format!("Could not download the update: {e}"))?;
+        let status = response.status();
+        // A stale .part that is not shorter than the asset (an earlier run
+        // wrote every byte but never moved the file) makes the range
+        // unsatisfiable. Drop it and fetch the whole file once more.
+        if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && resume_at > 0 {
+            let _ = fs::remove_file(&part);
+            resume_at = 0;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("Download failed with status {status}"));
+        }
+        break response;
+    };
     let status = response.status();
-    if !status.is_success() {
-        return Err(format!("Download failed with status {status}"));
-    }
     // A server that ignores the range answers 200 with the whole body, so the
     // partial file has to start over. 206 means the bytes continue where the
     // previous download stopped.

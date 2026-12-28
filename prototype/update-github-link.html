@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 更新行 GitHub 发布地址原型</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/settings.css" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 0 0 36px;
+    font-family: var(--font-ui);
+    color: var(--text);
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  /* ---------------- prototype chrome ---------------- */
+  .pv-top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    padding: 14px 24px;
+    background: rgba(10, 10, 18, 0.82);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  [data-theme='light'] .pv-top { background: rgba(250, 250, 253, 0.86); }
+  .pv-brand { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .pv-scenes { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+  .pv-scenes button {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+  }
+  .pv-scenes button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .pv-scenes button:hover { background: rgba(20, 20, 50, 0.06); }
+  .pv-scenes button.on {
+    color: var(--text); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.26);
+  }
+  .pv-variants { display: flex; gap: 4px; padding-left: 12px; border-left: 1px solid var(--line-faint); }
+  .pv-variants button {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+  }
+  .pv-variants button.on { color: var(--text); background: rgba(255, 255, 255, 0.09); }
+  [data-theme='light'] .pv-variants button.on { background: rgba(20, 20, 50, 0.08); }
+  .pv-theme {
+    height: 27px; padding: 0 11px; border-radius: 999px; font-size: 11.5px;
+    color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-theme:hover { color: var(--text); }
+
+  .pv-stage { display: flex; gap: 22px; align-items: flex-start; padding: 26px 24px 0; }
+  .pv-col { position: relative; flex: 1; min-width: 0; display: flex; justify-content: center; }
+  .pv-side { width: 292px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+
+  .pv-card {
+    padding: 13px 14px 14px;
+    border-radius: var(--radius-md);
+    background: var(--card-bg-top);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pv-card h3 {
+    margin: 0 0 7px; font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-3);
+  }
+  .pv-card ul { margin: 0; padding-left: 15px; }
+  .pv-card li { font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
+  .pv-card li + li { margin-top: 3px; }
+  .pv-card li b { color: var(--text); font-weight: 600; }
+  .pv-card code {
+    font-family: var(--font-mono); font-size: 10.5px;
+    padding: 1px 4px; border-radius: var(--radius-2xs);
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  .pv-win.settings-window {
+    grid-template-columns: minmax(0, 1fr);
+    width: 620px; height: auto;
+    max-width: 100%; max-height: none;
+  }
+  .pv-win .settings-scroll { padding: 6px 26px 18px 30px; overflow: visible; }
+  .pv-win .settings-content h1 { font-size: 19px; }
+
+  .pv-progress { display: flex; align-items: center; gap: 9px; }
+  .pv-track {
+    position: relative; width: 116px; height: 6px; flex: none;
+    border-radius: 999px; overflow: hidden;
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.045);
+  }
+  [data-theme='light'] .pv-track {
+    background: rgba(20, 18, 40, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.05);
+  }
+  .pv-track > i {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    width: var(--p, 0%); border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+    box-shadow: 0 0 10px rgba(95, 216, 255, 0.35);
+    transition: width var(--dur-slow) var(--ease-out);
+  }
+  .pv-track.is-stalled > i {
+    background: linear-gradient(90deg, #c08a2a, var(--warning));
+    box-shadow: none;
+  }
+  .pv-pct {
+    font-family: var(--font-mono);
+    font-size: 10.5px; min-width: 30px;
+    color: var(--text-2); font-variant-numeric: tabular-nums;
+  }
+  .pv-pct.is-stalled { color: var(--warning); }
+  .pv-warn { color: var(--warning); }
+  .pv-danger { color: var(--danger); }
+  .pv-dim { color: var(--text-3); }
+
+  /* 说明行里的嵌套 span 默认会被 .settings-row-text span 顶成块级 */
+  .settings-row-text span span { display: inline; }
+
+  /* 产品拟新增：行内文字链接（样式 A） */
+  .update-gh-link {
+    display: inline; padding: 0;
+    font: inherit; font-size: 10.5px; color: var(--text-3);
+    border-bottom: 1px dashed var(--line-strong);
+    cursor: pointer;
+  }
+  .update-gh-link:hover { color: var(--text-2); }
+
+  /* 产品拟新增：外链图标按钮（样式 B） */
+  .update-gh-icon {
+    display: grid; place-items: center;
+    width: 26px; height: 26px; border-radius: var(--radius-sm);
+    color: var(--text-3);
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .update-gh-icon:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .update-gh-icon:hover { background: rgba(20, 20, 50, 0.06); }
+
+  svg {
+    stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; fill: none;
+  }
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+  <div class="pv-brand">Yame · 更新行 GitHub 地址</div>
+  <div class="pv-scenes" id="scenes">
+    <button type="button" data-scene="available">发现新版本</button>
+    <button type="button" data-scene="downloading">下载中</button>
+    <button type="button" data-scene="stalled">下载变慢</button>
+    <button type="button" data-scene="ready">待重启</button>
+    <button type="button" data-scene="failed">下载失败</button>
+    <button type="button" data-scene="uptodate">已是最新</button>
+  </div>
+  <div class="pv-variants" id="variants">
+    <button type="button" data-variant="inline">A · 说明行链接</button>
+    <button type="button" data-variant="icon">B · 外链图标</button>
+  </div>
+  <button type="button" class="pv-theme" id="themeBtn">亮色</button>
+</header>
+
+<div class="pv-stage">
+  <div class="pv-col" id="stageCol">
+    <div class="settings-window pv-win" id="settingsWin" role="dialog" aria-label="设置">
+      <header class="window-bar">
+        <button type="button" class="window-bar-light" aria-label="关闭"></button>
+        <div class="window-bar-title">设置</div>
+      </header>
+
+      <section class="settings-content">
+        <div class="settings-scroll">
+          <div class="settings-section-view">
+            <h1>通用</h1>
+            <p class="settings-sub">语言、启动与更新。</p>
+
+            <section class="settings-section">
+              <h2>启动</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>重新打开上次的工作区</b>
+                    <span>Yame 启动时总会恢复上次的工作区、标签页和面板布局。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <span class="pill success">
+                      <svg width="10" height="10" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+                      始终开启
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2>更新</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>自动下载更新</b>
+                    <span>每 6 小时检查一次；发现新版本后后台下载，完成后在侧边栏提示。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <button type="button" class="switch on" role="switch" aria-checked="true" aria-label="自动下载更新">
+                      <span class="switch-thumb"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>当前版本</b>
+                    <span id="verHint">Yame 0.8.6</span>
+                  </div>
+                  <div class="settings-row-control update-row-control" id="verCtrl"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2>数据文件夹</h2>
+              <div class="settings-rows">
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <b>工作区根目录</b>
+                    <span>请求、环境、历史与执行记录都存在这里。</span>
+                  </div>
+                  <div class="settings-row-control">
+                    <button type="button" class="btn btn-ghost">在访达中显示</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <footer class="settings-footer">
+          <span class="settings-footer-ok">
+            <svg width="11" height="11" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+            所有更改已保存
+          </span>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <aside class="pv-side">
+    <div class="pv-card">
+      <h3>这一屏改了什么</h3>
+      <ul id="noteList"></ul>
+    </div>
+    <div class="pv-card">
+      <h3>链接目标</h3>
+      <ul>
+        <li>有目标版本时：<code>github.com/qiqiangvae/yame/releases/tag/v&lt;version&gt;</code>，进版本页直接点下载</li>
+        <li>版本未知时（如检查失败）：<code>github.com/qiqiangvae/yame/releases</code> 列表页</li>
+        <li>经系统浏览器打开，不在应用内跳转</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const externalIcon =
+    '<svg width="13" height="13" viewBox="0 0 24 24">' +
+    '<path d="M14 4h6v6" /><path d="M20 4 10 14" />' +
+    '<path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />' +
+    '</svg>';
+
+  const track = (percent, stalled) =>
+    '<div class="pv-progress">' +
+    '<div class="pv-track' + (stalled ? ' is-stalled' : '') + '" style="--p:' + percent + '%">' +
+    '<i></i></div>' +
+    '<span class="pv-pct' + (stalled ? ' is-stalled' : '') + '">' + percent + '%</span>' +
+    '</div>';
+
+  // link 是插在说明行末尾的文字链接（样式 A），icon 是控件区最右的外链图标（样式 B）。
+  const scenes = {
+    available: {
+      hint: 'Yame 0.8.5 <span class="pv-dim">→</span> v0.8.6 可用',
+      ctrl: '<button type="button" class="btn btn-ghost">下载更新</button>',
+      link: 'GitHub 发布页',
+      notes: [
+        '<b>样式 A</b>：说明行末尾追加小号虚线链接「GitHub 发布页」，行数与控件都不变。',
+        '<b>样式 B</b>：控件区最右加一个外链图标按钮，悬浮 title 说明去向。',
+        '两种都指向该版本的 GitHub Release 页，可手动下载 DMG。',
+      ],
+    },
+    downloading: {
+      hint: '正在下载 v0.8.6 <span class="pv-dim">·</span> 3.4 / 8.4 MB',
+      ctrl:
+        track(41, false) +
+        '<button type="button" class="btn btn-subtle">取消</button>',
+      link: 'GitHub 发布页',
+      notes: [
+        '下载中链接照样在：代理/网络卡住时可以直接去 GitHub 下。',
+      ],
+    },
+    stalled: {
+      hint: '<span class="pv-warn">网络较慢，已 12 秒没有新数据</span> <span class="pv-dim">·</span> 3.4 / 8.4 MB',
+      ctrl: track(41, true) + '<button type="button" class="btn btn-ghost">继续下载</button>',
+      link: '从 GitHub 下载',
+      notes: [
+        '变慢时链接文案改成「从 GitHub 下载」，给人一条立刻可走的路。',
+      ],
+    },
+    ready: {
+      hint: 'v0.8.6 已下载 <span class="pv-dim">·</span> 点一次就安装并回到当前标签页',
+      ctrl:
+        '<button type="button" class="btn btn-primary">重启更新</button>' +
+        '<button type="button" class="btn btn-subtle">稍后</button>',
+      link: 'GitHub 发布页',
+      notes: [
+        '已下载待重启时仍保留链接，方便想手动装或看说明的人。',
+      ],
+    },
+    failed: {
+      hint: '<span class="pv-danger">更新失败：Download failed with status 403</span>',
+      ctrl: track(0, true) + '<button type="button" class="btn btn-ghost">重试下载</button>',
+      link: '从 GitHub 下载',
+      notes: [
+        '<b>失败时链接就在原因旁边</b>：样式 A 是失败原因后面的「从 GitHub 下载」，样式 B 是控件区的外链图标。',
+        '失败原因仍保留在行内，重试按钮位置不变。',
+        '有目标版本 → Release tag 页；连版本都没查到 → Releases 列表页。',
+      ],
+    },
+    uptodate: {
+      hint: 'Yame 0.8.6 <span class="pv-dim">·</span> 已是最新版本',
+      ctrl: '<button type="button" class="btn btn-subtle">检查更新</button>',
+      link: 'GitHub 发布页',
+      notes: [
+        '没更新时也保留入口：想装旧版本或看发布记录都从这里走。',
+      ],
+    },
+  };
+
+  const state = { scene: 'failed', variant: 'inline' };
+
+  function render() {
+    const spec = scenes[state.scene];
+    const inline = state.variant === 'inline';
+    const linkText =
+      spec.link +
+      ' <span class="pv-dim">↗</span>';
+    const link = inline
+      ? ' <span class="pv-dim">·</span> <button type="button" class="update-gh-link" title="在 GitHub 上打开 Yame Releases">' + linkText + '</button>'
+      : '';
+    document.getElementById('verHint').innerHTML = spec.hint + link;
+    document.getElementById('verCtrl').innerHTML =
+      spec.ctrl +
+      (inline
+        ? ''
+        : '<button type="button" class="update-gh-icon" title="在 GitHub 上打开 Yame Releases" aria-label="在 GitHub 上打开 Yame Releases">' +
+          externalIcon +
+          '</button>');
+    document.getElementById('noteList').innerHTML = spec.notes
+      .map((line) => '<li>' + line + '</li>')
+      .join('');
+    for (const button of document.querySelectorAll('#scenes button')) {
+      button.classList.toggle('on', button.dataset.scene === state.scene);
+    }
+    for (const button of document.querySelectorAll('#variants button')) {
+      button.classList.toggle('on', button.dataset.variant === state.variant);
+    }
+  }
+
+  for (const button of document.querySelectorAll('#scenes button')) {
+    button.addEventListener('click', () => {
+      state.scene = button.dataset.scene;
+      render();
+    });
+  }
+  for (const button of document.querySelectorAll('#variants button')) {
+    button.addEventListener('click', () => {
+      state.variant = button.dataset.variant;
+      render();
+    });
+  }
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '亮色' : '暗色';
+  });
+
+  render();
+</script>
+</body>
+</html>
