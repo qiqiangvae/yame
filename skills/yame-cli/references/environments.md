@@ -106,3 +106,9 @@ $YAME env set Default token=xyz --no-secret  # now plain
 `--env NAME` (name or id wins), otherwise the active environment, otherwise the
 first one. `env use` and `env create --use` change which one is active; `env
 set` does not.
+
+`--var KEY=VALUE` (repeatable) overrides a variable for that single send only,
+on top of whichever environment was chosen: it applies after oauth pre-hooks so
+its value wins, never writes environment files, and a key that is neither in
+the selected environment nor written by an enabled hook exits 3 without sending.
+Overridden secret keys are masked in the history snapshot.
