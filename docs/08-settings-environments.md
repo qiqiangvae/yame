@@ -23,27 +23,6 @@
 - Data folder：`~/.yame` 路径（mono）+ Reveal in Finder（opener plugin）。
 - Default request timeout? 放到 Requests 页。
 
-### Updates
-- 检查：启动时与每 6 小时请求 GitHub Releases 列表，按 SemVer 比较当前版本（包含 `-beta` 等预发布版本，`0.6.1-beta < 0.6.1`）；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 且带 `.dmg.sig` 签名的 Release 才纳入候选。`update_check` 同时带回该 release 的 markdown 正文（`notes`），供更新日志与下载复用。
-- 设置：本页提供 `自动下载更新`（`config.updates.autoDownload`，默认关闭）与「当前版本」一行。当前版本行只有一行说明 + 右侧控件，不另设状态 pill，说明与控件随 `update.phase` 切换：
-  - `idle`：`Yame 0.8.x · 已是最新版本`，控件 `检查更新`（btn-subtle）。
-  - `checking`：`检查中…`，控件为同文案的禁用按钮。
-  - `available`：`Yame 0.8.3 → v0.8.4 可用`，控件 `下载更新`（btn-ghost）。
-  - `downloading`：`正在下载 v0.8.4 · 3.4 / 8.4 MB`，控件是进度条（116×6 轨道 + 渐变填充 + 等宽百分比）加 `取消`（btn-subtle）。
-  - 停滞（下载中超过 10 秒没有新 progress 事件）：说明换成 warning 色 `网络较慢，已 12 秒没有新数据 · 3.4 / 8.4 MB`，进度条与百分比转琥珀并停在最后的值，控件换成进度条 + `继续下载`（btn-ghost，再次走下载以续传）。
-  - `downloaded`：`v0.8.4 已下载 · 点一次就安装并回到当前标签页`，控件 `重启更新`（btn-primary）+ `稍后`（btn-subtle，只关闭设置）。
-  - `error`：说明行 danger 色显示具体失败原因，进度条退回空轨道，控件 `重试下载`（btn-ghost）。
-  说明行末尾始终跟一个小号虚线文字链接（`· GitHub 发布页 ↗` / `· 从 GitHub 下载 ↗`）：有目标版本时指向 `https://github.com/qiqiangvae/yame/releases/tag/v<version>`，版本未知（如检查失败）时指向 `https://github.com/qiqiangvae/yame/releases`，经系统浏览器打开；`error` 与下载停滞时文案是「从 GitHub 下载」，其余状态是「GitHub 发布页」。检查与下载遵循系统代理（见 [模块 02 · HTTP 引擎](02-http-engine.md) §4）。
-  大小格式化在组件内完成（B / KB / MB，KB 以上保留一位小数）。
-- 进度与停滞：`update_download` 通过 `yame://update-progress`（payload `{ downloaded, total }`，`total` 未知时为空）上报字节数，store 在 `boot` 时订阅一次并把 `update.progress` 写进状态、同时清掉 `stalled`；停滞检测用一个 module 级定时器，每个 progress 事件重排 10 秒倒计时，超时且仍在 `downloading` 时置 `stalled = true` 并记下静默秒数。
-- 取消与续传：`update_cancel` 打断下载流，下载的 Promise 以含 `cancel` 的错误被拒绝；store 把它当作「停止」而不是失败——不弹错误 toast、不留错误文案，phase 回到 `available`、清空 progress，并 toast `已取消下载 · 已下载的部分会保留，下次接着下`。已下载的字节留在 `~/.yame/updates/<version>/`，下次下载（`下载更新` / `继续下载` / 菜单）从断点续传。
-- 一次点击安装：`installUpdate` 不再弹确认框。点击后先把当前打开的请求的待写入改动 flush 完、持久化配置，再调 `update_install`（挂载 DMG，用 `ditto` 暂存新包并替换当前 `.app`），成功后 `update_restart` 重启并回到原来的标签页。开发态、App Translocation 或只读位置无法替换时 `update_install` 返回 `installed: false`，回退为打开 DMG 并提示把 Yame 拖入 Applications。
-- 更新日志面板：`ChangelogPanel`（`src/components/update/ChangelogPanel.tsx`）用通用 `Modal` 呈现单个版本的 release notes，标题 `Yame <version>`，宽度 396。正文按 markdown 子集渲染成「新功能 / 优化 / 修复」三组（`##` 标题精确匹配这三者，其它章节如「安装」整段丢弃；`- ` 开头的行是条目，缩进续行拼到上一条），行内支持 `**加粗**`、`` `code` `` 与 `[文字](链接)`，全部渲染成 React 节点，不使用 `dangerouslySetInnerHTML`。底部左侧是「在 GitHub 上看完整更新日志」（`https://github.com/qiqiangvae/yame/releases/tag/v<version>`，经 `tauri-plugin-opener` 打开，浏览器预览退化为 `window.open`），右侧 `开始使用` 关闭面板。读取中显示 spinner，读取失败就地显示错误，GitHub 链接仍然可用。解析器是纯函数 `src/lib/releaseNotes.ts`（用例：`npm run test:notes`）。
-- 打开时机：`openChangelog(version?)` 先看内存——`update_check` 已经带回该版本的 notes 时直接用，否则调 `update_notes`（后端先读缓存再拉 GitHub tag body）。`boot` 完成后若 `__APP_VERSION__` 与 `config.updates.lastSeenVersion` 不同，就自动打开当前版本的更新日志并把 `lastSeenVersion` 写回（写回失败只打日志，不影响启动），所以同一次更新只会自动弹一次；副标题在自动弹出时是「刚刚更新完成，这版改了这些」，从菜单再次打开则是「这版改了这些」。
-- 入口：rail 在收起 / 展开按钮上方显示三态更新按钮——可更新（下载箭头，`更新到 v0.8.4`）、下载中（转圈，`正在下载 41%`）、待重启（对勾 + 实心底，`点一下重启更新`）；可更新时点击下载，待重启时点击走一次点击安装。
-- Yame 菜单（Rust 侧构建，前端只响应事件）：`设置…`（`⌘,`，事件 `yame://menu/settings`，打开设置并保持默认分区；前端不再自己拦 `⌘,`）、`检查更新…`（事件 `yame://menu/check-update`：已下载则安装，否则重新检查）、`查看更新日志`（事件 `yame://menu/view-changelog`：打开当前版本的更新日志）。`检查更新…` 的文案与禁用由前端在 phase 变化时调 `update_menu_state` 同步：`检查中…` 与 `正在下载 41%…` 为禁用态，`重启更新到 0.8.4…` 为已下载，其余是 `检查更新…`。
-- 失败：后台检查失败静默；手动检查、下载或安装失败以 toast 提示，下载失败同时把原因留在设置页说明行。
-
 ### Appearance
 - Theme：System / Light / Dark 三张预览卡（选中 accent 描边 + check）。修改 `config.theme.mode`。
 - Accent：Aurora / Mint / Sunset / Rose / Ocean 圆形色板（含选中环）。
@@ -70,9 +49,31 @@
 - 分组 General / Requests / Tabs / Appearance；使用 Kbd 组件。
 
 ### About
+- 顶部关于卡片之后是「更新」分区：`自动下载更新` 开关（`config.updates.autoDownload`）与「当前版本」一行（行为见下面 Updates）。
 - Yame 当前版本（构建时从 `package.json` 注入 `__APP_VERSION__`）、Tauri 2、Rust/React 版本（可静态）。
 - 数据目录、项目主页占位（不链外网）。
 - “All data stays on this Mac.”。
+
+#### Updates
+- 检查：启动时与每 6 小时请求 GitHub Releases 列表，按 SemVer 比较当前版本（包含 `-beta` 等预发布版本，`0.6.1-beta < 0.6.1`）；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 且带 `.dmg.sig` 签名的 Release 才纳入候选。`update_check` 同时带回该 release 的 markdown 正文（`notes`），供更新日志与下载复用。
+- 设置：本页提供 `自动下载更新`（`config.updates.autoDownload`，默认关闭）与「当前版本」一行。当前版本行只有一行说明 + 右侧控件，不另设状态 pill，说明与控件随 `update.phase` 切换：
+  - `idle`：`Yame 0.8.x · 已是最新版本`，控件 `检查更新`（btn-subtle）。
+  - `checking`：`检查中…`，控件为同文案的禁用按钮。
+  - `available`：`Yame 0.8.3 → v0.8.4 可用`，控件 `下载更新`（btn-ghost）。
+  - `downloading`：`正在下载 v0.8.4 · 3.4 / 8.4 MB`，控件是进度条（116×6 轨道 + 渐变填充 + 等宽百分比）加 `取消`（btn-subtle）。
+  - 停滞（下载中超过 10 秒没有新 progress 事件）：说明换成 warning 色 `网络较慢，已 12 秒没有新数据 · 3.4 / 8.4 MB`，进度条与百分比转琥珀并停在最后的值，控件换成进度条 + `继续下载`（btn-ghost，再次走下载以续传）。
+  - `downloaded`：`v0.8.4 已下载 · 点一次就安装并回到当前标签页`，控件 `重启更新`（btn-primary）+ `稍后`（btn-subtle，只关闭设置）。
+  - `error`：说明行 danger 色显示具体失败原因，进度条退回空轨道，控件 `重试下载`（btn-ghost）。
+  说明行末尾始终跟一个小号虚线文字链接（`· GitHub 发布页 ↗` / `· 从 GitHub 下载 ↗`）：有目标版本时指向 `https://github.com/qiqiangvae/yame/releases/tag/v<version>`，版本未知（如检查失败）时指向 `https://github.com/qiqiangvae/yame/releases`，经系统浏览器打开；`error` 与下载停滞时文案是「从 GitHub 下载」，其余状态是「GitHub 发布页」。检查与下载遵循系统代理（见 [模块 02 · HTTP 引擎](02-http-engine.md) §4）。
+  大小格式化在组件内完成（B / KB / MB，KB 以上保留一位小数）。
+- 进度与停滞：`update_download` 通过 `yame://update-progress`（payload `{ downloaded, total }`，`total` 未知时为空）上报字节数，store 在 `boot` 时订阅一次并把 `update.progress` 写进状态、同时清掉 `stalled`；停滞检测用一个 module 级定时器，每个 progress 事件重排 10 秒倒计时，超时且仍在 `downloading` 时置 `stalled = true` 并记下静默秒数。
+- 取消与续传：`update_cancel` 打断下载流，下载的 Promise 以含 `cancel` 的错误被拒绝；store 把它当作「停止」而不是失败——不弹错误 toast、不留错误文案，phase 回到 `available`、清空 progress，并 toast `已取消下载 · 已下载的部分会保留，下次接着下`。已下载的字节留在 `~/.yame/updates/<version>/`，下次下载（`下载更新` / `继续下载` / 菜单）从断点续传。
+- 一次点击安装：`installUpdate` 不再弹确认框。点击后先把当前打开的请求的待写入改动 flush 完、持久化配置，再调 `update_install`（挂载 DMG，用 `ditto` 暂存新包并替换当前 `.app`），成功后 `update_restart` 重启并回到原来的标签页。开发态、App Translocation 或只读位置无法替换时 `update_install` 返回 `installed: false`，回退为打开 DMG 并提示把 Yame 拖入 Applications。
+- 更新日志面板：`ChangelogPanel`（`src/components/update/ChangelogPanel.tsx`）用通用 `Modal` 呈现单个版本的 release notes，标题 `Yame <version>`，宽度 396。正文按 markdown 子集渲染成「新功能 / 优化 / 修复」三组（`##` 标题精确匹配这三者，其它章节如「安装」整段丢弃；`- ` 开头的行是条目，缩进续行拼到上一条），行内支持 `**加粗**`、`` `code` `` 与 `[文字](链接)`，全部渲染成 React 节点，不使用 `dangerouslySetInnerHTML`。底部左侧是「在 GitHub 上看完整更新日志」（`https://github.com/qiqiangvae/yame/releases/tag/v<version>`，经 `tauri-plugin-opener` 打开，浏览器预览退化为 `window.open`），右侧 `开始使用` 关闭面板。读取中显示 spinner，读取失败就地显示错误，GitHub 链接仍然可用。解析器是纯函数 `src/lib/releaseNotes.ts`（用例：`npm run test:notes`）。
+- 打开时机：`openChangelog(version?)` 先看内存——`update_check` 已经带回该版本的 notes 时直接用，否则调 `update_notes`（后端先读缓存再拉 GitHub tag body）。`boot` 完成后若 `__APP_VERSION__` 与 `config.updates.lastSeenVersion` 不同，就自动打开当前版本的更新日志并把 `lastSeenVersion` 写回（写回失败只打日志，不影响启动），所以同一次更新只会自动弹一次；副标题在自动弹出时是「刚刚更新完成，这版改了这些」，从菜单再次打开则是「这版改了这些」。
+- 入口：rail 在收起 / 展开按钮上方显示三态更新按钮——可更新（下载箭头，`更新到 v0.8.4`）、下载中（转圈，`正在下载 41%`）、待重启（对勾 + 实心底，`点一下重启更新`）；可更新时点击下载，待重启时点击走一次点击安装。
+- Yame 菜单（Rust 侧构建，前端只响应事件）：`设置…`（`⌘,`，事件 `yame://menu/settings`，打开设置并保持默认分区；前端不再自己拦 `⌘,`）、`检查更新…`（事件 `yame://menu/check-update`：已下载则安装，否则重新检查）、`查看更新日志`（事件 `yame://menu/view-changelog`：打开当前版本的更新日志）。`检查更新…` 的文案与禁用由前端在 phase 变化时调 `update_menu_state` 同步：`检查中…` 与 `正在下载 41%…` 为禁用态，`重启更新到 0.8.4…` 为已下载，其余是 `检查更新…`。
+- 失败：后台检查失败静默；手动检查、下载或安装失败以 toast 提示，下载失败同时把原因留在设置页说明行。
 
 ## 3. 项目设置
 

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 更新移入「关于」原型</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/settings.css" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 0 0 36px;
+    font-family: var(--font-ui);
+    color: var(--text);
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #0b0c14 0%, #08090f 55%, #0a0b11 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(900px 600px at 12% -6%, var(--accent-wash), transparent 60%),
+      radial-gradient(760px 640px at 92% 106%, var(--accent-2-wash), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  /* ---------------- prototype chrome ---------------- */
+  .pv-top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    padding: 14px 24px;
+    background: rgba(10, 10, 18, 0.82);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  [data-theme='light'] .pv-top { background: rgba(250, 250, 253, 0.86); }
+  .pv-brand { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .pv-scenes { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+  .pv-scenes button, .pv-variants button {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+  }
+  .pv-scenes button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  [data-theme='light'] .pv-scenes button:hover { background: rgba(20, 20, 50, 0.06); }
+  .pv-scenes button.on {
+    color: var(--text); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.26);
+  }
+  .pv-variants { display: flex; gap: 4px; padding-left: 12px; border-left: 1px solid var(--line-faint); }
+  .pv-variants button.on { color: var(--text); background: rgba(255, 255, 255, 0.09); }
+  [data-theme='light'] .pv-variants button.on { background: rgba(20, 20, 50, 0.08); }
+  .pv-theme {
+    height: 27px; padding: 0 11px; border-radius: 999px;
+    font-size: 11.5px; color: var(--text-3);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .pv-theme:hover { color: var(--text); }
+
+  .pv-stage {
+    display: flex; align-items: flex-start; justify-content: center;
+    gap: 28px; flex-wrap: wrap;
+    padding: 32px 24px 0;
+  }
+  .pv-col { display: flex; flex-direction: column; gap: 14px; }
+
+  .pv-win.settings-window {
+    grid-template-columns: minmax(0, 1fr);
+    width: 620px; height: auto;
+    max-width: 100%; max-height: none;
+  }
+  .pv-win .settings-scroll { padding: 6px 26px 18px 30px; overflow: visible; }
+  .pv-win .settings-content h1 { font-size: 19px; }
+
+  .pv-side { width: 300px; display: flex; flex-direction: column; gap: 12px; }
+  .pv-card {
+    padding: 14px 16px; border-radius: var(--radius-md, 12px);
+    background: rgba(255, 255, 255, 0.035);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  [data-theme='light'] .pv-card { background: rgba(255, 255, 255, 0.6); }
+  .pv-card h3 {
+    margin: 0 0 8px;
+    font-size: 10px; font-weight: 600;
+    letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-3);
+  }
+  .pv-card ul { margin: 0; padding-left: 15px; }
+  .pv-card li { font-size: 11.5px; line-height: 1.6; color: var(--text-2); }
+  .pv-card li + li { margin-top: 3px; }
+  .pv-card li b { color: var(--text); font-weight: 600; }
+  .pv-card code {
+    font-family: var(--font-mono); font-size: 10.5px;
+    padding: 1px 4px; border-radius: var(--radius-2xs);
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  /* 更新行 */
+  .update-row-control { display: flex; align-items: center; gap: 8px; }
+  .update-gh-link {
+    display: inline; padding: 0;
+    font: inherit; font-size: 10.5px; color: var(--text-3);
+    border-bottom: 1px dashed var(--line-strong);
+  }
+  .update-gh-link:hover { color: var(--text-2); }
+  .settings-row-text span span { display: inline; }
+  .pv-dim { color: var(--text-3); }
+  .pv-new {
+    display: inline-block; margin-left: 6px;
+    padding: 1px 6px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em;
+    color: var(--accent-1); background: var(--accent-soft);
+  }
+  .pv-scene-tag {
+    padding: 4px 10px 5px; margin: 12px 0 2px;
+    border-radius: var(--radius-sm);
+    font-size: 10.5px; color: var(--text-3);
+    background: rgba(255, 250, 220, 0.05);
+    box-shadow: inset 0 0 0 1px rgba(255, 250, 220, 0.1);
+  }
+  svg { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+  <div class="pv-brand">Yame · 更新移入「关于」</div>
+  <div class="pv-scenes" id="scenes">
+    <button type="button" data-scene="about">关于页</button>
+    <button type="button" data-scene="general">通用页（移出后）</button>
+  </div>
+  <div class="pv-variants" id="variants">
+    <button type="button" data-variant="a">A · 关于卡片下方</button>
+    <button type="button" data-variant="b">B · 详情下方</button>
+    <button type="button" data-variant="c">C · 页尾</button>
+  </div>
+  <button type="button" class="pv-theme" id="themeBtn">亮色</button>
+</header>
+
+<div class="pv-stage">
+  <div class="pv-col">
+    <div class="settings-window pv-win" role="dialog" aria-label="设置">
+      <header class="window-bar">
+        <button type="button" class="window-bar-light" aria-label="关闭"></button>
+        <div class="window-bar-title">设置</div>
+      </header>
+      <section class="settings-content">
+        <div class="settings-scroll" id="scroll">
+          <div class="settings-section-view" id="view"></div>
+        </div>
+        <footer class="settings-footer">
+          <span class="settings-footer-ok">
+            <svg width="11" height="11" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
+            所有更改已保存
+          </span>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <aside class="pv-side">
+    <div class="pv-card">
+      <h3>这一屏改了什么</h3>
+      <ul id="noteList"></ul>
+    </div>
+    <div class="pv-card">
+      <h3>说明</h3>
+      <ul>
+        <li>更新分区整块搬家：标题「更新」+ 自动下载开关 + 当前版本行（含 GitHub 链接）一起走。</li>
+        <li>通用页少了更新后剩下：语言、启动、数据文件夹。</li>
+        <li>关于页里版本号出现两次：顶部卡片和详情第一行——更新行紧挨着其中一处最顺。</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const check = '<svg width="10" height="10" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>';
+  const folder = '<svg width="14" height="14" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>';
+  const lock = '<svg width="13" height="13" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>';
+  const spark = '<svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" /></svg>';
+
+  const switchOn =
+    '<button type="button" class="switch on" role="switch" aria-checked="true" aria-label="自动下载更新">' +
+    '<span class="switch-thumb"></span></button>';
+
+  const updateSection = (tag) =>
+    '<section class="settings-section">' +
+    '<h2>更新' + (tag ? '<span class="pv-new">新位置</span>' : '') + '</h2>' +
+    '<div class="settings-rows">' +
+    '<div class="settings-row">' +
+    '<div class="settings-row-text"><b>自动下载更新</b>' +
+    '<span>每 6 小时检查一次；发现新版本后后台下载，完成后在侧边栏提示。</span></div>' +
+    '<div class="settings-row-control">' + switchOn + '</div>' +
+    '</div>' +
+    '<div class="settings-row">' +
+    '<div class="settings-row-text"><b>当前版本</b>' +
+    '<span>Yame 0.8.7 <span class="pv-dim">·</span> 已是最新版本 <span class="pv-dim">·</span> ' +
+    '<button type="button" class="update-gh-link">GitHub 发布页 ↗</button></span></div>' +
+    '<div class="settings-row-control update-row-control">' +
+    '<button type="button" class="btn btn-subtle">检查更新</button></div>' +
+    '</div>' +
+    '</div>' +
+    '</section>';
+
+  const aboutCard =
+    '<div class="settings-about-card">' +
+    '<div class="settings-about-mark">Y</div>' +
+    '<div class="settings-about-text"><b>Yame</b>' +
+    '<span>版本 0.8.7 · REST 工作区</span></div>' +
+    spark +
+    '</div>';
+
+  const detailsSection =
+    '<section class="settings-section">' +
+    '<h2>详情</h2>' +
+    '<div class="settings-rows">' +
+    '<div class="settings-row"><div class="settings-row-text"><b>版本</b><span>Yame 桌面版</span></div><code class="settings-mono">0.8.7</code></div>' +
+    '<div class="settings-row"><div class="settings-row-text"><b>桌面运行时</b><span>原生窗口，本地 IPC</span></div><code class="settings-mono">Tauri 2</code></div>' +
+    '<div class="settings-row"><div class="settings-row-text"><b>界面</b><span>React + Zustand 状态</span></div><code class="settings-mono">React 19</code></div>' +
+    '<div class="settings-row"><div class="settings-row-text"><b>后端</b><span>Rust，通过本地 IPC 通信</span></div><code class="settings-mono">Rust</code></div>' +
+    '<div class="settings-row"><div class="settings-row-text"><b>平台</b><span>桌面版本</span></div><code class="settings-mono">macOS</code></div>' +
+    '<div class="settings-row"><div class="settings-row-text"><b>主页</b><span>项目页面占位 · 无外部链接</span></div><span class="pill">离线</span></div>' +
+    '</div>' +
+    '</section>';
+
+  const dataSection = (tag) =>
+    '<section class="settings-section">' +
+    '<h2>数据位置</h2>' +
+    '<div class="settings-path-card">' + folder +
+    '<code class="settings-path">~/.yame</code>' +
+    '<button type="button" class="btn btn-ghost">在访达中显示</button></div>' +
+    '<div class="settings-lock-note">' + lock +
+    '<span>所有数据都保存在这台 Mac 上。无需账号，没有云端。</span></div>' +
+    '</section>';
+
+  const aboutNote =
+    '<div class="pv-scene-tag">↓ 更新区块新位置</div>';
+
+  function aboutPage(variant) {
+    const upd = updateSection(true);
+    const tag = aboutNote;
+    let body;
+    if (variant === 'a') {
+      body = aboutCard + tag + upd + detailsSection + dataSection();
+    } else if (variant === 'b') {
+      body = aboutCard + detailsSection + tag + upd + dataSection();
+    } else {
+      body = aboutCard + detailsSection + dataSection() + tag + upd;
+    }
+    return (
+      '<h1>关于</h1>' +
+      '<p class="settings-sub">为你的 API 工作打造的安静、本地优先的空间。</p>' +
+      body
+    );
+  }
+
+  function generalPage() {
+    return (
+      '<h1>通用</h1>' +
+      '<p class="settings-sub">语言、启动、存储和仓库状态。</p>' +
+      '<section class="settings-section">' +
+      '<h2>语言</h2>' +
+      '<div class="settings-rows"><div class="settings-row">' +
+      '<div class="settings-row-text"><b>界面语言</b><span>切换后立即生效，不用重启。</span></div>' +
+      '<div class="settings-row-control"><div class="segmented" role="group">' +
+      '<button type="button" class="on">跟随系统</button><button type="button">English</button><button type="button">中文</button>' +
+      '</div></div></div></div>' +
+      '</section>' +
+      '<section class="settings-section">' +
+      '<h2>启动</h2>' +
+      '<div class="settings-rows"><div class="settings-row">' +
+      '<div class="settings-row-text"><b>重新打开上次的工作区</b>' +
+      '<span>Yame 启动时总会恢复上次的工作区、标签页和面板布局。</span></div>' +
+      '<div class="settings-row-control"><span class="pill success">' + check + ' 始终开启</span></div>' +
+      '</div></div></section>' +
+      '<section class="settings-section">' +
+      '<h2>数据文件夹</h2>' +
+      '<div class="settings-path-card">' + folder +
+      '<code class="settings-path">~/.yame</code>' +
+      '<button type="button" class="btn btn-ghost">在访达中显示</button></div>' +
+      '<p class="settings-hint">请求、环境、历史与执行记录都保存在这里。</p>' +
+      '</section>' +
+      '<div class="pv-scene-tag">更新分区已从这里移出，见「关于」页</div>'
+    );
+  }
+
+  const notes = {
+    about: [
+      '<b>三种落点</b>：A 紧跟关于卡片（打开第一眼就是版本和更新），B 放在「详情」之后，C 放在页尾。',
+      '更新分区内容一字不改，只换所在页面。',
+      '版本号在卡片和详情里都有，所以 A / B 都紧挨着其中一处。',
+    ],
+    general: [
+      '<b>通用页</b>：语言、启动、数据文件夹三块，更新整块已移出。',
+      '通用副标题本来就是「语言、启动、存储和仓库状态」，不用改。',
+      '关于页里的「数据位置」和通用页的「数据文件夹」重复是现状，这次不动。',
+    ],
+  };
+
+  const state = { scene: 'about', variant: 'a' };
+
+  function render() {
+    const view = document.getElementById('view');
+    const variantBtns = document.getElementById('variants');
+    variantBtns.style.display = state.scene === 'about' ? 'flex' : 'none';
+    view.innerHTML = state.scene === 'about' ? aboutPage(state.variant) : generalPage();
+    document.getElementById('noteList').innerHTML = notes[state.scene]
+      .map((line) => '<li>' + line + '</li>')
+      .join('');
+    for (const b of document.querySelectorAll('#scenes button')) {
+      b.classList.toggle('on', b.dataset.scene === state.scene);
+    }
+    for (const b of document.querySelectorAll('#variants button')) {
+      b.classList.toggle('on', b.dataset.variant === state.variant);
+    }
+  }
+
+  for (const b of document.querySelectorAll('#scenes button')) {
+    b.addEventListener('click', () => { state.scene = b.dataset.scene; render(); });
+  }
+  for (const b of document.querySelectorAll('#variants button')) {
+    b.addEventListener('click', () => { state.variant = b.dataset.variant; render(); });
+  }
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '亮色' : '暗色';
+  });
+
+  render();
+</script>
+</body>
+</html>

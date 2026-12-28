@@ -719,10 +719,7 @@ function GeneralSection() {
   const t = useT();
   const root = useApp((state) => state.root);
   const language = useApp((state) => state.config.language);
-  const autoDownload = useApp((state) => state.config.updates.autoDownload);
   const patchConfig = useApp((state) => state.patchConfig);
-  const downloadUpdate = useApp((state) => state.downloadUpdate);
-  const updatePhase = useApp((state) => state.update.phase);
   const effectiveLocale = resolveLocale(language);
 
   const languageChoices: { id: LanguagePreference; label: string }[] = [
@@ -792,29 +789,6 @@ function GeneralSection() {
               </span>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section className="settings-section">
-        <h2>{t('settings.update.heading')}</h2>
-        <div className="settings-rows">
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <b>{t('settings.update.autoDownload')}</b>
-              <span>{t('settings.update.autoDownloadDesc')}</span>
-            </div>
-            <div className="settings-row-control">
-              <Switch
-                checked={autoDownload}
-                label={t('settings.update.autoDownload')}
-                onChange={(checked) => {
-                  patchConfig({ updates: { autoDownload: checked } });
-                  if (checked && updatePhase === 'available') void downloadUpdate();
-                }}
-              />
-            </div>
-          </div>
-          <UpdateRow />
         </div>
       </section>
 
@@ -1509,6 +1483,10 @@ function AboutSection() {
   const t = useT();
   const root = useApp((state) => state.root);
   const platform = useApp((state) => state.platform);
+  const autoDownload = useApp((state) => state.config.updates.autoDownload);
+  const patchConfig = useApp((state) => state.patchConfig);
+  const downloadUpdate = useApp((state) => state.downloadUpdate);
+  const updatePhase = useApp((state) => state.update.phase);
   const platformLabel = platform ? (platform.toLowerCase() === 'macos' ? 'macOS' : platform) : 'macOS';
 
   return (
@@ -1526,6 +1504,29 @@ function AboutSection() {
         </div>
         <Sparkles size={16} />
       </div>
+
+      <section className="settings-section">
+        <h2>{t('settings.update.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('settings.update.autoDownload')}</b>
+              <span>{t('settings.update.autoDownloadDesc')}</span>
+            </div>
+            <div className="settings-row-control">
+              <Switch
+                checked={autoDownload}
+                label={t('settings.update.autoDownload')}
+                onChange={(checked) => {
+                  patchConfig({ updates: { autoDownload: checked } });
+                  if (checked && updatePhase === 'available') void downloadUpdate();
+                }}
+              />
+            </div>
+          </div>
+          <UpdateRow />
+        </div>
+      </section>
 
       <section className="settings-section">
         <h2>{t('settings.about.details')}</h2>
