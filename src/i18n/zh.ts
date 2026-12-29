@@ -428,6 +428,8 @@ export const zh: Record<MessageKey, string> = {
   'history.compareHint': '右键另一条历史快照 →「与 A 对比」',
   'history.compareCancel': '取消对比基准',
   'history.noSnapshotHint': '无快照',
+  'history.noEnvironment': '无环境',
+  'history.environmentUnrecorded': '环境未记录',
 
   'status.aria': '状态栏',
   'status.local': '本地',

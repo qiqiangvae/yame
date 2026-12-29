@@ -55,6 +55,7 @@ export const api = {
   async sendRequest(
     _workspaceId: string | null,
     _requestName: string | null,
+    _environmentName: string | null,
     input: SendRequestInput,
   ): Promise<{ response: HttpResponse; history: null }> {
     const started = Date.now();

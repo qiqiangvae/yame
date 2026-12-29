@@ -452,6 +452,7 @@ async fn public_api_regression() {
             &snapshot_input,
             &response,
             Some(case.name.clone()),
+            Some(env.map(|environment| environment.name.clone())),
         );
         if let Err(error) = history {
             failures.push(format!("{}: history failed: {error}", case.name));

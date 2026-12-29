@@ -219,10 +219,13 @@ history:
       id: hist_xxx, at: 2026-12-19T00:00:00Z, method: GET, url: "...",
       status: 200, timeMs: 120, size: 1024,
       requestId: req_xxx, requestName: "List posts", error: null,
+      environmentName: "prod",
     }
 ```
 
 保留条数由 `config.yaml` 的 `history.limit` 控制（默认 150，范围 1–1000），新记录在最前。清空写空数组并删除 `snapshots/` 目录。
+
+`environmentName` 记录解析该次请求时实际使用的环境名，有三种状态：键存在且为名字（用了该环境）、键存在且为 `null`（发送时没有环境）、键缺失（早于该字段的旧记录，未知）。读取时保留三种状态，写回时缺失仍缺失、`null` 仍为 `null`，所以旧记录不会在下次写盘时被误标成「没有环境」。
 
 ### snapshots/<hist-id>.json
 

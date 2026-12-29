@@ -596,9 +596,26 @@ pub struct HistoryEntry {
     pub request_id: Option<String>,
     pub request_name: Option<String>,
     pub error: Option<String>,
+    /// `None`: recorded before environments were tracked. `Some(None)`: sent
+    /// without an environment. `Some(Some(name))`: the environment used then.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_environment_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub environment_name: Option<Option<String>>,
     /// Whether a response snapshot file exists for this entry.
     #[serde(default)]
     pub has_snapshot: bool,
+}
+
+pub(crate) fn deserialize_environment_name<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -843,6 +860,8 @@ pub struct HistoryInput {
     pub request_id: Option<String>,
     pub request_name: Option<String>,
     pub error: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_environment_name")]
+    pub environment_name: Option<Option<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

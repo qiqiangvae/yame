@@ -495,6 +495,11 @@ export interface HistoryEntry {
   requestId: string | null;
   requestName: string | null;
   error: string | null;
+  /**
+   * The environment used to build the wire request: a name, `null` when sent
+   * without one, or absent on entries recorded before this was tracked.
+   */
+  environmentName?: string | null;
   /** Whether the response snapshot file is still on disk. */
   hasSnapshot: boolean;
 }
@@ -566,6 +571,7 @@ export interface HistoryInput {
   requestId?: string | null;
   requestName?: string | null;
   error?: string | null;
+  environmentName?: string | null;
 }
 
 export interface WireBodyInput {
