@@ -1743,11 +1743,6 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     if rest.is_empty() {
         return Err("Usage: yame-cli run <path> [<path>...]".into());
     }
-    if pick.is_some() && rest.len() > 1 {
-        return Err(CliError::usage(
-            "--pick only applies to a single request, not a batch",
-        ));
-    }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     if rest.len() == 1 {
@@ -1773,6 +1768,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         options,
         dry_run,
         show_secrets,
+        pick.as_deref(),
     )
     .await
 }
@@ -1889,7 +1885,10 @@ impl SentRun {
 
 enum BatchResult {
     Preview(SendRequestInput),
-    Sent(SentRun),
+    Sent {
+        run: SentRun,
+        picked: Option<Vec<String>>,
+    },
     Failed(CliError),
 }
 
@@ -1903,6 +1902,7 @@ async fn run_batch(
     options: SendOptions,
     dry_run: bool,
     show_secrets: bool,
+    pick: Option<&str>,
 ) -> CliResult<()> {
     // Resolve every path before sending anything, so a flow or a typo cannot
     // leave half the batch already executed.
@@ -1935,10 +1935,17 @@ async fn run_batch(
         } else {
             match send_and_record(state, data, request, options.clone()).await {
                 Ok(run) => {
+                    let picked = pick
+                        .map(|path| pick_matches(run.response.body_text.as_deref(), path));
                     if !globals.json {
-                        print_request_run(globals, &run.response, &run.assertion_runs, None)?;
+                        print_request_run(
+                            globals,
+                            &run.response,
+                            &run.assertion_runs,
+                            picked.as_deref(),
+                        )?;
                     }
-                    Ok(BatchResult::Sent(run))
+                    Ok(BatchResult::Sent { run, picked })
                 }
                 Err(error) => Err(error),
             }
@@ -1953,16 +1960,10 @@ async fn run_batch(
     }
 
     let mut failures: Vec<(&str, CliError)> = Vec::new();
+    let mut pick_misses = 0;
     for (path, result) in &results {
-        let error = match result {
-            BatchResult::Preview(_) => None,
-            BatchResult::Sent(run) => run.failure(),
-            BatchResult::Failed(error) => Some(CliError {
-                message: error.message.clone(),
-                code: error.code,
-                json: error.json.clone(),
-            }),
-        };
+        let (error, miss) = batch_entry_failure(result);
+        pick_misses += usize::from(miss);
         if let Some(error) = error {
             failures.push((path, error));
         }
@@ -1978,8 +1979,7 @@ async fn run_batch(
                 .collect(),
         })?;
     } else {
-        let verb = if dry_run { "previewed" } else { "passed" };
-        println!("{verb} {passed}/{total}");
+        println!("{}", batch_summary(passed, total, pick_misses, dry_run));
         for (path, error) in &failures {
             println!("  {path}: {}", error.message);
         }
@@ -2029,7 +2029,7 @@ impl<'a> BatchRunItem<'a> {
                 error: None,
                 code: None,
             },
-            BatchResult::Sent(run) => {
+            BatchResult::Sent { run, .. } => {
                 let failure = run.failure();
                 Self {
                     path,
@@ -2049,6 +2049,38 @@ impl<'a> BatchRunItem<'a> {
                 code: Some(error.code),
             },
         }
+    }
+}
+
+/// A batch entry's failure and whether an empty pick is its only reason. The
+/// precedence is a single run's: transport, assertion, then pick. A failed
+/// assertion therefore makes the entry a failure without counting as a miss.
+fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
+    match result {
+        BatchResult::Preview(_) => (None, false),
+        BatchResult::Sent { run, picked } => {
+            let failure = run.failure();
+            let miss = failure.is_none() && picked.as_deref().is_some_and(<[String]>::is_empty);
+            (request_run_error(run, picked.as_deref()), miss)
+        }
+        BatchResult::Failed(error) => (
+            Some(CliError {
+                message: error.message.clone(),
+                code: error.code,
+                json: error.json.clone(),
+            }),
+            false,
+        ),
+    }
+}
+
+/// The batch summary line. A pick miss is already one of the failures counted
+/// in `passed`, so it is only broken out beside it, never added again.
+fn batch_summary(passed: usize, total: usize, pick_misses: usize, dry_run: bool) -> String {
+    let verb = if dry_run { "previewed" } else { "passed" };
+    match pick_misses {
+        0 => format!("{verb} {passed}/{total}"),
+        misses => format!("{verb} {passed}/{total} · pick 未命中 {misses} 条"),
     }
 }
 
@@ -5253,15 +5285,16 @@ fn node_kind(node: &TreeNode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
+        batch_entry_failure, batch_summary, body_byte_len, build_assertion, build_hook,
+        change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show_header, hook_scope, hook_scope_flag, hook_selector_and_path, parse,
         parse_vars, pick_matches, references_secret, request_run_error, resend_missing_file,
         resend_requires_yes, resolve_history_show_id, restore_sentence, select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
-        take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, CliError,
-        HookScope, Parsed, SentRun,
+        take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
+        CliError, HookScope, Parsed, SentRun,
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
@@ -6624,5 +6657,61 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
         );
         assert!(request_run_error(&run("ok"), Some(&["42".into()])).is_none());
         assert!(request_run_error(&run("ok"), None).is_none());
+    }
+
+    fn batch_sent(picked: Option<Vec<String>>) -> BatchResult {
+        BatchResult::Sent {
+            run: SentRun {
+                response: pick_response(None),
+                assertion_runs: Vec::new(),
+            },
+            picked,
+        }
+    }
+
+    #[test]
+    fn a_batch_pick_hit_passes_and_a_miss_fails_with_code_4() {
+        let body = Some(r#"{"data":{"id":42},"items":[]}"#);
+        let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, "$.data.id"))));
+        assert!(error.is_none() && !miss);
+        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
+
+        // An empty wildcard and a missing key are both "path does not exist".
+        for path in ["$.items[*]", "$.nope"] {
+            let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, path))));
+            assert_eq!(error.as_ref().map(|error| error.code), Some(4), "{path}");
+            assert!(miss, "{path}");
+        }
+
+        // No --pick at all keeps the old semantics.
+        let (error, miss) = batch_entry_failure(&batch_sent(None));
+        assert!(error.is_none() && !miss);
+    }
+
+    #[test]
+    fn a_failed_assertion_is_not_counted_again_as_a_pick_miss() {
+        let result = BatchResult::Sent {
+            run: SentRun {
+                response: pick_response(None),
+                assertion_runs: vec![assertion_run("failed")],
+            },
+            picked: Some(Vec::new()),
+        };
+        let (error, miss) = batch_entry_failure(&result);
+        assert_eq!(error.unwrap().code, 1);
+        assert!(!miss);
+    }
+
+    #[test]
+    fn the_batch_summary_breaks_out_pick_misses_beside_passed() {
+        assert_eq!(batch_summary(2, 2, 0, false), "passed 2/2");
+        assert_eq!(
+            batch_summary(1, 2, 1, false),
+            "passed 1/2 · pick 未命中 1 条"
+        );
+        assert_eq!(
+            batch_summary(1, 2, 1, true),
+            "previewed 1/2 · pick 未命中 1 条"
+        );
     }
 }

@@ -125,6 +125,10 @@ to read).
   `[...]`, not one element per line).
 - The syntax is the assertion evaluator's: `$`, `.key`, `['key']`, `[0]`,
   `[*]`. Recursive descent, filters and slices are not supported.
+- In a multi-path `run`, the same `--pick` applies to every path and each
+  entry prints only its own hits. A zero-hit entry fails with code 4 and the
+  summary line adds ` · pick 未命中 N 条`; see
+  `skills/yame-cli/references/requests.md`.
 - A path that does not parse exits 3 before anything is sent and says it is a
   syntax problem.
 - Zero hits — a missing key, a wildcard over an empty array, or a body that is

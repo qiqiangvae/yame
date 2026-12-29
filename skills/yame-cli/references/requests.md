@@ -107,8 +107,9 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 Every path runs in order and each one behaves like a single `run`: its own
 history entry and snapshot, its own oauth pre-hooks, its own `--var` /
 `--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` /
-`--dry-run`. A failure does **not** stop the batch (there is no
-`--fail-fast`); fix the failing request and run the whole list again.
+`--dry-run`; `--pick` applies to each path. A failure does **not** stop the batch
+(there is no `--fail-fast`); fix the failing request and run the whole list
+again.
 
 Text output prints `== <path>` before each request's normal output, then ends
 with one summary line and one line per failure:
@@ -122,6 +123,15 @@ passed 1/2
   Orders/Create: Assertion "status is 201" failed: ...
 ```
 
+- `--pick` applies to every path: each `== <path>` block carries only that
+  response's hits (`run A B --pick '$.data.id'`). A zero-hit entry is a
+  failure with code 4. If the same request also fails an assertion, the
+  assertion sets that entry's code (1) and the entry is **not** counted again
+  as a pick miss. When there are misses the summary line grows a
+  ` · pick 未命中 N 条` suffix; they are already part of the not-passed count,
+  so `N` is a breakdown, not an extra failure. Bad pick syntax exits 3 before
+  anything is sent, and `--pick` still cannot be combined with `--json` or
+  `--dry-run`.
 - Exit code is the **first** failing request's code (1 assertion, 2
   transport, 3 usage, 4 data, 5 conflict), or 0 when every path passed.
 - `--json` prints one document for the whole batch:
