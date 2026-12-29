@@ -84,6 +84,17 @@ async function main() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
+      if (req.url === '/pick') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            data: { id: 42, name: 'yame', nil: null },
+            items: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
+            empty: [],
+          }),
+        );
+        return;
+      }
       if (req.url === '/users/42') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, url: req.url }));
@@ -573,6 +584,72 @@ async function main() {
     assert.equal(failedJson.status, 200);
     assert.equal(failedJson.assertions[0].status, 'failed');
     assert.match(failedRun.stderr, /Assertion/);
+
+    // --pick prints only the selected values, one JSON literal per line, with
+    // no status line. A miss is exit 4; bad syntax and --json are exit 3.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Pick',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/pick`,
+    ]);
+    const pickScalar = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id'], {
+      json: false,
+    });
+    assert.equal(pickScalar.stdout, '42\n');
+    assert.equal(pickScalar.stderr, '');
+    const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
+      json: false,
+    });
+    assert.equal(pickStrings.stdout, '"a"\n"b"\n"c"\n');
+    const pickArray = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items'], {
+      json: false,
+    });
+    assert.equal(pickArray.stdout, '[{"name":"a"},{"name":"b"},{"name":"c"}]\n');
+    const pickNull = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.data.nil'], {
+      json: false,
+    });
+    assert.equal(pickNull.stdout, 'null\n');
+    const pickMissing = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.nope'], {
+      json: false,
+      expectCode: 4,
+    });
+    assert.equal(pickMissing.stdout, '');
+    assert.match(pickMissing.stderr, /没有命中/);
+    const pickEmptyArray = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.empty[*]'], {
+      json: false,
+      expectCode: 4,
+    });
+    assert.match(pickEmptyArray.stderr, /没有命中/);
+    const pickSyntax = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$..nope'], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.match(pickSyntax.stderr, /Invalid --pick path/);
+    await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id'], { expectCode: 3 });
+    await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--dry-run'], {
+      json: false,
+      expectCode: 3,
+    });
+    // A failed assertion outranks an empty pick (1, not 4), and the verdict
+    // reaches stderr even though stdout carries only picked values.
+    const pickFailedAssertion = await run(
+      [...workspace, 'run', 'Demo/Inner/Ping', '--pick', '$.ok'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(pickFailedAssertion.stdout, 'true\n');
+    assert.match(pickFailedAssertion.stderr, /Assertions: 0\/1 passed/);
+    const pickFailedAndEmpty = await run(
+      [...workspace, 'run', 'Demo/Inner/Ping', '--pick', '$.nope'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(pickFailedAndEmpty.stdout, '');
+    assert.match(pickFailedAndEmpty.stderr, /Assertions: 0\/1 passed/);
+    await run([...workspace, 'rm', 'Demo/Pick'], { json: false });
 
     const flow = await json([
       ...workspace,
