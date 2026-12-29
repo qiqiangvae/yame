@@ -52,7 +52,7 @@ yame（唯一可执行文件）
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` / `--ops` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言 | `skills/yame-cli/references/requests.md` |
-| `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 只发一次请求给候选 | `skills/yame-cli/references/assertions.md` |
+| `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 现发一次或按 `--from` 读历史快照给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
@@ -87,6 +87,8 @@ yame（唯一可执行文件）
 `run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook、不换发 token，也不向 token 端点发任何请求、不改动 token 缓存文件。未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`（多路径时是包含每条 `request` 的批次文档），受同一掩码规则；`--dry-run` 只预览请求，流程路径（包括多路径列表中的流程）与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
 
 OAuth 请求的预览只读地复用缓存 token：请求用 `oauth2` auth 或带启用的 `oauth` pre-hook 时，用与真实发送同一套缓存键读取 `.secrets.yaml` 里的 token，只要它未过期（与 `ensure_token` 共用一个过期判定），就按真实发送的注入位置放进预览——`oauth2` auth 注入 `Authorization: Bearer`，`oauth` pre-hook 把 token 写进它配置的变量，因此 header 里的 `{{hook变量}}` 也会解析。未命中 `--show-secrets` 时 token 一律走既有掩码分支显示为 `********`（文本与 `--json` 相同），`--show-secrets` 才给真值。命中时 stderr 为 `dry-run: using cached token, expires at <ISO>; a real send may refresh it or get a 401`，未命中（无缓存或已过期）为 `dry-run: no usable cached token; a real send would exchange/refresh one` 并保持无 Authorization。两态都不刷新、不换发、不发请求，所以预览不等于实际发送的剩余差距只有 Cookie jar（真实发送会附加 jar 里的 Cookie）与 hook 的后续副作用。
+
+`assert suggest --from <id|last>` 走快照而不是发送：定位方式与 `history show last` 同源（最新一条带快照的记录，含失败记录，只要它有 body），把快照的 `response.bodyText` 交给与现发完全相同的候选生成器，跳过 `http::execute` 与 oauth pre 钩子，不发请求、不写历史。这样给 POST 建单、退款这类接口加断言不必再打一次。代价是快照可能来自旧环境、也可能早于请求定义的最近改动：候选只对「那次响应」成立，不代表对当前请求定义仍成立，stderr 会打印快照时间与环境。`truncated` 的快照直接拒绝（退出码 4），不拿残缺 JSON 给候选；无文本响应体与非 JSON 体是两条不同的 4。`--env` / `--timeout` / `--var` 只塑造现发，与 `--from` 同用按 3 拒绝。命令形态与输出见 `skills/yame-cli/references/assertions.md`。
 
 `history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName` / `environmentName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
 
