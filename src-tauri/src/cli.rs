@@ -156,7 +156,7 @@ Flows:
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
   flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N] [--show-response]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
@@ -164,6 +164,11 @@ Flows:
                                               every hook type runs here: script, oauth, request and
                                               extract, global then request, pre before the send and
                                               post after the response
+                                              a failed step always prints its final URL;
+                                              --show-response adds its response body with known
+                                              secrets (Authorization, Cookie, secret variables)
+                                              masked to ******** and the first 8192 bytes kept
+                                              (binary responses print only type and size)
 
 Import and Git:
   import <file>
@@ -1869,6 +1874,7 @@ async fn run_one(
             options.overrides,
             FlowRunMode::Stop,
             0,
+            false,
         )
         .await;
     }
@@ -2270,8 +2276,9 @@ Usage: yame-cli flow <action>
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
   flow duplicate <flow-path> [--name NEW]
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N]
-  (flow steps are numbered from 1; --json prints the updated flow node)";
+  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N] [--show-response]
+  (flow steps are numbered from 1; --json prints the updated flow node)
+  --show-response prints a failed step's response body, masked and cut to 8192 bytes";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
     let nodes = all_nodes(data);
@@ -2503,6 +2510,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         ));
     }
     let mode = flow_run_mode(args)?;
+    let show_response = take_switch(args, "--show-response");
     let from = take_value(args, "--from")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
@@ -2525,6 +2533,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         options.overrides,
         mode,
         from,
+        show_response,
     )
     .await
 }
@@ -2538,6 +2547,7 @@ async fn print_flow_run(
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
+    show_response: bool,
 ) -> CliResult<()> {
     let result = flow::run_flow(state, data, flow, env_name, overrides, mode, from)
         .await
@@ -2565,6 +2575,17 @@ async fn print_flow_run(
                 "{status} {} {:<6} {:>5}ms  {}",
                 code, step.request_name, step.duration_ms, step.request_id
             );
+            let failed = step.status == "failed";
+            if failed {
+                if let Some(url) = step
+                    .response
+                    .as_ref()
+                    .map(|response| response.final_url.as_str())
+                    .filter(|url| !url.is_empty())
+                {
+                    println!("         final URL: {url}");
+                }
+            }
             for hook in &step.hooks {
                 let detail = hook
                     .error
@@ -2589,6 +2610,11 @@ async fn print_flow_run(
             if let Some(error) = &step.error {
                 println!("         {error}");
             }
+            if failed && show_response {
+                if let Some(response) = &step.response {
+                    print_flow_response(step, response, data, env_name);
+                }
+            }
         }
     }
     if result.status != "ok" {
@@ -2599,6 +2625,105 @@ async fn print_flow_run(
         return Err(error);
     }
     Ok(())
+}
+
+/// How much of a `--show-response` body the text output carries. The cut is
+/// applied after masking, so a secret or a multibyte character is never split.
+const FLOW_RESPONSE_LIMIT: usize = 8192;
+
+fn print_flow_response(
+    step: &FlowStepRun,
+    response: &HttpResponse,
+    data: &WorkspaceData,
+    env_name: Option<&str>,
+) {
+    let Some(body) = &response.body_text else {
+        println!(
+            "[binary {} bytes: {}]",
+            response.size,
+            response.content_type.as_deref().unwrap_or("unknown")
+        );
+        return;
+    };
+    let original_len = body.len();
+    let masked = mask_response_body(body, flow_secret_values(step, data, env_name));
+    let (shown, truncated) = truncate_at_char_boundary(&masked, FLOW_RESPONSE_LIMIT);
+    println!("响应体已按掩码策略输出");
+    println!("{shown}");
+    if truncated {
+        println!("已截断，原始长度 {original_len} 字节");
+    }
+}
+
+/// Credentials the step actually sent, which a response body may echo back.
+fn flow_secret_values(
+    step: &FlowStepRun,
+    data: &WorkspaceData,
+    env_name: Option<&str>,
+) -> Vec<String> {
+    let mut values = Vec::new();
+    if let Some(sent) = &step.sent_request {
+        for header in &sent.headers {
+            let key = header.key.trim().to_ascii_lowercase();
+            if key == "authorization" || key == "proxy-authorization" {
+                let value = header.value.trim();
+                push_secret_value(value, &mut values);
+                // `Bearer <token>` / `Basic <base64>`: responses tend to echo
+                // the credential alone, without the scheme.
+                if let Some((_, credential)) = value.split_once(char::is_whitespace) {
+                    push_secret_value(credential.trim(), &mut values);
+                }
+            } else if key == "cookie" {
+                for pair in header.value.split(';') {
+                    if let Some((_, value)) = pair.split_once('=') {
+                        push_secret_value(value.trim(), &mut values);
+                    }
+                }
+            }
+        }
+    }
+    let env = match env_name {
+        Some(name) => data
+            .environments
+            .iter()
+            .find(|item| item.name == name || item.id == name),
+        None => wire::active_environment(data),
+    };
+    for variable in env.map(|env| env.variables.as_slice()).unwrap_or_default() {
+        if variable.secret && variable.enabled {
+            push_secret_value(&variable.value, &mut values);
+        }
+    }
+    values
+}
+
+fn push_secret_value(value: &str, values: &mut Vec<String>) {
+    // Shorter values would replace unrelated text and no credential is that
+    // short in practice.
+    if value.chars().count() >= 3 && !values.iter().any(|existing| existing == value) {
+        values.push(value.to_string());
+    }
+}
+
+fn mask_response_body(body: &str, mut values: Vec<String>) -> String {
+    // Longest first: the full `Authorization` value contains the credential.
+    values.sort_by_key(|value| std::cmp::Reverse(value.len()));
+    let mut masked = body.to_string();
+    for value in values {
+        masked = masked.replace(&value, MASKED_SECRET);
+    }
+    masked
+}
+
+fn truncate_at_char_boundary(text: &str, limit: usize) -> (&str, bool) {
+    if text.len() <= limit {
+        return (text, false);
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&text[..end], true)
 }
 
 /// `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: ...`
@@ -5621,6 +5746,39 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
     fn quoted_expressions_survive_a_shell() {
         assert_eq!(shell_quote(r#"json("$.code")"#), r#"'json("$.code")'"#);
         assert_eq!(shell_quote("a'b"), r#"'a'\''b'"#);
+    }
+
+    #[test]
+    fn a_shown_body_is_masked_before_it_is_cut() {
+        let token = "tok_plain_value";
+        // The token starts two bytes before the 8192-byte cut.
+        let body = format!("{}{token}", "x".repeat(super::FLOW_RESPONSE_LIMIT - 2));
+        let masked = super::mask_response_body(&body, vec![token.into()]);
+        let (shown, truncated) = super::truncate_at_char_boundary(&masked, super::FLOW_RESPONSE_LIMIT);
+        assert!(truncated);
+        assert_eq!(shown.len(), super::FLOW_RESPONSE_LIMIT);
+        assert!(
+            !shown.contains("tok_plain"),
+            "half a token leaked: {shown:?}"
+        );
+        assert!(shown.ends_with("**"), "mask kept whole before the cut");
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_multibyte_character() {
+        let body = "汉".repeat(3000);
+        let (shown, truncated) = super::truncate_at_char_boundary(&body, super::FLOW_RESPONSE_LIMIT);
+        assert!(truncated);
+        assert_eq!(shown, "汉".repeat(super::FLOW_RESPONSE_LIMIT / 3));
+    }
+
+    #[test]
+    fn short_secret_values_are_not_masked() {
+        let mut values = Vec::new();
+        super::push_secret_value("ab", &mut values);
+        super::push_secret_value("abc", &mut values);
+        super::push_secret_value("abc", &mut values);
+        assert_eq!(values, ["abc"]);
     }
 
     #[test]
