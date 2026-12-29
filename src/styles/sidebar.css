@@ -447,7 +447,10 @@
   gap: 4px;
   height: 40px;
   flex: none;
-  padding: 0;
+  /* Clear the window traffic lights, which end 70px from the window edge: the
+     16px inner padding alone leaves the workspace mark right against them once
+     the rail is 56px wide. */
+  padding: 0 0 0 12px;
 }
 
 .sidebar-ws-switcher {
