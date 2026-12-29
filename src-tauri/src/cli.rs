@@ -86,8 +86,9 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
-                                  --pick prints only the values at <jsonpath>, one JSON literal
-                                  per line (text output only); exit 4 when nothing matches
+                                  --pick prints only the values at <jsonpath> on stdout, one
+                                  JSON literal per line, preceded by the run's status line on
+                                  stderr (text output only); exit 4 when nothing matches
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
@@ -2158,26 +2159,18 @@ fn print_request_run(
         });
     }
     if let Some(values) = picked {
-        // The status line and body are replaced by the picked values, but the
-        // verdict still has to reach a caller that reads only the values.
-        if !assertion_runs.is_empty() {
-            eprintln!("{}", assertion_summary(assertion_runs));
-        }
+        // stdout carries only the picked values, so the status line and the
+        // verdict go to stderr: a 500 must not look like a 200.
+        eprintln!("{}", status_line(response));
         for value in values {
             println!("{value}");
         }
+        if !assertion_runs.is_empty() {
+            eprintln!("{}", assertion_summary(assertion_runs));
+        }
         return Ok(());
     }
-    match &response.error {
-        Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
-        None => println!(
-            "{} {}  {}ms  {}",
-            response.status,
-            response.status_text,
-            response.time_ms,
-            response.size
-        ),
-    }
+    println!("{}", status_line(response));
     if let Some(body) = &response.body_text {
         println!("{body}");
     } else if response.body_base64.is_some() {
@@ -2198,6 +2191,18 @@ fn print_request_run(
         }
     }
     Ok(())
+}
+
+/// The one-line status a run prints: code, text, time and size, or the
+/// transport error in place of them.
+fn status_line(response: &HttpResponse) -> String {
+    match &response.error {
+        Some(error) => format!("{} {}: {}", response.status, response.status_text, error.message),
+        None => format!(
+            "{} {}  {}ms  {}",
+            response.status, response.status_text, response.time_ms, response.size
+        ),
+    }
 }
 
 fn assertion_summary(assertion_runs: &[AssertionRun]) -> String {

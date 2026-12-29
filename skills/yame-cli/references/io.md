@@ -86,9 +86,10 @@ stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
 unknown id exits 3.
 
 `--pick <jsonpath>` reads only the snapshot's `response.bodyText`, with the
-same evaluator, output and exit codes as `run --pick` (see
-[Reading one field](#reading-one-field-run---pick)): one JSON literal per line
-and no `# environment:` comment or YAML. The fit-for-history secrets already
+same evaluator and exit codes as `run --pick` (see
+[Reading one field](#reading-one-field-run---pick)): one JSON literal per line,
+no `# environment:` comment or YAML, and no status line on stderr (nothing is
+sent, so there is no fresh status or timing). The fit-for-history secrets already
 written into the snapshot (resolved values, `********` for `--var` overrides)
 are not masked again. A valid path with zero hits exits 4 with empty stdout; a
 body that is not JSON is named as such on stderr, separately from a missing key
@@ -125,9 +126,13 @@ $YAME run "Orders/Create" --pick '$.items[*].name'  # one name per line
 ```
 
 `--pick <jsonpath>` prints only the values the path selects from the response
-body, instead of the status line and the whole body. It is text output only:
-with `--json` it exits 3, and it exits 3 with `--dry-run` (there is no response
-to read).
+body on stdout. Before them, on stderr, comes the same status line the run
+prints without `--pick` — status code, status text, `NNNms`, response size —
+and, when the request has assertions, the `Assertions: <passed>/<enabled>
+passed` line follows the values. The status line is visibility, not a verdict:
+an HTTP 4xx/5xx still exits 0 unless an assertion fails. It is text output
+only: with `--json` it exits 3, and it exits 3 with `--dry-run` (there is no
+response to read).
 
 - Every hit prints as a JSON literal on its own line, in evaluator order:
   strings keep their quotes (`"a"`), `null` prints `null`, and an object or
