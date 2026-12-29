@@ -1209,7 +1209,6 @@ export const zh: Record<MessageKey, string> = {
   'hooks.noEnvironment': '没有可用环境',
   'hooks.disabled': '已对该请求禁用',
   'hooks.skipped': '已跳过',
-  'hooks.scriptTimeout': '钩子脚本执行超时（5 秒）',
   'hooks.scriptFailed': '钩子脚本执行失败',
   'hooks.noRequestSelected': '请为该钩子选择一个请求',
   'hooks.requestMissing': '选中的请求已不存在',

@@ -1069,6 +1069,71 @@ async function main() {
     assert.equal(tokenRequests, beforeHook + 1, 'flow run reuses the cached token');
     assert.equal(flowRun.steps[0].hooks[0].writes[0].value, '••••');
 
+    // A script pre-hook runs in the CLI too: it writes a variable and a header,
+    // the header lands on the sent request, and the next step sees the variable.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Scripted',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-auth`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Scripted',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_script',
+            name: 'Add trace',
+            enabled: true,
+            timing: 'pre',
+            type: 'script',
+            script:
+              "ym.env.set('traceId', 'trace-1'); ym.request.headers.set('X-Trace', ym.env.get('traceId')); ym.console.log('prepared');",
+            continueOnError: false,
+          },
+        ],
+      }),
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/UsesTrace',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-auth?t={{traceId}}`,
+    ]);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ScriptFlow',
+      '--steps',
+      'Demo/Scripted,Demo/UsesTrace',
+    ]);
+    const scriptFlow = await json([...workspace, 'flow', 'run', 'Demo/ScriptFlow']);
+    assert.equal(scriptFlow.status, 'ok');
+    const scriptHook = scriptFlow.steps[0].hooks[0];
+    assert.equal(scriptHook.type, 'script');
+    assert.equal(scriptHook.status, 'ok');
+    assert.deepEqual(scriptHook.logs, ['prepared']);
+    assert.equal(scriptHook.message, 'prepared');
+    assert.equal(
+      scriptFlow.steps[0].sentRequest.headers.find((header) => header.key === 'X-Trace').value,
+      'trace-1',
+    );
+    assert.match(scriptFlow.steps[1].sentRequest.url, /\?t=trace-1$/);
+    assert.equal(scriptFlow.variables.traceId, 'trace-1');
+
     // Dry-run skips oauth pre-hooks and token exchange, says so on stderr,
     // leaves {{accessToken}} unresolved, and does not hit the token endpoint.
     const dryHooked = await run([...workspace, 'run', 'Demo/Hooked', '--dry-run'], {

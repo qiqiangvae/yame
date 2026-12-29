@@ -43,8 +43,8 @@ createdAt: 2025-12-24T08:00:00Z
 
 | 入口 | 位置 | 支持的钩子 | 说明 |
 | --- | --- | --- | --- |
-| 应用内运行 | `src/lib/flow.ts` + `src/lib/hooks.ts` | `script` / `extract` / `request` | 脚本在 Worker 里执行；面板实时刷新步骤和钩子日志 |
-| `yame-cli flow run`（`run <flow>` 同样可用） | `src-tauri/src/flow.rs` | `extract` / `request` | 无 JS 运行时，`script` 钩子报错；输出文本或 `--json` 结果 |
+| 应用内运行 | `src/lib/flow.ts` + `src/lib/hooks.ts` | `script` / `extract` / `request` / `oauth` | 脚本经 `run_script_hook` 命令在 Rust 侧 QuickJS 沙箱里执行；面板实时刷新步骤和钩子日志 |
+| `yame-cli flow run`（`run <flow>` 同样可用） | `src-tauri/src/flow.rs` | `script` / `extract` / `request` / `oauth` | 脚本在同一个内嵌 QuickJS 沙箱里执行；输出文本或 `--json` 结果 |
 
 两个执行器共享同一套语义：变量作用域、钩子顺序、断言评估、`warn`/`error` 与断言失败使步骤失败。单请求发送（`store.ts` 的 `sendRequest`）与流程步骤共用 `runRequestWithHooks`，避免两边行为漂移。
 
@@ -54,6 +54,6 @@ CLI 侧的完整命令形态（`flow create` / `flow update` / `flow step add|rm
 
 ## 5. 限制
 
-- `script` 钩子只能在应用内运行；CLI 侧需要把这些步骤改成 `extract` / `request` 钩子。
+- CLI 不能交互式取 `authorization_code` token：`oauth` 钩子用这种 grant 时仍要现在应用里取过一次 token。
 - 需要响应头里的值（例如上传后的 `ETag`）时，用 `extract` 提取项的 `header` 字段而不是脚本。
 - 运行期变量不落盘，也不提供 `commit` 回写；确实要持久化时在应用里单独运行该请求。

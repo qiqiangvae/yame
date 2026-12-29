@@ -47,6 +47,7 @@ notify = "9"
 log = "0.4"
 regex = "1"
 ring = "0.17"
+rquickjs = "0.15"
 semver = "1"
 
 [target.'cfg(unix)'.dependencies]

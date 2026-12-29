@@ -44,9 +44,18 @@ disabledGlobalHookIds:
 
 ### `script`
 
-在独立的 Web Worker 中执行 JavaScript，超时 5 秒。脚本通过一个受限的 `ym` 对象读写环境变量与请求：读 `ym.env.get`、写 `ym.env.set` / `ym.env.unset`，读写 `ym.request.method` / `url` / `body` / `headers`，响应后读 `ym.response.status` / `headers` / `bodyText` / `json()` / `timeMs`，用 `ym.console.*` 写执行日志。完整接口见 `skills/yame-cli/references/hooks.md`。
+在 Rust 侧内嵌的 QuickJS 沙箱里执行 JavaScript，应用与 CLI **共用同一份实现**（`src-tauri/src/script_hook.rs` + 同目录的 `script_hook_runtime.js`；app 通过 `run_script_hook` 命令调用，`flow run` 直接调用）。每次执行新建一个 runtime 与 context，执行完即丢，两个钩子之间不共享全局状态。
 
-抛错即视为钩子失败。脚本没有文件系统、DOM 或网络权限：Worker 启动时移除 `fetch`、`WebSocket`、`XMLHttpRequest`、`importScripts` 等网络入口，页面 CSP 的 `connect-src` 也限制外联。这也是它只能在应用内跑的原因 —— CLI 没有 JS 运行时。
+沙箱限制：
+
+- 超时 5 秒（对应 app 的 `SCRIPT_TIMEOUT_MS`），由 QuickJS interrupt handler 强制中断，报 `Script timed out after 5s`；
+- 堆内存上限 64 MiB，分配失控时以 `out of memory` 失败；
+- 没有定时器（`setTimeout` / `setInterval` 不存在）；
+- 没有文件系统、DOM 或网络 —— QuickJS 本身不提供这些入口，`typeof fetch` / `WebSocket` / `XMLHttpRequest` / `importScripts` 都是 `undefined`。
+
+脚本通过一个受限的 `ym` 对象读写环境变量与请求：读 `ym.env.get`、写 `ym.env.set` / `ym.env.unset`，读写 `ym.request.method` / `url` / `body` / `headers`，响应后读 `ym.response.status` / `headers` / `bodyText` / `json()` / `timeMs`，用 `ym.console.*` 写执行日志。完整接口见 `skills/yame-cli/references/hooks.md`。
+
+脚本体包在一个 `async` 函数里执行，可以用 `await`。`ym.variables` 是执行开始时的变量快照副本，写它不会改变变量 —— 写变量只有 `ym.env.set`。抛错或语法错即视为钩子失败，错误文本取异常的 `stack`（不含 message 时前置 message）。
 
 ### `request`
 
@@ -125,15 +134,20 @@ hooks:
 
 ## 7. 测试
 
-`npm run test:hooks` 在 Node 里直接驱动真实的 `src/lib/hooks.ts` 与
-`src/lib/hookWorker.ts`：esbuild 打包入口为 `e2e/hooks.ts`，`../api` 换成
-fetch 版 stub（`e2e/support/hooks-api.ts`）并指向本地 mock 服务，`../i18n`
-换成稳定 key 的 stub；Worker 用 `node:worker_threads` 承载真实脚本运行时。
+`npm run test:hooks` 在 Node 里直接驱动真实的 `src/lib/hooks.ts`：esbuild
+打包入口为 `e2e/hooks.ts`，`../api` 换成 stub（`e2e/support/hooks-api.ts`）——
+`sendRequest` 打本地 mock 服务，`runScriptHook` 返回预设的 `ScriptOutput`
+（脚本沙箱是 Rust 侧的 QuickJS，Node 里跑不起来），`../i18n` 换成稳定 key 的 stub。
 
-覆盖：全局/请求钩子的 pre 与 post 顺序、禁用钩子跳过、脚本写入与 secret
-掩码、`env.unset`、请求变更、`extract` 的单值/多值/未命中/错误时机、
+覆盖：全局/请求钩子的 pre 与 post 顺序、禁用钩子跳过、脚本输出如何改写草稿请求与
+写变量、secret 掩码、`env.unset`、`extract` 的单值/多值/未命中/错误时机、
 `request` 钩子的目标执行、变量即时可见性、传输失败与未选择目标。
-Rust 单测另行覆盖 `oauth` 钩子的取 token、变量写入与遮罩（`cargo test oauth_hook`）。
+
+`script` 沙箱本身由 Rust 单测覆盖（`cargo test script_hook`）：`ym` 接口、头合并与
+大小写不敏感、secret 默认继承、`env.unset`、抛错与语法错、`await`、两次执行之间的
+全局隔离、死循环超时、内存炸弹、无定时器/网络/DOM、post 钩子读响应。`flow run` 的集成
+（pre 改请求后真正发出的 `sent_request`、secret 遮罩、`continueOnError`、禁用跳过）在
+`cargo test flow::script_hook_tests`，`oauth` 钩子在 `cargo test oauth_hook`。
 
 ## 8. UI
 

@@ -1003,6 +1003,8 @@ pub struct FlowHookRun {
     pub message: Option<String>,
     pub error: Option<String>,
     pub writes: Vec<FlowVariableWrite>,
+    /// Script `ym.console.*` lines, in order; empty for the other hook types.
+    pub logs: Vec<String>,
     pub duration_ms: u64,
 }
 

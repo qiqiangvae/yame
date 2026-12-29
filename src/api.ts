@@ -44,6 +44,7 @@ import type {
   WorkspaceData,
   WorkspaceMeta,
 } from './types';
+import type { ScriptInput, ScriptOutput } from './lib/hookProtocol';
 
 export const api = {
   bootstrap: () => invoke<Bootstrap>('bootstrap'),
@@ -157,6 +158,10 @@ export const api = {
   oauthTokenStatus: (input: OAuthRequestInput) =>
     invoke<OAuthToken | null>('oauth_token_status', { input }),
   oauthCancel: (flowId: string) => invoke<void>('oauth_cancel', { flowId }),
+
+  /** Runs one `script` hook; the Rust side owns the sandbox and its limits. */
+  runScriptHook: (input: ScriptInput) =>
+    invoke<ScriptOutput>('run_script_hook', { input }),
   saveExportFile: (
     defaultName: string,
     filterName: string,

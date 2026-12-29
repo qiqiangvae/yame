@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yame-hooks-'));
-const workerPath = path.join(tmp, 'hook-worker.mjs');
 const testPath = path.join(tmp, 'hooks-test.mjs');
 
 const shared = {
@@ -16,20 +15,6 @@ const shared = {
   target: 'node20',
   logLevel: 'warning',
 };
-
-/** The hook worker expects a DedicatedWorkerGlobalScope; Node's
- *  worker_threads has no `self`, so the banner provides one. */
-const workerBanner = `
-import { parentPort } from 'node:worker_threads';
-globalThis.self = {
-  onmessage: null,
-  postMessage: (data) => parentPort.postMessage(data),
-};
-parentPort.on('message', (data) => {
-  const handler = globalThis.self.onmessage;
-  if (handler) handler({ data });
-});
-`;
 
 /** Resolve the app-only modules that cannot run outside the webview. */
 const browserStubs = {
@@ -47,13 +32,6 @@ const browserStubs = {
 try {
   await build({
     ...shared,
-    entryPoints: [path.join(root, 'src/lib/hookWorker.ts')],
-    outfile: workerPath,
-    banner: { js: workerBanner },
-  });
-
-  await build({
-    ...shared,
     entryPoints: [path.join(root, 'e2e/hooks.ts')],
     outfile: testPath,
     plugins: [browserStubs],
@@ -67,7 +45,7 @@ try {
 
 const child = spawn(process.execPath, [testPath], {
   cwd: root,
-  env: { ...process.env, YAME_HOOK_WORKER: workerPath },
+  env: { ...process.env },
   stdio: 'inherit',
 });
 

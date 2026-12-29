@@ -78,8 +78,9 @@ Semantics:
 - Each step runs the request with its own hooks plus the workspace globals:
   `pre` = globals then request hooks, `post` = request hooks then globals.
   `disabledGlobalHookIds` is respected.
-- Only `oauth`, `extract` and `request` hooks run here; `script` hooks need the
-  app's Web Worker. Design flows around the runnable three.
+- Every hook type runs here: `oauth`, `extract`, `request` and `script`. A
+  `script` hook runs in the same embedded sandbox the app uses; its console
+  output lands in that hook's `logs`.
 - `flow run` does not append history entries; single `run` does.
 - A flow with 0 steps prints `Flow <name> has 0 steps` and exits 0.
 
@@ -111,3 +112,6 @@ non-zero; `steps[]` shows each step's real status (`ok` / `failed` /
 `mode` is `stop` or `continue`, `fromStep` is the 1-based step the run started
 from (`1` without `--from`). Each step has `requestId`, `requestName`, `status`,
 `sentRequest`, `response`, `hooks`, `assertions`, `error`, `durationMs`.
+Each entry in `hooks` has `hookId`, `name`, `timing`, `type`, `global`,
+`status`, `message`, `error`, `writes`, `logs`, `durationMs`; `logs` holds the
+console lines a `script` hook printed.

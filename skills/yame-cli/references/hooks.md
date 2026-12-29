@@ -70,7 +70,7 @@ Only `name` and `type` are required. Everything else falls back:
 | `type` | — required | `script`, `request`, `extract` or `oauth` |
 | `enabled` | `true` | a disabled hook stays but does not run |
 | `timing` | per type (below) | `pre` before the request, `post` after the response |
-| `script` | `""` | body for a `script` hook; never runs in the CLI |
+| `script` | `""` | body for a `script` hook (JavaScript, `ym` API below) |
 | `requestId` | `null` | the request a `request` hook calls |
 | `extractions` | `[]` | what an `extract` hook writes out |
 | `continueOnError` | `false` | a failing hook does not fail the step |
@@ -125,10 +125,20 @@ writes, so `show --json` after a write is how you see what was actually stored.
 | `oauth` (`pre`) | yes | yes | yes |
 | `extract` | no | yes | yes |
 | `request` | no | yes | yes |
-| `script` | no | error | yes |
+| `script` | no | yes | yes |
 
 Order: `pre` = globals then request hooks; `post` = request hooks then globals.
 Hook writes are run-scoped in the CLI (never persisted to the environment).
+
+A `script` runs in an embedded QuickJS sandbox shared by the app and the CLI:
+5 s timeout, 64 MiB heap, a fresh runtime per execution, and no timers,
+filesystem, DOM or network (`typeof fetch` is `undefined`). The body is wrapped
+in an `async` function, so `await` works, and `ym` is the whole interface —
+`ym.env.get/set/unset`, `ym.request` (`method`, `url`, `body`, `headers` with
+`get/set/delete/entries/toJSON`), `ym.response` on a `post` hook (`status`,
+`statusText`, `headers`, `bodyText`, `timeMs`, `json()`), `ym.variables` (a
+read-only snapshot) and `ym.console.log/warn/error`. A throw fails the hook;
+`flow run --json` reports the console lines in that hook's `logs`.
 
 An `oauth` hook mints a token into a variable so requests only need
 `Authorization: Bearer {{accessToken}}`. A hook config has no username/password,
