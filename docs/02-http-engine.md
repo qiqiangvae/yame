@@ -8,7 +8,7 @@
 
 接收前端已经完成环境替换 / Params 合并 / Auth 注入的「最终请求」，用 reqwest 执行，返回结构化响应。必须支持取消、超时、重定向、TLS 校验开关、压缩、字符集解码、二进制、form-data 文件。
 
-前端负责：`{{var}}` 替换、query 合并、Bearer/Basic/API-Key/OAuth2 注入、Content-Type 默认值。OAuth 2.0 的 token 交换与续期由 Rust 后端完成，前端在构建 wire request 前通过 `oauth_ensure_token` 取得有效 access token。token 响应默认读顶层 `access_token` / `refresh_token` / `token_type` / `expires_in`；配置了 `accessTokenPath` 等字段时按 JSON Path 取第一个命中值，`expires_in` 兼容数字与字符串数字，`token_type` 缺失按 `Bearer`。该解析同时服务请求认证与 `oauth` 钩子。
+前端负责：`{{var}}` 替换、query 合并、Bearer/Basic/API-Key/OAuth2 注入、Content-Type 默认值。OAuth 2.0 的 token 交换与续期由 Rust 后端完成，前端在构建 wire request 前通过 `oauth_ensure_token` 取得有效 access token。token 响应默认读顶层 `access_token` / `refresh_token` / `token_type` / `expires_in`；配置了 `accessTokenPath` 等字段时按 JSON Path 取第一个命中值，`expires_in` 兼容数字与字符串数字，`token_type` 缺失按 `Bearer`。该解析同时服务请求认证与 `oauth` 钩子。续期时 refresh token 被令牌端点拒绝（4xx 且不是 429，或响应带 `error` 字段）就丢弃已存 token：`client_credentials` 随即改用客户端凭据重新取一枚，两次都失败时错误里同时给出两条原因；`authorization_code` 无法在后台重新授权，报错并提示重新授权；网络错误、5xx、429 视为暂时失败，保留已存 token 以便重试。
 Rust 负责：网络执行与字节级处理。
 
 ## 2. 输入
