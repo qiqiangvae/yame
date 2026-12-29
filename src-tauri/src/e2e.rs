@@ -242,6 +242,7 @@ async fn run_flows(
             data,
             flow,
             None,
+            &std::collections::BTreeMap::new(),
             WireOverrides::default(),
             crate::flow::FlowRunMode::Stop,
             0,

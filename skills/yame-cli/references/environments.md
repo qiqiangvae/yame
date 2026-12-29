@@ -111,4 +111,5 @@ set` does not.
 on top of whichever environment was chosen: it applies after oauth pre-hooks so
 its value wins, never writes environment files, and a key that is neither in
 the selected environment nor written by an enabled hook exits 3 without sending.
-Overridden secret keys are masked in the history snapshot.
+Overridden secret keys are masked in the history snapshot. `flow run` takes the
+same flag for a whole flow; see `skills/yame-cli/references/flows.md`.

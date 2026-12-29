@@ -159,7 +159,8 @@ Flows:
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
   flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N] [--show-response]
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
+           [--continue-on-error] [--from N] [--show-response]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
@@ -172,6 +173,11 @@ Flows:
                                               secrets (Authorization, Cookie, secret variables)
                                               masked to ******** and the first 8192 bytes kept
                                               (binary responses print only type and size)
+                                              --var overrides variables for this run only (no env
+                                              file changed) and outranks every hook; each key must
+                                              be an enabled variable of the run's environment or be
+                                              written by an enabled extract/oauth/set hook of a step
+                                              that will run, otherwise exit 3 before anything sends
 
 Import and Git:
   import <file>
@@ -1347,43 +1353,6 @@ fn parse_vars(values: Vec<String>) -> CliResult<BTreeMap<String, String>> {
     Ok(vars)
 }
 
-fn applicable_hooks<'a>(
-    data: &'a WorkspaceData,
-    request: &'a RequestNode,
-) -> impl Iterator<Item = &'a Hook> {
-    let disabled = &request.disabled_global_hook_ids;
-    data.hooks
-        .iter()
-        .filter(move |hook| !disabled.contains(&hook.id))
-        .chain(request.hooks.iter())
-}
-
-fn collect_hook_keys(hook: &Hook, keys: &mut HashSet<String>, secret_only: bool) {
-    if !hook.enabled {
-        return;
-    }
-    let variable = hook.variable.trim();
-    if hook.hook_type == "oauth" && !variable.is_empty() {
-        keys.insert(variable.to_string());
-    }
-    if matches!(hook.hook_type.as_str(), "extract" | "request") {
-        for extraction in &hook.extractions {
-            let variable = extraction.variable.trim();
-            if !variable.is_empty() && (!secret_only || extraction.secret) {
-                keys.insert(variable.to_string());
-            }
-        }
-    }
-    if hook.hook_type == "set" {
-        for variable in &hook.variables {
-            let key = variable.key.trim();
-            if !key.is_empty() && (!secret_only || variable.secret) {
-                keys.insert(key.to_string());
-            }
-        }
-    }
-}
-
 /// Rejects a `--var` key the environment does not define and no enabled hook
 /// writes, so a typo cannot silently resolve to nothing.
 fn validate_var_keys(
@@ -1401,16 +1370,10 @@ fn validate_var_keys(
         .filter(|variable| !variable.key.is_empty())
         .map(|variable| variable.key.clone())
         .collect();
-    for hook in applicable_hooks(data, request) {
-        collect_hook_keys(hook, &mut allowed, false);
+    for hook in flow::applicable_hooks(data, request) {
+        flow::collect_hook_keys(hook, &mut allowed, false);
     }
-    if let Some(unknown) = vars.keys().find(|key| !allowed.contains(*key)) {
-        return Err(CliError::usage(format!(
-            "Unknown --var key \"{unknown}\": not defined in the selected environment \
-             and no enabled hook writes it"
-        )));
-    }
-    Ok(())
+    flow::check_var_keys(vars, &allowed).map_err(CliError::from)
 }
 
 fn secret_var_keys(
@@ -1424,8 +1387,8 @@ fn secret_var_keys(
         .filter(|variable| variable.secret && !variable.key.is_empty())
         .map(|variable| variable.key.clone())
         .collect();
-    for hook in applicable_hooks(data, request) {
-        collect_hook_keys(hook, &mut keys, true);
+    for hook in flow::applicable_hooks(data, request) {
+        flow::collect_hook_keys(hook, &mut keys, true);
     }
     keys
 }
@@ -1858,11 +1821,6 @@ async fn run_one(
                 "--dry-run only previews a request, not a flow",
             ));
         }
-        if !options.vars.is_empty() {
-            return Err(CliError::usage(
-                "--var only applies to a single request, not a flow",
-            ));
-        }
         if pick.is_some() {
             return Err(CliError::usage(
                 "--pick only applies to a single request, not a flow",
@@ -1874,6 +1832,7 @@ async fn run_one(
             data,
             flow,
             options.env_name.as_deref(),
+            &options.vars,
             options.overrides,
             FlowRunMode::Stop,
             0,
@@ -2279,8 +2238,10 @@ Usage: yame-cli flow <action>
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
   flow duplicate <flow-path> [--name NEW]
-  flow run <path> [--env NAME] [--timeout MS] [--no-cookie-jar] [--continue-on-error] [--from N] [--show-response]
-  (flow steps are numbered from 1; --json prints the updated flow node)
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
+           [--continue-on-error] [--from N] [--show-response]
+  (flow steps are numbered from 1; --json prints the updated flow node; --var
+   applies to this run only and never writes the environment file)
   --show-response prints a failed step's response body, masked and cut to 8192 bytes";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
@@ -2507,11 +2468,6 @@ fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
 
 async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let options = SendOptions::take(args)?;
-    if !options.vars.is_empty() {
-        return Err(CliError::usage(
-            "--var only applies to a single request, not a flow",
-        ));
-    }
     let mode = flow_run_mode(args)?;
     let show_response = take_switch(args, "--show-response");
     let from = take_value(args, "--from")?;
@@ -2533,6 +2489,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         &data,
         flow,
         options.env_name.as_deref(),
+        &options.vars,
         options.overrides,
         mode,
         from,
@@ -2541,18 +2498,20 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn print_flow_run(
     globals: &Globals,
     state: &AppState,
     data: &WorkspaceData,
     flow: &FlowNode,
     env_name: Option<&str>,
+    vars: &BTreeMap<String, String>,
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
     show_response: bool,
 ) -> CliResult<()> {
-    let result = flow::run_flow(state, data, flow, env_name, overrides, mode, from)
+    let result = flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from)
         .await
         .map_err(CliError::from)?;
     if globals.json {

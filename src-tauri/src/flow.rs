@@ -23,7 +23,7 @@ use crate::script_hook;
 use crate::state::AppState;
 use crate::wire::{self, WireOverrides};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
 /// How a failed step affects the rest of the flow. Mirrors the app's
@@ -54,6 +54,7 @@ pub async fn run_flow(
     data: &WorkspaceData,
     flow: &FlowNode,
     env_name: Option<&str>,
+    vars: &BTreeMap<String, String>,
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
@@ -68,7 +69,18 @@ pub async fn run_flow(
         ),
         None => wire::active_environment(data),
     };
+    // One batch up front, before any variable is read: a key neither the
+    // environment nor an enabled hook of a step that will run can supply is a
+    // typo, and the run must not send anything under it.
+    let requests: Vec<&RequestNode> = flow
+        .steps
+        .iter()
+        .skip(from)
+        .filter_map(|step| find_request(&data.tree, &step.request_id))
+        .collect();
+    validate_var_keys(data, env, &requests, vars)?;
     let mut variables = wire::env_variables(env);
+    pin_var_overrides(&mut variables, vars);
     // Variables whose value lives in `.secrets.yaml`; a script that rewrites
     // one of them keeps it masked unless it says otherwise.
     let mut secret_keys = secret_variable_keys(env);
@@ -133,6 +145,7 @@ pub async fn run_flow(
 
         for (hook, global) in ordered_hooks(data, request, "pre") {
             let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "pre", None, overrides.clone()).await;
+            pin_var_overrides(&mut variables, vars);
             let stop = fails_step(&run, hook);
             let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
             hooks.push(run);
@@ -178,6 +191,7 @@ pub async fn run_flow(
             let main_response = response.as_ref().expect("response set above");
             for (hook, global) in ordered_hooks(data, request, "post") {
                 let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "post", Some(main_response), overrides.clone()).await;
+                pin_var_overrides(&mut variables, vars);
                 let stop = fails_step(&run, hook);
                 let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
                 hooks.push(run);
@@ -233,6 +247,95 @@ pub async fn run_flow(
         steps,
         variables: variables.into_iter().collect(),
     })
+}
+
+/// `--var` outranks everything else for this run, including a hook that writes
+/// the same key, so it is put back after every hook.
+fn pin_var_overrides(variables: &mut HashMap<String, String>, vars: &BTreeMap<String, String>) {
+    for (key, value) in vars {
+        variables.insert(key.clone(), value.clone());
+    }
+}
+
+/// Hooks that apply to a request: globals the request did not disable, then
+/// its own. The same filter both the run applies and the `--var` check reads.
+pub(crate) fn applicable_hooks<'a>(
+    data: &'a WorkspaceData,
+    request: &'a RequestNode,
+) -> impl Iterator<Item = &'a Hook> {
+    let disabled = &request.disabled_global_hook_ids;
+    data.hooks
+        .iter()
+        .filter(move |hook| !disabled.contains(&hook.id))
+        .chain(request.hooks.iter())
+}
+
+/// Whether a key can come out of a hook. Only enabled `extract`, `request`,
+/// `oauth` and `set` hooks write variables.
+pub(crate) fn collect_hook_keys(hook: &Hook, keys: &mut HashSet<String>, secret_only: bool) {
+    if !hook.enabled {
+        return;
+    }
+    let variable = hook.variable.trim();
+    if hook.hook_type == "oauth" && !variable.is_empty() {
+        keys.insert(variable.to_string());
+    }
+    if matches!(hook.hook_type.as_str(), "extract" | "request") {
+        for extraction in &hook.extractions {
+            let variable = extraction.variable.trim();
+            if !variable.is_empty() && (!secret_only || extraction.secret) {
+                keys.insert(variable.to_string());
+            }
+        }
+    }
+    if hook.hook_type == "set" {
+        for variable in &hook.variables {
+            let key = variable.key.trim();
+            if !key.is_empty() && (!secret_only || variable.secret) {
+                keys.insert(key.to_string());
+            }
+        }
+    }
+}
+
+/// Rejects a `--var` key no environment variable or enabled hook declares, so
+/// a typo cannot silently resolve to nothing.
+pub(crate) fn check_var_keys(
+    vars: &BTreeMap<String, String>,
+    allowed: &HashSet<String>,
+) -> Result<(), String> {
+    if let Some(unknown) = vars.keys().find(|key| !allowed.contains(*key)) {
+        return Err(format!(
+            "Unknown --var key \"{unknown}\": not defined in the selected environment \
+             and no enabled hook writes it"
+        ));
+    }
+    Ok(())
+}
+
+/// The `--var` check for one run: enabled variables of the environment being
+/// read, plus keys written by enabled hooks of the steps that will run.
+fn validate_var_keys(
+    data: &WorkspaceData,
+    env: Option<&Environment>,
+    requests: &[&RequestNode],
+    vars: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if vars.is_empty() {
+        return Ok(());
+    }
+    let mut allowed: HashSet<String> = env
+        .into_iter()
+        .flat_map(|environment| environment.variables.iter())
+        .filter(|variable| variable.enabled && !variable.key.is_empty())
+        .map(|variable| variable.key.clone())
+        .collect();
+    for request in requests {
+        for hook in applicable_hooks(data, request) {
+            collect_hook_keys(hook, &mut allowed, false);
+        }
+    }
+    check_var_keys(vars, &allowed)
 }
 
 fn fails_step(run: &FlowHookRun, hook: &Hook) -> bool {
@@ -1031,7 +1134,7 @@ mod run_mode_tests {
         let url = server(r#"{"code":1}"#);
         let state = state();
         let (data, flow) = workspace_data(&url, "0");
-        let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), FlowRunMode::Stop, 0)
+        let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), FlowRunMode::Stop, 0)
             .await
             .expect("flow run");
         assert_eq!(result.status, "failed");
@@ -1050,6 +1153,7 @@ mod run_mode_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
             0,
@@ -1076,6 +1180,7 @@ mod run_mode_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
             0,
@@ -1092,7 +1197,7 @@ mod run_mode_tests {
         let (data, mut flow) = workspace_data("http://127.0.0.1:1/run", "0");
         flow.steps.clear();
         for mode in [FlowRunMode::Stop, FlowRunMode::Continue] {
-            let result = run_flow(&state, &data, &flow, None, WireOverrides::default(), mode, 0)
+            let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), mode, 0)
                 .await
                 .expect("flow run");
             assert_eq!(result.status, "ok");
@@ -1115,6 +1220,7 @@ mod run_mode_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             1,
@@ -1157,6 +1263,7 @@ mod run_mode_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             1,
@@ -1182,6 +1289,7 @@ mod run_mode_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
             1,
@@ -1190,6 +1298,142 @@ mod run_mode_tests {
         .expect("flow run");
         assert_eq!(result.status, "failed");
         assert_eq!(statuses(&result), ["skipped", "failed", "ok"]);
+    }
+
+    fn with_environment(mut data: WorkspaceData, pairs: &[(&str, &str)]) -> WorkspaceData {
+        data.environments.push(Environment {
+            id: "env_1".into(),
+            name: "Default".into(),
+            order: 0,
+            variables: pairs
+                .iter()
+                .map(|(key, value)| EnvironmentVariable {
+                    key: (*key).into(),
+                    value: (*value).into(),
+                    enabled: true,
+                    secret: false,
+                })
+                .collect(),
+            rel_path: "environments/Default.env.yaml".into(),
+        });
+        data
+    }
+
+    fn set_hook(variable: &str, value: &str) -> Hook {
+        Hook {
+            id: format!("hook_{variable}"),
+            name: format!("set {variable}"),
+            enabled: true,
+            timing: "pre".into(),
+            hook_type: "set".into(),
+            variables: vec![HookVariable {
+                key: variable.into(),
+                value: value.into(),
+                secret: false,
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn var_overrides_the_environment_and_outranks_a_set_hook() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let mut first = request("req_one", &format!("{url}/{{{{id}}}}"), "0");
+        first.hooks.push(set_hook("id", "7"));
+        let second = request("req_two", &url, "0");
+        let (data, flow) = workspace_of(vec![first, second]);
+        let data = with_environment(data, &[("id", "1")]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &vars(&[("id", "42")]),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.status, "ok");
+        assert_eq!(result.variables.get("id").map(String::as_str), Some("42"));
+        let sent = result.steps[0].sent_request.as_ref().expect("sent request");
+        assert_eq!(sent.url, format!("{url}/42"));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_var_key_is_rejected_before_anything_is_sent() {
+        let state = state();
+        // Nothing listens here: reaching the network would report a transport
+        // failure instead of the usage error.
+        let first = request("req_one", "http://127.0.0.1:1/run", "0");
+        let (data, flow) = workspace_of(vec![first]);
+        let error = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &vars(&[("nope", "1")]),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect_err("unknown key");
+        assert!(error.contains("Unknown --var key \"nope\""), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_key_an_enabled_hook_writes_is_an_allowed_override() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let mut first = request("req_one", &url, "0");
+        first.hooks.push(set_hook("token", "hook-value"));
+        let (data, flow) = workspace_of(vec![first]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &vars(&[("token", "42")]),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.variables.get("token").map(String::as_str), Some("42"));
+    }
+
+    #[tokio::test]
+    async fn a_skipped_steps_hook_does_not_make_a_var_key_allowed() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let mut first = request("req_one", &url, "0");
+        first.hooks.push(set_hook("token", "hook-value"));
+        let second = request("req_two", &url, "0");
+        let (data, flow) = workspace_of(vec![first, second]);
+        let error = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &vars(&[("token", "42")]),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            1,
+        )
+        .await
+        .expect_err("token is only written by the skipped step");
+        assert!(error.contains("Unknown --var key \"token\""), "{error}");
     }
 }
 
@@ -1314,6 +1558,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1377,6 +1622,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1426,6 +1672,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1461,6 +1708,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1506,6 +1754,7 @@ mod script_hook_tests {
                 &data,
                 &flow,
                 None,
+                &BTreeMap::new(),
                 WireOverrides::default(),
                 FlowRunMode::Stop,
                 0,
@@ -1549,6 +1798,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1598,6 +1848,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1652,6 +1903,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
@@ -1695,6 +1947,7 @@ mod script_hook_tests {
             &data,
             &flow,
             None,
+            &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,

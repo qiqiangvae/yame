@@ -59,10 +59,22 @@ yame-cli run "E2E/Checkout"                    # `run` accepts a flow path too
 yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
 yame-cli flow run "E2E/Checkout" --continue-on-error
 yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
+yame-cli flow run "E2E/Checkout" --var id=42       # try one value, no env edit
 yame-cli flow run "E2E/Checkout" --show-response   # failed step: URL + masked body
 ```
 
 Semantics:
+
+- `--var KEY=VALUE` (repeatable) overrides variables for this run only, on top
+  of the environment baseline: no environment file is written, no history is
+  appended, and later steps and assertions see the override. It outranks every
+  hook, so a `set`/`extract`/`oauth` hook writing the same key does not replace
+  it. Each key must be an **enabled** variable of the run's environment or be
+  written by an enabled `extract` / `request` / `oauth` / `set` hook on a step
+  that will actually run (`--from` counts); otherwise every key is checked
+  once, before any variable is read, and the command exits 3 without sending.
+  Works with `--env`, `--from` and `--continue-on-error`, and `run <flow>`
+  accepts it too.
 
 - Steps run in order and share one in-memory variable set seeded from the
   environment (`--env` or the active one). Variables written by hooks are
