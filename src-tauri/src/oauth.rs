@@ -369,6 +369,17 @@ fn format_oauth_error(
     message
 }
 
+/// Appends a trimmed body snippet so a 2xx payload without the configured
+/// token field still shows what the endpoint actually answered.
+fn with_body(message: String, body: &str) -> String {
+    let snippet = truncate(body.trim(), 240);
+    if snippet.is_empty() {
+        message
+    } else {
+        format!("{message} — {snippet}")
+    }
+}
+
 async fn request_token(
     config: &OAuth2Config,
     grant_type: &str,
@@ -460,7 +471,19 @@ async fn request_token(
         });
     }
 
-    parse_token_payload(&value, config, status.as_u16(), label).map_err(OAuthFailure::transient)
+    parse_token_payload(&value, config, status.as_u16(), label).map_err(|message| {
+        // A 2xx JSON body without the configured token path is a business
+        // error — many gateways answer `{"code":401,"message":"..."}` with
+        // HTTP 200. Show the body and treat it as a rejection so the token is
+        // cleared and client_credentials can fall back. A non-JSON body (HTML
+        // error page, empty response) stays transient.
+        let message = with_body(message, &text);
+        if value.is_object() {
+            OAuthFailure::rejected(message)
+        } else {
+            OAuthFailure::transient(message)
+        }
+    })
 }
 
 fn parse_token_payload(
@@ -1638,6 +1661,69 @@ mod tests {
             .expect("load")
             .expect("token kept");
         assert_eq!(stored.refresh_token.as_deref(), Some("keep-refresh"));
+    }
+
+    #[tokio::test]
+    async fn ensure_token_treats_a_200_business_error_as_rejected_and_falls_back() {
+        let (url, captured) = mock_token_server(vec![
+            (
+                200,
+                r#"{"code":401,"message":"No operation permission"}"#.into(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"access_token":"fresh-access","expires_in":3600}}"#.into(),
+            ),
+        ])
+        .await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let mut config = base_config(&url);
+        config.access_token_path = "$.data.access_token".into();
+        config.expires_in_path = "$.data.expires_in".into();
+        save_token(&state, &workspace_id, &config, "", &expired_token("dead-refresh"))
+            .expect("seed token");
+
+        let token = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect("fallback token");
+        assert_eq!(token.access_token, "fresh-access");
+
+        let requests = captured.lock().expect("lock");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0].form().get("grant_type").map(String::as_str),
+            Some("refresh_token")
+        );
+        assert_eq!(
+            requests[1].form().get("grant_type").map(String::as_str),
+            Some("client_credentials")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_200_business_error_shows_the_body_and_clears_the_token() {
+        let (url, captured) = mock_token_server(vec![(
+            200,
+            r#"{"code":401,"message":"No operation permission"}"#.into(),
+        )])
+        .await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let mut config = base_config(&url);
+        config.grant_type = "authorization_code".into();
+        config.access_token_path = "$.data.access_token".into();
+        save_token(&state, &workspace_id, &config, "", &expired_token("dead-refresh"))
+            .expect("seed token");
+
+        let error = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect_err("business error");
+        assert!(error.contains("did not include $.data.access_token"), "{error}");
+        assert!(error.contains("No operation permission"), "{error}");
+        assert!(error.contains("The stored token was cleared; authorize again."), "{error}");
+        assert_eq!(captured.lock().expect("lock").len(), 1);
+        assert!(load_token(&state, &workspace_id, &config, "").expect("load").is_none());
     }
 
     #[test]
