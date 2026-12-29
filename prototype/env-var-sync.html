@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 环境变量同步</title>
+<style>
+  :root{
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-faint: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-faint: rgba(255,255,255,.045);
+    --line-strong: rgba(255,255,255,.14);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16);
+    --accent-faint: rgba(139,123,255,.09);
+    --green: #7ee7a8;
+    --green-bg: rgba(80,230,150,.12);
+    --warning: #ffd166;
+    --warning-bg: rgba(255,200,80,.12);
+    --danger: #ff7b8a;
+    --danger-bg: rgba(255,90,110,.12);
+    --field-bg: rgba(3,3,10,.3);
+    --field-bg-strong: rgba(3,3,10,.38);
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+    --radius-2xs: 4px;
+    --radius-md: 12px;
+    --dur-fast: 150ms;
+    --ease-out: cubic-bezier(.2,.8,.2,1);
+  }
+  html[data-theme='light']{
+    --text: #171728;
+    --text-2: rgba(30,30,60,.72);
+    --text-3: rgba(30,30,60,.5);
+    --text-faint: rgba(30,30,60,.34);
+    --line: rgba(20,18,40,.1);
+    --line-faint: rgba(20,18,40,.06);
+    --line-strong: rgba(20,18,40,.16);
+    --field-bg: rgba(20,20,50,.045);
+    --field-bg-strong: rgba(20,20,50,.06);
+    --green-bg: rgba(30,160,90,.1);
+    --warning-bg: rgba(200,140,0,.1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#05050a}
+  body{font-family:var(--font-ui);-webkit-font-smoothing:antialiased;color:var(--text)}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .ico{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(1200px 800px at 18% 12%, #191932, transparent 60%),
+      radial-gradient(1000px 700px at 84% 88%, #1a1230, transparent 60%),
+      linear-gradient(150deg,#07070d,#0a0a12 55%,#07070d)}
+  html[data-theme='light'] .stage{background:
+    radial-gradient(1200px 800px at 18% 12%, #dcdcf4, transparent 60%),
+    radial-gradient(1000px 700px at 84% 88%, #e4dcf6, transparent 60%),
+    linear-gradient(150deg,#f4f4fb,#ececf6 55%,#f6f6fc)}
+  .desktop{position:relative;transform-origin:center center;flex:none}
+
+  /* ---------- sheet ---------- */
+  .sheet{position:relative;width:940px;height:760px;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(32,32,51,.95),rgba(15,15,27,.97));
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 60px 140px rgba(0,0,0,.68),0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.17)}
+  html[data-theme='light'] .sheet{background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(245,245,252,.98));
+    border-color:rgba(255,255,255,.92);box-shadow:0 60px 140px rgba(30,30,80,.32),0 24px 60px rgba(30,30,80,.2),inset 0 1px 0 #fff;color:#171728}
+
+  .proj-head{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;border-bottom:1px solid var(--line-faint)}
+  html[data-theme='light'] .proj-head{border-bottom-color:rgba(20,18,40,.07)}
+  .ws-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:650;
+    color:#141428;background:linear-gradient(135deg,#b6a7ff,#7c8cff 48%,#63dcff);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 5px 14px rgba(100,80,255,.26)}
+  .proj-head h1{margin:0;font-size:12.5px;font-weight:620}
+  .proj-head .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .local-pill{height:22px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:7px;
+    font-size:9.5px;color:#8ce7ae;background:var(--green-bg);box-shadow:inset 0 0 0 1px rgba(80,230,150,.15)}
+  .local-pill i{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 7px rgba(126,231,168,.8)}
+  .close-x{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--text-3);background:rgba(255,255,255,.045)}
+  html[data-theme='light'] .close-x{background:rgba(20,20,50,.05)}
+  .close-x:hover{background:rgba(255,255,255,.09);color:var(--text)}
+
+  .proj-body{flex:1;min-height:0;display:grid;grid-template-columns:198px minmax(0,1fr)}
+  .proj-nav{padding:12px 10px;border-right:1px solid var(--line-faint);background:rgba(255,255,255,.016);display:flex;flex-direction:column;gap:2px}
+  html[data-theme='light'] .proj-nav{background:rgba(20,20,50,.022);border-color:rgba(20,18,40,.06)}
+  .proj-nav button{height:31px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:8px;font-size:12px;color:var(--text-2);text-align:left}
+  .proj-nav button .ico{width:14px;height:14px;color:var(--text-3)}
+  .proj-nav button:hover{background:rgba(255,255,255,.05);color:var(--text)}
+  .proj-nav button.on{color:var(--text);background:linear-gradient(90deg,rgba(139,123,255,.22),rgba(95,216,255,.06));box-shadow:inset 0 0 0 1px rgba(139,123,255,.16)}
+  html[data-theme='light'] .proj-nav button.on{background:linear-gradient(90deg,rgba(139,123,255,.18),rgba(95,216,255,.06))}
+  .proj-nav .n{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .proj-nav .nav-foot{margin-top:auto;padding:8px 9px;font-size:9.5px;line-height:1.6;color:var(--text-3)}
+
+  .proj-content{padding:16px 22px 12px;min-height:0;display:flex;flex-direction:column}
+  .proj-content h2{margin:0;font-size:15px;font-weight:630;letter-spacing:-.005em}
+  .project-env-head{display:flex;align-items:center;gap:12px}
+  .desc{margin:3px 0 13px;font-size:10.5px;color:var(--text-3);flex:1}
+  .desc code{font-family:var(--font-mono);font-size:9.5px;padding:1px 4px;border-radius:4px;background:var(--accent-faint);color:var(--text-2)}
+  .search{margin-left:auto;flex:none;width:176px;height:28px;border-radius:8px;display:flex;align-items:center;gap:6px;padding:0 8px;
+    background:var(--field-bg);box-shadow:inset 0 0 0 1px var(--line);font-size:10.5px;color:var(--text-3)}
+  .search .ico{width:12px;height:12px}
+
+  .subtabs{display:inline-flex;align-self:flex-start;height:26px;padding:2px;border-radius:6px;background:rgba(0,0,0,.2);gap:1px;margin-bottom:10px}
+  html[data-theme='light'] .subtabs{background:rgba(20,20,50,.045)}
+  .subtabs button{height:100%;padding:0 9px;border-radius:4px;font-size:10px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+  .subtabs button:hover{color:var(--text-2)}
+  .subtabs button.on{color:var(--text);background:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  html[data-theme='light'] .subtabs button.on{background:rgba(255,255,255,.92);box-shadow:0 1px 3px rgba(20,20,50,.08)}
+  .subtabs .n{font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .subtabs button.on .n{color:var(--text-2)}
+
+  .env-top{display:flex;align-items:center;gap:7px;margin-bottom:8px;flex-wrap:wrap}
+  .env-tab{height:34px;width:150px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+    background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045)}
+  html[data-theme='light'] .env-tab{background:rgba(20,20,50,.035);box-shadow:inset 0 0 0 1px rgba(20,18,40,.05)}
+  .env-tab:hover{color:var(--text-2);background:rgba(255,255,255,.055)}
+  .env-tab.on{color:var(--text);background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.08)}
+  html[data-theme='light'] .env-tab.on{background:rgba(255,255,255,.9);box-shadow:0 1px 4px rgba(20,20,50,.06),inset 0 0 0 1px rgba(20,18,40,.05)}
+  .env-tab-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+  .env-tab-count{flex:none;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .env-tab.flash{animation:flash .9s var(--ease-out)}
+  @keyframes flash{0%{box-shadow:inset 0 0 0 1px rgba(139,123,255,.7),0 0 0 3px rgba(139,123,255,.18)}100%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.045)}}
+  .env-tab-add{width:34px;padding:0;justify-content:center;color:var(--text-3)}
+  .new-env{margin-left:auto;height:28px;padding:0 10px;border-radius:8px;font-size:10.5px;color:var(--text-2);
+    background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  html[data-theme='light'] .new-env{background:rgba(20,20,50,.045);box-shadow:inset 0 0 0 1px rgba(20,18,40,.06)}
+
+  .env-card{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;
+    background:rgba(0,0,0,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.055)}
+  html[data-theme='light'] .env-card{background:rgba(20,20,50,.028)}
+  .card-head{flex:none;height:40px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;border-bottom:1px solid var(--line-faint)}
+  .env-name{height:26px;width:130px;min-width:0;border:0;outline:none;border-radius:6px;padding:0 6px;background:transparent;
+    color:var(--text);font-size:12px;font-weight:600;font-family:var(--font-ui)}
+  .env-name:hover{background:rgba(255,255,255,.035)}
+  .active-pill{height:19px;display:inline-flex;align-items:center;gap:4px;padding:0 6px;border-radius:999px;font-size:9px;color:#8ce7ae;background:var(--green-bg)}
+  .active-pill i{width:4px;height:4px;border-radius:50%;background:var(--green)}
+  .env-path{min-width:0;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .head-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .head-btn{height:26px;padding:0 8px;border-radius:7px;display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--text-2);
+    background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  html[data-theme='light'] .head-btn{background:rgba(20,20,50,.05);box-shadow:inset 0 0 0 1px rgba(20,18,40,.06)}
+  .head-btn:hover{background:rgba(139,123,255,.16);color:var(--text)}
+  .head-btn .ico{width:11px;height:11px}
+  .icon-btn{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+  .icon-btn:hover{background:var(--danger-bg);color:var(--danger)}
+  .icon-btn .ico{width:12px;height:12px}
+
+  .hrow,.row{display:grid;grid-template-columns:148px minmax(0,1fr) 56px 50px 46px;align-items:center;gap:8px;padding:0 12px}
+  .hrow{flex:none;height:23px;font-size:8.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3)}
+  .hrow .c{text-align:center}
+  .env-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .env-scroll::-webkit-scrollbar{width:8px}
+  .env-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.09);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+  .row{min-height:34px;border-top:1px solid rgba(255,255,255,.035)}
+  html[data-theme='light'] .row{border-top-color:rgba(20,18,40,.045)}
+  .row .inp{width:100%;min-width:0;height:28px;padding:0 6px;border:0;border-radius:6px;outline:none;background:transparent;
+    color:var(--text-2);font-family:var(--font-mono);font-size:10.5px}
+  .row .inp:hover{background:rgba(255,255,255,.035)}
+  .val-wrap{position:relative;display:flex;align-items:center;min-width:0}
+  .val-wrap .inp{padding-right:24px}
+  .eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:20px;height:20px;display:grid;place-items:center;border-radius:4px;color:var(--text-3)}
+  .eye:hover{background:rgba(255,255,255,.07);color:var(--text-2)}
+  .eye .ico{width:12px;height:12px}
+  .center{display:flex;align-items:center;justify-content:center}
+  .lock-btn{width:22px;height:20px;display:grid;place-items:center;border-radius:4px;font-family:var(--font-mono);font-size:10px;color:var(--text-faint)}
+  .lock-btn.on{color:#a99dff}
+  .lock-btn:hover{background:rgba(255,255,255,.06);color:var(--text-2)}
+  .switch{width:30px;height:17px;border-radius:99px;background:rgba(255,255,255,.14);position:relative;flex:none;transition:background var(--dur-fast)}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:rgba(255,255,255,.72);transition:transform var(--dur-fast)}
+  .switch.on{background:linear-gradient(90deg,#8b7bff,#5fd8ff)}
+  .switch.on::after{transform:translateX(13px);background:#fff}
+  html[data-theme='light'] .switch{background:rgba(20,20,50,.14)}
+  .row-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+  .row-btn{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;color:var(--text-3);opacity:0;transition:opacity var(--dur-fast),background var(--dur-fast),color var(--dur-fast)}
+  .row:hover .row-btn,.row:focus-within .row-btn,.row-btn.keep{opacity:1}
+  .row-btn .ico{width:11px;height:11px}
+  .row-btn:hover{background:var(--accent-soft);color:var(--text)}
+  .row-btn.del:hover{background:var(--danger-bg);color:var(--danger)}
+  .row-btn.synced{color:var(--green);opacity:1}
+
+  .callout{margin:10px 12px 0;padding:8px 10px;border-radius:9px;display:flex;align-items:center;gap:7px;
+    background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.045);font-size:9.8px;color:var(--text-3)}
+  .callout .ico{width:12px;height:12px;color:#a99dff}
+  .preview{margin:10px 12px;padding:9px 10px;border-radius:9px;background:rgba(139,123,255,.06);box-shadow:inset 0 0 0 1px rgba(139,123,255,.12)}
+  .preview-head{display:flex;align-items:center;gap:6px;font-size:8.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3)}
+  .preview-url{margin-top:5px;font-family:var(--font-mono);font-size:10px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .preview-url .var{color:#b8adff;background:var(--accent-faint);padding:1px 3px;border-radius:3px}
+  .preview-url .arrow{color:var(--text-3);margin:0 4px}
+
+  .card-actions{flex:none;display:flex;align-items:center;border-top:1px solid var(--line-faint)}
+  .add-var{flex:1;height:31px;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:10.5px;color:var(--text-3)}
+  .add-var:hover{background:rgba(255,255,255,.035);color:var(--text-2)}
+  .import-trigger{flex:none;height:31px;display:inline-flex;align-items:center;gap:6px;margin-right:8px;padding:0 9px;border-radius:6px;font-size:10.5px;color:var(--text-3)}
+  .import-trigger:hover{color:var(--text);background:rgba(139,123,255,.14)}
+
+  .proj-foot{height:44px;flex:none;display:flex;align-items:center;gap:7px;padding:0 16px;
+    border-top:1px solid var(--line-faint);background:rgba(0,0,0,.10);font-size:10px;color:var(--text-3)}
+  html[data-theme='light'] .proj-foot{background:rgba(20,20,50,.018);border-top-color:rgba(20,18,40,.06)}
+  .proj-foot .done{margin-left:auto;height:28px;padding:0 15px;border-radius:8px;font-size:11px;font-weight:650;color:#0a0a14;
+    background:linear-gradient(135deg,#b6a7ff,#8b7bff 45%,#65dcff);box-shadow:0 6px 16px rgba(118,92,255,.3),inset 0 1px 0 rgba(255,255,255,.4)}
+
+  /* ---------- unified sync dialog ---------- */
+  .scrim{position:absolute;inset:0;z-index:20;background:rgba(4,4,10,.42);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);
+    display:flex;align-items:center;justify-content:center;animation:fadeIn .18s var(--ease-out)}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @keyframes popIn{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}
+  .modal{width:520px;max-height:600px;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(32,32,54,.98),rgba(18,18,32,.98));border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 40px 100px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12);animation:popIn .2s var(--ease-out)}
+  html[data-theme='light'] .modal{background:linear-gradient(180deg,#fff,#f5f5fc);border-color:rgba(20,18,40,.1);box-shadow:0 40px 100px rgba(30,30,80,.28),inset 0 1px 0 #fff}
+  .modal-head{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line-faint)}
+  .modal-head h3{margin:0;font-size:13px;font-weight:630}
+  .modal-head p{margin:4px 0 0;font-size:10.5px;color:var(--text-3)}
+  .modal-head p code{font-family:var(--font-mono);font-size:10px;color:var(--text-2)}
+  .modal-close{margin-left:auto;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);flex:none}
+  .modal-close:hover{background:rgba(255,255,255,.07);color:var(--text)}
+  .modal-close .ico{width:12px;height:12px}
+  .modal-body{padding:14px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+  .sec-label{font-size:8.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3);margin-bottom:7px}
+
+  /* scope: one control for all three modes */
+  .scope-tabs{display:flex;padding:2px;height:28px;border-radius:8px;background:rgba(0,0,0,.22);gap:1px}
+  html[data-theme='light'] .scope-tabs{background:rgba(20,20,50,.05)}
+  .scope-tabs button{flex:1;height:100%;display:flex;align-items:center;justify-content:center;gap:5px;border-radius:6px;font-size:10.5px;color:var(--text-3)}
+  .scope-tabs button:hover{color:var(--text-2)}
+  .scope-tabs button.on{color:var(--text);background:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+  html[data-theme='light'] .scope-tabs button.on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.1)}
+  .scope-tabs .n{font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .scope-tabs button.on .n{color:var(--text-2)}
+
+  .target-line{margin-top:8px;display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-height:22px;font-size:10px;color:var(--text-3)}
+  .target-chip{height:21px;display:inline-flex;align-items:center;gap:5px;padding:0 7px;border-radius:6px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);
+    background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  .target-chip .n{color:var(--text-3);font-size:8.5px}
+  .env-pick-list{margin-top:8px;border-radius:10px;overflow:hidden auto;max-height:142px;background:rgba(0,0,0,.16);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  html[data-theme='light'] .env-pick-list{background:rgba(20,20,50,.03)}
+  .env-pick{display:flex;align-items:center;gap:8px;min-height:31px;padding:0 10px;border-top:1px solid var(--line-faint);width:100%;text-align:left;cursor:pointer}
+  .env-pick:first-child{border-top:0}
+  .env-pick:hover{background:rgba(255,255,255,.03)}
+  .env-pick .name{font-family:var(--font-mono);font-size:10px;color:var(--text-2)}
+  .env-pick .meta{margin-left:auto;font-family:var(--font-mono);font-size:9px;color:var(--text-3)}
+  .env-pick .group-tag{font-size:8.5px;color:var(--text-3);padding:1px 4px;border-radius:3px;background:rgba(255,255,255,.05)}
+  .env-pick.on .name{color:var(--text)}
+
+  .check{width:14px;height:14px;border-radius:4px;flex:none;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--text-faint);color:#0a0a14}
+  .on > .check,.var-item.on .check,.env-pick.on .check{background:linear-gradient(135deg,#8b7bff,#5fd8ff);box-shadow:none}
+  .check .ico{width:10px;height:10px;stroke-width:2.4;opacity:0}
+  .on > .check .ico,.var-item.on .check .ico,.env-pick.on .check .ico{opacity:1}
+
+  .var-list{border-radius:10px;overflow:hidden;background:rgba(0,0,0,.16);box-shadow:inset 0 0 0 1px var(--line-faint)}
+  html[data-theme='light'] .var-list{background:rgba(20,20,50,.03)}
+  .var-item{display:flex;align-items:center;gap:9px;min-height:32px;padding:0 10px;border-top:1px solid var(--line-faint);cursor:pointer}
+  .var-item:first-child{border-top:0}
+  .var-item:hover{background:rgba(255,255,255,.03)}
+  .var-item code{font-family:var(--font-mono);font-size:10.5px;color:var(--text);width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .var-item .v{flex:1;min-width:0;font-family:var(--font-mono);font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .var-item .lock{width:12px;height:12px;color:var(--text-3)}
+  .var-item.fixed{cursor:default}
+  .var-item.fixed .check{cursor:default}
+  .list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+  .list-head .sec-label{margin:0}
+  .list-head button{font-size:10px;color:var(--text-3)}
+  .list-head button:hover{color:var(--text)}
+  .fixed-note{font-size:9.5px;color:var(--text-3)}
+
+  .modal-foot{flex:none;display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line-faint)}
+  .modal-foot .summary{font-size:10px;color:var(--text-3);margin-right:auto}
+  .modal-foot .summary b{color:var(--text-2);font-weight:560}
+  .btn-ghost{height:28px;padding:0 12px;border-radius:8px;font-size:11px;color:var(--text-2);background:rgba(255,255,255,.045);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+  .btn-ghost:hover{background:rgba(255,255,255,.08);color:var(--text)}
+  .btn-primary{height:28px;padding:0 14px;border-radius:8px;font-size:11px;font-weight:620;color:#0a0a14;
+    background:linear-gradient(135deg,#b6a7ff,#8b7bff 45%,#65dcff);box-shadow:0 6px 16px rgba(118,92,255,.28),inset 0 1px 0 rgba(255,255,255,.4)}
+
+  /* ---------- toast ---------- */
+  .toast-wrap{position:absolute;left:0;right:0;bottom:56px;display:flex;justify-content:center;pointer-events:none;z-index:40}
+  .toast{display:flex;align-items:center;gap:8px;max-width:470px;padding:9px 13px 9px 10px;border-radius:11px;
+    background:rgba(20,20,34,.94);border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 18px 42px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09);
+    font-size:11px;color:var(--text-2);opacity:0;transform:translateY(8px) scale(.98);transition:.24s}
+  html[data-theme='light'] .toast{background:rgba(255,255,255,.96);border-color:rgba(20,18,40,.1);box-shadow:0 18px 42px rgba(40,40,90,.22)}
+  .toast.show{opacity:1;transform:none}
+  .toast .badge{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;flex:none;color:#c8c0ff;background:rgba(139,123,255,.18);box-shadow:inset 0 0 0 1px rgba(139,123,255,.24)}
+  .toast .badge .ico{width:12px;height:12px}
+  .toast b{color:var(--text);font-weight:600}
+
+  /* ---------- prototype chrome ---------- */
+  .bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;
+    padding:8px 10px;border-radius:13px;background:rgba(20,20,36,.82);border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 18px 44px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);
+    font-size:11px;color:rgba(238,238,250,.68);white-space:nowrap}
+  html[data-theme='light'] .bar{background:rgba(255,255,255,.9);border-color:rgba(20,18,40,.1);color:rgba(30,30,60,.66);box-shadow:0 18px 44px rgba(30,30,80,.18)}
+  .bar .lbl{font-size:10px;color:rgba(238,238,250,.42)}
+  html[data-theme='light'] .bar .lbl{color:rgba(30,30,60,.42)}
+  .seg{display:flex;height:26px;padding:2px;border-radius:7px;background:rgba(255,255,255,.06);gap:1px}
+  html[data-theme='light'] .seg{background:rgba(20,20,50,.055)}
+  .seg button{height:100%;padding:0 10px;border-radius:5px;font-size:10.5px;color:inherit}
+  .seg button.on{color:var(--text);background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+  html[data-theme='light'] .seg button.on{background:#fff;box-shadow:0 1px 3px rgba(20,20,50,.1)}
+  .bar .theme-btn{height:26px;padding:0 10px;border-radius:7px;background:rgba(255,255,255,.06);color:inherit}
+  html[data-theme='light'] .bar .theme-btn{background:rgba(20,20,50,.055)}
+  .proto-note{position:fixed;left:18px;top:16px;z-index:60;max-width:290px;padding:11px 13px;border-radius:12px;
+    background:rgba(20,20,36,.82);border:1px solid rgba(255,255,255,.12);font-size:10.5px;line-height:1.6;color:rgba(238,238,250,.62);
+    -webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+  html[data-theme='light'] .proto-note{background:rgba(255,255,255,.9);border-color:rgba(20,18,40,.1);color:rgba(30,30,60,.64)}
+  .proto-note b{color:var(--text);font-weight:600}
+  .proto-note code{font-family:var(--font-mono);font-size:9.5px;padding:1px 3px;border-radius:3px;background:rgba(139,123,255,.16);color:#b8adff}
+  .proto-note .k{display:block;margin-top:6px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A10.5 10.5 0 0 1 12 6c6.4 0 10 6 10 6a19 19 0 0 1-3.3 3.8M6.7 6.7C3.8 8.6 2 12 2 12s3.6 6 10 6c1.5 0 2.8-.3 4-.8"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8M20 4v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 16M4 20v-4h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M8 5h5a5 5 0 0 1 5 5v-1"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 10.5A6 6 0 0 1 6 13.5C6 9.4 12 3 12 3z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+</svg>
+
+<div class="stage">
+  <div class="desktop" id="desktop">
+    <div class="sheet" id="sheet">
+      <header class="proj-head">
+        <div class="ws-mark">Y</div>
+        <div>
+          <h1>Playground</h1>
+        </div>
+        <div class="right">
+          <span class="local-pill"><i></i>本地</span>
+          <button class="close-x" aria-label="关闭项目设置"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+      </header>
+
+      <div class="proj-body">
+        <nav class="proj-nav">
+          <button><svg class="ico"><use href="#i-sliders"/></svg>通用</button>
+          <button class="on"><svg class="ico"><use href="#i-drop"/></svg>环境<span class="n" id="navCount">5</span></button>
+          <button><svg class="ico"><use href="#i-git"/></svg>版本控制</button>
+          <button><svg class="ico"><use href="#i-users"/></svg>团队</button>
+          <button><svg class="ico"><use href="#i-trash"/></svg>危险区</button>
+          <div class="nav-foot">4 个请求 · 1 个文件夹<br/>创建于 2026-12-19</div>
+        </nav>
+
+        <section class="proj-content">
+          <div class="project-env-head">
+            <div>
+              <h2>环境</h2>
+              <p class="desc">变量会在你输入 <code>{{name}}</code> 的任何位置被替换。</p>
+            </div>
+            <div class="search"><svg class="ico"><use href="#i-search"/></svg><span>搜索环境或变量…</span></div>
+          </div>
+
+          <div class="subtabs" id="groupTabs"></div>
+          <div class="env-top" id="envTop"></div>
+
+          <div class="env-card">
+            <div class="card-head">
+              <input class="env-name" id="envName" value="DEV-CN" aria-label="环境名称" />
+              <span class="active-pill"><i></i>已启用</span>
+              <span class="env-path">environments/dev-cn.yaml</span>
+              <div class="head-right">
+                <button class="head-btn" id="bulkSyncBtn" title="把变量同步到其他环境">
+                  <svg class="ico"><use href="#i-sync"/></svg>同步变量…
+                </button>
+                <button class="head-btn">
+                  <svg class="ico"><use href="#i-copy"/></svg>复制为副本
+                </button>
+                <button class="icon-btn" aria-label="删除环境"><svg class="ico"><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+
+            <div class="hrow">
+              <span>变量</span><span>值</span><span class="c">机密</span><span class="c">开启</span><span></span>
+            </div>
+
+            <div class="env-scroll" id="rows"></div>
+
+            <div class="card-actions">
+              <button class="add-var"><svg class="ico" style="width:11px;height:11px"><use href="#i-plus"/></svg>添加变量</button>
+              <button class="import-trigger"><svg class="ico" style="width:11px;height:11px"><use href="#i-download"/></svg>导入 .env</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="proj-foot">
+        <span>纯 YAML · 可直接进 Git</span>
+        <button class="done">完成</button>
+      </footer>
+
+      <div id="overlay"></div>
+      <div class="toast-wrap"><div class="toast" id="toast"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="proto-note" id="note"></div>
+
+<div class="bar">
+  <span class="lbl">场景</span>
+  <div class="seg" id="sceneSeg"></div>
+  <button class="theme-btn" id="themeBtn">亮色</button>
+</div>
+
+<script>
+/* ================= 数据 ================= */
+const BASE = [
+  { id:'dev-cn', name:'DEV-CN', vars:[
+    { key:'baseUrl', value:'https://dev-cn.api.example.com', secret:false, enabled:true },
+    { key:'apiKey', value:'sk-dev-cn-8f2a91', secret:true, enabled:true },
+    { key:'tenantId', value:'tenant_cn', secret:false, enabled:true },
+    { key:'timeout', value:'15000', secret:false, enabled:true },
+    { key:'debug', value:'true', secret:false, enabled:false },
+  ]},
+  { id:'dev-us', name:'DEV-US', vars:[
+    { key:'baseUrl', value:'https://dev-us.api.example.com', secret:false, enabled:true },
+    { key:'apiKey', value:'sk-dev-us-1102', secret:true, enabled:true },
+    { key:'tenantId', value:'tenant_us', secret:false, enabled:true },
+    { key:'region', value:'us-east-1', secret:false, enabled:true },
+  ]},
+  { id:'dev-hk', name:'DEV-HK', vars:[
+    { key:'baseUrl', value:'https://dev-hk.api.example.com', secret:false, enabled:true },
+    { key:'apiKey', value:'sk-dev-hk-7733', secret:true, enabled:true },
+  ]},
+  { id:'pro-cn', name:'PRO-CN', vars:[
+    { key:'baseUrl', value:'https://api.example.com', secret:false, enabled:true },
+    { key:'apiKey', value:'sk-prod-0042', secret:true, enabled:true },
+    { key:'tenantId', value:'tenant_prod', secret:false, enabled:true },
+    { key:'timeout', value:'8000', secret:false, enabled:true },
+  ]},
+  { id:'staging', name:'Staging', vars:[
+    { key:'baseUrl', value:'https://staging.api.example.com', secret:false, enabled:true },
+    { key:'tenantId', value:'tenant_stage', secret:false, enabled:true },
+  ]},
+];
+const clone = (data) => JSON.parse(JSON.stringify(data));
+const GROUP_OTHER = '';
+const groupKey = (name) => { const d = name.indexOf('-'); return d > 0 ? name.slice(0, d) : GROUP_OTHER; };
+
+/* ================= 状态 ================= */
+const state = {
+  scene:'single',        // single | bulk | custom | done
+  envs:clone(BASE),
+  currentId:'dev-cn',
+  mode:'single',         // single：只同步一行；bulk：同步多行
+  singleKey:null,
+  scope:'group',         // group | all | custom
+  picked:new Set(),      // 要同步的变量 key
+  custom:new Set(),      // 「指定环境」里勾选的环境 id
+  syncedKeys:new Set(),
+  flash:new Set(),
+  toastTimer:null,
+  theme:'dark',
+};
+
+/* ================= 工具 ================= */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon = (name, cls='') => `<svg class="ico ${cls}"><use href="#i-${name}"/></svg>`;
+const currentEnv = () => state.envs.find((e) => e.id === state.currentId);
+const groups = () => {
+  const map = new Map();
+  for (const env of state.envs) {
+    const k = groupKey(env.name);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(env);
+  }
+  return [...map.entries()].map(([key, items]) => ({ key, label: key === GROUP_OTHER ? '其他' : key, items }))
+    .sort((a, b) => (a.key === GROUP_OTHER ? 1 : 0) - (b.key === GROUP_OTHER ? 1 : 0) || a.key.localeCompare(b.key));
+};
+const otherEnvs = () => state.envs.filter((e) => e.id !== state.currentId);
+const targetsOf = () => {
+  const cur = currentEnv();
+  const others = otherEnvs();
+  if (state.scope === 'all') return others;
+  if (state.scope === 'custom') return others.filter((e) => state.custom.has(e.id));
+  const gk = groupKey(cur.name);
+  return others.filter((e) => groupKey(e.name) === gk);
+};
+const syncKeys = () => state.mode === 'single' ? [state.singleKey] : currentEnv().vars.map((v) => v.key).filter((k) => state.picked.has(k));
+const effectOf = (keys, targets) => {
+  const cur = currentEnv();
+  let add = 0, overwrite = 0;
+  for (const target of targets) {
+    for (const key of keys) {
+      if (!cur.vars.some((v) => v.key === key)) continue;
+      if (target.vars.some((v) => v.key === key)) overwrite += 1;
+      else add += 1;
+    }
+  }
+  return { add, overwrite };
+};
+const applySync = (keys, targets) => {
+  const cur = currentEnv();
+  for (const target of targets) {
+    for (const key of keys) {
+      const src = cur.vars.find((v) => v.key === key);
+      if (!src) continue;
+      const hit = target.vars.find((v) => v.key === key);
+      if (hit) { hit.value = src.value; hit.enabled = src.enabled; }
+      else target.vars.push({ ...src });
+    }
+    if (target.vars.some((v) => keys.includes(v.key))) state.flash.add(target.id);
+  }
+  for (const key of keys) state.syncedKeys.add(key);
+};
+
+/* ================= 渲染 ================= */
+function renderNote() {
+  $('note').innerHTML = `<b>环境变量同步 · 统一入口</b>
+    行尾同步按钮（只同步这一行）和卡片头「同步变量…」（勾选多行）打开的是同一个弹层：
+    选范围（<b>同组 / 所有环境 / 指定环境</b>）→ 看影响数量 → 同步。
+    <span class="k">目标没有这个 key 就新增，有就覆盖值和启用状态；目标环境独有的变量不动。机密标记本来就跨环境同步。</span>`;
+}
+
+function renderTabs() {
+  const gs = groups();
+  const activeKey = groupKey(currentEnv().name);
+  const tabs = [...gs.map((g) => ({ key:g.key, label:g.label, count:g.items.length })), { key:'__all__', label:'全部', count:state.envs.length }];
+  $('groupTabs').innerHTML = tabs.map((t) =>
+    `<button class="${t.key === activeKey ? 'on' : ''}">${esc(t.label)}<span class="n">${t.count}</span></button>`).join('');
+  $('navCount').textContent = state.envs.length;
+
+  const group = gs.find((g) => g.key === activeKey);
+  const list = group ? group.items : [];
+  $('envTop').innerHTML = list.map((env) =>
+    `<button class="env-tab ${env.id === state.currentId ? 'on' : ''} ${state.flash.has(env.id) ? 'flash' : ''}" data-env="${env.id}">
+       <span class="env-tab-name">${esc(env.name)}</span>
+       <span class="env-tab-count">${env.vars.length}</span>
+     </button>`).join('') +
+    `<button class="env-tab env-tab-add" aria-label="新建环境">${icon('plus')}</button><button class="new-env">新建环境</button>`;
+  $('envTop').querySelectorAll('[data-env]').forEach((btn) => {
+    btn.onclick = () => { state.currentId = btn.dataset.env; state.syncedKeys.clear(); outcome(null, 'start'); render(); };
+  });
+}
+
+function renderRows() {
+  const cur = currentEnv();
+  $('rows').innerHTML = cur.vars.map((v) => {
+    const synced = state.syncedKeys.has(v.key);
+    const mask = v.secret ? '•'.repeat(Math.min(v.value.length, 14)) : v.value;
+    return `<div class="row" data-key="${esc(v.key)}">
+      <input class="inp" value="${esc(v.key)}" aria-label="变量名" readonly />
+      <div class="val-wrap">
+        <input class="inp" value="${esc(mask)}" aria-label="值" readonly />
+        ${v.secret ? `<span class="eye">${icon('eye')}</span>` : ''}
+      </div>
+      <div class="center"><span class="lock-btn ${v.secret ? 'on' : ''}">${v.secret ? icon('lock') : '—'}</span></div>
+      <div class="center"><span class="switch ${v.enabled ? 'on' : ''}"></span></div>
+      <div class="row-actions">
+        <button class="row-btn sync ${synced ? 'synced' : ''}" data-sync="${esc(v.key)}" title="同步到其他环境" aria-label="同步 ${esc(v.key)}">${icon(synced ? 'check' : 'sync')}</button>
+        <button class="row-btn del" title="删除变量" aria-label="删除变量">${icon('trash')}</button>
+      </div>
+    </div>`;
+  }).join('') + `
+    <div class="callout">${icon('lock')}机密值在界面中掩码，明文存放在本机 <code>.secrets.yaml</code>。</div>
+    <div class="preview">
+      <div class="preview-head">${icon('globe')}按 ${esc(cur.name)} 解析</div>
+      <div class="preview-url">{{baseUrl}}<span class="arrow">→</span>${esc((cur.vars.find((v) => v.key === 'baseUrl') || { value:'{{baseUrl}}' }).value)}/v1/customers</div>
+    </div>`;
+
+  $('rows').querySelectorAll('[data-sync]').forEach((btn) => {
+    btn.onclick = (event) => { event.stopPropagation(); openDialog('single', btn.dataset.sync); };
+  });
+}
+
+function scopeTabs() {
+  const cur = currentEnv();
+  const others = otherEnvs();
+  const gk = groupKey(cur.name);
+  const gCount = others.filter((e) => groupKey(e.name) === gk).length;
+  const opts = [
+    ['group', '同组', gCount],
+    ['all', '所有环境', others.length],
+    ['custom', '指定环境', state.custom.size],
+  ];
+  return `<div class="scope-tabs" role="tablist">
+    ${opts.map(([id, label, count]) =>
+      `<button role="tab" aria-selected="${state.scope === id}" class="${state.scope === id ? 'on' : ''}" data-scope="${id}">${label}<span class="n">${count}</span></button>`).join('')}
+  </div>`;
+}
+
+function targetBlock() {
+  const cur = currentEnv();
+  const gk = groupKey(cur.name) || '其他';
+  const targets = targetsOf();
+  if (state.scope === 'custom') {
+    const others = otherEnvs();
+    if (!others.length) return `<div class="target-line">没有其他环境</div>`;
+    return `<div class="env-pick-list">
+      ${others.map((env) => `<button class="env-pick ${state.custom.has(env.id) ? 'on' : ''}" data-env-pick="${env.id}">
+        <span class="check">${icon('check')}</span>
+        <span class="name">${esc(env.name)}</span>
+        <span class="group-tag">${esc(groupKey(env.name) || '其他')}</span>
+        <span class="meta">${env.vars.length} 个变量</span>
+      </button>`).join('')}
+    </div>`;
+  }
+  const label = state.scope === 'group' ? `${esc(gk)} 组` : '全部其他环境';
+  if (!targets.length) return `<div class="target-line">${state.scope === 'group' ? `${label}里没有其他环境` : '没有其他环境'}</div>`;
+  return `<div class="target-line">${label}：
+    ${targets.map((e) => `<span class="target-chip">${esc(e.name)}<span class="n">${e.vars.length}</span></span>`).join('')}
+  </div>`;
+}
+
+function renderDialog() {
+  if (state.scene !== 'single' && state.scene !== 'bulk' && state.scene !== 'custom') return;
+  const cur = currentEnv();
+  const keys = syncKeys();
+  const targets = targetsOf();
+  const e = effectOf(keys, targets);
+  const maskOf = (v) => v.secret ? '•'.repeat(Math.min(v.value.length, 10)) : v.value;
+  const single = state.mode === 'single';
+  const variable = single ? cur.vars.find((v) => v.key === state.singleKey) : null;
+
+  const varRow = (v, fixed) => `<div class="var-item ${fixed || state.picked.has(v.key) ? 'on' : ''} ${fixed ? 'fixed' : ''}" data-key="${esc(v.key)}">
+      <span class="check">${icon('check')}</span>
+      <code>${esc(v.key)}</code>
+      <span class="v">${esc(maskOf(v))}</span>
+      ${v.secret ? `<span class="lock">${icon('lock')}</span>` : ''}
+    </div>`;
+
+  const vars = single
+    ? `<div class="var-list">${variable ? varRow(variable, true) : ''}</div>
+       <div class="fixed-note" style="margin-top:6px">只同步这一个变量；要一次带多个，用卡片头的「同步变量…」。</div>`
+    : `<div class="list-head">
+         <div class="sec-label">要同步的变量</div>
+         <button id="toggleAll">${keys.length === cur.vars.length ? '全不选' : '全选'}</button>
+       </div>
+       <div class="var-list">
+         ${cur.vars.map((v) => varRow(v, false)).join('')}
+       </div>`;
+
+  const title = single ? '同步变量' : '同步变量';
+  const sub = single
+    ? `把 <code>${esc(cur.name)}</code> 的 <code>${esc(state.singleKey || '')}</code> 复制到其他环境`
+    : `把 <code>${esc(cur.name)}</code> 的变量复制到其他环境`;
+
+  $('overlay').innerHTML = `<div class="scrim" id="scrim">
+    <div class="modal" role="dialog" aria-label="同步变量">
+      <div class="modal-head">
+        <div>
+          <h3>${title}</h3>
+          <p>${sub}</p>
+        </div>
+        <button class="modal-close" id="closeModal" aria-label="关闭">${icon('x')}</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <div class="sec-label">目标范围</div>
+          ${scopeTabs()}
+          ${targetBlock()}
+        </div>
+        <div>
+          ${vars}
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="summary">将同步 <b>${keys.length}</b> 个变量到 <b>${targets.length}</b> 个环境 · 新增 <b>${e.add}</b>，覆盖 <b>${e.overwrite}</b></span>
+        <button class="btn-ghost" id="cancelModal">取消</button>
+        <button class="btn-primary" id="confirmModal" ${keys.length && targets.length ? '' : 'disabled style="opacity:.45"'}>同步</button>
+      </div>
+    </div>
+  </div>`;
+
+  const scrim = $('scrim');
+  scrim.onclick = (event) => { if (event.target === scrim) closeDialog(); };
+  scrim.querySelectorAll('[data-scope]').forEach((el) => {
+    el.onclick = () => { state.scope = el.dataset.scope; render(); };
+  });
+  scrim.querySelectorAll('[data-env-pick]').forEach((el) => {
+    el.onclick = () => {
+      const id = el.dataset.envPick;
+      if (state.custom.has(id)) state.custom.delete(id); else state.custom.add(id);
+      render();
+    };
+  });
+  if (!single) {
+    scrim.querySelectorAll('.var-item').forEach((el) => {
+      el.onclick = () => {
+        const key = el.dataset.key;
+        if (state.picked.has(key)) state.picked.delete(key); else state.picked.add(key);
+        render();
+      };
+    });
+    const toggleAll = $('toggleAll');
+    toggleAll.onclick = () => {
+      if (state.picked.size === cur.vars.length) state.picked.clear();
+      else for (const v of cur.vars) state.picked.add(v.key);
+      render();
+    };
+  }
+  $('closeModal').onclick = closeDialog;
+  $('cancelModal').onclick = closeDialog;
+  $('confirmModal').onclick = () => {
+    if (!keys.length || !targets.length) return;
+    applySync(keys, targets);
+    const scopeLabel = state.scope === 'group' ? '同组 ' : state.scope === 'all' ? '全部 ' : '';
+    outcome(`已将 ${single ? `<b>${esc(state.singleKey)}</b>` : `<b>${keys.length}</b> 个变量`}同步到${scopeLabel} <b>${targets.length}</b> 个环境`);
+    render();
+  };
+}
+
+function closeDialog() {
+  state.scene = 'done';
+  render();
+}
+
+function renderToast() {
+  const toast = $('toast');
+  if (!state.toast) { toast.classList.remove('show'); return; }
+  toast.innerHTML = `<span class="badge">${icon('sync')}</span><span>${state.toast}</span>`;
+  toast.classList.add('show');
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { state.toast = null; toast.classList.remove('show'); }, 2600);
+}
+
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  $('themeBtn').textContent = state.theme === 'dark' ? '亮色' : '暗色';
+  renderNote();
+  renderTabs();
+  renderRows();
+  $('overlay').innerHTML = '';
+  renderDialog();
+  renderBar();
+  renderToast();
+}
+
+function renderBar() {
+  const scenes = [['single','单变量入口'],['bulk','整份入口'],['custom','指定环境'],['done','已同步']];
+  $('sceneSeg').innerHTML = scenes.map(([id, label]) =>
+    `<button data-scene="${id}" class="${state.scene === id ? 'on' : ''}">${label}</button>`).join('');
+  $('sceneSeg').querySelectorAll('button').forEach((btn) => { btn.onclick = () => setScene(btn.dataset.scene); });
+}
+
+function outcome(toast, scene) {
+  state.toast = toast;
+  state.scene = scene;
+}
+
+function openDialog(mode, key) {
+  const cur = currentEnv();
+  state.mode = mode;
+  state.singleKey = mode === 'single' ? key : null;
+  state.picked = new Set(mode === 'single' ? [key] : cur.vars.map((v) => v.key));
+  state.scope = 'group';
+  state.scene = mode === 'single' ? 'single' : 'bulk';
+  render();
+}
+
+/* ================= 场景 ================= */
+function setScene(scene) {
+  const cur = currentEnv();
+  state.envs = clone(BASE);
+  state.syncedKeys.clear();
+  state.flash.clear();
+  state.toast = null;
+  state.picked = new Set(cur.vars.map((v) => v.key));
+  state.custom = new Set();
+  state.scope = 'group';
+
+  if (scene === 'single') {
+    openDialog('single', 'apiKey');
+    return;
+  }
+  if (scene === 'bulk') {
+    openDialog('bulk');
+    return;
+  }
+  if (scene === 'custom') {
+    state.mode = 'bulk';
+    state.picked = new Set(['apiKey', 'timeout']);
+    state.scope = 'custom';
+    state.custom = new Set(['dev-us', 'staging']);
+    state.scene = 'custom';
+    render();
+    return;
+  }
+  if (scene === 'done') {
+    state.mode = 'bulk';
+    state.picked = new Set(cur.vars.map((v) => v.key));
+    const targets = otherEnvs().filter((e) => groupKey(e.name) === groupKey(cur.name));
+    applySync(cur.vars.map((v) => v.key), targets);
+    outcome(`已将 <b>${cur.vars.length}</b> 个变量同步到同组 <b>${targets.length}</b> 个环境`, 'done');
+    render();
+  }
+}
+
+/* ================= 绑定 ================= */
+$('themeBtn').onclick = () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; render(); };
+$('bulkSyncBtn').onclick = () => openDialog('bulk');
+
+function fit() {
+  const desktop = $('desktop');
+  const scale = Math.min((innerWidth - 80) / 940, (innerHeight - 110) / 760, 1.05);
+  desktop.style.transform = `scale(${scale})`;
+  desktop.style.width = '940px';
+  desktop.style.height = '760px';
+}
+addEventListener('resize', fit);
+
+fit();
+setScene('single');
+</script>
+</body>
+</html>

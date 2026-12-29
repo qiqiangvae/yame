@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
   ChevronDown,
   Cookie,
   Copy,
@@ -34,6 +35,12 @@ import {
   groupEnvironments,
   matchEnvironment,
 } from '../../lib/environmentGroups';
+import {
+  environmentSyncEffect,
+  environmentSyncTargets,
+  mergeSyncedVariables,
+  type EnvironmentSyncScope,
+} from '../../lib/environmentSync';
 import type {
   Environment,
   EnvironmentInput,
@@ -48,6 +55,7 @@ import {
   Modal,
   Pill,
   SearchField,
+  Segmented,
   Switch,
   TabGroup,
   WindowBar,
@@ -340,6 +348,14 @@ interface EnvDraft {
   rows: EnvRow[];
 }
 
+interface SyncDraft {
+  /** Set when the dialog was opened from one variable row. */
+  singleKey: string | null;
+  picked: Set<string>;
+  scope: EnvironmentSyncScope;
+  custom: Set<string>;
+}
+
 function fromEnvironment(environment: Environment): EnvDraft {
   return {
     key: environment.id,
@@ -364,6 +380,10 @@ function variablesOf(rows: EnvRow[]): EnvironmentVariable[] {
   return rows.map(({ key, value, enabled, secret }) => ({ key, value, enabled, secret }));
 }
 
+function syncableKeysOf(rows: EnvRow[]): string[] {
+  return rows.filter((row) => row.key.trim()).map((row) => row.key);
+}
+
 function EnvironmentsSection({ data }: { data: WorkspaceData }) {
   const t = useT();
   const root = useApp((state) => state.root);
@@ -373,6 +393,7 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
   const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
   const deleteEnvironment = useApp((state) => state.deleteEnvironment);
   const askConfirm = useApp((state) => state.askConfirm);
+  const toast = useApp((state) => state.toast);
   const [draft, setDraft] = useState<EnvDraft | null>(() => {
     const initial =
       data.environments.find((environment) => environment.id === data.workspace.activeEnvironmentId) ??
@@ -386,6 +407,8 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
   const [envGroupKey, setEnvGroupKey] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
+  const [sync, setSync] = useState<SyncDraft | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const draftRef = useRef<EnvDraft | null>(draft);
   draftRef.current = draft;
@@ -684,6 +707,75 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
     closeImport();
   };
 
+  const openSync = (singleKey: string | null = null) => {
+    const current = draftRef.current;
+    if (!current?.id) return;
+    const keys = syncableKeysOf(current.rows);
+    setSync({
+      singleKey,
+      picked: new Set(singleKey ? [singleKey] : keys),
+      scope: 'group',
+      custom: new Set(),
+    });
+  };
+
+  const confirmSync = async () => {
+    const current = sync;
+    if (!current || syncing) return;
+    const sourceDraft = draftRef.current;
+    if (!sourceDraft?.id) return;
+    setSyncing(true);
+    try {
+      await flush();
+      const latest = draftRef.current;
+      const environmentsNow = useApp.getState().data?.environments ?? [];
+      if (!latest?.id) {
+        setSync(null);
+        return;
+      }
+      const allKeys = syncableKeysOf(latest.rows);
+      const keys = current.singleKey
+        ? allKeys.filter((key) => key === current.singleKey)
+        : allKeys.filter((key) => current.picked.has(key));
+      const source: Environment = {
+        id: latest.id,
+        name: latest.name.trim() || t('wsettings.env.untitled'),
+        order: 0,
+        variables: variablesOf(latest.rows),
+        relPath: '',
+      };
+      const targets = environmentSyncTargets(environmentsNow, source, current.scope, current.custom);
+      if (!keys.length || !targets.length) {
+        setSync(null);
+        return;
+      }
+      const variables = variablesOf(latest.rows);
+      let done = 0;
+      for (const target of targets) {
+        const result = await useApp.getState().saveEnvironment({
+          id: target.id,
+          name: target.name,
+          variables: mergeSyncedVariables(target.variables, variables, keys),
+          makeActive: false,
+        });
+        if (result.environment) done += 1;
+      }
+      if (done === targets.length) {
+        toast(
+          'success',
+          current.singleKey
+            ? t('toast.environmentSynced', { name: current.singleKey, count: done })
+            : t('toast.environmentSyncedMany', { count: keys.length, envs: done }),
+        );
+      } else {
+        toast('error', t('toast.environmentSyncPartial', { done, total: targets.length }));
+      }
+      setSync(null);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const imported = parseDotEnv(importText);
   const importKeys = new Set(draft?.rows.map((row) => row.key) ?? []);
   const importConflicts = imported.entries.filter((entry) => importKeys.has(entry.key)).length;
@@ -718,6 +810,63 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
   const tokenSuffix = tokenMatch
     ? rawUrl.slice((tokenMatch.index ?? 0) + tokenMatch[0].length)
     : '';
+
+  const syncSource: Environment | null = draft?.id
+    ? {
+        id: draft.id,
+        name: draft.name.trim() || t('wsettings.env.untitled'),
+        order: storedEnvironment?.order ?? 0,
+        variables: variablesOf(draft.rows),
+        relPath: storedEnvironment?.relPath ?? '',
+      }
+    : null;
+  const syncableRows = draft ? draft.rows.filter((row) => row.key.trim()) : [];
+  const syncableKeys = syncableRows.map((row) => row.key);
+  const syncOthers = syncSource ? environments.filter((item) => item.id !== syncSource.id) : [];
+  const syncKeys = sync
+    ? sync.singleKey
+      ? syncableKeys.filter((key) => key === sync.singleKey)
+      : syncableKeys.filter((key) => sync.picked.has(key))
+    : [];
+  const syncTargets =
+    sync && syncSource
+      ? environmentSyncTargets(environments, syncSource, sync.scope, sync.custom)
+      : [];
+  const syncEffect = draft
+    ? environmentSyncEffect(variablesOf(draft.rows), syncTargets, syncKeys)
+    : { added: 0, overwritten: 0 };
+  const syncGroupCount = syncSource
+    ? environmentSyncTargets(environments, syncSource, 'group', new Set()).length
+    : 0;
+  const allPicked = syncableKeys.length > 0 && syncableKeys.every((key) => sync?.picked.has(key));
+  const syncGroupLabel = (environment: Environment) =>
+    environmentGroupKey(environment.name) || t('wsettings.env.groupOther');
+
+  const syncVarRow = (row: EnvRow, fixed: boolean) => {
+    const on = fixed || Boolean(sync?.picked.has(row.key));
+    return (
+      <button
+        key={row.uid}
+        type="button"
+        className={`project-env-sync-var ${on ? 'is-on' : ''} ${fixed ? 'is-fixed' : ''}`}
+        aria-pressed={on}
+        onClick={() => {
+          if (fixed || !sync) return;
+          const picked = new Set(sync.picked);
+          if (picked.has(row.key)) picked.delete(row.key);
+          else picked.add(row.key);
+          setSync({ ...sync, picked });
+        }}
+      >
+        <span className={`project-env-sync-check ${on ? 'is-on' : ''}`}>
+          <Check size={10} strokeWidth={2.4} />
+        </span>
+        <code>{row.key}</code>
+        <span className="project-env-sync-var-value">{row.secret ? '••••••' : row.value}</span>
+        {row.secret ? <Lock size={12} className="project-env-sync-var-lock" /> : null}
+      </button>
+    );
+  };
 
   return (
     <div className="project-section-view project-env-view">
@@ -891,6 +1040,17 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
                 <span className="project-env-path" title={storedEnvironment?.relPath}>
                   {storedEnvironment?.relPath || '—'}
                 </span>
+                {draft.id ? (
+                  <button
+                    type="button"
+                    className="project-env-sync"
+                    title={t('wsettings.env.sync')}
+                    onClick={() => openSync()}
+                  >
+                    <RefreshCw size={11} />
+                    {t('wsettings.env.sync')}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="project-env-duplicate"
@@ -992,17 +1152,32 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
                         label={t('wsettings.env.enable', { name: row.key || t('common.variable') })}
                       />
                     </div>
-                    <button
-                      type="button"
-                      className="project-row-delete"
-                      aria-label={t('wsettings.env.deleteVarAria', {
-                        name: row.key || t('common.variable'),
-                      })}
-                      title={t('wsettings.env.deleteVarTitle')}
-                      onClick={() => removeRow(row.uid)}
-                    >
-                      <Trash size={12} />
-                    </button>
+                    <div className="project-env-row-actions">
+                      {draft.id && row.key.trim() ? (
+                        <button
+                          type="button"
+                          className="project-row-sync"
+                          aria-label={t('wsettings.env.syncVarAria', {
+                            name: row.key,
+                          })}
+                          title={t('wsettings.env.syncRowTitle')}
+                          onClick={() => openSync(row.key)}
+                        >
+                          <RefreshCw size={12} />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="project-row-delete"
+                        aria-label={t('wsettings.env.deleteVarAria', {
+                          name: row.key || t('common.variable'),
+                        })}
+                        title={t('wsettings.env.deleteVarTitle')}
+                        onClick={() => removeRow(row.uid)}
+                      >
+                        <Trash size={12} />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1147,6 +1322,185 @@ function EnvironmentsSection({ data }: { data: WorkspaceData }) {
 
               <p className="project-env-import-hint">{t('wsettings.env.importHint')}</p>
             </div>
+          </Modal>
+          <Modal
+            open={Boolean(sync)}
+            onClose={() => {
+              if (!syncing) setSync(null);
+            }}
+            title={t('wsettings.env.syncTitle')}
+            subtitle={
+              sync?.singleKey
+                ? t('wsettings.env.syncDescSingle', {
+                    name: draft.name.trim() || t('wsettings.env.untitled'),
+                    key: sync.singleKey,
+                  })
+                : t('wsettings.env.syncDesc', {
+                    name: draft.name.trim() || t('wsettings.env.untitled'),
+                  })
+            }
+            width={520}
+            className="project-env-sync-modal"
+            footer={
+              sync ? (
+                <>
+                  <span className="project-env-sync-summary">
+                    {t('wsettings.env.syncSummary', {
+                      vars: syncKeys.length,
+                      envs: syncTargets.length,
+                      added: syncEffect.added,
+                      overwritten: syncEffect.overwritten,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={syncing}
+                    onClick={() => setSync(null)}
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={syncing || !syncKeys.length || !syncTargets.length}
+                    onClick={() => void confirmSync()}
+                  >
+                    {syncing
+                      ? t('wsettings.env.syncRunning')
+                      : t('wsettings.env.syncConfirm')}
+                  </button>
+                </>
+              ) : undefined
+            }
+          >
+            {sync && syncSource ? (
+              <div className="project-env-sync-body">
+                <div>
+                  <div className="project-env-sync-label">{t('wsettings.env.syncTargetsLabel')}</div>
+                  <div className="project-env-sync-scope">
+                    <Segmented
+                      ariaLabel={t('wsettings.env.syncTargetsLabel')}
+                      value={sync.scope}
+                      onChange={(scope) =>
+                        setSync((previous) => (previous ? { ...previous, scope } : previous))
+                      }
+                      options={[
+                        {
+                          id: 'group',
+                          label: t('wsettings.env.syncScopeGroup', { count: syncGroupCount }),
+                        },
+                        {
+                          id: 'all',
+                          label: t('wsettings.env.syncScopeAll', { count: syncOthers.length }),
+                        },
+                        {
+                          id: 'custom',
+                          label: t('wsettings.env.syncScopeCustom', { count: sync.custom.size }),
+                        },
+                      ]}
+                    />
+                  </div>
+                  {sync.scope === 'custom' ? (
+                    syncOthers.length ? (
+                      <div className="project-env-sync-envs">
+                        {syncOthers.map((environment) => {
+                          const on = sync.custom.has(environment.id);
+                          return (
+                            <button
+                              key={environment.id}
+                              type="button"
+                              className={`project-env-sync-env ${on ? 'is-on' : ''}`}
+                              aria-pressed={on}
+                              onClick={() => {
+                                const custom = new Set(sync.custom);
+                                if (custom.has(environment.id)) custom.delete(environment.id);
+                                else custom.add(environment.id);
+                                setSync({ ...sync, custom });
+                              }}
+                            >
+                              <span className={`project-env-sync-check ${on ? 'is-on' : ''}`}>
+                                <Check size={10} strokeWidth={2.4} />
+                              </span>
+                              <span className="project-env-sync-env-name">{environment.name}</span>
+                              <span className="project-env-sync-env-group">
+                                {syncGroupLabel(environment)}
+                              </span>
+                              <span className="project-env-sync-env-meta">
+                                {t('common.vars', { count: environment.variables.length })}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="project-env-sync-empty">
+                        {t('wsettings.env.syncNoTargets')}
+                      </div>
+                    )
+                  ) : syncTargets.length ? (
+                    <div className="project-env-sync-targets">
+                      <span>
+                        {sync.scope === 'group'
+                          ? t('wsettings.env.syncGroupLabel', { group: syncGroupLabel(syncSource) })
+                          : t('wsettings.env.syncAllLabel')}
+                      </span>
+                      {syncTargets.map((target) => (
+                        <span key={target.id} className="project-env-sync-chip">
+                          {target.name}
+                          <span>{target.variables.length}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="project-env-sync-empty">
+                      {sync.scope === 'group'
+                        ? t('wsettings.env.syncGroupEmpty', { group: syncGroupLabel(syncSource) })
+                        : t('wsettings.env.syncNoTargets')}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  {sync.singleKey ? (
+                    <>
+                      <div className="project-env-sync-vars">
+                        {draft.rows
+                          .filter((row) => row.key === sync.singleKey)
+                          .map((row) => syncVarRow(row, true))}
+                      </div>
+                      <div className="project-env-sync-single-note">
+                        {t('wsettings.env.syncSingleNote')}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="project-env-sync-list-head">
+                        <div className="project-env-sync-label">
+                          {t('wsettings.env.syncVarsLabel')}
+                        </div>
+                        <button
+                          type="button"
+                          className="project-env-sync-toggle-all"
+                          onClick={() =>
+                            setSync({
+                              ...sync,
+                              picked: allPicked ? new Set() : new Set(syncableKeys),
+                            })
+                          }
+                        >
+                          {allPicked
+                            ? t('wsettings.env.syncSelectNone')
+                            : t('wsettings.env.syncSelectAll')}
+                        </button>
+                      </div>
+                      <div className="project-env-sync-vars">
+                        {syncableRows.map((row) => syncVarRow(row, false))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
           </Modal>
         </>
       ) : (
