@@ -1,8 +1,8 @@
 /* shared interactive primitives */
 
 .icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -42,7 +42,7 @@
 }
 
 .btn {
-  height: 30px;
+  height: 26px;
   padding: 0 13px;
   border-radius: var(--radius-sm);
   display: inline-flex;
@@ -657,7 +657,7 @@
 
 .text-input,
 .select-input {
-  height: 32px;
+  height: 28px;
   width: 100%;
   padding: 0 10px;
   border-radius: var(--radius-sm);
@@ -1224,7 +1224,7 @@
 
 .segmented {
   display: flex;
-  height: 26px;
+  height: 24px;
   padding: 2px;
   border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.2);
@@ -1257,7 +1257,7 @@
 /* search field — one look for every search box that is not the command palette */
 
 .search-field {
-  height: 30px;
+  height: 26px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1354,7 +1354,7 @@
 
 .tab-group-item {
   position: relative;
-  height: 36px;
+  height: 28px;
   flex: none;
   padding: 0 10px;
   display: flex;

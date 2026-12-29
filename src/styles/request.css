@@ -6,7 +6,7 @@
 
 .tabbar {
   position: relative;
-  height: 52px;
+  height: 40px;
   flex: none;
   display: flex;
   align-items: center;
@@ -76,7 +76,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: 30px;
   max-width: 220px;
   padding: 0 8px 0 11px;
   border-radius: var(--radius-md);
@@ -302,12 +302,12 @@
 }
 
 .request-head {
-  height: 45px;
+  height: 36px;
   flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 15px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--line-faint);
 }
 
@@ -527,7 +527,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 14px 10px;
+  padding: 7px 10px 6px;
   flex: none;
   min-width: 0;
 }
@@ -537,7 +537,7 @@
 }
 
 .method-select {
-  height: 38px;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -627,7 +627,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 38px;
+  height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
@@ -669,7 +669,7 @@
   padding: 0 3px;
   overflow: hidden;
   white-space: pre;
-  line-height: 36px;
+  line-height: 30px;
   color: var(--text);
   pointer-events: none;
 }
@@ -677,7 +677,7 @@
 .url-highlight-inner {
   display: inline-block;
   white-space: pre;
-  line-height: 36px;
+  line-height: 30px;
   will-change: transform;
 }
 
@@ -747,7 +747,7 @@
   caret-color: var(--accent-2);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  line-height: 36px;
+  line-height: 30px;
   letter-spacing: 0;
   outline: none;
   white-space: pre;
@@ -773,7 +773,7 @@
 
 .send-btn {
   position: relative;
-  height: 38px;
+  height: 32px;
   padding: 0 19px;
   border-radius: var(--radius-sm);
   display: flex;
@@ -873,7 +873,7 @@
 
 .request-subtabs {
   flex: none;
-  padding: 0 12px;
+  padding: 0 10px;
   border-top: 1px solid var(--line-faint);
   min-width: 0;
 }
@@ -947,7 +947,7 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
-  padding: 4px 14px 12px;
+  padding: 4px 10px 8px;
 }
 
 .kv-head,

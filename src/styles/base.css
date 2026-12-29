@@ -134,7 +134,7 @@ code,
 .app-grid {
   /* The rail width is also the offset the sidebar travels when it collapses
      (see sidebar.css), so both sides read the same value. */
-  --rail-width: 68px;
+  --rail-width: 56px;
   position: relative;
   z-index: 2;
   display: grid;
@@ -162,9 +162,9 @@ code,
 
 .panes {
   --split: 0.46;
-  --split-gap: 8px;
+  --split-gap: 6px;
   /* Folded response strip: one row of the response head, exactly. */
-  --response-bar-h: 41px;
+  --response-bar-h: 38px;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -191,7 +191,7 @@ code,
      the void for the first frames — the panel pops up full height and then
      shrinks back to --split. */
   flex: 1 1 calc((100% - var(--split-gap)) * (1 - var(--split)));
-  /* R4: a 41px fold must not be clamped by the minimum the expanded panel
+  /* R4: a 38px fold must not be clamped by the minimum the expanded panel
      wants. `min-height` on a flex item wins over flex-basis, so the floor is
      expressed as a max-basis next to a 0 min-height. */
   min-height: 0;
@@ -200,7 +200,7 @@ code,
   transition: flex-basis var(--dur-slow) var(--ease-emphasized);
 }
 
-/* ---------------- folded response bar (41px) ----------------
+/* ---------------- folded response bar (38px) ----------------
    The response panel is a strip whenever it has nothing to show: before the
    first response, and any time the user pressed it back down. One rule pair
    drives both, so the request pane's rise and the response pane's fall always
@@ -211,11 +211,11 @@ code,
 }
 
 .panes.is-response-folded .pane-response {
-  flex: 0 0 var(--response-bar-h, 41px);
+  flex: 0 0 var(--response-bar-h, 38px);
 }
 
 /* The splitter only describes a boundary that exists. Hidden rather than
-   removed: keeping the 8px gutter keeps both panes' rounding identical between
+   removed: keeping the 6px gutter keeps both panes' rounding identical between
    states, and pointer-events off means no drag can start on stale geometry. */
 .panes.is-response-folded .split-handle {
   pointer-events: none;

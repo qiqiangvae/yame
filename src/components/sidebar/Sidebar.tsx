@@ -37,7 +37,7 @@ import {
 import { motionAllowed, motionSec } from '../../lib/motion';
 import { useT } from '../../i18n';
 
-const DEFAULT_SIDEBAR_WIDTH = 286;
+const DEFAULT_SIDEBAR_WIDTH = 260;
 const MIN_SIDEBAR_WIDTH = 240;
 const MAX_SIDEBAR_WIDTH = 420;
 const NO_ENVIRONMENTS: never[] = [];
