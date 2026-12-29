@@ -22,7 +22,7 @@
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。
 
-## 3. Sidebar（默认 284px，可 240–420）
+## 3. Sidebar（默认 260px，可 220–420）
 
 ### 3.1 结构
 
@@ -33,13 +33,13 @@
 - Tree（flex 1，可滚动；`role="tree"`）：
   - 顶部先是一段**收藏区**（见 3.2），下面才是文件夹列表；收藏区为空时整段不渲染，搜索态下也不显示（搜索结果平铺占满列表）。
   - 根级直接就是文件夹列表，没有额外的分组行，也没有分组计数。
-  - Folder 行（缩进 16/层、chevron、`Folder` 图标、名称、子项数、hover `···`）。根级文件夹与嵌套文件夹视觉完全一致，没有根级专用图标，也没有按索引循环的色相。文件夹计数只在项目设置 → General 里显示（`N 个文件夹`）。
-  - Request 行（缩进同样按 `depth × 16px`，method 徽标 32px、名称、hover `···`）；选中态：渐变底 + 左侧发光条；点击打开标签。
+  - Folder 行（缩进 13/层、chevron、`Folder` 图标、名称、子项数、hover `···`）。根级文件夹与嵌套文件夹视觉完全一致，没有根级专用图标，也没有按索引循环的色相。文件夹计数只在项目设置 → General 里显示（`N 个文件夹`）。
+  - Request 行（缩进同样按 `depth × 13px`，method 徽标 32px、名称、hover `···`）；选中态：渐变底 + 左侧发光条；点击打开标签。
   - 展开状态按 workspace id 存于 `config.yaml` 的 `ui.treeExpanded`（`{ workspaceId: folderId[] }`），每次展开/折叠都 `patchConfig` 落盘。
 - Footer：
   - Environment chip：当前环境名 + `N vars` + 绿点 + chevron；点击弹环境菜单（切换 active；Manage environments → 打开项目设置 Environments）。
   - 版本历史入口是环境 chip 右侧的版本 chip：`版本历史 · N 项更改待快照`（无变更时为 `版本历史 · 没有待保存的更改`），点击打开版本面板；侧栏不单独显示 Git 分支。
-- 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 284。
+- 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 260。
 
 ### 3.2 收藏区
 

@@ -429,7 +429,7 @@
    The 0px column also means a painted border/shadow would leave a 1px strip
    doubling up with the rail divider. */
 .app-grid.sidebar-collapsed .sidebar {
-  transform: translateX(calc(-100% - var(--rail-width, 68px)));
+  transform: translateX(calc(-100% - var(--rail-width, 56px)));
   opacity: 0;
   pointer-events: none;
   border-right-width: 0;
@@ -445,9 +445,12 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 42px;
+  height: 40px;
   flex: none;
-  padding: 0;
+  /* Clear the window traffic lights, which end 70px from the window edge: the
+     16px inner padding alone leaves the workspace mark right against them once
+     the rail is 56px wide. */
+  padding: 0 0 0 12px;
 }
 
 .sidebar-ws-switcher {
@@ -585,7 +588,7 @@
    chrome a surface of its own would add a second glass layer and tint the
    middle of the sidebar — same trap as .flow-steps. */
 .sidebar-body {
-  --sidebar-chrome-h: 82px;
+  --sidebar-chrome-h: 74px;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -616,7 +619,7 @@
 .sidebar-tabs {
   flex: 1;
   display: flex;
-  height: 28px;
+  height: 24px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -727,9 +730,9 @@
   -webkit-mask-image: linear-gradient(
     180deg,
     transparent 0,
-    rgba(0, 0, 0, 0.07) 26px,
-    rgba(0, 0, 0, 0.17) 54px,
-    rgba(0, 0, 0, 0.36) 82px,
+    rgba(0, 0, 0, 0.07) 24px,
+    rgba(0, 0, 0, 0.17) 49px,
+    rgba(0, 0, 0, 0.36) 74px,
     #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%
@@ -737,9 +740,9 @@
   mask-image: linear-gradient(
     180deg,
     transparent 0,
-    rgba(0, 0, 0, 0.07) 26px,
-    rgba(0, 0, 0, 0.17) 54px,
-    rgba(0, 0, 0, 0.36) 82px,
+    rgba(0, 0, 0, 0.07) 24px,
+    rgba(0, 0, 0, 0.17) 49px,
+    rgba(0, 0, 0, 0.36) 74px,
     #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%
@@ -777,10 +780,10 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  height: 29px;
+  height: 26px;
   flex: none;
   padding: 0 7px;
-  padding-left: calc(4px + var(--depth, 0) * 16px);
+  padding-left: calc(4px + var(--depth, 0) * 13px);
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   color: var(--text-2);
@@ -813,7 +816,7 @@
 }
 
 .tree-row.folder {
-  height: 30px;
+  height: 26px;
   font-weight: 560;
 }
 
@@ -1190,7 +1193,7 @@
   align-items: center;
   height: 24px;
   flex: none;
-  padding-left: calc(4px + var(--depth, 0) * 16px + 19px);
+  padding-left: calc(4px + var(--depth, 0) * 13px + 19px);
   font-size: 10.5px;
   color: var(--text-3);
   opacity: 0.75;
@@ -1203,7 +1206,7 @@
   height: 24px;
   flex: none;
   padding-right: 7px;
-  padding-left: calc(4px + var(--depth, 0) * 16px + 19px);
+  padding-left: calc(4px + var(--depth, 0) * 13px + 19px);
   font-size: 10.5px;
   color: var(--text-3);
 }
@@ -1270,7 +1273,7 @@
 /* The scope bar is the only extra chrome row; the list's fade and padding
    follow --sidebar-chrome-h, so the body bumps it while the bar is present. */
 .sidebar-body.is-history-scoped {
-  --sidebar-chrome-h: 122px;
+  --sidebar-chrome-h: 114px;
 }
 
 .history-scope-bar {
@@ -1339,9 +1342,9 @@
   -webkit-mask-image: linear-gradient(
     180deg,
     transparent 0,
-    rgba(0, 0, 0, 0.07) 26px,
-    rgba(0, 0, 0, 0.17) 54px,
-    rgba(0, 0, 0, 0.36) 82px,
+    rgba(0, 0, 0, 0.07) 24px,
+    rgba(0, 0, 0, 0.17) 49px,
+    rgba(0, 0, 0, 0.36) 74px,
     #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%
@@ -1349,9 +1352,9 @@
   mask-image: linear-gradient(
     180deg,
     transparent 0,
-    rgba(0, 0, 0, 0.07) 26px,
-    rgba(0, 0, 0, 0.17) 54px,
-    rgba(0, 0, 0, 0.36) 82px,
+    rgba(0, 0, 0, 0.07) 24px,
+    rgba(0, 0, 0, 0.17) 49px,
+    rgba(0, 0, 0, 0.36) 74px,
     #000 calc(var(--sidebar-chrome-h) + 10px),
     #000 calc(100% - 18px),
     transparent 100%

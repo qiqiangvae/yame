@@ -118,7 +118,7 @@ const defaultConfig: AppConfig = {
   history: { limit: 150 },
   agent: { skillsDir: '~/.agents/skills' },
   ui: {
-    sidebarWidth: 286,
+    sidebarWidth: 260,
     sidebarCollapsed: false,
     split: 0.46,
     responseDetailsWidth: 360,

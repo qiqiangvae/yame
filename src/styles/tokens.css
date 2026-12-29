@@ -114,7 +114,7 @@
   /* Pressed background for list rows (no scaling on those). */
   --press-bg: rgba(255, 255, 255, 0.1);
 
-  --sidebar-width: 286px;
+  --sidebar-width: 260px;
   --split: 0.46;
   --traffic-space: 52px;
 }
