@@ -136,6 +136,8 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   ]);
   const [selected, setSelected] = useState(0);
   const [paneTab, setPaneTab] = useState<'request' | 'response'>('response');
+  const [requestHeadersOpen, setRequestHeadersOpen] = useState(false);
+  const [responseHeadersOpen, setResponseHeadersOpen] = useState(false);
   const [hooksCollapsed, setHooksCollapsed] = useState(() => {
     const raw = window.localStorage.getItem('yame.flow.hooksCollapsed');
     return raw === null ? true : raw === '1';
@@ -431,9 +433,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     (run) => run.status === 'error' || run.status === 'warn',
   ).length;
   const sentRequest = selectedStep?.sentRequest ?? null;
-  const requestHeaderCount = sentRequest
-    ? sentRequest.headers.filter((header) => header.enabled && header.key.trim()).length
-    : 0;
   const curlCommand = sentRequest ? buildCurlCommand(sentRequest) : null;
   const copyCurl = async () => {
     if (!curlCommand) return;
@@ -1086,9 +1085,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                               onClick={() => setPaneTab('request')}
                             >
                               {t('flow.request')}
-                              {sentRequest ? (
-                                <span className="flow-pane-count count-pill">{requestHeaderCount}</span>
-                              ) : null}
                             </button>
                             <button
                               type="button"
@@ -1116,11 +1112,15 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                             status={selectedStep?.status ?? 'idle'}
                             toast={toast}
                             ctx={runCtx}
+                            headersOpen={requestHeadersOpen}
+                            onToggleHeaders={() => setRequestHeadersOpen((value) => !value)}
                           />
                         ) : selectedStep?.response ? (
                           <FlowResponseView
                             response={selectedStep.response}
                             toast={toast}
+                            headersOpen={responseHeadersOpen}
+                            onToggleHeaders={() => setResponseHeadersOpen((value) => !value)}
                           />
                         ) : (
                           <div className="flow-split-empty">{t('flow.noResponse')}</div>
@@ -1176,11 +1176,15 @@ function FlowRequestView({
   status,
   toast,
   ctx,
+  headersOpen,
+  onToggleHeaders,
 }: {
   request: SendRequestInput | null;
   status: FlowStepRun['status'];
   toast: ReturnType<typeof useApp.getState>['toast'];
   ctx: VariableRenderContext;
+  headersOpen: boolean;
+  onToggleHeaders: () => void;
 }) {
   const t = useT();
   if (!request) {
@@ -1205,17 +1209,29 @@ function FlowRequestView({
       </div>
     );
   }
-  return <FlowRequestContent request={request} toast={toast} ctx={ctx} />;
+  return (
+    <FlowRequestContent
+      request={request}
+      toast={toast}
+      ctx={ctx}
+      headersOpen={headersOpen}
+      onToggleHeaders={onToggleHeaders}
+    />
+  );
 }
 
 function FlowRequestContent({
   request,
   toast,
   ctx,
+  headersOpen,
+  onToggleHeaders,
 }: {
   request: SendRequestInput;
   toast: ReturnType<typeof useApp.getState>['toast'];
   ctx: VariableRenderContext;
+  headersOpen: boolean;
+  onToggleHeaders: () => void;
 }) {
   const t = useT();
   const [pretty, setPretty] = useState(true);
@@ -1328,55 +1344,61 @@ function FlowRequestContent({
 
   return (
     <div className="flow-request-view">
-      <div className="flow-request-line">
-        <MethodBadge method={request.method} size="xs" />
-        <span className="flow-request-url" title={maskSecretText(request.url, ctx)}>
-          <SecretMaskedText value={request.url} ctx={ctx} />
-        </span>
-      </div>
-      <div className="flow-request-section flow-request-headers-block">
-        <div className="flow-request-section-head">
+      <div
+        className={`flow-request-section flow-request-headers-block ${
+          headersOpen ? '' : 'collapsed'
+        }`}
+      >
+        <button
+          type="button"
+          className="flow-request-section-head flow-section-toggle"
+          aria-expanded={headersOpen}
+          onClick={onToggleHeaders}
+        >
+          {headersOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>{t('flow.requestHeaders')}</span>
           <span className="flow-request-count count-quiet">{headers.length}</span>
-        </div>
-        {headers.length ? (
-          <div className="flow-request-headers">
-            {headers.map((header, index) => (
-              <div
-                key={`${header.key}-${index}`}
-                role="button"
-                tabIndex={0}
-                className="flow-request-header"
-                title={`${header.key.trim()}: ${maskSecretText(header.value, ctx)}`}
-                onClick={() =>
-                  void copy(
-                    `${header.key.trim()}: ${header.value}`,
-                    t('response.headerCopied'),
-                  )
-                }
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault();
-                  void copy(
-                    `${header.key.trim()}: ${header.value}`,
-                    t('response.headerCopied'),
-                  );
-                }}
-              >
-                <span className="k">{header.key.trim()}</span>
-                <span className="v">
-                  {header.value ? (
-                    <SecretMaskedText value={header.value} ctx={ctx} />
-                  ) : (
-                    '—'
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="flow-request-none">{t('flow.noRequestHeaders')}</div>
-        )}
+        </button>
+        {headersOpen ? (
+          headers.length ? (
+            <div className="flow-request-headers">
+              {headers.map((header, index) => (
+                <div
+                  key={`${header.key}-${index}`}
+                  role="button"
+                  tabIndex={0}
+                  className="flow-request-header"
+                  title={`${header.key.trim()}: ${maskSecretText(header.value, ctx)}`}
+                  onClick={() =>
+                    void copy(
+                      `${header.key.trim()}: ${header.value}`,
+                      t('response.headerCopied'),
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    void copy(
+                      `${header.key.trim()}: ${header.value}`,
+                      t('response.headerCopied'),
+                    );
+                  }}
+                >
+                  <span className="k">{header.key.trim()}</span>
+                  <span className="v">
+                    {header.value ? (
+                      <SecretMaskedText value={header.value} ctx={ctx} />
+                    ) : (
+                      '—'
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flow-request-none">{t('flow.noRequestHeaders')}</div>
+          )
+        ) : null}
       </div>
       <div className="flow-request-section flow-request-body-block">
         <div className="flow-request-section-head">
@@ -1392,9 +1414,13 @@ function FlowRequestContent({
 function FlowResponseView({
   response,
   toast,
+  headersOpen,
+  onToggleHeaders,
 }: {
   response: HttpResponse;
   toast: ReturnType<typeof useApp.getState>['toast'];
+  headersOpen: boolean;
+  onToggleHeaders: () => void;
 }) {
   const t = useT();
   const headers = response.headers;
@@ -1411,31 +1437,43 @@ function FlowResponseView({
 
   return (
     <div className="flow-response-view">
-      <div className="flow-request-section flow-request-headers-block">
-        <div className="flow-request-section-head">
+      <div
+        className={`flow-request-section flow-request-headers-block ${
+          headersOpen ? '' : 'collapsed'
+        }`}
+      >
+        <button
+          type="button"
+          className="flow-request-section-head flow-section-toggle"
+          aria-expanded={headersOpen}
+          onClick={onToggleHeaders}
+        >
+          {headersOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>{t('flow.responseHeaders')}</span>
           <span className="flow-request-count count-quiet">{headers.length}</span>
-        </div>
-        {headers.length ? (
-          <div className="flow-request-headers">
-            {headers.map(([key, value], index) => (
-              <button
-                key={`${key}-${index}`}
-                type="button"
-                className="flow-request-header"
-                title={`${key}: ${value}`}
-                onClick={() =>
-                  void copy(`${key}: ${value}`, t('response.headerCopied'))
-                }
-              >
-                <span className="k">{key}</span>
-                <span className="v">{value || '—'}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="flow-request-none">{t('flow.noResponseHeaders')}</div>
-        )}
+        </button>
+        {headersOpen ? (
+          headers.length ? (
+            <div className="flow-request-headers">
+              {headers.map(([key, value], index) => (
+                <button
+                  key={`${key}-${index}`}
+                  type="button"
+                  className="flow-request-header"
+                  title={`${key}: ${value}`}
+                  onClick={() =>
+                    void copy(`${key}: ${value}`, t('response.headerCopied'))
+                  }
+                >
+                  <span className="k">{key}</span>
+                  <span className="v">{value || '—'}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flow-request-none">{t('flow.noResponseHeaders')}</div>
+          )
+        ) : null}
       </div>
       <div className="flow-request-section flow-request-body-block">
         <div className="flow-request-section-head">
