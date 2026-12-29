@@ -96,9 +96,11 @@
   - 变量表：Variable / Value / Secret / On；行内编辑；secret 行 value 掩码，眼睛按钮切换显示；secret 开关切换后把值移入/移出 `.secrets.yaml`（后端处理）。
   - secret 标记按 key 跨环境生效，不随环境本地变化：标记存在变量 key 上，所以切换任一环境中的开关，其余含同名 key 的环境同步切换；在已有环境中新增 key 时，若该 key 在别处已标记 secret 则自动继承（存储层的归一化规则见 [模块 01 · 存储](01-storage.md)）。正因为一处改动会影响其他环境，**secret 标记发生变化（含新建环境）时保存后重新加载整份工作区数据**，让其他环境立即反映；仅改值时只本地更新当前环境，不触发全量 reload。
   - secret 的掩码规则与 CLI 侧 `env set` 的 flag 语义见 `skills/yame-cli/references/environments.md`；secret 值写入 `.secrets.yaml`、环境 YAML 只留空值这条落盘规则见 [模块 01 · 存储](01-storage.md)。
-  - Add variable；行删除按钮（hover）。
+  - Add variable；行操作在 hover 时出现：同步本行到其他环境、删除变量。
   - Import .env：卡片底部「Add variable」右侧。弹窗粘贴后实时预览，列出识别到的变量、重名数量与忽略行数；确认后把变量合并进当前环境并走正常的 600ms 保存：同名 key 只覆盖值，保留该行原有的 Secret / On 开关；新 key 追加并默认启用、非 secret；取消不写盘。解析规则：每行 `KEY=VALUE`，可选 `export` 前缀，值两端成对的单/双引号剥除，注释与空行忽略，值内的 `=` 保留；无法识别为键值对的行计入「忽略」。（解析器：`src/lib/dotenv.ts`，用例：`npm run test:dotenv`；CLI 侧的 `env import` 使用同一套解析与合并规则，命令形态见 `skills/yame-cli/references/environments.md`）
   - 所有修改防抖 600ms 调用 `saveEnvironment`；新环境首次创建后替换临时 id。保存撞到基线冲突（例如 CLI 此时 `env set` / `env rename` 改过环境文件或 `.secrets.yaml`）时弹出与请求保存相同的二选一：「保留我的修改」整份覆盖磁盘并丢弃对方这次写入；「重新加载并放弃我的修改」把面板换成磁盘内容。两种选择都回到已保存且不需要关闭面板，等待选择期间不重排期保存，提示只弹一次。
+  - 同步变量：卡片头「同步变量…」打开同步弹层（默认勾选全部变量），每行 hover 的同步按钮打开同一个弹层（只同步该行，变量固定不可改）。目标范围三选一：同组（按环境名分组的其他环境）、所有环境（除当前外的全部）、指定环境（勾选任意其他环境）；当前环境永不作为目标。弹层底部实时显示将同步的变量数、目标环境数、新增与覆盖条数（按目标是否已有同名 key 计）。
+  - 同步语义：确认后先落盘当前环境的待保存修改，再依次对每个目标调用 `saveEnvironment`——目标没有的 key 追加在末尾，已有的同名 key 原地覆盖 `value` / `enabled`（`secret` 随 key 走），目标环境独有的变量不动，不删除任何变量。任一目标保存失败时 toast 提示成功数 / 总数，其余目标继续。同步计算在 `src/lib/environmentSync.ts`（用例：`npm run test:envsync`）。
   - 删除环境按钮（确认，若为 active 提示将切换）。
 - 机密提示与 Resolved preview 跟在变量表之后、同在卡片的滚动区里；Resolved preview 使用当前 active env + 示例 `{{baseUrl}}` 显示解析结果（可静态示例，或读取最后一个请求的真实 URL；优先真实请求）。
 - 环境切换（active）即时影响请求发送与 URL 解析。

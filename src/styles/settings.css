@@ -2037,7 +2037,8 @@
   background: rgba(20, 20, 50, 0.05);
 }
 
-.project-env-duplicate {
+.project-env-duplicate,
+.project-env-sync {
   height: 20px;
   flex: none;
   display: inline-flex;
@@ -2052,16 +2053,19 @@
   transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
-.project-env-duplicate:hover {
+.project-env-duplicate:hover,
+.project-env-sync:hover {
   color: var(--text);
   background: rgba(139, 123, 255, 0.14);
 }
 
-[data-theme='light'] .project-env-duplicate {
+[data-theme='light'] .project-env-duplicate,
+[data-theme='light'] .project-env-sync {
   background: rgba(20, 20, 50, 0.05);
 }
 
-[data-theme='light'] .project-env-duplicate:hover {
+[data-theme='light'] .project-env-duplicate:hover,
+[data-theme='light'] .project-env-sync:hover {
   color: var(--text);
   background: rgba(120, 95, 255, 0.12);
 }
@@ -2084,7 +2088,7 @@
 .project-env-hrow,
 .project-env-row {
   display: grid;
-  grid-template-columns: 148px minmax(0, 1fr) 56px 50px 22px;
+  grid-template-columns: 148px minmax(0, 1fr) 56px 50px 46px;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
@@ -2216,7 +2220,15 @@
   color: #a99dff;
 }
 
-.project-row-delete {
+.project-env-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.project-row-delete,
+.project-row-sync {
   width: 22px;
   height: 20px;
   display: grid;
@@ -2229,13 +2241,284 @@
 
 .project-env-row:hover .project-row-delete,
 .project-env-row:focus-within .project-row-delete,
-.project-row-delete:focus-visible {
+.project-row-delete:focus-visible,
+.project-env-row:hover .project-row-sync,
+.project-env-row:focus-within .project-row-sync,
+.project-row-sync:focus-visible {
   opacity: 1;
 }
 
 .project-row-delete:hover {
   color: var(--danger);
   background: var(--danger-bg);
+}
+
+.project-row-sync:hover {
+  color: var(--text);
+  background: rgba(139, 123, 255, 0.14);
+}
+
+[data-theme='light'] .project-row-sync:hover {
+  background: rgba(120, 95, 255, 0.12);
+}
+
+/* Environment variable sync dialog -------------------------------- */
+
+.project-env-sync-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.project-env-sync-label {
+  margin-bottom: 7px;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.project-env-sync-scope .segmented {
+  display: flex;
+  width: 100%;
+  height: 26px;
+}
+
+.project-env-sync-scope .segmented button {
+  flex: 1;
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+
+.project-env-sync-targets {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 22px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.project-env-sync-chip {
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .project-env-sync-chip {
+  background: rgba(20, 20, 50, 0.04);
+}
+
+.project-env-sync-chip span {
+  font-size: 8.5px;
+  color: var(--text-3);
+}
+
+.project-env-sync-empty {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.project-env-sync-envs {
+  margin-top: 8px;
+  max-height: 142px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .project-env-sync-envs {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.project-env-sync-env {
+  width: 100%;
+  min-height: 31px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line-faint);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.project-env-sync-env:first-child {
+  border-top: 0;
+}
+
+.project-env-sync-env:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+[data-theme='light'] .project-env-sync-env:hover {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.project-env-sync-env-name {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-2);
+}
+
+.project-env-sync-env.is-on .project-env-sync-env-name {
+  color: var(--text);
+}
+
+.project-env-sync-env-group {
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  color: var(--text-3);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='light'] .project-env-sync-env-group {
+  background: rgba(20, 20, 50, 0.05);
+}
+
+.project-env-sync-env-meta {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-3);
+}
+
+.project-env-sync-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-2xs);
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  color: #0a0a14;
+  opacity: 0.7;
+}
+
+.project-env-sync-check.is-on {
+  background: linear-gradient(135deg, #8b7bff, #5fd8ff);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.project-env-sync-check svg {
+  opacity: 0;
+}
+
+.project-env-sync-check.is-on svg {
+  opacity: 1;
+}
+
+.project-env-sync-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.project-env-sync-list-head .project-env-sync-label {
+  margin-bottom: 0;
+}
+
+.project-env-sync-toggle-all {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.project-env-sync-toggle-all:hover {
+  color: var(--text);
+}
+
+.project-env-sync-vars {
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
+}
+
+[data-theme='light'] .project-env-sync-vars {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.project-env-sync-var {
+  width: 100%;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line-faint);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.project-env-sync-var:first-child {
+  border-top: 0;
+}
+
+.project-env-sync-var:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+[data-theme='light'] .project-env-sync-var:hover {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.project-env-sync-var.is-fixed {
+  cursor: default;
+}
+
+.project-env-sync-var code {
+  width: 110px;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text);
+}
+
+.project-env-sync-var-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.project-env-sync-var-lock {
+  flex: none;
+  color: var(--text-3);
+}
+
+.project-env-sync-single-note {
+  margin-top: 6px;
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+
+.project-env-sync-summary {
+  margin-right: auto;
+  font-size: 10px;
+  color: var(--text-3);
 }
 
 .project-add-var {
@@ -3004,7 +3287,7 @@
 
   .project-env-hrow,
   .project-env-row {
-    grid-template-columns: 120px minmax(0, 1fr) 48px 46px 20px;
+    grid-template-columns: 120px minmax(0, 1fr) 48px 46px 44px;
     gap: 6px;
     padding: 0 9px;
   }
@@ -3429,8 +3712,10 @@
 .project-new-env:active,
 .project-env-activate:active,
 .project-env-duplicate:active,
+.project-env-sync:active,
 .project-add-var:active,
 .project-row-delete:active,
+.project-row-sync:active,
 .project-eye-btn:active,
 .project-secret-btn:active,
 .settings-icon-btn:active {
