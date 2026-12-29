@@ -107,7 +107,7 @@ Only `name` and `type` are required. Everything else falls back:
 - `extract` → at least one extraction with a **`variable`**. Rows with a blank
   variable are dropped, exactly as the app drops an empty row — if that leaves
   none, the hook is rejected.
-- `oauth` → `variable`, the environment variable the token is written to. The
+- `oauth` → `variable`, the variable the token is written to. The
   `oauth2` block is optional; storage fills in `authorization_code`,
   `client_secret_post` and the `53682` callback port as defaults. For
   `client_credentials` (the only grant the CLI can fetch on its own) set
@@ -154,7 +154,10 @@ writes, so `show --json` after a write is how you see what was actually stored.
 | `set` | no | yes | yes |
 
 Order: `pre` = globals then request hooks; `post` = request hooks then globals.
-Hook writes are run-scoped in the CLI (never persisted to the environment).
+Hook writes are run-scoped in the CLI (never persisted to the environment). In the
+app a single request writes to an in-memory temp-variable layer (kept across
+sends until the environment changes or the app closes) and only touches the
+environment when the user saves a row to it.
 
 A `script` runs in an embedded QuickJS sandbox shared by the app and the CLI:
 5 s timeout, 64 MiB heap, a fresh runtime per execution, and no timers,

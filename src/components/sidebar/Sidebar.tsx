@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { motion } from 'motion/react';
 import {
+  Braces,
   ChevronDown,
   CircleOff,
   Droplet,
@@ -28,6 +29,7 @@ import {
 } from '../ui';
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
+import { TempVariablesModal } from '../temp/TempVariables';
 import { workspaceColor, workspaceInitial } from './workspacePalette';
 import {
   ENV_GROUP_ALL,
@@ -70,7 +72,9 @@ function SidebarFooter() {
   const openWorkspaceSettings = useApp((state) => state.openWorkspaceSettings);
   const openVersionPanel = useApp((state) => state.openVersionPanel);
   const versionChanges = useApp((state) => state.versionChanges);
+  const tempVariables = useApp((state) => state.tempVariables);
   const [envQuery, setEnvQuery] = useState('');
+  const [tempModalOpen, setTempModalOpen] = useState(false);
 
   const activeEnvironment =
     environments.find((env) => env.id === activeEnvironmentId) ?? null;
@@ -143,6 +147,15 @@ function SidebarFooter() {
         }));
 
   const envFooter: DropdownItem[] = [
+    {
+      id: '__temp',
+      label: t('tempVars.title'),
+      hint: tempVariables.length
+        ? `${tempVariables.length} · ${t('tempVars.menuHint')}`
+        : t('tempVars.menuHint'),
+      icon: <Braces size={13} />,
+      onSelect: () => setTempModalOpen(true),
+    },
     {
       id: '__none',
       label: t('sidebar.noEnvironment'),
@@ -240,6 +253,7 @@ function SidebarFooter() {
           </span>
         </span>
       </button>
+      <TempVariablesModal open={tempModalOpen} onClose={() => setTempModalOpen(false)} />
     </footer>
   );
 }

@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type { Environment } from '../../types';
-import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
+import { enabledSecretKeys, enabledVariables, withTempVariables } from '../../lib/wire';
 import { MASK } from '../../lib/mask';
 import { useApp } from '../../store';
 import { useT } from '../../i18n';
@@ -70,8 +70,13 @@ export function templateIndex(
 export function useVariableContext(env: Environment | null | undefined): VariableRenderContext {
   const revealed = useApp((state) => state.revealedSecrets);
   const toggle = useApp((state) => state.toggleSecretVisibility);
-  const variables = useMemo(() => enabledVariables(env), [env]);
-  const secretKeys = useMemo(() => enabledSecretKeys(env), [env]);
+  const tempVariables = useApp((state) => state.tempVariables);
+  const effectiveEnv = useMemo(
+    () => withTempVariables(env, tempVariables),
+    [env, tempVariables],
+  );
+  const variables = useMemo(() => enabledVariables(effectiveEnv), [effectiveEnv]);
+  const secretKeys = useMemo(() => enabledSecretKeys(effectiveEnv), [effectiveEnv]);
   const envId = env?.id ?? '';
   const toggleReveal = useCallback((key: string) => toggle(envId, key), [envId, toggle]);
   return useMemo(

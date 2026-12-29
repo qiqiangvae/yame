@@ -37,7 +37,7 @@
   - Request 行（缩进同样按 `depth × 13px`，method 徽标 32px、名称、hover `···`）；选中态：渐变底 + 左侧发光条；点击打开标签。
   - 展开状态按 workspace id 存于 `config.yaml` 的 `ui.treeExpanded`（`{ workspaceId: folderId[] }`），每次展开/折叠都 `patchConfig` 落盘。
 - Footer：
-  - Environment chip：当前环境名 + `N vars` + 绿点 + chevron；点击弹环境菜单（切换 active；Manage environments → 打开项目设置 Environments）。
+  - Environment chip：当前环境名 + `N vars` + 绿点 + chevron；点击弹环境菜单（切换 active；「临时变量」条目带当前数量并打开临时变量弹框；Manage environments → 打开项目设置 Environments）。
   - 版本历史入口是环境 chip 右侧的版本 chip：`版本历史 · N 项更改待快照`（无变更时为 `版本历史 · 没有待保存的更改`），点击打开版本面板；侧栏不单独显示 Git 分支。
 - 宽度拖拽：右边缘 3px 命中区；拖动更新 store.config.ui.sidebarWidth（防抖 patch）；双击恢复 260。
 

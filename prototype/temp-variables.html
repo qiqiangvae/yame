@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 临时变量原型</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/shell.css" />
+<link rel="stylesheet" href="../src/styles/sidebar.css" />
+<link rel="stylesheet" href="../src/styles/request.css" />
+<link rel="stylesheet" href="../src/styles/response.css" />
+<style>
+  /* ---------- prototype chrome ---------- */
+  .proto-bar {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 420;
+    display: flex; align-items: center; gap: 4px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.82); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 11px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 420;
+    font-size: 11px; color: var(--text-3); padding: 5px 12px; border-radius: 8px;
+    background: rgba(10,10,18,.78); backdrop-filter: blur(12px); white-space: nowrap; max-width: 92vw;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ---------- temp variables tab ---------- */
+  .temp-pane { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px 12px; }
+  .temp-pane-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; border-bottom: 1px solid var(--line-faint); }
+  .temp-pane-note { font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .temp-pane-head .spacer { flex: 1; }
+  .link-btn { font-size: 10.5px; color: var(--text-3); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+  .link-btn:hover { color: var(--danger); background: var(--danger-bg); }
+  .temp-rows { flex: 1; min-height: 0; margin-top: 6px; display: flex; flex-direction: column; gap: 1px; overflow: auto; }
+  .rtab-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 11.5px; color: var(--text-3); }
+
+  .temp-row {
+    position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px;
+    padding: 3px 8px; border-radius: 7px;
+  }
+  .temp-row:hover { background: rgba(255,255,255,.055); }
+  [data-theme='light'] .temp-row:hover { background: rgba(20,18,40,.05); }
+  .temp-row .k {
+    flex: none; max-width: 170px; font-family: var(--font-mono); font-size: 10.5px; color: var(--syn-key);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .temp-row .v {
+    flex: 1; min-width: 0; padding-right: 62px; font-family: var(--font-mono); font-size: 10.5px; color: var(--syn-str);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .temp-row .v.masked { color: var(--text-3); letter-spacing: .06em; }
+  .temp-actions {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    display: flex; align-items: center; gap: 2px; padding-left: 18px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.055) 22%);
+    opacity: 0; transition: opacity 110ms ease;
+  }
+  [data-theme='light'] .temp-actions { background: linear-gradient(90deg, transparent, rgba(20,18,40,.05) 22%); }
+  .temp-row:hover .temp-actions, .temp-row:focus-within .temp-actions { opacity: 1; }
+  .row-icon {
+    width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--text-3); cursor: pointer;
+  }
+  .row-icon:hover { color: var(--text); background: rgba(255,255,255,.09); }
+  [data-theme='light'] .row-icon:hover { background: rgba(20,18,40,.08); }
+  .row-icon.danger:hover { color: var(--danger); background: var(--danger-bg); }
+  .saved-mark { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px; font-size: 10px; color: var(--success); }
+  .saved-mark.always { opacity: .85; }
+  .temp-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px 8px; font-size: 11.5px; color: var(--text-3); }
+  .temp-empty span { opacity: .8; }
+
+  /* ---------- env dropdown additions ---------- */
+  .dropdown-menu.env-menu { position: fixed; left: 24px; bottom: 96px; width: 252px; display: none; }
+  .dropdown-menu.env-menu.show { display: flex; }
+  .env-dd-entry .dropdown-label { display: inline-flex; align-items: center; gap: 6px; }
+  .env-dd-pill {
+    font-family: var(--font-mono); font-size: 9px; padding: 1px 5px; border-radius: 999px;
+    color: var(--text-3); background: rgba(255,255,255,.07);
+  }
+  [data-theme='light'] .env-dd-pill { background: rgba(20,18,40,.07); }
+
+  /* ---------- modal refinements ---------- */
+  .modal-backdrop { display: none; }
+  .modal-backdrop.show { display: flex; }
+  .temp-modal { width: 520px; max-width: calc(100vw - 48px); }
+  .temp-modal .modal-head { padding: 15px 14px 12px 18px; }
+  .temp-modal .modal-title-wrap { display: flex; align-items: center; gap: 8px; }
+  .temp-modal .modal-title-wrap h2 { display: inline-flex; align-items: center; gap: 7px; }
+  .modal-count {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px;
+    color: var(--text-3); background: rgba(255,255,255,.07);
+  }
+  [data-theme='light'] .modal-count { background: rgba(20,18,40,.07); }
+  .temp-modal .modal-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .modal-cols {
+    display: flex; align-items: center; gap: 6px; flex: none; padding: 9px 14px 6px 18px;
+    font-size: 9px; font-weight: 620; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3);
+  }
+  .modal-cols .col-k { width: 176px; flex: none; }
+  .modal-cols .col-v { flex: 1; }
+  .modal-cols .col-a { width: 52px; flex: none; text-align: right; }
+  .modal-rows { padding: 0 8px 8px; max-height: 292px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+  .modal-rows .temp-row { min-height: 38px; padding: 4px 8px; }
+  .modal-rows .temp-row .k { width: 176px; max-width: none; flex: none; font-size: 11px; }
+  .modal-rows .temp-row .v { font-size: 11px; padding-right: 62px; }
+  .modal-rows .temp-actions { right: 6px; }
+  .modal-empty { padding: 28px 16px 34px; text-align: center; font-size: 11.5px; color: var(--text-3); line-height: 1.7; }
+  .temp-modal .modal-foot { align-items: center; justify-content: flex-start; padding: 11px 14px 13px 18px; }
+  .temp-modal .modal-foot .hint { flex: 1; font-size: 10.5px; color: var(--text-3); }
+  .temp-modal .modal-foot .clear-btn {
+    font-size: 11px; color: var(--text-3); padding: 4px 8px; border-radius: 7px; margin-right: 6px; cursor: pointer;
+  }
+  .temp-modal .modal-foot .clear-btn:hover:not(:disabled) { color: var(--danger); background: var(--danger-bg); }
+  .temp-modal .modal-foot .clear-btn:disabled { opacity: .35; cursor: default; }
+</style>
+</head>
+<body>
+  <div class="proto-bar" role="tablist" aria-label="原型场景">
+    <button data-scene="write" class="on">跑完写入</button>
+    <button data-scene="saved">保存到环境后</button>
+    <button data-scene="empty">已清空</button>
+    <button data-scene="popover">环境弹层</button>
+    <button data-scene="modal">临时变量弹框</button>
+    <span class="sep"></span>
+    <button id="theme-toggle">浅色</button>
+  </div>
+
+  <div class="app">
+    <div class="ambient" aria-hidden="true"><span class="aurora-sweep"></span></div>
+    <div class="app-grid" style="--sidebar-width: 252px">
+      <aside class="rail">
+        <div class="rail-drag-space"></div>
+        <div class="rail-workspaces">
+          <button class="rail-ws active" data-color="violet" title="public-api-lab">p</button>
+          <button class="rail-ws" data-color="mint" title="playground">y</button>
+        </div>
+        <div class="rail-divider" aria-hidden="true"></div>
+        <div class="rail-spacer" aria-hidden="true"></div>
+        <div class="rail-actions">
+          <button class="rail-btn" title="设置">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>
+          </button>
+          <div class="rail-avatar" role="img" aria-label="个人" title="Yame">Y</div>
+        </div>
+      </aside>
+
+      <aside class="sidebar" aria-label="侧栏">
+        <div class="sidebar-clip">
+          <div class="sidebar-inner">
+            <header class="sidebar-head">
+              <button type="button" class="sidebar-ws-trigger" aria-haspopup="menu">
+                <span class="sidebar-ws-mark" data-color="violet" aria-hidden="true">p</span>
+                <span class="sidebar-ws-name">
+                  <b>public-api-lab</b>
+                  <span>~/Code/public-api-lab</span>
+                </span>
+                <svg class="sidebar-ws-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="icon-btn sidebar-settings-btn" aria-label="工作空间设置" title="工作空间设置">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 7h-9M14 17H5M17 3a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM11 21a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg>
+              </button>
+            </header>
+
+            <div class="sidebar-body">
+              <div class="sidebar-chrome">
+                <label class="search-field sidebar-search">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input type="text" placeholder="搜索请求与流程" readonly value="" />
+                </label>
+                <div class="sidebar-tabs-row">
+                  <div class="sidebar-tabs" role="group">
+                    <button type="button" class="on">请求<span class="sidebar-tab-underline"></span></button>
+                    <button type="button">历史</button>
+                  </div>
+                </div>
+              </div>
+              <div class="sidebar-content">
+                <div class="tree-scroll">
+                  <div class="tree" role="tree">
+                    <div class="tree-row folder">
+                      <span class="tree-chevron"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span>
+                      <span class="tree-node-icon tree-folder-icon">▸</span>
+                      <span class="tree-name">Orders</span>
+                      <span class="tree-meta">2</span>
+                    </div>
+                    <div class="tree-row request is-active">
+                      <span class="method-badge post xs tree-method">POST</span>
+                      <span class="tree-name">Create order</span>
+                    </div>
+                    <div class="tree-row request">
+                      <span class="method-badge get xs tree-method">GET</span>
+                      <span class="tree-name">Get order</span>
+                    </div>
+                    <div class="tree-row folder">
+                      <span class="tree-chevron"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span>
+                      <span class="tree-node-icon tree-folder-icon">▸</span>
+                      <span class="tree-name">Auth</span>
+                      <span class="tree-meta">1</span>
+                    </div>
+                    <div class="tree-row request">
+                      <span class="method-badge post xs tree-method">POST</span>
+                      <span class="tree-name">Login</span>
+                    </div>
+                    <div class="tree-row folder">
+                      <span class="tree-chevron"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span>
+                      <span class="tree-node-icon tree-folder-icon">▸</span>
+                      <span class="tree-name">Flows</span>
+                      <span class="tree-meta">1</span>
+                    </div>
+                    <div class="tree-row flow">
+                      <span class="tree-node-icon tree-flow-icon">▸</span>
+                      <span class="tree-name">Checkout</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <footer class="sidebar-foot">
+              <div class="env-chip-anchor dropdown-anchor">
+                <button type="button" id="env-chip" class="env-chip" aria-haspopup="menu" aria-expanded="false">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="env-chip-icon" aria-hidden="true"><path d="M12 3s6 6.2 6 10a6 6 0 0 1-12 0c0-3.8 6-10 6-10Z"/></svg>
+                  <b>TEST-CN</b>
+                  <span class="env-vars">6 个变量</span>
+                  <span class="env-dot on" aria-hidden="true"></span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="env-chev" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="dropdown-menu env-menu" id="env-menu" data-placement="top" role="menu">
+                  <div class="dropdown-item selected" role="menuitemradio" aria-checked="true">
+                    <span class="dropdown-label">TEST-CN</span>
+                    <span class="dropdown-hint">6 个变量</span>
+                    <svg class="dropdown-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 7"/></svg>
+                  </div>
+                  <div class="dropdown-item" role="menuitemradio" aria-checked="false">
+                    <span class="dropdown-label">TEST-US</span>
+                    <span class="dropdown-hint">4 个变量</span>
+                  </div>
+                  <div class="dropdown-item" role="menuitemradio" aria-checked="false">
+                    <span class="dropdown-label">PROD</span>
+                    <span class="dropdown-hint">8 个变量</span>
+                  </div>
+                  <div class="dd-sep"></div>
+                  <div class="dropdown-item env-dd-entry" id="open-modal" role="menuitem">
+                    <span class="dropdown-label">临时变量 <span class="env-dd-pill" id="pop-count">3</span></span>
+                    <span class="dropdown-hint">仅本次有效</span>
+                  </div>
+                  <div class="dd-sep"></div>
+                  <div class="dd-footer">
+                    <div class="dropdown-item">
+                      <span class="dropdown-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+                      <span class="dropdown-label">管理环境…</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="git-chip">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+                <b>版本</b>
+                <span class="git-sep" aria-hidden="true">·</span>
+                <span class="git-state warn"><span class="git-dot" aria-hidden="true"></span><span class="git-state-text">2 处改动</span></span>
+              </button>
+            </footer>
+          </div>
+        </div>
+      </aside>
+
+      <main class="workspace-main">
+        <div class="tabbar">
+          <div class="tabbar-tabs" role="tablist" aria-label="打开的请求">
+            <div class="tab active" role="tab" aria-selected="true">
+              <span class="tab-bg" aria-hidden="true"></span>
+              <span class="method-badge post xs">POST</span>
+              <span class="tab-name">Create order</span>
+              <button type="button" class="tab-close" aria-label="关闭 Create order">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <div class="tab" role="tab" aria-selected="false">
+              <span class="tab-bg" aria-hidden="true"></span>
+              <span class="method-badge get xs">GET</span>
+              <span class="tab-name">Get order</span>
+              <button type="button" class="tab-close" aria-label="关闭 Get order">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="tab-add" aria-label="新建请求" title="新建请求 (⌘T)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <div class="tabbar-spacer"></div>
+          <button type="button" class="quick-open" title="命令面板 (⌘K)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 3-4 4h4v4M6 21l4-4H6v-4M4 4l16 16"/></svg>
+            <span>快速打开</span>
+            <kbd class="kbd">⌘K</kbd>
+          </button>
+        </div>
+
+        <div class="panes" style="--split: 0.42">
+          <div class="pane-request" data-find-scope="request">
+            <section class="request-panel content-card" aria-label="请求面板">
+              <header class="request-head">
+                <div class="request-title">
+                  <input class="request-name-input" value="Create order" readonly aria-label="请求名称" />
+                  <span class="request-path" title="Orders / Create order">Orders / Create order</span>
+                </div>
+                <div class="request-head-right">
+                  <span class="timeout-field" title="请求超时">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    <input value="30" readonly aria-label="超时秒数" />
+                    <span class="unit">s</span>
+                  </span>
+                  <button class="icon-btn" type="button" title="复制 cURL" aria-label="复制 cURL">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+                  </button>
+                  <button class="icon-btn" type="button" title="更多操作" aria-label="更多操作">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+                  </button>
+                </div>
+              </header>
+
+              <div class="request-url-row">
+                <div class="method-dropdown dropdown-anchor">
+                  <button type="button" class="method-select post">
+                    <span class="method-dot post" aria-hidden="true"></span>
+                    <span class="method-select-label">POST</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="method-chev"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                </div>
+                <div class="url-field">
+                  <div class="url-text">
+                    <div class="url-highlight" aria-hidden="true">
+                      <span class="url-highlight-inner">https://api.shop.test/<span style="color:var(--syn-key)">{{baseUrl}}</span>/orders/<span style="color:var(--syn-key)">{{orderId}}</span>/pay</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="url-actions">
+                  <button type="button" class="send-btn">
+                    <span class="send-btn-content">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                      <span>发送</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="tab-group request-subtabs" role="tablist" aria-label="请求分区">
+                <button class="tab-group-item on" role="tab" aria-selected="true">参数 <span class="count-pill">2</span><span class="tab-group-underline"></span></button>
+                <button class="tab-group-item" role="tab" aria-selected="false">请求头 <span class="count-pill">3</span></button>
+                <button class="tab-group-item" role="tab" aria-selected="false">请求体</button>
+                <button class="tab-group-item" role="tab" aria-selected="false">认证</button>
+                <button class="tab-group-item" role="tab" aria-selected="false">钩子 <span class="count-pill">2</span></button>
+                <button class="tab-group-item" role="tab" aria-selected="false">断言 <span class="count-pill">1</span></button>
+              </div>
+
+              <div class="request-content" role="tabpanel">
+                <div class="kv-table">
+                  <div class="kv-head" aria-hidden="true">
+                    <span class="kv-col-check"></span>
+                    <span>键</span>
+                    <span>值</span>
+                    <span></span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-check on" aria-hidden="true">✓</span>
+                    <span class="kv"><input class="kv-input kv-key" value="source" readonly aria-label="参数 1 的键" /></span>
+                    <span class="kv"><input class="kv-input kv-value" value="web" readonly aria-label="参数 1 的值" /></span>
+                    <span></span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-check on" aria-hidden="true">✓</span>
+                    <span class="kv"><input class="kv-input kv-key" value="currency" readonly aria-label="参数 2 的键" /></span>
+                    <span class="kv"><input class="kv-input kv-value" value="CNY" readonly aria-label="参数 2 的值" /></span>
+                    <span></span>
+                  </div>
+                  <button type="button" class="kv-add">+ 添加参数</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="split-handle" role="separator" aria-orientation="horizontal" aria-label="调整面板高度"></div>
+
+          <div class="pane-response" data-find-scope="response">
+            <section class="response-panel content-card" aria-label="响应面板">
+              <header class="response-head">
+                <button type="button" class="response-fold" title="收起响应面板" aria-label="收起响应面板">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <span class="response-status success" role="status">
+                  <span class="response-status-dot" aria-hidden="true"></span>
+                  <span class="response-status-label">200 OK</span>
+                </span>
+                <span class="pill success">断言 2/2</span>
+                <span class="response-meta" title="412 ms">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  <b>412 ms</b>
+                </span>
+                <span class="response-meta">1.2 KB</span>
+                <span class="response-meta response-meta-http">HTTP/2</span>
+                <div class="response-head-right">
+                  <button class="icon-btn" type="button" title="复制响应" aria-label="复制响应">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                  </button>
+                </div>
+              </header>
+
+              <div class="response-region" id="response-panel-region">
+                <div class="response-result">
+                  <div class="response-tabs">
+                    <div class="response-tablist" role="tablist" aria-label="响应分区">
+                      <button type="button" role="tab" aria-selected="false" class="response-tab" data-rtab="body">正文</button>
+                      <button type="button" role="tab" aria-selected="false" class="response-tab" data-rtab="cookies">Cookie <span class="response-tab-count count-pill">1</span></button>
+                      <button type="button" role="tab" aria-selected="false" class="response-tab" data-rtab="timing">耗时</button>
+                      <button type="button" role="tab" aria-selected="false" class="response-tab" data-rtab="hooks">钩子 <span class="response-tab-count count-pill">2</span></button>
+                      <button type="button" role="tab" aria-selected="false" class="response-tab" data-rtab="assertions">断言 <span class="response-tab-count count-pill">2</span></button>
+                      <button type="button" role="tab" aria-selected="true" class="response-tab on" data-rtab="temp" id="response-tab-temp">临时变量 <span class="response-tab-count count-pill" id="temp-tab-count">3</span></button>
+                    </div>
+                  </div>
+
+                  <div class="response-body">
+                    <div class="response-main" data-rtab-panel="body">
+                      <div class="code-surface response-code-wrap">
+                        <div class="code-surface-tools">
+                          <button type="button" class="surface-btn"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg><span>格式化</span></button>
+                          <button type="button" class="surface-btn" aria-pressed="false">换行</button>
+                        </div>
+                        <div class="code-area readonly custom-selection response-code">
+                          <div class="code-gutter" aria-hidden="true">
+                            <span class="ln">1</span><span class="ln">2</span><span class="ln">3</span><span class="ln">4</span><span class="ln">5</span><span class="ln">6</span>
+                          </div>
+                          <div class="code-scroll">
+                            <pre class="code-pre" aria-hidden="true"><span class="tok-punc">{</span>
+  <span class="tok-key">"code"</span><span class="tok-punc">:</span> <span class="tok-number">0</span><span class="tok-punc">,</span>
+  <span class="tok-key">"orderId"</span><span class="tok-punc">:</span> <span class="tok-string">"ord_9f31c2"</span><span class="tok-punc">,</span>
+  <span class="tok-key">"payKey"</span><span class="tok-punc">:</span> <span class="tok-string">"demo_pay_key"</span><span class="tok-punc">,</span>
+  <span class="tok-key">"paid"</span><span class="tok-punc">:</span> <span class="tok-bool">true</span>
+<span class="tok-punc">}</span></pre>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="temp-pane" id="temp-block" data-rtab-panel="temp"></div>
+                    <div class="rtab-placeholder" data-rtab-panel="other" id="rtab-other">原型仅演示「临时变量」页签</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="scrim">
+    <div class="modal temp-modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <div>
+            <h2 id="modal-title">临时变量 <span class="modal-count" id="modal-count">3</span></h2>
+            <p>仅本次打开有效 · 切换环境或退出后清空 · 保存到环境才会写进环境文件</p>
+          </div>
+        </div>
+        <button class="icon-btn" id="modal-close" type="button" aria-label="关闭" title="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="modal-cols" aria-hidden="true">
+          <span class="col-k">变量</span><span class="col-v">值</span><span class="col-a">操作</span>
+        </div>
+        <div class="modal-rows" id="modal-rows"></div>
+      </div>
+      <footer class="modal-foot">
+        <span class="hint">悬停变量查看可用操作</span>
+        <button class="clear-btn" id="modal-clear" type="button" data-action="clear">清空</button>
+        <button class="btn btn-primary" id="modal-done" type="button">完成</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="proto-note" id="proto-note"></div>
+
+<script>
+  const $ = (s, el = document) => el.querySelector(s);
+  const icons = {
+    eye: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    eyeOff: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 4l16 16M9.9 5.9A9.4 9.4 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.9M6.4 7.7A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.5c1.5 0 2.8-.4 4-1"/></svg>',
+    save: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 4v11M8 11l4 4 4-4M5 19h14"/></svg>',
+    x: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    check: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 7"/></svg>',
+    expand: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>',
+  };
+
+  const BASE_VARS = () => ([
+    { key: 'orderId', value: 'ord_9f31c2', secret: false, saved: false, reveal: false },
+    { key: 'accessToken', value: 'demo-access-token', secret: true, saved: false, reveal: false },
+    { key: 'payKey', value: 'demo_pay_key', secret: false, saved: false, reveal: false },
+  ]);
+
+  const SCENES = {
+    write: { vars: BASE_VARS(), menu: false, modal: false, note: '刚跑完 POST /pay：响应页签在「断言」后面多出「临时变量 3」，变量只在内存里，环境文件没动。悬停行出现保存/移除图标。' },
+    saved: { vars: BASE_VARS().map((v, i) => ({ ...v, saved: i < 2 })), menu: false, modal: false, note: 'orderId 与 accessToken 已保存到环境（行尾显示 ✓），payKey 还在临时变量里。' },
+    empty: { vars: [], menu: false, modal: false, note: '清空后的空态。' },
+    popover: { vars: BASE_VARS(), menu: true, modal: false, note: '侧栏环境下拉：环境列表下面多一个「临时变量」入口，点进去打开弹框。' },
+    modal: { vars: BASE_VARS().map((v, i) => ({ ...v, saved: i === 0 })), menu: false, modal: true, note: '临时变量弹框：列表、悬停操作、底部清空与完成。' },
+  };
+
+  let scene = 'write';
+  let vars = BASE_VARS();
+  let menuOpen = false;
+  let modalOpen = false;
+
+  function setScene(name) {
+    scene = name;
+    const cfg = SCENES[name];
+    vars = cfg.vars.map((v) => ({ ...v }));
+    menuOpen = cfg.menu;
+    modalOpen = cfg.modal;
+    responseTab = cfg.tab ?? 'temp';
+    document.querySelectorAll('.proto-bar [data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === name));
+    $('#proto-note').textContent = cfg.note;
+    render();
+  }
+
+  function actionsHtml(v, index) {
+    const eye = v.secret
+      ? `<button class="row-icon" data-action="reveal" data-index="${index}" aria-label="${v.reveal ? '隐藏值' : '显示值'}" title="${v.reveal ? '隐藏值' : '显示值'}">${v.reveal ? icons.eyeOff : icons.eye}</button>`
+      : '';
+    const save = v.saved
+      ? `<span class="saved-mark" title="已在环境">${icons.check}</span>`
+      : `<button class="row-icon" data-action="save" data-index="${index}" aria-label="保存到环境" title="保存到环境">${icons.save}</button>`;
+    return `<span class="temp-actions">${eye}${save}<button class="row-icon danger" data-action="remove" data-index="${index}" aria-label="移除 ${v.key}" title="移除">${icons.x}</button></span>`;
+  }
+
+  function rowHtml(v, index) {
+    const shown = v.secret && !v.reveal ? '••••••••••••' : v.value;
+    const maskCls = v.secret && !v.reveal ? ' masked' : '';
+    const savedMark = v.saved ? `<span class="saved-mark always" title="已在环境">${icons.check}已存</span>` : '';
+    return `
+      <div class="temp-row" data-key="${v.key}">
+        <span class="k" title="${v.key}">${v.key}</span>
+        <span class="v${maskCls}">${shown}</span>
+        ${savedMark}
+        ${actionsHtml(v, index)}
+      </div>`;
+  }
+
+  let responseTab = 'temp';
+
+  function renderTempBlock() {
+    const n = vars.length;
+    const rows = n
+      ? `<div class="temp-rows">${vars.map((v, i) => rowHtml(v, i)).join('')}</div>`
+      : `<div class="temp-empty"><span>没有临时变量</span><span>单请求跑完钩子后，写入的变量会出现在这里，不会自动写进环境</span></div>`;
+    $('#temp-block').innerHTML = `
+      <div class="temp-pane-head">
+        <span class="temp-pane-note">仅本次打开有效 · 切换环境或退出后清空 · 保存到环境才会写进环境文件</span>
+        <span class="spacer"></span>
+        ${n ? '<button class="link-btn" data-action="clear">清空</button>' : ''}
+      </div>
+      ${rows}`;
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('.response-tab[data-rtab]').forEach((tab) => {
+      const on = tab.dataset.rtab === responseTab;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', String(on));
+    });
+    const known = responseTab === 'body' || responseTab === 'temp';
+    document.querySelectorAll('[data-rtab-panel]').forEach((panel) => {
+      const kind = panel.dataset.rtabPanel;
+      const show = kind === 'other' ? !known : kind === responseTab;
+      panel.style.display = show ? '' : 'none';
+    });
+    $('#temp-tab-count').textContent = String(vars.length);
+  }
+
+  function renderMenu() {
+    $('#pop-count').textContent = String(vars.length);
+    $('#env-menu').classList.toggle('show', menuOpen);
+    $('#env-chip').setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+  }
+
+  function renderModal() {
+    const n = vars.length;
+    $('#modal-count').textContent = String(n);
+    $('#modal-rows').innerHTML = n
+      ? vars.map((v, i) => rowHtml(v, i)).join('')
+      : `<div class="modal-empty">没有临时变量<br><span style="opacity:.8">单请求跑完钩子后，写入的变量会出现在这里</span></div>`;
+    $('#modal-clear').disabled = !n;
+    $('#scrim').classList.toggle('show', modalOpen);
+  }
+
+  function render() {
+    renderTempBlock();
+    renderTabs();
+    renderMenu();
+    renderModal();
+  }
+
+  document.addEventListener('click', (event) => {
+    const rtabEl = event.target.closest('.response-tab[data-rtab]');
+    if (rtabEl) {
+      responseTab = rtabEl.dataset.rtab;
+      render();
+      return;
+    }
+    const actionEl = event.target.closest('[data-action]');
+    if (actionEl) {
+      const action = actionEl.dataset.action;
+      if (action === 'clear') {
+        vars = [];
+      } else if (action === 'save') {
+        const v = vars[Number(actionEl.dataset.index)];
+        if (v) v.saved = true;
+      } else if (action === 'remove') {
+        vars.splice(Number(actionEl.dataset.index), 1);
+      } else if (action === 'reveal') {
+        const v = vars[Number(actionEl.dataset.index)];
+        if (v) v.reveal = !v.reveal;
+      } else if (action === 'open-modal') {
+        modalOpen = true;
+        menuOpen = false;
+      }
+      render();
+      return;
+    }
+    if (event.target.closest('#open-modal')) {
+      modalOpen = true;
+      menuOpen = false;
+      render();
+      return;
+    }
+    if (event.target.closest('#env-chip')) {
+      menuOpen = !menuOpen;
+      render();
+      return;
+    }
+    if (event.target.closest('#modal-close') || event.target.closest('#modal-done') || event.target.id === 'scrim') {
+      modalOpen = false;
+      render();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && modalOpen) {
+      modalOpen = false;
+      render();
+      return;
+    }
+    if (event.key === 'Escape' && menuOpen) {
+      menuOpen = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll('.proto-bar [data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => setScene(btn.dataset.scene));
+  });
+  $('#theme-toggle').addEventListener('click', (e) => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    e.currentTarget.textContent = light ? '深色' : '浅色';
+  });
+
+  setScene('write');
+</script>
+</body>
+</html>

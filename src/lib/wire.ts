@@ -9,12 +9,43 @@ import type {
   RequestDefaults,
   RequestNode,
   SendRequestInput,
+  TempVariable,
   WireBodyInput,
 } from '../types';
 import { normalizeAuthConfig } from './auth';
 import { t } from '../i18n';
 
 const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
+
+/**
+ * The environment as interpolation sees it during a single send: temp
+ * variables override same-named environment variables and ignore the
+ * environment's enabled flag. Only for display and single-request execution;
+ * flow runs keep their environment-only baseline.
+ */
+export function withTempVariables(
+  env: Environment | null | undefined,
+  temp: TempVariable[],
+): Environment | null {
+  if (!temp.length) return env ?? null;
+  const overridden = new Set(temp.map((item) => item.key));
+  const variables: EnvironmentVariable[] = [
+    ...(env?.variables ?? []).filter((item) => !overridden.has(item.key)),
+    ...temp.map((item) => ({
+      key: item.key,
+      value: item.value,
+      enabled: true,
+      secret: item.secret,
+    })),
+  ];
+  return {
+    id: env?.id ?? '',
+    name: env?.name ?? '',
+    order: env?.order ?? 0,
+    variables,
+    relPath: env?.relPath ?? '',
+  };
+}
 
 export function enabledVariables(env: Environment | null | undefined): Map<string, string> {
   const map = new Map<string, string>();
