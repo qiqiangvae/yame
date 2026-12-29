@@ -22,7 +22,7 @@
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。
 
-## 3. Sidebar（默认 284px，可 240–420）
+## 3. Sidebar（默认 260px，可 220–420）
 
 ### 3.1 结构
 
