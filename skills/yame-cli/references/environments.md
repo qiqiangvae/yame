@@ -48,19 +48,59 @@ $YAME env show Default --show-secrets   # real values
   first environment. `none` and `-` mean the same thing.
 - **`env unset`** is idempotent: a key that was not there is listed in the
   output (`missing` in `--json`) and the command still exits 0, so a cleanup
-  script can be re-run.
+  script can be re-run. Before removing, it scans the workspace for requests
+  that still reference the key as a static `{{key}}`; see
+  [Unset references](#unset-references). The warning never blocks the removal.
 
 ```bash
 $YAME env create Staging --use
 $YAME env set Staging baseUrl=https://api.staging.example.com token=abc --secret
 $YAME env unset Staging token
-$YAME --json env unset Staging token      # {"environment": …, "removed": [], "missing": ["token"]}
+$YAME --json env unset Staging token      # {"environment": …, "removed": [], "missing": ["token"], "referencedBy": []}
 $YAME env rename Staging Staging-EU
 $YAME env duplicate Staging-EU --name Staging-US
 $YAME env import Staging-EU --file .env.staging
 $YAME env import Staging-EU --file - < .env.local
 $YAME env use null
 $YAME env rm Staging --yes
+```
+
+## Unset references
+
+`env unset` still removes the keys, and its exit code does not change. It only
+reports which requests would send a literal `{{key}}` afterwards.
+
+- **What is scanned** — every request in the workspace tree: `url`, `params`,
+  `headers`, `body.raw`, `auth` (including the `oauth2` config), request-level
+  hooks, and workspace-level hooks (`path` is `workspace`).
+- **What counts** — an exact `{{ident}}` reference: `{{token}}` and `{{ token }}`
+  both match `token`; `{{tokenSuffix}}` and `{{prefix token}}` do not.
+- **What is not covered** — script bodies, values assembled dynamically and
+  references in external files. Keys that were already missing (in `missing`)
+  are not scanned because nothing is removed.
+- **Flows** store only request ids, so a flow is not listed on its own; its
+  requests are.
+
+Text mode prints one stderr line per removed key that has references:
+
+```text
+3 request(s) still reference token: Orders/Create (body.raw) · Orders/List (headers) · Me (url) — checked static {{ident}} references in workspace YAML only; script bodies, dynamic concatenation and external files are not covered
+```
+
+With no references it prints the scan count instead:
+
+```text
+No static references to the removed key(s) across 12 request(s) — checked static {{ident}} references in workspace YAML only; script bodies, dynamic concatenation and external files are not covered
+```
+
+`--json` adds `referencedBy`, one entry per request path and field, deduplicated
+across all removed keys and ordered by tree traversal. `field` is one of `url`,
+`params`, `headers`, `body.raw`, `auth`, `hooks`; `path` is the display path
+(`Folder/Request`) or `workspace` for workspace-level hooks. `environment`,
+`removed` and `missing` keep their shapes.
+
+```json
+{"environment": {…}, "removed": ["token"], "missing": [], "referencedBy": [{"path": "Orders/Create", "field": "body.raw"}]}
 ```
 
 ## The flags do not stick, and that is on purpose

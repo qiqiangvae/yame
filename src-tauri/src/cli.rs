@@ -3737,6 +3737,13 @@ fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .filter(|key| !env.variables.iter().any(|item| item.key == **key))
         .cloned()
         .collect();
+    // A key that was never set removes nothing, so it has nothing to warn about.
+    let removable: Vec<String> = keys
+        .iter()
+        .filter(|key| !key.is_empty() && !missing.contains(key))
+        .cloned()
+        .collect();
+    let (scanned, references) = static_references(&data, &removable);
     let updates = keys
         .iter()
         .filter(|key| !key.is_empty())
@@ -3754,6 +3761,18 @@ fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             updates,
         },
     )?;
+    let mut referenced_by: Vec<ReferencedBy> = Vec::new();
+    for hit in &references {
+        if !referenced_by
+            .iter()
+            .any(|item| item.path == hit.path && item.field == hit.field)
+        {
+            referenced_by.push(ReferencedBy {
+                path: hit.path.clone(),
+                field: hit.field,
+            });
+        }
+    }
     if globals.json {
         return print_json(&EnvironmentUnsetOutput {
             environment: updated,
@@ -3763,6 +3782,7 @@ fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
                 .cloned()
                 .collect(),
             missing,
+            referenced_by,
         });
     }
     let removed = keys.len() - missing.len();
@@ -3774,6 +3794,37 @@ fn env_unset(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     for key in &missing {
         println!("  {key} was not set; nothing to remove");
     }
+    if references.is_empty() {
+        eprintln!(
+            "No static references to the removed key(s) across {scanned} request(s){REFERENCE_SCOPE_NOTE}"
+        );
+        return Ok(());
+    }
+    for key in &removable {
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+        for hit in references.iter().filter(|hit| hit.key == *key) {
+            match groups.iter_mut().find(|(path, _)| *path == hit.path) {
+                Some((_, fields)) => {
+                    if !fields.contains(&hit.field) {
+                        fields.push(hit.field);
+                    }
+                }
+                None => groups.push((hit.path.as_str(), vec![hit.field])),
+            }
+        }
+        if groups.is_empty() {
+            continue;
+        }
+        let listed: Vec<String> = groups
+            .iter()
+            .map(|(path, fields)| format!("{path} ({})", fields.join(", ")))
+            .collect();
+        eprintln!(
+            "{} request(s) still reference {key}: {}{REFERENCE_SCOPE_NOTE}",
+            groups.len(),
+            listed.join(" · ")
+        );
+    }
     Ok(())
 }
 
@@ -3783,6 +3834,131 @@ struct EnvironmentUnsetOutput {
     environment: Environment,
     removed: Vec<String>,
     missing: Vec<String>,
+    referenced_by: Vec<ReferencedBy>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferencedBy {
+    path: String,
+    /// One of `url`, `params`, `headers`, `body.raw`, `auth`, `hooks`.
+    field: &'static str,
+}
+
+/// One statically written `{{key}}` found in the workspace. `path` is the
+/// request's display path; workspace-level hooks are reported as `workspace`.
+struct StaticReference {
+    path: String,
+    field: &'static str,
+    key: String,
+}
+
+const REFERENCE_SCOPE_NOTE: &str = " — checked static {{ident}} references in workspace YAML only; \
+     script bodies, dynamic concatenation and external files are not covered";
+
+/// The send path interpolates these fields; scripts and hook destinations are
+/// code/names, so a literal `{{ident}}` there is not a reference.
+fn static_references(data: &WorkspaceData, keys: &[String]) -> (usize, Vec<StaticReference>) {
+    let mut hits = Vec::new();
+    let mut scanned = 0;
+    for (path, node) in all_nodes(data) {
+        let TreeNode::Request(request) = node else {
+            continue;
+        };
+        scanned += 1;
+        for (field, texts) in request_fields(request) {
+            for key in keys {
+                if texts.iter().any(|text| mentions(text, key)) {
+                    hits.push(StaticReference {
+                        path: path.clone(),
+                        field,
+                        key: key.clone(),
+                    });
+                }
+            }
+        }
+    }
+    let workspace_hook_texts = hook_texts(&data.hooks);
+    for key in keys {
+        if workspace_hook_texts.iter().any(|text| mentions(text, key)) {
+            hits.push(StaticReference {
+                path: "workspace".into(),
+                field: "hooks",
+                key: key.clone(),
+            });
+        }
+    }
+    (scanned, hits)
+}
+
+fn request_fields(request: &RequestNode) -> [(&'static str, Vec<&str>); 6] {
+    [
+        ("url", vec![request.url.as_str()]),
+        ("params", pair_texts(&request.params)),
+        ("headers", pair_texts(&request.headers)),
+        ("body.raw", vec![request.body.raw.as_str()]),
+        ("auth", auth_texts(&request.auth)),
+        ("hooks", hook_texts(&request.hooks)),
+    ]
+}
+
+fn pair_texts(pairs: &[KeyValue]) -> Vec<&str> {
+    pairs
+        .iter()
+        .flat_map(|pair| [pair.key.as_str(), pair.value.as_str()])
+        .collect()
+}
+
+fn auth_texts(auth: &AuthConfig) -> Vec<&str> {
+    let mut texts = vec![
+        auth.token.as_str(),
+        auth.username.as_str(),
+        auth.password.as_str(),
+        auth.key.as_str(),
+        auth.value.as_str(),
+    ];
+    texts.extend(oauth_texts(&auth.oauth2));
+    texts
+}
+
+fn oauth_texts(config: &OAuth2Config) -> Vec<&str> {
+    vec![
+        config.token_url.as_str(),
+        config.authorization_url.as_str(),
+        config.client_id.as_str(),
+        config.client_secret.as_str(),
+        config.scope.as_str(),
+        config.redirect_uri.as_str(),
+    ]
+}
+
+fn hook_texts(hooks: &[Hook]) -> Vec<&str> {
+    let mut texts = Vec::new();
+    for hook in hooks {
+        texts.extend(oauth_texts(&hook.oauth2));
+        texts.extend(hook.variables.iter().map(|row| row.value.as_str()));
+    }
+    texts
+}
+
+/// Every `{{ ident }}` name in `text`, trimmed for comparison; `{{token}}`
+/// matches `token`, `{{tokenSuffix}}` does not.
+fn static_idents(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || loop {
+        let start = rest.find("{{")?;
+        let after = &rest[start + 2..];
+        let end = after.find("}}")?;
+        rest = &after[end + 2..];
+        let name = after[..end].trim();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    })
+}
+
+fn mentions(text: &str, key: &str) -> bool {
+    static_idents(text).any(|ident| ident == key)
 }
 
 /// An empty environment, mirroring the app's "new environment" button: no
@@ -5475,7 +5651,7 @@ mod tests {
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
         hook_selector_and_path, parse, parse_vars, pick_matches,
-        references_secret, request_run_error, resend_missing_file,
+        references_secret, request_run_error, resend_missing_file, mentions, static_references,
         resend_requires_yes, resolve_history_show_id, restore_sentence, select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
@@ -5483,8 +5659,9 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
-        EnvironmentVariable, FormField, HistoryEntry, Hook, HttpError, HttpResponse, OAuth2Config,
-        RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody, WorkspaceData,
+        EnvironmentVariable, FormField, HistoryEntry, Hook, HookVariable, HttpError, HttpResponse,
+        KeyValue, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody,
+        WorkspaceData,
     };
 
     #[test]
@@ -6148,6 +6325,55 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             hooks: Vec::new(),
             data_dir: String::new(),
         }
+    }
+
+    #[test]
+    fn static_references_match_the_identifier_exactly() {
+        assert!(mentions("https://api/{{token}}", "token"));
+        assert!(mentions("{{ token }}", "token"));
+        assert!(!mentions("{{tokenSuffix}}", "token"));
+        assert!(!mentions("{{prefix token}}", "token"));
+        assert!(!mentions("token", "token"));
+    }
+
+    #[test]
+    fn unset_scan_names_the_request_path_and_field_of_each_reference() {
+        let mut data = workspace_with(&["req_1"]);
+        let TreeNode::Folder(folder) = &mut data.tree[0] else {
+            unreachable!()
+        };
+        let TreeNode::Request(request) = &mut folder.children[0] else {
+            unreachable!()
+        };
+        request.url = "https://api.example.com/{{token}}".into();
+        request.headers = vec![KeyValue {
+            key: "X-Key".into(),
+            value: "{{ token }}".into(),
+            enabled: true,
+            description: None,
+        }];
+        request.body.raw = r#"{"key":"{{tokenSuffix}}"}"#.into();
+        data.hooks = vec![Hook {
+            hook_type: "set".into(),
+            variables: vec![HookVariable {
+                key: "t".into(),
+                value: "{{token}}".into(),
+                secret: false,
+            }],
+            ..Default::default()
+        }];
+        let (scanned, references) = static_references(&data, &["token".to_string()]);
+        assert_eq!(scanned, 1);
+        let found: Vec<(&str, &str)> = references
+            .iter()
+            .map(|hit| (hit.path.as_str(), hit.field))
+            .collect();
+        assert_eq!(
+            found,
+            [("Demo/REQ_1", "url"), ("Demo/REQ_1", "headers"), ("workspace", "hooks")]
+        );
+        let (_, none) = static_references(&data, &["absent".to_string()]);
+        assert!(none.is_empty());
     }
 
     #[test]
