@@ -1514,6 +1514,35 @@ async function main() {
     ]);
     assert.match(batchVar.runs[0].response.bodyText, /\/users\/42/);
 
+    // flow run --var feeds every step and never writes the environment files.
+    await json([...workspace, 'flow', 'create', 'Demo/VarFlow', '--steps', 'Demo/BatchVar']);
+    const envBeforeFlowVar = envSnapshot();
+    const historyBeforeFlowVar = (await json([...workspace, 'history', '--limit', '1000']))
+      .length;
+    const flowVar = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/VarFlow',
+      '--var',
+      'id=42',
+    ]);
+    assert.equal(flowVar.status, 'ok');
+    assert.equal(flowVar.steps[0].sentRequest.url, `http://127.0.0.1:${port}/users/42`);
+    assert.equal(flowVar.variables.id, '42');
+    assert.deepEqual(envSnapshot(), envBeforeFlowVar, 'flow run --var changed the environment files');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeFlowVar,
+      'flow run wrote history',
+    );
+    const flowUnknownVar = await run(
+      [...workspace, 'flow', 'run', 'Demo/VarFlow', '--var', 'nope=1'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(flowUnknownVar.stderr, /nope/);
+    await run([...workspace, 'rm', 'Demo/VarFlow'], { json: false });
+
     // Zero paths is a usage error, and a flow cannot be mixed into a batch:
     // it exits 3 before anything is sent instead of being skipped.
     await run([...workspace, 'run'], { expectCode: 3, json: false });

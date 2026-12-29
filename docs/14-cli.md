@@ -97,7 +97,7 @@ yame（唯一可执行文件）
 3. `--from <N>`（1-based）从第 N 步开始：前面的步骤记为 `skipped`、注明起点且不发送；变量基线仍取环境，所以被跳过步骤本该提取的变量在后续步骤里缺失（URL 引用即按未解析变量判定传输失败）。`0` 或超出步骤数是用法错误（退出码 3），并打印步骤总数；可与 `--continue-on-error` 并用。`--json` 结果里的 `fromStep` 是起点。
 4. 不写历史记录（一次流程跑十几个子请求，逐条入历史会让历史面板失去意义）。失败时 stderr 给出一行摘要（步骤序号、步骤名、原因）；退出码断言失败 1、传输失败 2、两者并存以 2 优先。零步骤的流程不再是静默成功：文本模式打印提示，`--json` 的 `status` 仍是 `ok`、`steps` 为空数组。
 
-`--no-cookie-jar` 与 `--no-follow-redirects` 同样适用于 `flow run`；`--var` 只用于单条请求（`run` / `assert suggest`），`flow run` 或 `run <flow>` 给 `--var` 退出码 3；两个运行模式的语义见 [模块 16 · 流程](16-flow.md)。
+`--no-cookie-jar` 与 `--no-follow-redirects` 同样适用于 `flow run`；`--var` 在 `run` / `assert suggest` 与 `flow run` / `run <flow>` 上语义一致：在环境基线之后、`--from` 跳过步骤之上的**本次运行内存变量集**上加一层覆盖，不写环境文件。流程里 `--var` 优先级高于所有钩子，钩子写同名 key 不覆盖它；key 校验同样一次性在读取任何变量之前完成，覆盖范围是「本次运行的环境已启用变量 + 将运行步骤上启用中的 `extract` / `request` / `oauth` / `set` 钩子声明的 key」，任一 key 不满足即退出码 3 且不发送（`--from` 跳过的步骤不算）。命令形态见 `skills/yame-cli/references/flows.md`；两个运行模式的语义见 [模块 16 · 流程](16-flow.md)。
 
 ### 5.3 环境与 secret
 
