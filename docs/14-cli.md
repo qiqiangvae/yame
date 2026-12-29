@@ -107,7 +107,7 @@ secret 的存储事实（标记存在 key 上、跨环境传播、值写入 `.se
 
 ### 5.4 钩子
 
-钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜作用域：给了请求路径就是请求级，没有路径时必须显式声明工作区级，两者都给或都不给是用法错误。三种写入路径的契约刻意不同：`hook add` 是**追加**，只动 hooks 一个字段，写入前校验（类型、必填项、timing 与类型是否相容），不合法直接退出码 4；storage 的 `normalize_hooks` 是 app 的**写入契约**，它会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`），错误要拖到 `flow run` 才暴露；`req update --patch` 仍能整份覆盖 `hooks`，零校验。CLI 层加校验而 `normalize_hooks` 行为不动，是因为归一化仍是 app 的防御线 —— agent 不该靠它兜底。
+钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜作用域：给了请求路径就是请求级，没有路径时必须显式声明工作区级，两者都给或都不给是用法错误。三种写入路径的契约刻意不同：`hook add` 是**追加**，只动 hooks 一个字段，写入前校验（类型、必填项、timing 与类型是否相容），不合法直接退出码 4；storage 的 `normalize_hooks` 是 app 的**写入契约**，它会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`、`delayMs` 夹到 0–600000、空 `key` 的变量行丢掉），错误要拖到 `flow run` 才暴露；`req update --patch` 仍能整份覆盖 `hooks`，零校验。CLI 层加校验而 `normalize_hooks` 行为不动，是因为归一化仍是 app 的防御线 —— agent 不该靠它兜底。
 
 selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试）、字段默认值、按类型的必填项、以及每种类型在 `run` / `flow run` / app 里跑不跑，全部见 `skills/yame-cli/references/hooks.md`；钩子的执行语义见 [模块 12 · 钩子](12-hooks.md)。
 

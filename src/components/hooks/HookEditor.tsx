@@ -5,11 +5,13 @@ import type {
   HookExtraction,
   HookTiming,
   HookType,
+  HookVariable,
   OAuth2Config,
   TreeNode,
 } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { defaultOAuth2Config } from '../../lib/auth';
+import { MAX_DELAY_MS } from '../../lib/hooks';
 import {
   OAuthCoreFields,
   OAuthFieldMapping,
@@ -42,6 +44,8 @@ export function newHook(timing: HookTiming): Hook {
     continueOnError: timing === 'post',
     oauth2: defaultOAuth2Config(),
     variable: '',
+    delayMs: 1000,
+    variables: [],
   };
 }
 
@@ -54,10 +58,21 @@ const TYPE_LABEL: Record<HookType, MessageKey> = {
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
   oauth: 'hooks.type.oauth',
+  delay: 'hooks.type.delay',
+  set: 'hooks.type.set',
 };
 
 function defaultExtraction(): HookExtraction {
   return { jsonPath: '$.data', variable: '', secret: false };
+}
+
+function defaultVariable(): HookVariable {
+  return { key: '', value: '', secret: false };
+}
+
+function clampDelay(raw: number): number {
+  if (!Number.isFinite(raw)) return 0;
+  return Math.min(Math.max(0, Math.round(raw)), MAX_DELAY_MS);
 }
 
 function typeForTiming(type: HookType, timing: HookTiming): HookType {
@@ -97,14 +112,23 @@ export function HookEditor({
   );
 
   useEffect(() => {
-    if (open) setDraft(hook ? { ...hook, extractions: hook.extractions.map((item) => ({ ...item })) } : null);
+    if (open)
+      setDraft(
+        hook
+          ? {
+              ...hook,
+              extractions: hook.extractions.map((item) => ({ ...item })),
+              variables: (hook.variables ?? []).map((item) => ({ ...item })),
+            }
+          : null,
+      );
   }, [open, hook]);
 
   const types = useMemo<HookType[]>(
     () =>
       draft?.timing === 'post'
-        ? (['script', 'request', 'extract'] as HookType[])
-        : (['script', 'request', 'oauth'] as HookType[]),
+        ? (['script', 'request', 'extract', 'set', 'delay'] as HookType[])
+        : (['script', 'request', 'set', 'delay', 'oauth'] as HookType[]),
     [draft?.timing],
   );
 
@@ -146,10 +170,41 @@ export function HookEditor({
     );
   };
 
+  const updateVariable = (index: number, patch: Partial<HookVariable>) => {
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            variables: (current.variables ?? []).map((item, itemIndex) =>
+              itemIndex === index ? { ...item, ...patch } : item,
+            ),
+          }
+        : current,
+    );
+  };
+
+  const setMissingVariable =
+    draft.type === 'set' && !(draft.variables ?? []).some((item) => item.key.trim());
+
   const canSave =
     draft.name.trim().length > 0 &&
     (draft.type !== 'request' || Boolean(draft.requestId)) &&
-    (draft.type !== 'oauth' || Boolean(draft.variable?.trim()));
+    (draft.type !== 'oauth' || Boolean(draft.variable?.trim())) &&
+    !setMissingVariable;
+
+  const delayValue = clampDelay(draft.delayMs ?? 0);
+  const delayEquivalent =
+    delayValue < 1000
+      ? `${delayValue} ms`
+      : delayValue < 60_000
+        ? t('hooks.delayUnitSeconds', { n: Number((delayValue / 1000).toFixed(2)) })
+        : (() => {
+            const minutes = Math.floor(delayValue / 60_000);
+            const seconds = Number(((delayValue % 60_000) / 1000).toFixed(2));
+            return seconds
+              ? t('hooks.delayUnitMinuteSeconds', { m: minutes, s: seconds })
+              : t('hooks.delayUnitMinutes', { m: minutes });
+          })();
 
   const submit = () => {
     if (!canSave) return;
@@ -160,6 +215,10 @@ export function HookEditor({
       variable: (draft.variable ?? '').trim(),
       oauth2: draft.type === 'oauth' ? oauth : draft.oauth2,
       extractions: draft.extractions.filter((item) => item.variable.trim()),
+      delayMs: clampDelay(draft.delayMs ?? 0),
+      variables: (draft.variables ?? [])
+        .map((item) => ({ ...item, key: item.key.trim() }))
+        .filter((item) => item.key),
     });
   };
 
@@ -193,9 +252,11 @@ export function HookEditor({
             disabled={!canSave}
             title={
               !canSave
-                ? draft.type === 'oauth' && !draft.variable?.trim()
-                  ? t('hooks.oauthMissingVariable')
-                  : t('hooks.noRequestSelected')
+                ? setMissingVariable
+                  ? t('hooks.setMissingVariable')
+                  : draft.type === 'oauth' && !draft.variable?.trim()
+                    ? t('hooks.oauthMissingVariable')
+                    : t('hooks.noRequestSelected')
                 : undefined
             }
             onClick={submit}
@@ -313,6 +374,125 @@ export function HookEditor({
               </small>
             </label>
             <OAuthFieldMapping config={oauth} onChange={patchOAuth} />
+          </div>
+        ) : null}
+
+        {draft.type === 'delay' ? (
+          <div className="hook-field hook-delay-field">
+            <span>{t('hooks.delayDuration')}</span>
+            <div className="hook-delay-row">
+              <span className="hook-delay-input">
+                <input
+                  className="project-input"
+                  value={String(delayValue)}
+                  inputMode="numeric"
+                  aria-label={t('hooks.delayDuration')}
+                  onChange={(event) =>
+                    update({ delayMs: clampDelay(Number(event.target.value)) })
+                  }
+                />
+                <i>ms</i>
+              </span>
+              <span className="hook-delay-convert">= {delayEquivalent}</span>
+              <span className="hook-delay-max">{t('hooks.delayMax')}</span>
+            </div>
+            <small className="hook-field-hint">
+              {draft.timing === 'post' ? t('hooks.delayPostHint') : t('hooks.delayPreHint')}
+            </small>
+          </div>
+        ) : null}
+
+        {draft.type === 'set' ? (
+          <div className="hook-field hook-set-field">
+            <span className="hook-extract-head">
+              {t('hooks.setVariables')}
+              <button
+                type="button"
+                className="hook-add-row"
+                onClick={() =>
+                  setDraft((current) =>
+                    current
+                      ? {
+                          ...current,
+                          variables: [...(current.variables ?? []), defaultVariable()],
+                        }
+                      : current,
+                  )
+                }
+              >
+                <Plus size={11} />
+                {t('hooks.addRow')}
+              </button>
+            </span>
+            {(draft.variables ?? []).length ? (
+              <div className="hook-extract-table hook-set-table">
+                <div className="hook-set-row hook-set-header">
+                  <span>{t('hooks.variable')}</span>
+                  <span>{t('hooks.value')}</span>
+                  <span className="hook-set-secret-head">{t('hooks.secret')}</span>
+                  <span />
+                </div>
+                {(draft.variables ?? []).map((variable, index) => (
+                  <div className="hook-set-row" key={index}>
+                    <input
+                      className="project-input"
+                      value={variable.key}
+                      onChange={(event) => updateVariable(index, { key: event.target.value })}
+                      placeholder="debug"
+                      spellCheck={false}
+                    />
+                    <input
+                      className="project-input"
+                      value={variable.value}
+                      onChange={(event) => updateVariable(index, { value: event.target.value })}
+                      placeholder="true"
+                      spellCheck={false}
+                    />
+                    <span className="hook-set-secret">
+                      <Switch
+                        small
+                        checked={variable.secret}
+                        onChange={(secret) => updateVariable(index, { secret })}
+                        label={t('hooks.secret')}
+                      />
+                    </span>
+                    <button
+                      type="button"
+                      className="hook-row-action"
+                      aria-label={t('common.delete')}
+                      onClick={() =>
+                        setDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                variables: (current.variables ?? []).filter(
+                                  (_, itemIndex) => itemIndex !== index,
+                                ),
+                              }
+                            : current,
+                        )
+                      }
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="hook-empty-extract"
+                onClick={() =>
+                  setDraft((current) =>
+                    current ? { ...current, variables: [defaultVariable()] } : current,
+                  )
+                }
+              >
+                <Plus size={12} />
+                {t('hooks.addRow')}
+              </button>
+            )}
+            <small className="hook-field-hint">{t('hooks.setHint')}</small>
           </div>
         ) : null}
 

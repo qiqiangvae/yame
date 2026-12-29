@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import {
   buildWireRequest,
+  interpolate,
   resolveOAuthAuthInput,
   resolveOAuthConfigInput,
   secretVariableKeys,
@@ -31,6 +32,9 @@ export interface HookRuntime {
   secretKeys: Set<string>;
   persist: (updates: EnvironmentVariableUpdate[]) => Promise<void>;
 }
+
+/** Upper bound for a `delay` hook, in milliseconds (10 minutes). */
+export const MAX_DELAY_MS = 600_000;
 
 export interface OrderedHook {
   hook: Hook;
@@ -249,6 +253,8 @@ export interface ExecuteHookInput {
   draft: RequestNode;
   mainResponse?: HttpResponse;
   lifecycleStart: number;
+  /** Polled while a `delay` hook waits so cancelling the send interrupts it. */
+  isCancelled?: () => boolean;
 }
 
 export async function executeHook({
@@ -259,6 +265,7 @@ export async function executeHook({
   draft,
   mainResponse,
   lifecycleStart,
+  isCancelled = () => false,
 }: ExecuteHookInput): Promise<HookRun> {
   const started = performance.now();
   const base: HookRun = {
@@ -342,6 +349,48 @@ export async function executeHook({
         })),
         mutated,
         message,
+      });
+    }
+
+    if (hook.type === 'delay') {
+      const ms = Math.min(Math.max(0, Math.round(hook.delayMs ?? 0)), MAX_DELAY_MS);
+      const until = performance.now() + ms;
+      while (performance.now() < until) {
+        if (isCancelled()) {
+          return finish({ ...base, status: 'ok', message: t('hooks.delayCancelled') });
+        }
+        const slice = Math.min(50, Math.max(1, until - performance.now()));
+        await new Promise((resolve) => setTimeout(resolve, slice));
+      }
+      return finish({ ...base, status: 'ok', message: t('hooks.log.waited', { ms }) });
+    }
+
+    if (hook.type === 'set') {
+      // Resolve every row against a working copy first so a missing variable
+      // fails the hook without writing half of the rows.
+      const working = new Map(runtime.variables);
+      const missing = new Set<string>();
+      const writes: { key: string; value: string; secret: boolean }[] = [];
+      for (const row of hook.variables ?? []) {
+        const key = row.key.trim();
+        if (!key) continue;
+        const value = interpolate(row.value, working, missing);
+        working.set(key, value);
+        writes.push({ key, value, secret: row.secret });
+      }
+      if (missing.size) {
+        throw new Error(t('hooks.unresolvedVariables', { names: [...missing].join(', ') }));
+      }
+      await applyWrites(runtime, writes);
+      const masked = writes.map((write) => ({
+        ...write,
+        value: write.secret ? '••••' : write.value,
+      }));
+      return finish({
+        ...base,
+        status: 'ok',
+        writes: masked,
+        message: writesSummary(masked) || undefined,
       });
     }
 

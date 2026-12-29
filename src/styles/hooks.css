@@ -173,6 +173,18 @@
   background: rgba(80, 230, 150, 0.11);
 }
 
+.hook-icon.delay,
+.hook-tag.delay {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.hook-icon.set,
+.hook-tag.set {
+  color: var(--tag-set);
+  background: var(--tag-set-bg);
+}
+
 .hook-tag.global {
   color: var(--tag-script);
   background: rgba(139, 123, 255, 0.13);
@@ -1284,4 +1296,90 @@
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-soft);
   white-space: nowrap;
+}
+
+/* ---------------- delay / set hooks ---------------- */
+
+.hook-delay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hook-delay-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 196px;
+  flex: none;
+}
+
+.hook-delay-input .project-input {
+  padding-right: 36px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hook-delay-input > i {
+  position: absolute;
+  right: 10px;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-4);
+  pointer-events: none;
+}
+
+.hook-delay-convert {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.hook-delay-max {
+  margin-left: auto;
+  font-size: 9.5px;
+  color: var(--text-4);
+}
+
+.hook-set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 52px 24px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+}
+
+.hook-set-row + .hook-set-row {
+  border-top: 1px solid var(--line-faint);
+}
+
+.hook-set-header {
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+[data-theme='light'] .hook-set-header {
+  background: rgba(20, 20, 50, 0.03);
+}
+
+.hook-set-row .project-input {
+  height: 27px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.hook-set-secret {
+  display: flex;
+  justify-content: center;
+}
+
+.hook-set-secret-head {
+  text-align: center;
 }

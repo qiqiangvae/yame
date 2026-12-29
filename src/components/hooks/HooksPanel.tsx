@@ -18,6 +18,8 @@ const TYPE_CODE: Record<Hook['type'], string> = {
   request: 'RUN',
   extract: 'PATH',
   oauth: 'OA',
+  delay: 'WAIT',
+  set: 'SET',
 };
 
 const TYPE_LABEL: Record<Hook['type'], MessageKey> = {
@@ -25,6 +27,8 @@ const TYPE_LABEL: Record<Hook['type'], MessageKey> = {
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
   oauth: 'hooks.type.oauth',
+  delay: 'hooks.type.delay',
+  set: 'hooks.type.set',
 };
 
 interface HooksPanelProps {
@@ -62,6 +66,17 @@ function hookSummary(
       .map((line) => line.trim())
       .find((line) => line && !line.startsWith('//'));
     return first || '—';
+  }
+  if (hook.type === 'delay') {
+    return t('hooks.delaySummary', { ms: hook.delayMs ?? 0 });
+  }
+  if (hook.type === 'set') {
+    return (
+      (hook.variables ?? [])
+        .filter((item) => item.key.trim())
+        .map((item) => (item.secret ? `${item.key} (secret)` : `${item.key} = ${item.value}`))
+        .join('  ·  ') || '—'
+    );
   }
   const extractions = hook.extractions
     .filter((item) => item.variable.trim())

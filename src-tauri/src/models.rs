@@ -405,6 +405,22 @@ pub struct HookExtraction {
     pub secret: bool,
 }
 
+/// Upper bound for a `delay` hook, in milliseconds (10 minutes).
+pub const HOOK_DELAY_MAX_MS: u64 = 600_000;
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+/// One row a `set` hook writes into the active environment.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HookVariable {
+    pub key: String,
+    pub value: String,
+    pub secret: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Hook {
@@ -413,7 +429,7 @@ pub struct Hook {
     pub enabled: bool,
     /// `pre` runs before the request, `post` after the response.
     pub timing: String,
-    /// `script`, `request` (run another request) or `extract`.
+    /// `script`, `request` (run another request), `extract`, `oauth`, `delay` or `set`.
     #[serde(rename = "type")]
     pub hook_type: String,
     pub script: String,
@@ -426,6 +442,12 @@ pub struct Hook {
     /// Environment variable an `oauth` hook writes the access token to.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub variable: String,
+    /// Milliseconds a `delay` hook waits (0–`HOOK_DELAY_MAX_MS`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub delay_ms: u64,
+    /// Rows a `set` hook writes into the active environment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<HookVariable>,
 }
 
 impl Default for Hook {
@@ -442,6 +464,8 @@ impl Default for Hook {
             continue_on_error: false,
             oauth2: OAuth2Config::default(),
             variable: String::new(),
+            delay_ms: 0,
+            variables: Vec::new(),
         }
     }
 }

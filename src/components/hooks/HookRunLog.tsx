@@ -16,6 +16,8 @@ export const HOOK_TYPE_LABEL: Record<Hook['type'], MessageKey> = {
   request: 'hooks.type.request',
   extract: 'hooks.type.extract',
   oauth: 'hooks.type.oauth',
+  delay: 'hooks.type.delay',
+  set: 'hooks.type.set',
 };
 
 function ms(value: number): string {

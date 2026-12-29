@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 新增钩子类型：延迟 / 设置变量</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --radius-xs: 6px;
+    --radius-2xs: 4px;
+
+    --dur-fast: 150ms;
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, 0.74);
+    --text-3: rgba(238, 238, 250, 0.52);
+    --text-4: rgba(238, 238, 250, 0.46);
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --line-faint: rgba(255, 255, 255, 0.045);
+
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, 0.16);
+    --accent-faint: rgba(139, 123, 255, 0.09);
+    --accent-glow: rgba(139, 123, 255, 0.35);
+    --accent-contrast: #0a0a14;
+
+    --glass-bg-strong: rgba(26, 26, 46, 0.82);
+    --glass-highlight: rgba(255, 255, 255, 0.12);
+    --field-bg: rgba(3, 3, 10, 0.3);
+    --backdrop-dim: rgba(4, 4, 10, 0.62);
+
+    --danger: #ff8fa3;
+    --danger-bg: rgba(255, 105, 125, 0.12);
+    --warning: #ffd47e;
+    --warning-bg: rgba(255, 200, 80, 0.12);
+    --info: #7fe6ff;
+    --info-bg: rgba(56, 217, 255, 0.11);
+    --success: #7ee7a8;
+    --success-bg: rgba(80, 230, 150, 0.11);
+
+    --tag-script: #b3a7ff;
+    --tag-extract: #8ef0b0;
+    --tag-set: #ffa8d4;
+    --tag-set-bg: rgba(255, 168, 212, 0.12);
+  }
+
+  [data-theme="light"] {
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, 0.84);
+    --text-3: rgba(20, 19, 29, 0.7);
+    --text-4: rgba(20, 19, 29, 0.62);
+    --line: rgba(20, 18, 40, 0.1);
+    --line-strong: rgba(20, 18, 40, 0.16);
+    --line-faint: rgba(20, 18, 40, 0.055);
+    --glass-bg-strong: rgba(255, 255, 255, 0.9);
+    --glass-highlight: #fff;
+    --field-bg: rgba(255, 255, 255, 0.62);
+    --backdrop-dim: rgba(30, 30, 60, 0.28);
+    --danger: #b02238;
+    --danger-bg: rgba(200, 40, 60, 0.1);
+    --warning: #9a6300;
+    --warning-bg: rgba(200, 140, 0, 0.12);
+    --info: #067b9c;
+    --info-bg: rgba(6, 140, 180, 0.1);
+    --success: #0c7f4e;
+    --success-bg: rgba(12, 150, 90, 0.11);
+    --tag-script: #5b47cf;
+    --tag-extract: #0c7c58;
+    --tag-set: #a83b7d;
+    --tag-set-bg: rgba(200, 60, 140, 0.1);
+    --accent-soft: rgba(139, 123, 255, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    color: var(--text);
+    background: var(--backdrop-dim);
+    overflow: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(700px 460px at 50% 42%, rgba(139, 123, 255, 0.12), transparent 70%),
+      var(--backdrop-dim);
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  /* ---------- prototype chrome ---------- */
+  .proto-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px;
+    background: color-mix(in srgb, var(--glass-bg-strong) 92%, transparent);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(24px) saturate(1.4);
+  }
+  .proto-title { font-size: 12px; font-weight: 600; letter-spacing: -0.005em; }
+  .proto-title span { color: var(--text-4); font-weight: 400; margin-left: 6px; }
+  .proto-switch { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .proto-switch button {
+    height: 24px; padding: 0 9px; border-radius: var(--radius-xs);
+    font-size: 10.5px; color: var(--text-3);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .proto-switch button.on { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.35); }
+  .proto-switch .sep { width: 1px; background: var(--line); margin: 3px 2px; }
+  .proto-caption {
+    position: fixed; top: 46px; left: 0; right: 0; z-index: 19; text-align: center;
+    font-size: 10.5px; color: var(--text-4); padding: 8px 16px 0; pointer-events: none;
+  }
+  .proto-caption b { color: var(--text-2); font-weight: 550; }
+
+  .stage {
+    position: absolute; inset: 74px 0 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  .scene { display: none; }
+  .scene.on { display: block; }
+
+  /* ---------- modal ---------- */
+  .modal {
+    width: 760px; max-width: calc(100vw - 32px);
+    border-radius: var(--radius-lg);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 50px 130px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-highlight);
+    backdrop-filter: blur(31px) saturate(1.44);
+  }
+  [data-theme="light"] .modal { box-shadow: 0 40px 100px rgba(30, 30, 80, 0.24), inset 0 1px 0 var(--glass-highlight); }
+  .modal-head {
+    display: flex; align-items: flex-start; gap: 14px;
+    padding: 16px 16px 12px 18px;
+    border-bottom: 1px solid var(--line-faint);
+    flex: none;
+  }
+  .modal-title-wrap { flex: 1; min-width: 0; }
+  .modal-head h2 { margin: 0; font-size: 14px; font-weight: 620; letter-spacing: -0.005em; }
+  .modal-head p { margin: 3px 0 0; font-size: 11px; color: var(--text-3); }
+  .modal-x { width: 26px; height: 26px; border-radius: var(--radius-sm); display: grid; place-items: center; color: var(--text-4); font-size: 15px; }
+  .modal-body { padding: 14px 18px 16px; overflow: auto; font-size: 12.5px; color: var(--text-2); }
+  .modal-foot {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line-faint);
+    background: rgba(0, 0, 0, 0.08);
+    flex: none;
+  }
+  [data-theme="light"] .modal-foot { background: rgba(20, 20, 50, 0.025); }
+  .modal-foot .spacer { flex: 1; }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    height: 26px; padding: 0 13px; border-radius: var(--radius-sm);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11.5px; font-weight: 550; white-space: nowrap;
+  }
+  .btn-primary {
+    color: var(--accent-contrast);
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 16px var(--accent-glow);
+  }
+  .btn-ghost { color: var(--text-2); background: rgba(255, 255, 255, 0.045); box-shadow: inset 0 0 0 1px var(--line); }
+  [data-theme="light"] .btn-ghost { background: rgba(20, 20, 50, 0.035); }
+  .btn-danger { color: var(--danger); }
+  .btn-danger:hover { background: var(--danger-bg); }
+
+  /* ---------- hook editor ---------- */
+  .hook-editor { display: flex; flex-direction: column; gap: 12px; }
+  .hook-editor-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .hook-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .hook-field > span:first-child {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 9px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .hook-field > span:first-child em {
+    font-style: normal; font-size: 9px; font-weight: 400; letter-spacing: 0; text-transform: none;
+    color: var(--text-4);
+  }
+  .hook-field-hint { font-size: 9.5px; line-height: 1.45; color: var(--text-4); }
+
+  .project-input, .project-select {
+    height: 28px; width: 100%; padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--field-bg);
+    color: var(--text);
+    font: inherit; font-size: 12px; outline: none;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .project-input::placeholder { color: var(--text-4); }
+  .project-select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
+  .select-wrap { position: relative; display: flex; align-items: center; }
+  .select-wrap > svg { position: absolute; right: 9px; pointer-events: none; color: var(--text-4); }
+
+  .segmented {
+    display: flex; height: 24px; padding: 2px; width: 100%;
+    border-radius: var(--radius-xs);
+    background: rgba(0, 0, 0, 0.2);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  [data-theme="light"] .segmented { background: rgba(20, 20, 50, 0.045); }
+  .segmented button {
+    flex: 1; height: 100%; padding: 0 8px; border-radius: var(--radius-2xs);
+    font-size: 10px; color: var(--text-3);
+  }
+  .segmented button.on {
+    color: var(--text); background: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  [data-theme="light"] .segmented button.on { background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 3px rgba(20, 20, 50, 0.08); }
+
+  /* delay config */
+  .delay-row { display: flex; align-items: center; gap: 8px; }
+  .delay-input-wrap { position: relative; display: flex; align-items: center; width: 196px; flex: none; }
+  .delay-input-wrap .project-input { padding-right: 36px; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .delay-input-wrap > i {
+    position: absolute; right: 10px; font-style: normal;
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-4); pointer-events: none;
+  }
+  .delay-convert { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .delay-convert b { color: var(--text-2); font-weight: 550; }
+  .delay-max { margin-left: auto; font-size: 9.5px; color: var(--text-4); }
+
+  /* set-variables table */
+  .hook-extract-head { display: flex; align-items: center; justify-content: space-between; }
+  .hook-add-row {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 9.5px; letter-spacing: 0; text-transform: none;
+    color: var(--accent-2);
+  }
+  .set-table { border-radius: var(--radius-sm); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 52px 24px;
+    align-items: center; gap: 7px; padding: 6px 8px;
+  }
+  .set-row + .set-row { border-top: 1px solid var(--line-faint); }
+  .set-row.set-head {
+    padding: 5px 8px;
+    background: rgba(255, 255, 255, 0.035);
+    font-size: 8.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-4);
+  }
+  [data-theme="light"] .set-row.set-head { background: rgba(20, 20, 50, 0.03); }
+  .set-row .project-input { height: 27px; font-family: var(--font-mono); font-size: 10px; }
+  .set-secret { display: flex; justify-content: center; }
+  .set-del { display: grid; place-items: center; color: var(--text-4); }
+  .set-del:hover { color: var(--text-2); }
+  .hook-empty-extract {
+    height: 34px; border-radius: var(--radius-sm);
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    font-size: 10.5px; color: var(--text-3);
+    border: 1px dashed var(--line);
+  }
+
+  /* switch */
+  .switch {
+    position: relative; width: 28px; height: 16px; flex: none;
+    border-radius: var(--radius-sm);
+    background-color: rgba(255, 255, 255, 0.13);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+  [data-theme="light"] .switch { background-color: rgba(20, 20, 50, 0.14); }
+  .switch::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+    opacity: 0; transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .switch.on { background-color: transparent; }
+  .switch.on::before { opacity: 1; }
+  .switch-thumb {
+    position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform 220ms cubic-bezier(0.2, 0.9, 0.28, 1.08);
+  }
+  .switch.on .switch-thumb { transform: translateX(12px); }
+
+  /* ---------- hook list panel ---------- */
+  .panel {
+    width: 760px; max-width: calc(100vw - 32px);
+    border-radius: var(--radius-md);
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4), inset 0 1px 0 var(--glass-highlight);
+    backdrop-filter: blur(31px) saturate(1.44);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line-faint);
+  }
+  .panel-head b { font-size: 12.5px; font-weight: 600; }
+  .panel-head .count {
+    font-family: var(--font-mono); font-size: 9.5px; padding: 1px 6px; border-radius: 999px;
+    color: var(--text-3); background: rgba(255, 255, 255, 0.06);
+  }
+  .panel-head .right { margin-left: auto; }
+  .panel-body { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .group-label {
+    display: flex; align-items: center; gap: 7px; margin: 8px 4px 2px;
+    font-size: 9px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--text-4);
+  }
+  .group-label:first-child { margin-top: 2px; }
+  .group-label .rule { flex: 1; height: 1px; background: var(--line-faint); }
+
+  .hook-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.028);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  [data-theme="light"] .hook-row { background: rgba(20, 20, 50, 0.028); }
+  .hook-icon {
+    width: 26px; height: 26px; flex: none; border-radius: var(--radius-sm);
+    display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.02em;
+  }
+  .hook-icon.script { color: var(--tag-script); background: rgba(139, 123, 255, 0.15); }
+  .hook-icon.request { color: var(--info); background: var(--info-bg); }
+  .hook-icon.extract { color: var(--tag-extract); background: rgba(80, 230, 150, 0.11); }
+  .hook-icon.oauth { color: var(--accent-1); background: var(--accent-soft); }
+  .hook-icon.delay { color: var(--warning); background: var(--warning-bg); }
+  .hook-icon.set { color: var(--tag-set); background: var(--tag-set-bg); }
+  .hook-body { flex: 1; min-width: 0; }
+  .hook-title { display: flex; align-items: center; gap: 7px; }
+  .hook-name { font-size: 11.5px; font-weight: 550; }
+  .hook-tag {
+    flex: none; padding: 2px 5px; border-radius: var(--radius-2xs);
+    font-size: 8px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .hook-tag.script { color: var(--tag-script); background: rgba(139, 123, 255, 0.15); }
+  .hook-tag.request { color: var(--info); background: var(--info-bg); }
+  .hook-tag.extract { color: var(--tag-extract); background: rgba(80, 230, 150, 0.11); }
+  .hook-tag.oauth { color: var(--accent-1); background: var(--accent-soft); }
+  .hook-tag.delay { color: var(--warning); background: var(--warning-bg); }
+  .hook-tag.set { color: var(--tag-set); background: var(--tag-set-bg); }
+  .hook-summary {
+    margin-top: 3px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hook-row .edit { font-size: 10.5px; color: var(--text-3); padding: 0 4px; }
+
+  /* ---------- run log ---------- */
+  .log-row {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 9px 10px; border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.028);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  [data-theme="light"] .log-row { background: rgba(20, 20, 50, 0.028); }
+  .log-idx {
+    width: 18px; height: 18px; flex: none; margin-top: 1px;
+    border-radius: 50%; display: grid; place-items: center;
+    font-family: var(--font-mono); font-size: 9px; color: var(--text-3);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .log-ok { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--success); }
+  .log-main { flex: 1; min-width: 0; }
+  .log-name { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 550; }
+  .log-msg {
+    margin-top: 3px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .log-msg .v { color: var(--tag-script); }
+  .log-times { flex: none; text-align: right; font-family: var(--font-mono); min-width: 56px; }
+  .log-times b { display: block; font-size: 9.5px; font-weight: 500; color: var(--text-3); }
+  .log-times span { display: block; font-size: 8.5px; color: var(--text-4); margin-top: 2px; }
+  .log-sep {
+    display: flex; align-items: center; gap: 9px; margin: 8px 4px;
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--text-4);
+  }
+  .log-sep::before, .log-sep::after { content: ""; height: 1px; flex: 1; background: var(--line-faint); }
+  .log-bar { display: flex; gap: 2px; height: 7px; border-radius: 4px; overflow: hidden; margin: 0 16px 2px; background: rgba(255, 255, 255, 0.04); }
+  .log-bar i { display: block; height: 100%; border-radius: 2px; }
+  .log-bar .pre { background: linear-gradient(90deg, rgba(255, 212, 126, 0.55), rgba(255, 212, 126, 0.9)); }
+  .log-bar .req { background: linear-gradient(90deg, rgba(139, 123, 255, 0.6), rgba(95, 216, 255, 0.75)); }
+  .log-bar .post { background: linear-gradient(90deg, rgba(80, 230, 150, 0.6), rgba(126, 231, 168, 0.9)); }
+  .log-legend { display: flex; gap: 14px; padding: 8px 16px 10px; font-size: 9.5px; color: var(--text-3); border-bottom: 1px solid var(--line-faint); }
+  .log-legend .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: 5px; }
+  .log-legend .dot.pre { background: var(--warning); }
+  .log-legend .dot.req { background: var(--accent-2); }
+  .log-legend .dot.post { background: var(--success); }
+  .log-legend .val { font-family: var(--font-mono); color: var(--text-2); margin-left: 4px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-title">新增钩子类型 · 延迟 / 设置变量 <span>原型</span></div>
+  <div class="proto-switch" id="sceneSwitch">
+    <button data-scene="delay-pre" class="on">延迟 · 请求前</button>
+    <button data-scene="delay-post">延迟 · 响应后</button>
+    <button data-scene="set-pre">设置变量 · 请求前</button>
+    <button data-scene="list">Hooks 列表</button>
+    <button data-scene="log">执行时间线</button>
+    <span class="sep"></span>
+    <button id="themeBtn">深色 / 浅色</button>
+  </div>
+</div>
+<div class="proto-caption" id="caption"></div>
+
+<div class="stage">
+
+  <!-- ===================== 场景 1/2：延迟 ===================== -->
+  <section class="scene on" data-scene="delay-pre">
+    <div class="modal hook-editor-modal">
+      <div class="modal-head">
+        <div class="modal-title-wrap"><h2>新建钩子</h2></div>
+        <button class="modal-x" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="hook-editor">
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>名称</span>
+              <input class="project-input" value="限流等待" spellcheck="false" />
+            </label>
+            <div class="hook-field">
+              <span>执行时机</span>
+              <div class="segmented" data-timing>
+                <button class="on" data-t="pre">请求前</button>
+                <button data-t="post">响应后</button>
+              </div>
+            </div>
+          </div>
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>类型</span>
+              <div class="select-wrap">
+                <select class="project-select" data-type-select>
+                  <option value="script">脚本</option>
+                  <option value="request">调用用例</option>
+                  <option value="set">设置变量</option>
+                  <option value="delay" selected>延迟</option>
+                  <option value="oauth">OAuth 2.0</option>
+                  <option value="extract">提取</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+              <small class="hook-field-hint" data-type-hint>请求前可用：脚本 · 调用用例 · 设置变量 · 延迟 · OAuth 2.0</small>
+            </label>
+            <label class="hook-field">
+              <span>钩子失败时</span>
+              <div class="select-wrap">
+                <select class="project-select">
+                  <option>停止请求</option>
+                  <option>忽略并继续</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </label>
+          </div>
+
+          <!-- 延迟配置 -->
+          <div class="hook-field" data-config="delay">
+            <span>等待时长</span>
+            <div class="delay-row">
+              <div class="delay-input-wrap">
+                <input class="project-input" id="delayInput" value="800" inputmode="numeric" />
+                <i>ms</i>
+              </div>
+              <span class="delay-convert">= <b id="delayConvert">0.8 秒</b></span>
+              <span class="delay-max">最长 10 分钟</span>
+            </div>
+            <small class="hook-field-hint" id="delayHint">发送前先等一会儿，再发请求</small>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button class="btn btn-ghost">取消</button>
+        <button class="btn btn-primary">保存钩子</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="delay-post">
+    <div class="modal hook-editor-modal">
+      <div class="modal-head">
+        <div class="modal-title-wrap"><h2>编辑钩子</h2><p>冷却一下</p></div>
+        <button class="modal-x" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="hook-editor">
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>名称</span>
+              <input class="project-input" value="冷却一下" spellcheck="false" />
+            </label>
+            <div class="hook-field">
+              <span>执行时机</span>
+              <div class="segmented" data-timing>
+                <button data-t="pre">请求前</button>
+                <button class="on" data-t="post">响应后</button>
+              </div>
+            </div>
+          </div>
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>类型</span>
+              <div class="select-wrap">
+                <select class="project-select" data-type-select>
+                  <option value="script">脚本</option>
+                  <option value="request">调用用例</option>
+                  <option value="extract">提取</option>
+                  <option value="set">设置变量</option>
+                  <option value="delay" selected>延迟</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+              <small class="hook-field-hint" data-type-hint>响应后可用：脚本 · 调用用例 · 提取 · 设置变量 · 延迟</small>
+            </label>
+            <label class="hook-field">
+              <span>钩子失败时</span>
+              <div class="select-wrap">
+                <select class="project-select">
+                  <option>忽略并继续</option>
+                  <option>停止后续钩子</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </label>
+          </div>
+
+          <div class="hook-field" data-config="delay">
+            <span>等待时长</span>
+            <div class="delay-row">
+              <div class="delay-input-wrap">
+                <input class="project-input" id="delayInputPost" value="2000" inputmode="numeric" />
+                <i>ms</i>
+              </div>
+              <span class="delay-convert">= <b id="delayConvertPost">2 秒</b></span>
+              <span class="delay-max">最长 10 分钟</span>
+            </div>
+            <small class="hook-field-hint">收到响应后再等一会儿，之后才轮到后续后置钩子与断言</small>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-danger btn-ghost">删除</button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost">取消</button>
+        <button class="btn btn-primary">保存钩子</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 场景 3：设置变量 ===================== -->
+  <section class="scene" data-scene="set-pre">
+    <div class="modal hook-editor-modal">
+      <div class="modal-head">
+        <div class="modal-title-wrap"><h2>新建钩子</h2></div>
+        <button class="modal-x" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="hook-editor">
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>名称</span>
+              <input class="project-input" value="写入环境变量" spellcheck="false" />
+            </label>
+            <div class="hook-field">
+              <span>执行时机</span>
+              <div class="segmented" data-timing>
+                <button class="on" data-t="pre">请求前</button>
+                <button data-t="post">响应后</button>
+              </div>
+            </div>
+          </div>
+          <div class="hook-editor-row">
+            <label class="hook-field">
+              <span>类型</span>
+              <div class="select-wrap">
+                <select class="project-select" data-type-select>
+                  <option value="script">脚本</option>
+                  <option value="request">调用用例</option>
+                  <option value="set" selected>设置变量</option>
+                  <option value="delay">延迟</option>
+                  <option value="oauth">OAuth 2.0</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+              <small class="hook-field-hint" data-type-hint>请求前可用：脚本 · 调用用例 · 设置变量 · 延迟 · OAuth 2.0</small>
+            </label>
+            <label class="hook-field">
+              <span>钩子失败时</span>
+              <div class="select-wrap">
+                <select class="project-select">
+                  <option>停止请求</option>
+                  <option>忽略并继续</option>
+                </select>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </label>
+          </div>
+
+          <!-- 设置变量配置 -->
+          <div class="hook-field" data-config="set">
+            <span class="hook-extract-head">
+              <span>写入变量</span>
+              <button class="hook-add-row" type="button">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                添加一行
+              </button>
+            </span>
+            <div class="set-table">
+              <div class="set-row set-head">
+                <span>变量</span><span>值</span><span>加密</span><span></span>
+              </div>
+              <div class="set-row">
+                <input class="project-input" value="debug" spellcheck="false" />
+                <input class="project-input" value="true" spellcheck="false" />
+                <span class="set-secret"><span class="switch" role="switch" aria-label="加密"></span></span>
+                <button class="set-del" aria-label="删除">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+                </button>
+              </div>
+              <div class="set-row">
+                <input class="project-input" value="apiVersion" spellcheck="false" />
+                <input class="project-input" value="v2" spellcheck="false" />
+                <span class="set-secret"><span class="switch" role="switch" aria-label="加密"></span></span>
+                <button class="set-del" aria-label="删除">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+                </button>
+              </div>
+              <div class="set-row">
+                <input class="project-input" value="signKey" spellcheck="false" />
+                <input class="project-input" value="{{API_KEY}}" spellcheck="false" />
+                <span class="set-secret"><span class="switch on" role="switch" aria-label="加密"></span></span>
+                <button class="set-del" aria-label="删除">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <small class="hook-field-hint">写入当前环境；值里可以引用 <code>{{变量}}</code>，未解析的变量算钩子失败</small>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button class="btn btn-ghost">取消</button>
+        <button class="btn btn-primary">保存钩子</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 场景 4：Hooks 列表 ===================== -->
+  <section class="scene" data-scene="list">
+    <div class="panel">
+      <div class="panel-head">
+        <b>Hooks</b>
+        <span class="count">5</span>
+        <span class="right"><button class="btn btn-ghost">＋ 新建钩子</button></span>
+      </div>
+      <div class="panel-body">
+        <div class="group-label">请求前 <span class="rule"></span></div>
+        <div class="hook-row">
+          <span class="hook-icon delay">WAIT</span>
+          <div class="hook-body">
+            <div class="hook-title"><span class="hook-name">限流等待</span><span class="hook-tag delay">延迟</span></div>
+            <div class="hook-summary">等待 800 ms</div>
+          </div>
+          <span class="switch on" role="switch" aria-label="启用"></span>
+          <button class="edit">编辑</button>
+        </div>
+        <div class="hook-row">
+          <span class="hook-icon set">SET</span>
+          <div class="hook-body">
+            <div class="hook-title"><span class="hook-name">写入环境变量</span><span class="hook-tag set">设置变量</span></div>
+            <div class="hook-summary">debug = true · apiVersion = v2 · signKey (secret)</div>
+          </div>
+          <span class="switch on" role="switch" aria-label="启用"></span>
+          <button class="edit">编辑</button>
+        </div>
+        <div class="hook-row">
+          <span class="hook-icon script">JS</span>
+          <div class="hook-body">
+            <div class="hook-title"><span class="hook-name">Sign request</span><span class="hook-tag script">脚本</span></div>
+            <div class="hook-summary">const sign = ym.env.get("secret") ?? ""</div>
+          </div>
+          <span class="switch on" role="switch" aria-label="启用"></span>
+          <button class="edit">编辑</button>
+        </div>
+
+        <div class="group-label">响应后 <span class="rule"></span></div>
+        <div class="hook-row">
+          <span class="hook-icon extract">PATH</span>
+          <div class="hook-body">
+            <div class="hook-title"><span class="hook-name">Capture etag</span><span class="hook-tag extract">提取</span></div>
+            <div class="hook-summary">ETag → etag</div>
+          </div>
+          <span class="switch on" role="switch" aria-label="启用"></span>
+          <button class="edit">编辑</button>
+        </div>
+        <div class="hook-row">
+          <span class="hook-icon set">SET</span>
+          <div class="hook-body">
+            <div class="hook-title"><span class="hook-name">记录完成标记</span><span class="hook-tag set">设置变量</span></div>
+            <div class="hook-summary">lastPayloadId = {{payloadId}}</div>
+          </div>
+          <span class="switch on" role="switch" aria-label="启用"></span>
+          <button class="edit">编辑</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 场景 5：执行时间线 ===================== -->
+  <section class="scene" data-scene="log">
+    <div class="panel">
+      <div class="panel-head">
+        <b>Hooks</b>
+        <span class="right" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3);">+2802 ms hooks</span>
+      </div>
+      <div class="log-legend">
+        <span><i class="dot pre"></i>请求前 <span class="val">801 ms</span></span>
+        <span><i class="dot req"></i>请求 <span class="val">128 ms</span></span>
+        <span><i class="dot post"></i>响应后 <span class="val">2001 ms</span></span>
+      </div>
+      <div class="log-bar" style="margin-top: 10px;">
+        <i class="pre" style="flex: 801"></i>
+        <i class="req" style="flex: 128"></i>
+        <i class="post" style="flex: 2001"></i>
+      </div>
+      <div class="panel-body">
+        <div class="log-row">
+          <span class="log-idx">1</span>
+          <svg class="log-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
+          <div class="log-main">
+            <div class="log-name">限流等待 <span class="hook-tag delay">延迟</span></div>
+            <div class="log-msg">已等待 800 ms</div>
+          </div>
+          <span class="log-times"><b>800 ms</b><span>at 0 ms</span></span>
+        </div>
+        <div class="log-row">
+          <span class="log-idx">2</span>
+          <svg class="log-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
+          <div class="log-main">
+            <div class="log-name">写入环境变量 <span class="hook-tag set">设置变量</span></div>
+            <div class="log-msg"><span class="v">debug = true</span>, <span class="v">apiVersion = v2</span>, signKey = ••••</div>
+          </div>
+          <span class="log-times"><b>1 ms</b><span>at 800 ms</span></span>
+        </div>
+        <div class="log-sep">请求发送 · 128 ms</div>
+        <div class="log-row">
+          <span class="log-idx">3</span>
+          <svg class="log-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
+          <div class="log-main">
+            <div class="log-name">Capture etag <span class="hook-tag extract">提取</span></div>
+            <div class="log-msg">etag = "W/\"abc123\""</div>
+          </div>
+          <span class="log-times"><b>1 ms</b><span>at 930 ms</span></span>
+        </div>
+        <div class="log-row">
+          <span class="log-idx">4</span>
+          <svg class="log-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
+          <div class="log-main">
+            <div class="log-name">冷却一下 <span class="hook-tag delay">延迟</span></div>
+            <div class="log-msg">已等待 2 秒</div>
+          </div>
+          <span class="log-times"><b>2000 ms</b><span>at 931 ms</span></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  const scenes = [...document.querySelectorAll('.scene')];
+  const buttons = [...document.querySelectorAll('#sceneSwitch [data-scene]')];
+  const caption = document.getElementById('caption');
+
+  const CAPTIONS = {
+    'delay-pre': '<b>新建 · 延迟 · 请求前</b> — 一个「等待时长」数字输入（ms）＋ 实时换算；限制 0–600000 ms',
+    'delay-post': '<b>编辑 · 延迟 · 响应后</b> — 同样的输入，提示文案改成「收到响应后再等」；延迟 pre / post 都能用',
+    'set-pre': '<b>新建 · 设置变量 · 请求前</b> — 和「提取」同一张表：变量 / 值 / 加密；值可以写 {{变量}}',
+    'list': '<b>请求面板 Hooks 列表</b> — 新类型的图标与标签：WAIT（琥珀）与 SET（粉色），摘要行给出等待时长 / 写入摘要',
+    'log': '<b>响应面板 · 执行时间线</b> — 延迟的耗时会占据时间线，message 写「已等待 N ms」；设置变量列出写入摘要'
+  };
+
+  function setScene(name) {
+    scenes.forEach((s) => s.classList.toggle('on', s.dataset.scene === name));
+    buttons.forEach((b) => b.classList.toggle('on', b.dataset.scene === name));
+    caption.innerHTML = CAPTIONS[name] || '';
+  }
+  buttons.forEach((b) => b.addEventListener('click', () => setScene(b.dataset.scene)));
+
+  document.getElementById('themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  // Timing segmented + type select work live inside a scene, so the state
+  // transitions (hint text, available types, config block) can be tried.
+  const TYPE_LABEL = { script: '脚本', request: '调用用例', extract: '提取', set: '设置变量', delay: '延迟', oauth: 'OAuth 2.0' };
+
+  function applyTiming(root, timing) {
+    root.querySelectorAll('[data-timing] button').forEach((b) => b.classList.toggle('on', b.dataset.t === timing));
+    const hint = root.querySelector('[data-type-hint]');
+    if (hint) {
+      hint.textContent = timing === 'post'
+        ? '响应后可用：脚本 · 调用用例 · 提取 · 设置变量 · 延迟'
+        : '请求前可用：脚本 · 调用用例 · 设置变量 · 延迟 · OAuth 2.0';
+    }
+    const delayHint = root.querySelector('[data-config="delay"] .hook-field-hint:last-child');
+    if (delayHint) {
+      delayHint.textContent = timing === 'post'
+        ? '收到响应后再等一会儿，之后才轮到后续后置钩子与断言'
+        : '发送前先等一会儿，再发请求';
+    }
+    // Type options follow timing: extract is post-only, oauth is pre-only.
+    const select = root.querySelector('[data-type-select]');
+    if (select) {
+      const current = select.value;
+      const allowed = timing === 'post' ? ['script', 'request', 'extract', 'set', 'delay'] : ['script', 'request', 'set', 'delay', 'oauth'];
+      select.innerHTML = allowed.map((v) => `<option value="${v}">${TYPE_LABEL[v]}</option>`).join('');
+      select.value = allowed.includes(current) ? current : allowed[0];
+      applyType(root, select.value);
+    }
+  }
+
+  function applyType(root, type) {
+    root.querySelectorAll('[data-config]').forEach((el) => {
+      el.style.display = el.dataset.config === type ? '' : 'none';
+    });
+  }
+
+  document.querySelectorAll('.scene').forEach((root) => {
+    root.addEventListener('click', (event) => {
+      const timingBtn = event.target.closest('[data-timing] button');
+      if (timingBtn) applyTiming(root, timingBtn.dataset.t);
+      const sw = event.target.closest('.switch');
+      if (sw) sw.classList.toggle('on');
+    });
+    root.querySelectorAll('[data-type-select]').forEach((select) => {
+      select.addEventListener('change', () => applyType(root, select.value));
+    });
+    const initialType = root.querySelector('[data-type-select]')?.value;
+    const initialTiming = root.querySelector('[data-timing] button.on')?.dataset.t || 'pre';
+    applyTiming(root, initialTiming);
+    if (initialType) {
+      root.querySelector('[data-type-select]').value = initialType;
+      applyType(root, initialType);
+    }
+  });
+
+  function formatDelay(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return '—';
+    if (n < 1000) return `${n} 毫秒`;
+    if (n < 60000) return `${+(n / 1000).toFixed(2)} 秒`;
+    const m = Math.floor(n / 60000);
+    const s = +((n % 60000) / 1000).toFixed(2);
+    return s ? `${m} 分 ${s} 秒` : `${m} 分钟`;
+  }
+  const delayInput = document.getElementById('delayInput');
+  const delayConvert = document.getElementById('delayConvert');
+  delayInput.addEventListener('input', () => { delayConvert.textContent = formatDelay(delayInput.value); });
+  const delayInputPost = document.getElementById('delayInputPost');
+  const delayConvertPost = document.getElementById('delayConvertPost');
+  delayInputPost.addEventListener('input', () => { delayConvertPost.textContent = formatDelay(delayInputPost.value); });
+
+  setScene('delay-pre');
+</script>
+</body>
+</html>

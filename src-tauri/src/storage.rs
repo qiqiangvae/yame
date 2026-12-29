@@ -3231,6 +3231,8 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
                 "request" => "request",
                 "extract" => "extract",
                 "oauth" => "oauth",
+                "delay" => "delay",
+                "set" => "set",
                 _ => "script",
             }
             .to_string();
@@ -3245,6 +3247,7 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
             }
             hook.variable = hook.variable.trim().to_string();
             hook.oauth2 = hook.oauth2.normalized();
+            hook.delay_ms = hook.delay_ms.min(crate::models::HOOK_DELAY_MAX_MS);
             hook.script = hook.script.trim_end().to_string();
             hook.request_id = hook
                 .request_id
@@ -3264,6 +3267,15 @@ fn normalize_hooks(hooks: Vec<Hook>) -> Vec<Hook> {
                 extractions.push(extraction);
             }
             hook.extractions = extractions;
+            let mut variables = Vec::with_capacity(hook.variables.len());
+            for mut variable in hook.variables {
+                variable.key = variable.key.trim().to_string();
+                if variable.key.is_empty() {
+                    continue;
+                }
+                variables.push(variable);
+            }
+            hook.variables = variables;
             hook
         })
         .collect()
@@ -5459,6 +5471,49 @@ mod tests {
         }
 
         fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn normalize_hooks_keeps_delay_and_set_in_shape() {
+        let hooks = normalize_hooks(vec![
+            Hook {
+                id: "hook_delay".into(),
+                name: " Throttle ".into(),
+                hook_type: "DELAY".into(),
+                timing: "post".into(),
+                delay_ms: 999_999,
+                ..Default::default()
+            },
+            Hook {
+                id: "hook_set".into(),
+                name: "Vars".into(),
+                hook_type: "set".into(),
+                timing: "pre".into(),
+                variables: vec![
+                    HookVariable {
+                        key: "  ".into(),
+                        value: "dropped".into(),
+                        secret: false,
+                    },
+                    HookVariable {
+                        key: " debug ".into(),
+                        value: "true".into(),
+                        secret: true,
+                    },
+                ],
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(hooks[0].hook_type, "delay");
+        assert_eq!(hooks[0].name, "Throttle");
+        assert_eq!(hooks[0].timing, "post");
+        assert_eq!(hooks[0].delay_ms, HOOK_DELAY_MAX_MS);
+        assert_eq!(hooks[1].hook_type, "set");
+        assert_eq!(hooks[1].timing, "pre");
+        assert_eq!(hooks[1].variables.len(), 1);
+        assert_eq!(hooks[1].variables[0].key, "debug");
+        assert_eq!(hooks[1].variables[0].value, "true");
+        assert!(hooks[1].variables[0].secret);
     }
 
     #[test]

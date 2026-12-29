@@ -63,11 +63,21 @@ Only `name` and `type` are required. Everything else falls back:
  "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag", "secret": false}]}
 ```
 
+```json
+{"id": "hook_delay", "name": "Throttle", "timing": "pre", "type": "delay", "delayMs": 500}
+```
+
+```json
+{"id": "hook_set", "name": "Set flags", "timing": "pre", "type": "set",
+ "variables": [{"key": "debug", "value": "true", "secret": false},
+               {"key": "signKey", "value": "{{API_KEY}}", "secret": true}]}
+```
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `id` | minted by storage | stable id; the first thing a selector tries |
 | `name` | — required | what you select by |
-| `type` | — required | `script`, `request`, `extract` or `oauth` |
+| `type` | — required | `script`, `request`, `extract`, `oauth`, `delay` or `set` |
 | `enabled` | `true` | a disabled hook stays but does not run |
 | `timing` | per type (below) | `pre` before the request, `post` after the response |
 | `script` | `""` | body for a `script` hook (JavaScript, `ym` API below) |
@@ -76,6 +86,8 @@ Only `name` and `type` are required. Everything else falls back:
 | `continueOnError` | `false` | a failing hook does not fail the step |
 | `oauth2` | `OAuth2Config` defaults | token source for an `oauth` hook |
 | `variable` | `""` | where an `oauth` hook puts the token |
+| `delayMs` | `0` | milliseconds a `delay` hook waits (0–600000) |
+| `variables` | `[]` | `[{"key", "value", "secret"}]` rows a `set` hook writes |
 
 ### Timing per type
 
@@ -85,6 +97,8 @@ Only `name` and `type` are required. Everything else falls back:
 | `request` | `pre`, `post` | `pre` |
 | `extract` | `post` only | `post` |
 | `oauth` | `pre` only | `pre` |
+| `delay` | `pre`, `post` | `pre` |
+| `set` | `pre`, `post` | `pre` |
 
 ### Required extras per type
 
@@ -99,20 +113,30 @@ Only `name` and `type` are required. Everything else falls back:
   `client_credentials` (the only grant the CLI can fetch on its own) set
   `{"grantType": "client_credentials", "tokenUrl": "...", "clientId": "...",
   "clientSecret": "..."}`.
+- `delay` → `delayMs`, a whole number between 0 and 600000. Give it explicitly;
+  omitting it is refused rather than defaulted.
+- `set` → at least one row in `variables` with a **`key`**. Rows with a blank
+  key are dropped, exactly as the app drops them — if that leaves none, the
+  hook is rejected. `value` may reference `{{variables}}`; an unresolved one
+  at run time fails the hook and writes none of the rows.
 
 ## The CLI validates; storage normalises
 
 `normalize_hooks` in storage rewrites wrong values into plausible ones rather
 than rejecting them: an unknown `type` becomes `script`, a non-`post` timing
-becomes `pre`, `extract` is forced to `post`, `oauth` to `pre`. A typo would
-therefore only surface much later, at `flow run` time.
+becomes `pre`, `extract` is forced to `post`, `oauth` to `pre`, `delayMs` is
+clamped to 0–600000, and `set` rows with a blank `key` are dropped. A typo
+would therefore only surface much later, at `flow run` time.
 
 **`hook add` refuses instead, with exit 4:**
 
-- `type` outside `script | request | extract | oauth`
+- `type` outside `script | request | extract | oauth | delay | set`
 - a `request` hook with no `requestId`, or one that is not a request here
 - an `extract` hook with no extraction carrying a `variable`
 - an `oauth` hook with no `variable`
+- a `delay` hook with no `delayMs`, or one that is not a whole number in
+  `0..=600000`
+- a `set` hook with no row carrying a `key`
 - a missing `name`, or an explicit `timing` the type cannot use
 
 Nothing is silently rewritten. Storage still normalises on its own when the app
@@ -126,6 +150,8 @@ writes, so `show --json` after a write is how you see what was actually stored.
 | `extract` | no | yes | yes |
 | `request` | no | yes | yes |
 | `script` | no | yes | yes |
+| `delay` | no | yes | yes |
+| `set` | no | yes | yes |
 
 Order: `pre` = globals then request hooks; `post` = request hooks then globals.
 Hook writes are run-scoped in the CLI (never persisted to the environment).
@@ -158,6 +184,16 @@ $YAME hook add --scope workspace --json '{
 $YAME hook add "Orders/Create" --json '{
   "name": "Save etag", "type": "extract",
   "extractions": [{"jsonPath": "", "header": "ETag", "variable": "etag"}]}'
+
+# Wait 500 ms before each attempt (rate limiting / polling).
+$YAME hook add "Orders/Create" --json '{
+  "name": "Throttle", "type": "delay", "delayMs": 500}'
+
+# Write a couple of variables without a script.
+$YAME hook add --scope workspace --json '{
+  "name": "Debug flags", "type": "set",
+  "variables": [{"key": "debug", "value": "true"},
+                {"key": "apiVersion", "value": "v{{envVersion}}"}]}'
 
 # Turn a global hook off without deleting it, then back on.
 $YAME hook toggle 全局令牌 --scope workspace --disable
