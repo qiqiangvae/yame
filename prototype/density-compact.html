@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 紧凑密度对比</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 24px 24px 56px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d; -webkit-font-smoothing: antialiased;
+  }
+  .head { max-width: 1120px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 5px; font-size: 14px; font-weight: 600; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.6; color: #7b7b88; }
+
+  .switches { max-width: 1120px; margin: 0 auto 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(20,18,50,.06); }
+  .seg button { height: 26px; padding: 0 12px; border-radius: 8px; font-size: 12px; color: #5b5b68; }
+  .seg button.on { background: #fff; color: #17171d; font-weight: 600; box-shadow: 0 1px 2px rgba(20,18,50,.12); }
+  .readout { margin-left: auto; font-size: 11.5px; color: #5b5b68; font-variant-numeric: tabular-nums; }
+  .readout b { color: #17171d; font-weight: 600; }
+
+  .stage {
+    max-width: 1120px; margin: 0 auto; padding: 22px; border-radius: 24px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .stage.dark { background: radial-gradient(120% 120% at 0% 0%, #6d4fae 0%, #463a80 42%, #2b2a49 74%, #202234 100%); }
+  .stage.light { background: radial-gradient(120% 120% at 0% 0%, #ddd2fa 0%, #e8e2fa 40%, #f1effc 72%, #edf3fc 100%); }
+
+  /* ============================================================
+     the mock app window
+     ============================================================ */
+  .win {
+    --rail: 68px;
+    --sidebar: 286px;
+    --tabbar-h: 52px;
+    --tab-h: 34px;
+    --req-head-h: 45px;
+    --url-h: 38px;
+    --subtabs-h: 34px;
+    --resp-head-h: 49px;
+    --resp-status-h: 26px;
+    --resp-tabs-h: 35px;
+    --status-h: 26px;
+    --status-mt: 6px;
+    --split-gap: 8px;
+    --panel-pad: 12px;
+    --side-head-h: 52px;
+    --search-h: 30px;
+    --seg-h: 28px;
+    --row-h: 30px;
+    --indent: 25px;
+    --btn-h: 30px;
+    --icon-btn: 28px;
+    --radius-panel: 18px;
+    --radius-tab: 12px;
+    --radius-field: 8px;
+    --code-lh: 22px;
+    --fg-1: rgba(245,245,251,.95);
+    --fg-2: rgba(245,245,251,.78);
+    --fg-3: rgba(245,245,251,.55);
+    --fg-4: rgba(245,245,251,.42);
+    --fg-5: rgba(245,245,251,.30);
+    --fill-1: rgba(255,255,255,.05);
+    --fill-2: rgba(255,255,255,.085);
+
+    --code-size: 12.5px;
+
+    position: relative; width: 1076px; height: 720px; flex: none;
+    border-radius: 18px; overflow: hidden; display: grid;
+    grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
+    background: linear-gradient(180deg, rgba(30,30,50,.96), rgba(14,14,26,.98));
+    border: 1px solid rgba(255,255,255,.15);
+    box-shadow: 0 30px 70px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.18);
+    color: var(--fg-1);
+  }
+  .stage.light .win {
+    --fg-1: #17171d;
+    --fg-2: rgba(20,19,29,.78);
+    --fg-3: rgba(20,19,29,.58);
+    --fg-4: rgba(20,19,29,.46);
+    --fg-5: rgba(20,19,29,.32);
+    --fill-1: rgba(20,20,50,.05);
+    --fill-2: rgba(20,20,50,.075);
+  }
+  .stage.light .win {
+    background: linear-gradient(180deg, rgba(255,255,255,.97), rgba(245,245,252,.98));
+    border-color: rgba(255,255,255,.92);
+    box-shadow: 0 30px 80px rgba(30,30,80,.26), inset 0 1px 0 #fff;
+    color: #17171d;
+  }
+  .win[data-density='compact'] {
+    --rail: 56px;
+    --sidebar: 260px;
+    --tabbar-h: 40px;
+    --tab-h: 30px;
+    --req-head-h: 36px;
+    --url-h: 32px;
+    --subtabs-h: 28px;
+    --resp-head-h: 38px;
+    --resp-status-h: 22px;
+    --resp-tabs-h: 28px;
+    --status-h: 22px;
+    --status-mt: 4px;
+    --split-gap: 6px;
+    --panel-pad: 8px;
+    --side-head-h: 40px;
+    --search-h: 26px;
+    --seg-h: 24px;
+    --row-h: 26px;
+    --indent: 20px;
+    --btn-h: 26px;
+    --icon-btn: 24px;
+  }
+  .win[data-density='compact'][data-radius='soft'] {
+    --radius-panel: 14px;
+    --radius-tab: 10px;
+    --radius-field: 7px;
+  }
+
+  /* ---- rail ---- */
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 12px 0 10px; border-right: 1px solid var(--fill-1);
+  }
+  .stage.light .rail { border-right-color: rgba(20,18,40,.06); }
+  .chip {
+    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+    font-size: 13px; font-weight: 650; color: #16122c; flex: none;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 5px 12px rgba(0,0,0,.22);
+  }
+  .win[data-density='compact'] .chip { width: 30px; height: 30px; border-radius: 10px; font-size: 12px; }
+  .chip.p { background: linear-gradient(145deg, #d9ccff, #a8d8ff); }
+  .chip.s { background: linear-gradient(145deg, #b8f2e0, #8fd0ff); }
+  .chip.a { background: linear-gradient(145deg, #ffd9a8, #ffb08f); }
+  .chip.plus { background: var(--fill-2); color: var(--fg-3); box-shadow: none; }
+  .rail .spacer { flex: 1; }
+  .rail .ghost { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--fg-4); font-size: 12px; }
+
+  /* ---- sidebar ---- */
+  .side { display: flex; flex-direction: column; min-width: 0; padding: 0 10px; }
+  .side-head { height: var(--side-head-h); flex: none; display: flex; align-items: center; gap: 9px; padding: 0 4px; min-width: 0; }
+  .side-head .avatar {
+    width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center;
+    font-size: 11.5px; font-weight: 650; color: #16122c;
+    background: linear-gradient(145deg, #d9ccff, #a8d8ff);
+  }
+  .win[data-density='compact'] .side-head .avatar { width: 22px; height: 22px; border-radius: 7px; font-size: 10.5px; }
+  .side-head .who { min-width: 0; line-height: 1.15; }
+  .side-head .who b { display: block; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-head .who span { display: block; font-size: 10px; color: var(--fg-4); white-space: nowrap; }
+  .side-head .more { margin-left: auto; color: var(--fg-4); font-size: 12px; }
+
+  .search {
+    height: var(--search-h); flex: none; display: flex; align-items: center; gap: 7px;
+    padding: 0 9px; border-radius: var(--radius-field);
+    background: rgba(3,3,10,.3); border: 1px solid var(--fill-2);
+    font-size: 12px; color: var(--fg-4);
+  }
+  .stage.light .search { background: rgba(20,20,50,.04); border-color: rgba(20,18,40,.08); color: rgba(20,19,29,.45); }
+  .search kbd { margin-left: auto; font-size: 9.5px; padding: 2px 5px; border-radius: 4px; background: var(--fill-2); }
+
+  .side-views { height: var(--seg-h); flex: none; display: flex; gap: 0; margin: 6px 0 2px; }
+  .side-views span { flex: 1; display: grid; place-items: center; font-size: 11.5px; color: var(--fg-3); position: relative; }
+  .side-views span.on { color: var(--fg-1); }
+  .side-views span.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px; background: #8b7bff; }
+
+  .tree { flex: 1; min-height: 0; overflow: hidden; padding-top: 4px; }
+  .group-label {
+    display: flex; align-items: center; gap: 6px; height: var(--row-h);
+    font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-4);
+  }
+  .group-label .n { margin-left: auto; font-size: 10px; letter-spacing: 0; }
+  .row {
+    height: var(--row-h); display: flex; align-items: center; gap: 7px; padding: 0 8px;
+    border-radius: 8px; font-size: 11.5px; color: var(--fg-2); white-space: nowrap; overflow: hidden;
+  }
+  .row.sel { background: rgba(139,123,255,.16); color: #fff; box-shadow: inset 0 0 0 1px rgba(139,123,255,.28); }
+  .stage.light .row { color: rgba(20,19,29,.78); }
+  .stage.light .row.sel { background: rgba(139,123,255,.14); color: #17171d; }
+  .row .caret { width: 9px; font-size: 8px; color: var(--fg-5); flex: none; }
+  .row .ico { width: 12px; height: 12px; border-radius: 3px; flex: none; background: rgba(255,255,255,.14); }
+  .row .name { overflow: hidden; text-overflow: ellipsis; }
+  .row .cnt { margin-left: auto; font-size: 10px; color: var(--fg-5); }
+  .row .more { margin-left: auto; font-size: 11px; color: var(--fg-5); }
+  .indent-1 { padding-left: 16px; }
+  .indent-2 { padding-left: calc(16px + var(--indent)); }
+  .indent-3 { padding-left: calc(16px + var(--indent) * 2); }
+  .win[data-density='compact'] .indent-1 { padding-left: 13px; }
+  .win[data-density='compact'] .indent-2 { padding-left: calc(13px + var(--indent)); }
+  .win[data-density='compact'] .indent-3 { padding-left: calc(13px + var(--indent) * 2); }
+  .method {
+    flex: none; width: 34px; text-align: center; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 8.5px; font-weight: 650; letter-spacing: .02em; padding: 2px 0; border-radius: 4px;
+  }
+  .win[data-density='compact'] .method { width: 31px; font-size: 8px; padding: 1px 0; }
+  .m-post { color: #8ef0b0; background: rgba(80,230,150,.12); }
+  .m-get { color: #7fe6ff; background: rgba(56,217,255,.11); }
+
+  .side-foot { flex: none; padding: 8px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+  .env {
+    height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 9px;
+    border-radius: 8px; background: var(--fill-1); font-size: 11.5px;
+  }
+  .win[data-density='compact'] .env { height: 26px; }
+  .env .dot { width: 6px; height: 6px; border-radius: 50%; background: #7ee7a8; }
+  .env .vars { margin-left: auto; font-size: 10px; color: var(--fg-4); }
+  .git { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--fg-4); padding: 0 4px; }
+
+  /* ---- main ---- */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 10px; }
+  .tabbar { height: var(--tabbar-h); flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tab {
+    height: var(--tab-h); display: flex; align-items: center; gap: 7px; padding: 0 9px 0 10px;
+    border-radius: var(--radius-tab); font-size: 12px; color: var(--fg-3); flex: none;
+    border: 1px solid transparent;
+  }
+  .tab .mtag { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 8px; font-weight: 650; padding: 2px 4px; border-radius: 4px; }
+  .tab.sel { color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.105), rgba(255,255,255,.042)); border-color: var(--fill-2); box-shadow: inset 0 1px 0 rgba(255,255,255,.15); }
+  .stage.light .tab { color: rgba(20,19,29,.6); }
+  .stage.light .tab.sel { color: #17171d; background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.5)); border-color: rgba(20,18,40,.08); }
+  .tabbar .add { color: var(--fg-4); font-size: 13px; padding: 0 4px; }
+  .tabbar .quick { margin-left: auto; font-size: 11px; color: var(--fg-4); display: flex; align-items: center; gap: 6px; }
+  .tabbar .quick kbd { font-size: 9.5px; padding: 2px 5px; border-radius: 4px; background: var(--fill-2); }
+
+  .panel {
+    position: relative; border-radius: var(--radius-panel); padding: var(--panel-pad);
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--fill-2); display: flex; flex-direction: column; min-height: 0;
+  }
+  .stage.light .panel { background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(246,246,253,.9)); border-color: rgba(20,18,40,.07); }
+  .req { flex: 1 1 0; min-height: 0; }
+  .resp { flex: 1 1 0; min-height: 0; }
+  .split { height: var(--split-gap); flex: none; }
+
+  .req-head { height: var(--req-head-h); flex: none; display: flex; align-items: center; gap: 9px; padding: 0 2px; }
+  .req-head .title { font-size: 13px; font-weight: 600; }
+  .req-head .crumb { font-size: 11.5px; color: var(--fg-4); }
+  .req-head .saved { margin-left: auto; font-size: 10.5px; color: var(--fg-4); display: flex; align-items: center; gap: 5px; }
+
+  .url-row { height: var(--url-h); flex: none; display: flex; align-items: center; gap: 7px; }
+  .url-method {
+    height: var(--url-h); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 9px;
+    border-radius: var(--radius-field); background: var(--fill-1); border: 1px solid var(--fill-2);
+    font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 650; color: #8ef0b0;
+  }
+  .url-field {
+    height: var(--url-h); flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 10px;
+    border-radius: var(--radius-field); background: rgba(3,3,10,.3); border: 1px solid var(--fill-2);
+    font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; color: var(--fg-1);
+    white-space: nowrap; overflow: hidden;
+  }
+  .stage.light .url-field { background: rgba(20,20,50,.04); border-color: rgba(20,18,40,.08); color: rgba(20,19,29,.85); }
+  .url-field .var { color: #ffd28f; }
+  .icon-btn {
+    width: var(--icon-btn); height: var(--icon-btn); flex: none; display: grid; place-items: center;
+    border-radius: 6px; color: var(--fg-3); font-size: 12px;
+  }
+  .send {
+    height: var(--url-h); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 13px;
+    border-radius: var(--radius-field); font-size: 12px; font-weight: 600; color: #0a0a14;
+    background: linear-gradient(135deg, #a99cff, #7fdcff);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 6px 16px rgba(120,110,255,.28);
+  }
+
+  .subtabs { height: var(--subtabs-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 4px; font-size: 11.5px; color: var(--fg-3); }
+  .subtabs .on { color: var(--fg-1); position: relative; }
+  .subtabs .on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; border-radius: 2px; background: #8b7bff; }
+  .win[data-density='compact'] .subtabs .on::after { bottom: -4px; }
+  .subtabs .cnt { font-size: 10px; color: var(--fg-5); }
+  .subtabs .right { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--fg-4); }
+
+  .code { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 6px 0 0; display: flex; }
+  .win[data-density='compact'] .code { padding-top: 4px; }
+  .code .gutter { flex: none; width: 24px; text-align: right; padding-right: 8px; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px; line-height: var(--code-lh); color: var(--fg-5); user-select: none; }
+  .code .lines { flex: 1; min-width: 0; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: var(--code-size); line-height: var(--code-lh); white-space: pre; overflow: hidden; color: var(--fg-1); }
+  .stage.light .code .lines { color: #17171d; }
+  .k { color: #a8b8ff; } .s { color: #a8f0c8; } .n { color: #ffd28f; } .b { color: #ffa8d4; } .p { color: #8686a3; }
+  .stage.light .k { color: #3f55c8; } .stage.light .s { color: #1d8a5c; } .stage.light .n { color: #b0701a; } .stage.light .b { color: #a8327a; } .stage.light .p { color: #6f6f86; }
+
+  .resp-head { height: var(--resp-head-h); flex: none; display: flex; align-items: center; gap: 7px; padding: 0 2px; }
+  .pill {
+    height: var(--resp-status-h); display: inline-flex; align-items: center; gap: 6px; padding: 0 9px;
+    border-radius: 999px; font-size: 10.5px; font-weight: 600; font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    color: #7ee7a8; background: rgba(80,230,150,.11); border: 1px solid rgba(80,230,150,.2);
+  }
+  .pill.meta { color: var(--fg-3); background: var(--fill-1); border-color: var(--fill-2); font-weight: 500; }
+  .stage.light .pill.meta { color: rgba(20,19,29,.6); background: rgba(20,20,50,.05); border-color: rgba(20,18,40,.08); }
+  .resp-head .right { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--fg-3); }
+  .resp-head .seg2 { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--fill-1); font-size: 10px; }
+  .resp-head .seg2 span { padding: 2px 7px; border-radius: 5px; }
+  .resp-head .seg2 .on { background: var(--fill-2); color: var(--fg-1); }
+
+  .resp-tabs { height: var(--resp-tabs-h); flex: none; display: flex; align-items: center; gap: 13px; padding: 0 4px; font-size: 11.5px; color: var(--fg-3); }
+  .resp-tabs .on { color: var(--fg-1); position: relative; }
+  .resp-tabs .on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; border-radius: 2px; background: #8b7bff; }
+  .win[data-density='compact'] .resp-tabs .on::after { bottom: -4px; }
+  .resp-body { flex: 1; min-height: 0; display: flex; gap: 0; }
+  .resp-body .code { flex: 1; min-width: 0; }
+  .hdrs { flex: none; width: 208px; border-left: 1px solid var(--fill-1); padding-left: 12px; overflow: hidden; }
+  .stage.light .hdrs { border-left-color: rgba(20,18,40,.06); }
+  .win[data-density='compact'] .hdrs { width: 190px; padding-left: 10px; }
+  .hdrs .h { font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-5); margin: 4px 0 7px; display: flex; gap: 5px; }
+  .win[data-density='compact'] .hdrs .h { margin: 2px 0 5px; }
+  .hdrs .kv { margin-bottom: 9px; line-height: 1.45; }
+  .win[data-density='compact'] .hdrs .kv { margin-bottom: 6px; }
+  .hdrs .kv b { display: block; font-size: 10px; font-weight: 500; color: var(--fg-4); }
+  .hdrs .kv span { display: block; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stage.light .hdrs .kv b { color: rgba(20,19,29,.45); }
+  .stage.light .hdrs .kv span { color: rgba(20,19,29,.75); }
+
+  .statusbar { height: var(--status-h); flex: none; margin-top: var(--status-mt); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; font-size: 11px; color: var(--fg-4); }
+  .stage.light .statusbar { color: rgba(20,19,29,.5); }
+  .statusbar .grp { display: flex; align-items: center; gap: 12px; }
+  .statusbar .dot { width: 6px; height: 6px; border-radius: 50%; background: #7ee7a8; }
+  .statusbar .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .statusbar .strong { color: #7ee7a8; font-weight: 600; }
+
+  /* the "measured" badge inside each code area */
+  .badge {
+    position: absolute; right: 10px; top: 8px; padding: 3px 7px; border-radius: 6px;
+    font-size: 10px; font-variant-numeric: tabular-nums; color: var(--fg-3);
+    background: rgba(0,0,0,.42); border: 1px solid var(--fill-2); pointer-events: none;
+  }
+  .stage.light .badge { background: rgba(255,255,255,.8); color: rgba(20,19,29,.6); border-color: rgba(20,18,40,.08); }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>Yame — 紧凑密度对比</h1>
+    <p>同一份界面，三档密度：<b>当前</b>（规范现值）、<b>紧凑</b>（只收纵向 chrome / 内边距 / 行高，字号与圆角不变）、<b>紧凑 + 圆角收一档</b>（面板 18→14、页签 12→10、输入 8→7）。代码区行高 22px 与字号三档一致，右下角数字是按实际像素量出来的可见行数。</p>
+  </div>
+
+  <div class="switches">
+    <div class="seg" id="scene">
+      <button data-scene="current" class="on">当前</button>
+      <button data-scene="compact">紧凑</button>
+      <button data-scene="compact-soft">紧凑 + 圆角收一档</button>
+    </div>
+    <div class="seg" id="theme">
+      <button data-theme="dark" class="on">深色</button>
+      <button data-theme="light">浅色</button>
+    </div>
+    <div class="readout" id="readout"></div>
+  </div>
+
+  <div class="stage dark" id="stage">
+    <div class="win" id="win" data-density="current">
+      <!-- rail -->
+      <div class="rail">
+        <div class="chip p">P</div>
+        <div class="chip s">S</div>
+        <div class="chip a">A</div>
+        <div class="chip plus">+</div>
+        <div class="spacer"></div>
+        <div class="ghost">☼</div>
+        <div class="ghost">⚙</div>
+        <div class="chip p" style="border-radius:50%;width:28px;height:28px;font-size:11px">Y</div>
+      </div>
+
+      <!-- sidebar -->
+      <div class="side">
+        <div class="side-head">
+          <div class="avatar">P</div>
+          <div class="who"><b>Playground</b><span>Personal · local</span></div>
+          <div class="more">⋯</div>
+        </div>
+        <div class="search">⌕ Search requests <kbd>⌘K</kbd></div>
+        <div class="side-views"><span class="on">Collections</span><span>History</span></div>
+        <div class="tree" id="tree"></div>
+        <div class="side-foot">
+          <div class="env"><i class="dot"></i> Default <span class="vars">4 vars</span></div>
+          <div class="git">⑂ main <span style="margin-left:auto;color:#7ee7a8">● clean</span></div>
+        </div>
+      </div>
+
+      <!-- main -->
+      <div class="main">
+        <div class="tabbar">
+          <div class="tab sel"><span class="mtag m-post">POST</span> Create customer <span style="opacity:.4">×</span></div>
+          <div class="tab"><span class="mtag m-get">GET</span> List payments</div>
+          <div class="tab"><span class="mtag m-get">GET</span> Health check</div>
+          <div class="add">+</div>
+          <div class="quick">⌘ Quick open <kbd>⌘K</kbd></div>
+        </div>
+
+        <div class="panel req">
+          <div class="req-head">
+            <span class="title">Create customer</span>
+            <span class="crumb">Acme Pay API / Customers</span>
+            <span class="saved">✓ Saved just now</span>
+          </div>
+          <div class="url-row">
+            <div class="url-method">● POST ▾</div>
+            <div class="url-field">🔒 <span><span class="var">{{baseUrl}}</span>/v1/customers</span></div>
+            <div class="icon-btn">⤓</div>
+            <div class="send">➤ Send</div>
+          </div>
+          <div class="subtabs">
+            <span>Params <i class="cnt">0</i></span>
+            <span>Headers <i class="cnt">2</i></span>
+            <span class="on">Body</span>
+            <span>Auth</span>
+            <span>Docs</span>
+            <span class="right">Format　{} JSON ▾</span>
+          </div>
+          <div class="code" id="req-code">
+            <div class="gutter" id="req-gutter"></div>
+            <div class="lines" id="req-lines"></div>
+            <div class="badge" id="req-badge"></div>
+          </div>
+        </div>
+
+        <div class="split"></div>
+
+        <div class="panel resp">
+          <div class="resp-head">
+            <span class="pill">● 201 Created</span>
+            <span class="pill meta">⏱ 182 ms</span>
+            <span class="pill meta">206 B</span>
+            <span class="pill meta">HTTP/1.1</span>
+            <span class="right">
+              <span class="seg2"><span class="on">Pretty</span><span>Raw</span></span>
+              <span>⧉</span><span>⤓</span><span>🗑</span>
+            </span>
+          </div>
+          <div class="resp-tabs">
+            <span class="on">Body</span>
+            <span>Cookies <i class="cnt">1</i></span>
+            <span>Timing</span>
+          </div>
+          <div class="resp-body">
+            <div class="code">
+              <div class="gutter" id="resp-gutter"></div>
+              <div class="lines" id="resp-lines"></div>
+              <div class="badge" id="resp-badge"></div>
+            </div>
+            <div class="hdrs">
+              <div class="h">HEADERS <span>5</span></div>
+              <div class="kv"><b>content-type</b><span>application/json; charset=utf-8</span></div>
+              <div class="kv"><b>server</b><span>BaseHTTP/Python 3.15</span></div>
+              <div class="kv"><b>request-id</b><span>req_8f2a91c4e0</span></div>
+              <div class="kv"><b>x-ratelimit-remaining</b><span>97</span></div>
+              <div class="kv"><b>cache-control</b><span>no-store</span></div>
+              <div class="h" style="margin-top:2px">TIMING <span>182 MS</span></div>
+              <div class="kv"><b>Waiting</b><span>138 ms</span></div>
+              <div class="kv"><b>Download</b><span>44 ms</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="statusbar">
+          <span class="grp"><span class="dot"></span> Local · <span class="mono">~/.yame</span> ⑂ main · clean</span>
+          <span class="grp"><span class="strong mono">POST 201</span><span class="mono">182 ms</span><span class="mono">UTF-8 JSON</span><span>⌘↵ Send</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const TREE = [
+    { kind: 'group', label: 'COLLECTIONS', count: 2, more: '+' },
+    { kind: 'folder', name: 'Acme Pay API', count: 6, indent: 0, open: true },
+    { kind: 'folder', name: 'Customers', count: 3, indent: 1, open: true },
+    { kind: 'req', method: 'POST', name: 'Create customer', indent: 2, sel: true },
+    { kind: 'req', method: 'GET', name: 'List customers', indent: 2 },
+    { kind: 'req', method: 'GET', name: 'Retrieve customer', indent: 2 },
+    { kind: 'folder', name: 'Payments', count: 1, indent: 1, open: true },
+    { kind: 'req', method: 'GET', name: 'List payments', indent: 2 },
+    { kind: 'folder', name: 'Webhooks', count: 1, indent: 1, open: true },
+    { kind: 'req', method: 'POST', name: 'Webhook delivery', indent: 2 },
+    { kind: 'req', method: 'GET', name: 'Health check', indent: 1 },
+    { kind: 'folder', name: 'Internal tooling', count: 1, indent: 0, open: true },
+    { kind: 'req', method: 'GET', name: 'Feature flags', indent: 1 },
+    { kind: 'folder', name: 'Auth', count: 4, indent: 0 },
+    { kind: 'folder', name: 'Admin', count: 7, indent: 0 },
+    { kind: 'folder', name: 'Sandbox', count: 3, indent: 0 },
+    { kind: 'folder', name: 'Archive', count: 12, indent: 0 },
+  ];
+
+  const REQ = [
+    '<span class="p">{</span>',
+    '  <span class="k">"email"</span><span class="p">:</span> <span class="s">"ada@example.com"</span><span class="p">,</span>',
+    '  <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span><span class="p">,</span>',
+    '  <span class="k">"metadata"</span><span class="p">:</span> <span class="p">{</span>',
+    '    <span class="k">"plan"</span><span class="p">:</span> <span class="s">"pro"</span><span class="p">,</span>',
+    '    <span class="k">"seats"</span><span class="p">:</span> <span class="n">12</span>',
+    '  <span class="p">}</span>',
+    '<span class="p">}</span>',
+  ];
+
+  const RESP = [
+    '<span class="p">{</span>',
+    '  <span class="k">"id"</span><span class="p">:</span> <span class="s">"cus_N9x2kP"</span><span class="p">,</span>',
+    '  <span class="k">"object"</span><span class="p">:</span> <span class="s">"customer"</span><span class="p">,</span>',
+    '  <span class="k">"email"</span><span class="p">:</span> <span class="s">"ada@example.com"</span><span class="p">,</span>',
+    '  <span class="k">"name"</span><span class="p">:</span> <span class="s">"Ada Lovelace"</span><span class="p">,</span>',
+    '  <span class="k">"created"</span><span class="p">:</span> <span class="n">1766102400</span><span class="p">,</span>',
+    '  <span class="k">"metadata"</span><span class="p">:</span> <span class="p">{</span>',
+    '    <span class="k">"plan"</span><span class="p">:</span> <span class="s">"pro"</span><span class="p">,</span>',
+    '    <span class="k">"seats"</span><span class="p">:</span> <span class="n">12</span>',
+    '  <span class="p">}</span><span class="p">,</span>',
+    '  <span class="k">"livemode"</span><span class="p">:</span> <span class="b">false</span>',
+    '<span class="p">}</span>',
+  ];
+
+  function paint(el, lines, gutter) {
+    el.innerHTML = lines.join('\n');
+    gutter.innerHTML = lines.map((_, i) => (i + 1)).join('<br>');
+  }
+  paint(document.getElementById('req-lines'), REQ, document.getElementById('req-gutter'));
+  paint(document.getElementById('resp-lines'), RESP, document.getElementById('resp-gutter'));
+
+  const treeEl = document.getElementById('tree');
+  treeEl.innerHTML = TREE.map((n) => {
+    if (n.kind === 'group') {
+      return `<div class="group-label">${n.label}<span class="n">${n.count}</span><span style="margin-left:6px">${n.more}</span></div>`;
+    }
+    if (n.kind === 'folder') {
+      return `<div class="row indent-${n.indent}"><span class="caret">${n.open ? '▾' : '▸'}</span><span class="ico"></span><span class="name">${n.name}</span><span class="cnt">${n.count}</span></div>`;
+    }
+    return `<div class="row indent-${n.indent} ${n.sel ? 'sel' : ''}"><span class="method ${n.method === 'POST' ? 'm-post' : 'm-get'}">${n.method}</span><span class="name">${n.name}</span></div>`;
+  }).join('');
+
+  const win = document.getElementById('win');
+  const stage = document.getElementById('stage');
+  const readout = document.getElementById('readout');
+
+  function measure() {
+    const reqBody = document.querySelector('#req-code').getBoundingClientRect().height;
+    const respBody = document.querySelector('.resp-body').getBoundingClientRect().height;
+    const reqLines = Math.floor(reqBody / 22);
+    const respLines = Math.floor(respBody / 22);
+    const treeBox = treeEl.getBoundingClientRect().height;
+    const rowH = parseFloat(getComputedStyle(win).getPropertyValue('--row-h'));
+    const rows = Math.floor(treeBox / rowH);
+    const chrome = Math.round(720 - reqBody - respBody - 2 * parseFloat(getComputedStyle(win).getPropertyValue('--panel-pad')));
+    document.getElementById('req-badge').textContent = `可见 ${reqLines} 行`;
+    document.getElementById('resp-badge').textContent = `可见 ${respLines} 行`;
+    readout.innerHTML = `代码区 <b>${reqLines}</b> / <b>${respLines}</b> 行 · 侧边栏 <b>${rows}</b> 行 · 纵向 chrome 约 <b>${chrome}px</b>`;
+  }
+
+  document.getElementById('scene').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    [...e.currentTarget.children].forEach((x) => x.classList.toggle('on', x === b));
+    const scene = b.dataset.scene;
+    win.dataset.density = scene === 'current' ? 'current' : 'compact';
+    win.dataset.radius = scene === 'compact-soft' ? 'soft' : 'normal';
+    measure();
+  });
+
+  document.getElementById('theme').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    [...e.currentTarget.children].forEach((x) => x.classList.toggle('on', x === b));
+    stage.classList.toggle('dark', b.dataset.theme === 'dark');
+    stage.classList.toggle('light', b.dataset.theme === 'light');
+  });
+
+  measure();
+  window.addEventListener('resize', measure);
+</script>
+</body>
+</html>
