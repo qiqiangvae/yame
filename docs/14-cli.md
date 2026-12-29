@@ -57,7 +57,7 @@ yame（唯一可执行文件）
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
-| `history` / `history show <id\|last>` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
+| `history` / `history show <id\|last> [--pick]` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 只取 `response.bodyText` 的一段）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
 | `env list` / `show` / `set` / `unset` / `create` / `rename` / `duplicate` / `import` / `rm` / `use` | 环境与变量（含 secret 标记与掩码、重命名、复制、.env 导入） | `skills/yame-cli/references/environments.md` |
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |

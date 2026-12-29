@@ -45,6 +45,7 @@ $YAME history --limit 10                 # list: newest first, default limit 20
 $YAME history --request "Folders/Get user list" --limit 5   # one request only
 $YAME --json history --limit 10          # same list as JSON entries
 $YAME history show last                  # newest entry that still has a snapshot
+$YAME history show last --pick '$.message'   # one field of that response
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
 $YAME history resend hist_0ec99dba       # GET/HEAD only: replay the snapshot as-is
 $YAME history resend hist_0ec99dba --yes # non-GET/HEAD: confirm and replay
@@ -83,6 +84,15 @@ Take the `id` from the list or pass `last`, which resolves to the newest entry
 with `hasSnapshot: true` (entries whose snapshot was trimmed are skipped). If there is no entry with a snapshot, `last` exits 3 and explains on
 stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
 unknown id exits 3.
+
+`--pick <jsonpath>` reads only the snapshot's `response.bodyText`, with the
+same evaluator, output and exit codes as `run --pick` (see
+[Reading one field](#reading-one-field-run---pick)): one JSON literal per line
+and no `# environment:` comment or YAML. The fit-for-history secrets already
+written into the snapshot (resolved values, `********` for `--var` overrides)
+are not masked again. A valid path with zero hits exits 4 with empty stdout; a
+body that is not JSON is named as such on stderr, separately from a missing key
+or an empty array. `--json` with `--pick` exits 3.
 
 `history resend <id>` sends the snapshot's wire request again **as it was sent
 then**: the stored resolved variables and Authorization header are replayed,
@@ -140,6 +150,10 @@ to read).
   detail). A failed assertion exits 1 even when the pick also matched nothing —
   zero hits is exit 4 only when assertions pass; a transport error still
   exits 2.
+- `history show <id|last> --pick <jsonpath>` uses the same rules against that
+  snapshot's `response.bodyText`, without sending anything. There, zero hits
+  also exit 4, but stderr distinguishes a non-JSON body from a missing key;
+  `--json` still exits 3.
 
 ## Git
 
