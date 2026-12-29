@@ -204,7 +204,12 @@ export async function runRequestWithHooks(
 
   let response: HttpResponse;
   try {
-    const result = await api.sendRequest(workspaceId, requestName, input);
+    const result = await api.sendRequest(
+      workspaceId,
+      requestName,
+      runtime.environment?.name ?? null,
+      input,
+    );
     response = result.response;
     outcome.history = result.history;
   } catch (error) {

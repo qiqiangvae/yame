@@ -411,7 +411,7 @@ export async function executeHook({
         oauthToken = token.accessToken;
       }
       const built = buildWireRequest(target, environment, runtime.defaults, { oauthToken });
-      const result = await api.sendRequest(null, null, {
+      const result = await api.sendRequest(null, null, null, {
         ...built.input,
         requestId: `hook_${hook.id}_${Date.now()}`,
       });

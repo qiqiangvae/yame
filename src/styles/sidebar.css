@@ -1443,6 +1443,13 @@
   color: var(--text-3);
 }
 
+.history-env {
+  color: var(--text-2);
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .history-sep {
   opacity: 0.6;
 }

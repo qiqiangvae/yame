@@ -2796,6 +2796,7 @@ pub fn add_history(
             request_id: input.request_id,
             request_name: input.request_name,
             error: input.error,
+            environment_name: input.environment_name,
             has_snapshot: false,
         };
         let limit = history_limit(&state.config());
@@ -2818,6 +2819,7 @@ pub fn record_send(
     input: &SendRequestInput,
     response: &HttpResponse,
     request_name: Option<String>,
+    environment_name: Option<Option<String>>,
 ) -> Result<HistoryEntry, String> {
     let entry = {
         let _guard = lock_fs(state)?;
@@ -2849,6 +2851,7 @@ pub fn record_send(
             request_id: Some(input.request_id.clone()),
             request_name,
             error: response.error.as_ref().map(|error| error.message.clone()),
+            environment_name,
             has_snapshot: true,
         };
 
@@ -3098,6 +3101,11 @@ struct HistoryEntryFile {
     request_id: Option<String>,
     request_name: Option<String>,
     error: Option<String>,
+    #[serde(
+        deserialize_with = "crate::models::deserialize_environment_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    environment_name: Option<Option<String>>,
 }
 
 impl From<HistoryEntryFile> for HistoryEntry {
@@ -3113,6 +3121,7 @@ impl From<HistoryEntryFile> for HistoryEntry {
             request_id: file.request_id,
             request_name: file.request_name,
             error: file.error,
+            environment_name: file.environment_name,
             has_snapshot: false,
         }
     }
@@ -3131,6 +3140,7 @@ impl From<&HistoryEntry> for HistoryEntryFile {
             request_id: entry.request_id.clone(),
             request_name: entry.request_name.clone(),
             error: entry.error.clone(),
+            environment_name: entry.environment_name.clone(),
         }
     }
 }
@@ -5241,6 +5251,7 @@ mod tests {
                     request_id: None,
                     request_name: None,
                     error: None,
+                    environment_name: Some(None),
                 },
             )
             .unwrap();
@@ -5299,10 +5310,50 @@ mod tests {
             error: None,
         };
 
-        let entry = record_send(&state, &ws_id, &input, &response, Some("Posts".into())).unwrap();
+        let entry = record_send(
+            &state,
+            &ws_id,
+            &input,
+            &response,
+            Some("Posts".into()),
+            Some(Some("Staging".into())),
+        )
+        .unwrap();
         assert!(entry.has_snapshot);
+        assert_eq!(entry.environment_name, Some(Some("Staging".into())));
         let data = load_workspace(&state, &ws_id).unwrap();
         assert!(data.history[0].has_snapshot);
+        assert_eq!(
+            data.history[0].environment_name,
+            Some(Some("Staging".into()))
+        );
+        // An entry from before the field existed stays absent; an explicit
+        // "no environment" stays null instead of collapsing into it.
+        for environment_name in [None, Some(None)] {
+            add_history(
+                &state,
+                &ws_id,
+                HistoryInput {
+                    method: "GET".into(),
+                    url: "https://example.com/legacy".into(),
+                    status: Some(200),
+                    time_ms: Some(1),
+                    size: Some(2),
+                    request_id: None,
+                    request_name: None,
+                    error: None,
+                    environment_name,
+                },
+            )
+            .unwrap();
+        }
+        let data = load_workspace(&state, &ws_id).unwrap();
+        assert_eq!(data.history[0].environment_name, Some(None));
+        assert_eq!(data.history[1].environment_name, None);
+        assert_eq!(
+            data.history[2].environment_name,
+            Some(Some("Staging".into()))
+        );
         let snapshot = read_history_snapshot(&state, &ws_id, &entry.id)
             .unwrap()
             .expect("snapshot");

@@ -448,6 +448,8 @@ export const en = {
   'history.compareHint': 'Right-click another history entry → “Compare with A”',
   'history.compareCancel': 'Clear compare base',
   'history.noSnapshotHint': 'No snapshot',
+  'history.noEnvironment': 'No environment',
+  'history.environmentUnrecorded': 'Environment unrecorded',
   'history.resendFailed': 'Resend failed: {error}',
 
   /* ------------------------------------------------------------------ */

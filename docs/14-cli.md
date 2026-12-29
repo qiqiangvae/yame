@@ -76,14 +76,14 @@ yame（唯一可执行文件）
 1. 选环境：`--env` 按名称或 ID 匹配，否则 active environment，再退回第一个环境。
 2. 收集已启用变量，对 URL、params、headers、body、auth 做 `{{name}}` 替换。**未解析的变量保留原样**并在 stderr 列出 —— 保留而不是清空，是为了让「变量拼错了」在输出里看得见。`--var KEY=VALUE`（可重复）在 oauth pre 钩子写入之后覆盖本次内存变量集，优先级最高、不写环境文件；key 必须已在所选环境中或由启用的钩子写入，否则退出码 3 且不发送。接着合并 enabled 的 params 与 `apiKey` query 参数，注入 Bearer / Basic / API Key 认证。
 3. 通过 `http::execute` 发送；超时取 `--timeout`，否则请求文件的 `timeoutMs`，否则 config 的 `request.timeoutMs`，夹在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置，`--no-cookie-jar` 让本次既不发送也不记录 Cookie（见 §8.3）。
-4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。`--var` 覆盖的 secret 键在快照中按 `********` 掩码。
+4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。该次实际用于解析的环境名一并写入条目（显式无环境记 `null`，早于该字段的旧记录保持缺失），`history show` 的文本输出因此能把环境名与当时的 URL 并排显示。`--var` 覆盖的 secret 键在快照中按 `********` 掩码。
 5. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），断言 `expected` 只用环境变量插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
 `run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook 也不换发 token。有会被跳过的 oauth 工作时 stderr 提示 pre-hooks 未在 dry-run 中执行、Authorization 可能未注入；未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`，受同一掩码规则；`--dry-run` 只支持单条请求，流程路径与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
 
-`history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
+`history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName` / `environmentName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
 
 ### 5.2 流程运行
 

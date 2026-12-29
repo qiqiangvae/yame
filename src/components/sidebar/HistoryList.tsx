@@ -115,6 +115,10 @@ export function HistoryList() {
           {entries.map((entry) => {
             const status = entry.status;
             const failed = status === null || status === 0;
+            const environment =
+              entry.environmentName === undefined
+                ? t('history.environmentUnrecorded')
+                : (entry.environmentName ?? t('history.noEnvironment'));
             return (
               <button
                 key={entry.id}
@@ -150,6 +154,10 @@ export function HistoryList() {
                     >
                       {failed ? 'ERR' : status}
                     </span>
+                    <span className="history-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="history-env">{environment}</span>
                     <span className="history-sep" aria-hidden="true">
                       ·
                     </span>

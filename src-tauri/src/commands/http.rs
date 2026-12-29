@@ -9,6 +9,7 @@ pub async fn send_request(
     state: State<'_, AppState>,
     workspace_id: Option<String>,
     request_name: Option<String>,
+    environment_name: Option<String>,
     input: SendRequestInput,
 ) -> Result<SendResult, String> {
     let snapshot_input = input.clone();
@@ -35,6 +36,7 @@ pub async fn send_request(
             &snapshot_input,
             &response,
             request_name,
+            Some(environment_name),
         ) {
             Ok(entry) => Some(entry),
             Err(error) => {

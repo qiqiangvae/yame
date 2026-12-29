@@ -1863,6 +1863,7 @@ export const useApp = create<AppStore>((set, get) => ({
             requestId: id,
             requestName: request.name,
             error: response.error?.message ?? null,
+            environmentName: environment?.name ?? null,
           });
         } catch (error) {
           get().toast('error', t('toast.historySave', { error: String(error) }));
@@ -2512,10 +2513,12 @@ export const useApp = create<AppStore>((set, get) => ({
       assertionRuns: { ...current.assertionRuns, [id]: [] },
     }));
     try {
-      const result = await api.sendRequest(workspaceId, entry?.requestName ?? null, {
-        ...input,
-        requestId: id,
-      });
+      const result = await api.sendRequest(
+        workspaceId,
+        entry?.requestName ?? null,
+        entry?.environmentName ?? null,
+        { ...input, requestId: id },
+      );
       if (get().data?.workspace.id !== workspaceId || !get().tabs.includes(id)) return;
       const response = result.response;
       let created = result.history;
@@ -2530,6 +2533,7 @@ export const useApp = create<AppStore>((set, get) => ({
             requestId: entry?.requestId ?? null,
             requestName: entry?.requestName ?? null,
             error: response.error?.message ?? null,
+            environmentName: entry?.environmentName ?? null,
           });
         } catch (error) {
           get().toast('error', t('toast.historySave', { error: String(error) }));

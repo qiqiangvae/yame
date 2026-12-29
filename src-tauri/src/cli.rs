@@ -1723,6 +1723,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         return dry_run_request(globals, &state, &data, request, options, show_secrets);
     }
     let env = environment_for(&data, options.env_name.as_deref())?;
+    let environment_name = Some(env.map(|environment| environment.name.clone()));
     let mut assertion_variables = wire::env_variables(env);
     for (key, value) in &options.vars {
         assertion_variables.insert(key.clone(), value.clone());
@@ -1743,6 +1744,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         &snapshot,
         &response,
         Some(request.name.clone()),
+        environment_name,
     )?;
     let failed_assertion = assertion_runs.iter().find(|run| run.status == "failed");
     print_request_run(globals, &response, &assertion_runs)?;
@@ -2685,8 +2687,22 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if globals.json {
         return print_json(&snapshot);
     }
+    if let Some(entry) = data.history.iter().find(|entry| entry.id == id) {
+        println!("{}", history_show_header(entry));
+    }
     print!("{}", serde_yaml::to_string(&snapshot).map_err(|e| e.to_string())?);
     Ok(())
+}
+
+/// A YAML comment keeps the snapshot itself byte-identical while putting the
+/// environment next to the URL recorded that day.
+fn history_show_header(entry: &HistoryEntry) -> String {
+    let environment = match &entry.environment_name {
+        Some(Some(name)) => name.as_str(),
+        Some(None) => "none",
+        None => "unrecorded",
+    };
+    format!("# environment: {environment}  {} {}", entry.method, entry.url)
 }
 
 fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliResult<&'a str> {
@@ -2716,7 +2732,7 @@ async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let entry = match data.history.iter().find(|entry| entry.id == *id) {
+    let history_entry = match data.history.iter().find(|entry| entry.id == *id) {
         Some(entry) if entry.has_snapshot => entry,
         Some(_) => {
             return Err(resend_refusal(
@@ -2769,7 +2785,8 @@ async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<
         &data.workspace.id,
         &request,
         &response,
-        entry.request_name.clone(),
+        history_entry.request_name.clone(),
+        history_entry.environment_name.clone(),
     ) {
         return Err(CliError::usage(format!(
             "The request was sent, but writing it to history failed: {error}"
@@ -4832,7 +4849,8 @@ mod tests {
     use super::{
         body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
-        flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, hook_scope,
+        flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line,
+        history_show_header, hook_scope,
         hook_scope_flag, hook_selector_and_path, parse, parse_vars, references_secret,
         resend_missing_file, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
@@ -5874,6 +5892,7 @@ mod tests {
             request_id: None,
             request_name: request_name.map(str::to_string),
             error: None,
+            environment_name: None,
             has_snapshot,
         }
     }
@@ -5887,6 +5906,28 @@ mod tests {
         );
         let unnamed = history_list_line(&history_entry("hist_def", None, false));
         assert!(unnamed.starts_with("hist_def  -  2026-12-28T00:00:00Z"), "{unnamed}");
+    }
+
+    #[test]
+    fn history_show_header_keeps_unrecorded_and_no_environment_apart() {
+        let mut entry = history_entry("hist_abc", None, true);
+        entry.environment_name = Some(Some("prod".into()));
+        assert_eq!(
+            history_show_header(&entry),
+            "# environment: prod  GET http://example.test/"
+        );
+        entry.environment_name = Some(None);
+        assert!(
+            history_show_header(&entry).starts_with("# environment: none  "),
+            "{}",
+            history_show_header(&entry)
+        );
+        entry.environment_name = None;
+        assert!(
+            history_show_header(&entry).starts_with("# environment: unrecorded  "),
+            "{}",
+            history_show_header(&entry)
+        );
     }
 
     #[test]

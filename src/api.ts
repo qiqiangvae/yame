@@ -135,8 +135,15 @@ export const api = {
   sendRequest: (
     workspaceId: string | null,
     requestName: string | null,
+    environmentName: string | null,
     input: SendRequestInput,
-  ) => invoke<SendResult>('send_request', { workspaceId, requestName, input }),
+  ) =>
+    invoke<SendResult>('send_request', {
+      workspaceId,
+      requestName,
+      environmentName,
+      input,
+    }),
   cancelRequest: (requestId: string) =>
     invoke<void>('cancel_request', { requestId }),
   oauthAuthorize: (input: OAuthRequestInput) =>

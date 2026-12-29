@@ -927,6 +927,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         requestId: args.entry.requestId ?? null,
         requestName: args.entry.requestName ?? null,
         error: args.entry.error ?? null,
+        environmentName: args.entry.environmentName,
         hasSnapshot: false,
       };
       activeData().history = [entry, ...activeData().history].slice(
@@ -956,6 +957,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         requestId: input.requestId ?? null,
         requestName: args.requestName ?? null,
         error: response.error?.message ?? null,
+        environmentName: args.environmentName ?? null,
         hasSnapshot: true,
       };
       mockSnapshots.set(entry.id, { request: clone(input), response: clone(response) });

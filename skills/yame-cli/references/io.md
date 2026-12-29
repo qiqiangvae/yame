@@ -57,14 +57,20 @@ The text list prints seven columns per line: `id`, `request_name`, `at`,
 `history show` accepts. Whitespace inside a request name is folded to `_`, and a
 missing name prints `-`, so splitting on whitespace always yields the same
 columns. `--json` keeps the entry fields (`id`, `at`, `method`, `url`, `status`,
-`timeMs`, `size`, `requestId`, `requestName`, `error`, `hasSnapshot`) as they are.
+`timeMs`, `size`, `requestId`, `requestName`, `error`, `environmentName`,
+`hasSnapshot`) as they are. `environmentName` is the environment that resolved
+the request: the name, `null` when it was sent without one, or absent on
+entries recorded before the field existed.
 
 `history show <id|last>` reads the snapshot behind one entry:
 `{request, response}`, where `request` is the wire request **after** variable
 substitution (so the Authorization header holds the resolved secret, not
-`{{token}}`). Take the `id` from the list or pass `last`, which resolves to the
-newest entry with `hasSnapshot: true` (entries whose snapshot was trimmed are
-skipped). If there is no entry with a snapshot, `last` exits 3 and explains on
+`{{token}}`). Text output starts with one `# environment: <name>  <method> <url>`
+comment line — `none` for a send without an environment, `unrecorded` for an
+entry that predates the field — so the environment and the URL it produced read
+together; the YAML below it is unchanged and the comment is ignored by parsers.
+Take the `id` from the list or pass `last`, which resolves to the newest entry
+with `hasSnapshot: true` (entries whose snapshot was trimmed are skipped). If there is no entry with a snapshot, `last` exits 3 and explains on
 stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
 unknown id exits 3.
 
@@ -73,8 +79,8 @@ then**: the stored resolved variables and Authorization header are replayed,
 variables are not resolved again, hooks do not run, and assertions are not
 evaluated. Output and exit codes match `run` (`--json` is the `HttpResponse`
 with an empty `assertions` array; transport errors exit 2, HTTP 4xx/5xx exit
-0). A new history entry is appended inheriting the original `requestId` and
-`requestName`.
+0). A new history entry is appended inheriting the original `requestId`,
+`requestName` and `environmentName`.
 
 GET and HEAD need no confirmation. Any other method — including empty or
 unknown methods — exits 3 without sending or writing history unless `--yes` is
