@@ -153,9 +153,10 @@ $YAME run "Orders/Create" --dry-run --show-secrets
 
 `--dry-run` prints the request `run` would send and exits 0 without sending
 anything, writing history/snapshots, reading or writing the cookie jar, or
-running hooks. It uses the same `{{variable}}` resolution and static auth
-injection (Bearer / Basic / API key) as a real send; `--env`, `--timeout`,
-`--no-follow-redirects` and `--no-cookie-jar` affect the preview the same way.
+running hooks. It uses the same `{{variable}}` resolution and auth injection
+(Bearer / Basic / API key, plus a cached OAuth token) as a real send; `--env`,
+`--timeout`, `--no-follow-redirects` and `--no-cookie-jar` affect the preview
+the same way.
 
 - Text output: request line `METHOD URL`, one `Key: Value` line per enabled
   header, then the body (`json`/`text`/`xml` raw, form fields, or a binary
@@ -174,11 +175,19 @@ injection (Bearer / Basic / API key) as a real send; `--env`, `--timeout`,
   `--dry-run` (without it: exit 3).
 - **Undefined variables stay as `{{name}}`** and are listed on stderr:
   `unresolved variables: name`.
-- **OAuth pre-hooks and token exchange do not run.** When the request has
-  `oauth2` auth or an enabled `oauth` pre-hook (workspace or request),
-  stderr warns that pre-hooks were not run and `Authorization` may not be
-  injected. The preview matches the shared resolution helper, not necessarily
-  a real snapshot that depended on such a hook.
+- **OAuth reuses a cached token but never refreshes.** When the request has
+  `oauth2` auth or an enabled `oauth` pre-hook (workspace or request), the
+  preview reads the token cache with the same key as a real send. A token that
+  has not expired is injected exactly where a real send puts it: `Authorization:
+  Bearer ********` for `oauth2` auth, or the hook's variable for an `oauth`
+  pre-hook (so `{{hookVar}}` in a header resolves). It is shown as `********`
+  unless `--show-secrets`. Expired or missing: no `Authorization`, same as
+  before. Neither state refreshes, exchanges, or calls the token endpoint, and
+  the cache file is untouched. stderr tells the two apart:
+  `dry-run: using cached token, expires at <ISO>; a real send may refresh it or
+  get a 401` versus `dry-run: no usable cached token; a real send would
+  exchange/refresh one`. A real send may still differ by the cookie jar and any
+  hook side effects.
 - `--dry-run` previews requests only; a flow path is exit 3, including inside
   a multi-path list (without `--dry-run`, a single flow path still runs the
   flow).

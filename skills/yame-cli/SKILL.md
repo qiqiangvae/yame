@@ -100,8 +100,9 @@ Read the reference before using a group you have not used in this session.
    are how you clear them, and `--secret` / `--disabled` set them.
 3. **Single `run` executes oauth pre-hooks only.** `extract`, `request` and
    `script` hooks need `flow run` or the app; `flow run` executes every hook type.
-   `run --dry-run` skips oauth pre-hooks and token exchange and warns on
-   stderr that `Authorization` may not be injected.
+   `run --dry-run` skips oauth pre-hooks and token exchange, but reuses a
+   cached, unexpired token (shown as `Authorization: Bearer ********` unless
+   `--show-secrets`); when none is usable it says so on stderr.
 4. **Flow variables are run-scoped.** `flow run` never writes hook-written
    variables back to the environment, so the next run starts from the
    environment again.

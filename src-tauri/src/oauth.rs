@@ -736,6 +736,18 @@ pub fn token_is_fresh(token: &OAuthToken) -> bool {
     !needs_refresh(token, now_ms())
 }
 
+/// The cached token when it can be used as-is. Reads the cache only — never
+/// refreshes and never calls the token endpoint — so `--dry-run` can show the
+/// `Authorization` a real send would reuse. `ensure_token` shares this check.
+pub fn peek_cached_token(
+    state: &AppState,
+    input: &OAuthRequestInput,
+) -> Result<Option<OAuthToken>, String> {
+    let config = input.config.clone().normalized();
+    let token = load_token(state, &input.workspace_id, &config, &input.username)?;
+    Ok(token.filter(token_is_fresh))
+}
+
 pub async fn ensure_token_for_auth(
     state: &AppState,
     workspace_id: &str,
@@ -752,11 +764,8 @@ pub async fn ensure_token_for_auth(
 
 pub async fn ensure_token(state: &AppState, input: OAuthRequestInput) -> Result<OAuthToken, String> {
     let config = input.config.clone().normalized();
-    let cached = load_token(state, &input.workspace_id, &config, &input.username)?;
-    if let Some(token) = &cached {
-        if !needs_refresh(token, now_ms()) {
-            return Ok(token.clone());
-        }
+    if let Some(token) = peek_cached_token(state, &input)? {
+        return Ok(token);
     }
     if let Some(refresh_token) = cached_refresh_token(state, &input, &config) {
         match fetch_refresh(state, &input, &config, &refresh_token, "refresh").await {
@@ -1531,6 +1540,43 @@ mod tests {
             .expect("reuse cached token");
         assert_eq!(reused.access_token, "still-valid");
         assert_eq!(captured.lock().expect("lock").len(), 1);
+    }
+
+    #[test]
+    fn peek_cached_token_returns_a_fresh_token_without_writing_the_cache() {
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let config = base_config("http://unused");
+        save_token(
+            &state,
+            &workspace_id,
+            &config,
+            "",
+            &OAuthToken {
+                access_token: "cached-access".into(),
+                refresh_token: Some("refresh-keep".into()),
+                token_type: "Bearer".into(),
+                expires_at: Some(now_ms() + 3_600_000),
+                scope: None,
+            },
+        )
+        .expect("seed token");
+        let secrets = storage::workspace_dir(&state, &workspace_id)
+            .expect("workspace dir")
+            .join(".secrets.yaml");
+        let before = std::fs::read(&secrets).expect("read before");
+
+        let peeked = peek_cached_token(&state, &input(&workspace_id, config.clone()))
+            .expect("peek")
+            .expect("fresh token");
+        assert_eq!(peeked.access_token, "cached-access");
+        assert_eq!(std::fs::read(&secrets).expect("read after"), before);
+
+        save_token(&state, &workspace_id, &config, "", &expired_token("refresh-keep"))
+            .expect("seed expired");
+        assert!(peek_cached_token(&state, &input(&workspace_id, config))
+            .expect("peek")
+            .is_none());
     }
 
     fn expired_token(refresh: &str) -> OAuthToken {

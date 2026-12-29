@@ -1620,6 +1620,20 @@ fn dry_run_request(
     Ok(())
 }
 
+fn preview_token(token: &str, show_secrets: bool) -> String {
+    if show_secrets {
+        token.to_string()
+    } else {
+        MASKED_SECRET.to_string()
+    }
+}
+
+fn iso_from_ms(ms: u64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms as i64)
+        .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_else(|| ms.to_string())
+}
+
 /// Resolves the request `run --dry-run` would send and warns about everything
 /// the preview skips, without printing the request itself.
 fn preview_send_input(
@@ -1632,11 +1646,39 @@ fn preview_send_input(
     let SendOptions {
         env_name,
         vars,
-        overrides,
+        mut overrides,
     } = options;
     let env = environment_for(data, env_name.as_deref())?;
     validate_var_keys(data, env, request, &vars)?;
     let mut variables = dry_run_variables(env, show_secrets);
+    // Reuse a valid cached token the way a real send would (no refresh, no
+    // request), so the preview shows Authorization instead of a false negative.
+    let mut oauth_hit_expiry: Option<Option<u64>> = None;
+    if has_oauth_work(data, request) {
+        let disabled = &request.disabled_global_hook_ids;
+        let globals = data.hooks.iter().filter(|hook| {
+            hook.hook_type == "oauth" && hook.timing == "pre" && !disabled.contains(&hook.id)
+        });
+        let locals = request
+            .hooks
+            .iter()
+            .filter(|hook| hook.hook_type == "oauth" && hook.timing == "pre");
+        for hook in globals.chain(locals).filter(|hook| hook.enabled) {
+            let input =
+                oauth::request_input_for_hook(&data.workspace.id, &hook.oauth2, &variables);
+            let Ok(Some(token)) = oauth::peek_cached_token(state, &input) else {
+                continue;
+            };
+            oauth_hit_expiry = Some(token.expires_at);
+            let variable = hook.variable.trim();
+            if !variable.is_empty() {
+                variables.insert(
+                    variable.to_string(),
+                    preview_token(&token.access_token, show_secrets),
+                );
+            }
+        }
+    }
     if !vars.is_empty() {
         let secret_keys = secret_var_keys(env, data, request);
         for (key, value) in &vars {
@@ -1646,6 +1688,29 @@ fn preview_send_input(
                 value.clone()
             };
             variables.insert(key.clone(), value);
+        }
+    }
+    if request.auth.auth_type == "oauth2" {
+        let input =
+            oauth::request_input_for_auth(&data.workspace.id, &request.auth, &variables);
+        if let Ok(Some(token)) = oauth::peek_cached_token(state, &input) {
+            oauth_hit_expiry = Some(token.expires_at);
+            overrides.oauth_token = Some(preview_token(&token.access_token, show_secrets));
+        }
+    }
+    if has_oauth_work(data, request) {
+        match oauth_hit_expiry {
+            Some(expiry) => {
+                let expires = expiry
+                    .map(iso_from_ms)
+                    .unwrap_or_else(|| "no explicit expiry".into());
+                eprintln!(
+                    "dry-run: using cached token, expires at {expires}; a real send may refresh it or get a 401"
+                );
+            }
+            None => eprintln!(
+                "dry-run: no usable cached token; a real send would exchange/refresh one"
+            ),
         }
     }
     if !show_secrets {
@@ -1665,11 +1730,6 @@ fn preview_send_input(
                 );
             }
         }
-    }
-    if has_oauth_work(data, request) {
-        eprintln!(
-            "dry-run: pre-hooks and OAuth token exchange are not run; Authorization may not be injected"
-        );
     }
     if show_secrets {
         eprintln!("dry-run: --show-secrets prints secret variable values in plain text");
