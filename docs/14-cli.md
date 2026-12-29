@@ -107,6 +107,8 @@ OAuth 请求的预览只读地复用缓存 token：请求用 `oauth2` auth 或�
 
 secret 的存储事实（标记存在 key 上、跨环境传播、值写入 `.secrets.yaml`）见 [模块 01 · 存储](01-storage.md)；掩码规则、`env set` 的三态 flag、`env rename` / `env duplicate` / `env import` 的合并规则见 `skills/yame-cli/references/environments.md`，命令形态也在同一份 reference。
 
+`env unset` 在写盘前扫一遍工作区全树，把仍静态引用这些 key 的请求按请求路径与字段报出来（stderr 一行汇总，`--json` 里是 `referencedBy`），因为删掉之后 `run` 只会把未解析变量原样留在 URL / header 里、stderr 给一行 missing，请求照发。扫描只认 `{{ident}}` 精确匹配，范围仅限工作区 YAML 里会被发送路径插值的字段（`url` / `params` / `headers` / `body.raw` / `auth` / 请求级与工作区级钩子），脚本内部、运行期拼接与外部文件不算；所以它是提示而不是保证，不拦截删除、不改退出码、不做缓存。行格式、`referencedBy` 的字段与取值枚举见 `skills/yame-cli/references/environments.md` §Unset references。
+
 ### 5.4 钩子
 
 钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜作用域：给了请求路径就是请求级，没有路径时必须显式声明工作区级，两者都给或都不给是用法错误。三种写入路径的契约刻意不同：`hook add` 是**追加**，只动 hooks 一个字段，写入前校验（类型、必填项、timing 与类型是否相容），不合法直接退出码 4；storage 的 `normalize_hooks` 是 app 的**写入契约**，它会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`、`delayMs` 夹到 0–600000、空 `key` 的变量行丢掉），错误要拖到 `flow run` 才暴露；`req update --patch` 仍能整份覆盖 `hooks`，零校验。CLI 层加校验而 `normalize_hooks` 行为不动，是因为归一化仍是 app 的防御线 —— agent 不该靠它兜底。
