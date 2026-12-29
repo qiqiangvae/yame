@@ -5,7 +5,9 @@
 - 发送前调用另一个请求（例如登录）并把响应用 JSON Path 提取到环境变量；
 - 发送前用脚本签名、补充 header 或生成追踪 ID；
 - 发送前用 OAuth 2.0 钩子取 token 写入环境变量，请求头里引用 `{{token}}`；
-- 响应后从主请求响应提取字段写入环境变量。
+- 发送前或响应后等待固定时长（限流、轮询间隔）；
+- 响应后从主请求响应提取字段写入环境变量；
+- 用声明式列表设置环境变量（常量或引用已有变量），不用写脚本。
 
 钩子的**字段清单、默认值、按类型的必填项与 timing 归一化规则**属于「怎么发一条 `hook add`」的用法事实，定义在 `skills/yame-cli/references/hooks.md`；本文只描述存储位置、执行语义与失败语义。字段形状本身由 Rust 侧的 `Hook` 结构与 `storage::normalize_hooks` 定义，那份 reference 是它的镜像。
 
@@ -40,7 +42,7 @@ disabledGlobalHookIds:
 
 ## 3. 钩子类型
 
-四种类型的**必填项、允许的 timing 与默认值**见 `skills/yame-cli/references/hooks.md`；下面只写各自的执行语义。
+六种类型的**必填项、允许的 timing 与默认值**见 `skills/yame-cli/references/hooks.md`；下面只写各自的执行语义。
 
 ### `script`
 
@@ -101,6 +103,14 @@ hooks:
 
 仅允许 `post`，从响应中提取。默认按 JSON Path 读响应体；把提取项的 `header` 设为响应头名（大小写不敏感，例如 `ETag`）时改为读取响应头，`jsonPath` 留空即可。适合保存新建资源的 id、上传后的 ETag 等。
 
+### `delay`
+
+等待固定毫秒数再继续，不写变量也不改请求。`pre` 在发送前等，`post` 在收到响应后等（在后续后置钩子与断言之前）。上限 10 分钟（600000 ms）：存储层夹到上限，CLI `hook add` 直接拒绝越界值。应用内取消发送会打断等待，该钩子记「已取消等待」，整次发送标为 cancelled；`flow run` 在步骤内等待，耗时计入钩子耗时与步骤耗时。
+
+### `set`
+
+把若干行 `{key, value, secret}` 声明写入当前环境（流程运行里写内存变量集）。`pre` 写入立即对后续钩子与主请求可见，`post` 写入先于断言评估、对断言可见。`value` 支持 `{{变量}}` 插值，按行顺序解析：后面的行能看到前面行写入的值。整份先解析，任一变量未解析则钩子失败（`error`，列出缺失的名字），不会写入部分行。空 `key` 的行忽略；`secret: true` 的掩码与写入规则同 `extract`。
+
 ## 4. JSON Path
 
 支持 `$`、`.key`、`['key']`、`[0]`、`[*]`。不支持递归下降和过滤表达式。同一套子集也用于 `json()` 断言左值与 OAuth 2.0 的响应字段映射。
@@ -141,13 +151,14 @@ hooks:
 
 覆盖：全局/请求钩子的 pre 与 post 顺序、禁用钩子跳过、脚本输出如何改写草稿请求与
 写变量、secret 掩码、`env.unset`、`extract` 的单值/多值/未命中/错误时机、
-`request` 钩子的目标执行、变量即时可见性、传输失败与未选择目标。
+`request` 钩子的目标执行、`delay` 的等待与取消、`set` 的顺序插值与未解析时不写部分行、
+变量即时可见性、传输失败与未选择目标。
 
 `script` 沙箱本身由 Rust 单测覆盖（`cargo test script_hook`）：`ym` 接口、头合并与
 大小写不敏感、secret 默认继承、`env.unset`、抛错与语法错、`await`、两次执行之间的
 全局隔离、死循环超时、内存炸弹、无定时器/网络/DOM、post 钩子读响应。`flow run` 的集成
 （pre 改请求后真正发出的 `sent_request`、secret 遮罩、`continueOnError`、禁用跳过）在
-`cargo test flow::script_hook_tests`，`oauth` 钩子在 `cargo test oauth_hook`。
+`cargo test flow::script_hook_tests`（含 `delay` / `set`），`oauth` 钩子在 `cargo test oauth_hook`。
 
 ## 8. UI
 

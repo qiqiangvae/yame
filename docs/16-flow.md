@@ -43,8 +43,8 @@ createdAt: 2025-12-24T08:00:00Z
 
 | 入口 | 位置 | 支持的钩子 | 说明 |
 | --- | --- | --- | --- |
-| 应用内运行 | `src/lib/flow.ts` + `src/lib/hooks.ts` | `script` / `extract` / `request` / `oauth` | 脚本经 `run_script_hook` 命令在 Rust 侧 QuickJS 沙箱里执行；面板实时刷新步骤和钩子日志 |
-| `yame-cli flow run`（`run <flow>` 同样可用） | `src-tauri/src/flow.rs` | `script` / `extract` / `request` / `oauth` | 脚本在同一个内嵌 QuickJS 沙箱里执行；输出文本或 `--json` 结果 |
+| 应用内运行 | `src/lib/flow.ts` + `src/lib/hooks.ts` | `script` / `extract` / `request` / `oauth` / `delay` / `set` | 脚本经 `run_script_hook` 命令在 Rust 侧 QuickJS 沙箱里执行；面板实时刷新步骤和钩子日志 |
+| `yame-cli flow run`（`run <flow>` 同样可用） | `src-tauri/src/flow.rs` | `script` / `extract` / `request` / `oauth` / `delay` / `set` | 脚本在同一个内嵌 QuickJS 沙箱里执行；输出文本或 `--json` 结果 |
 
 两个执行器共享同一套语义：变量作用域、钩子顺序、断言评估、`warn`/`error` 与断言失败使步骤失败。单请求发送（`store.ts` 的 `sendRequest`）与流程步骤共用 `runRequestWithHooks`，避免两边行为漂移。
 

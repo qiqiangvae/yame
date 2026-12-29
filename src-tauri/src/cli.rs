@@ -1366,6 +1366,14 @@ fn collect_hook_keys(hook: &Hook, keys: &mut HashSet<String>, secret_only: bool)
             }
         }
     }
+    if hook.hook_type == "set" {
+        for variable in &hook.variables {
+            let key = variable.key.trim();
+            if !key.is_empty() && (!secret_only || variable.secret) {
+                keys.insert(key.to_string());
+            }
+        }
+    }
 }
 
 /// Rejects a `--var` key the environment does not define and no enabled hook
@@ -4176,6 +4184,16 @@ fn hook_line(index: usize, hook: &Hook) -> String {
             format!("-> {}", variables.join(","))
         }
         "oauth" => format!("-> {{{{{}}}}}", hook.variable),
+        "delay" => format!("-> {} ms", hook.delay_ms),
+        "set" => {
+            let keys: Vec<&str> = hook
+                .variables
+                .iter()
+                .map(|variable| variable.key.trim())
+                .filter(|key| !key.is_empty())
+                .collect();
+            format!("-> {}", keys.join(","))
+        }
         _ => String::new(),
     };
     format!(
@@ -4189,8 +4207,8 @@ fn hook_line(index: usize, hook: &Hook) -> String {
     )
 }
 
-/// The four hook types, each with the timing it is allowed to have.
-const HOOK_TYPES: [&str; 4] = ["script", "request", "extract", "oauth"];
+/// The six hook types, each with the timing it is allowed to have.
+const HOOK_TYPES: [&str; 6] = ["script", "request", "extract", "oauth", "delay", "set"];
 
 /// The timings a hook type may use. `extract` reads the response it just got and
 /// `oauth` mints the token the request that follows needs, so neither has a
@@ -4262,7 +4280,7 @@ fn build_hook(raw: &str, data: &WorkspaceData) -> CliResult<Hook> {
     let parsed: serde_json::Value = serde_json::from_str(raw).map_err(|error| {
         CliError::data(format!(
             "Invalid hook JSON: {error}\n\
-             A hook needs at least {{\"name\":\"...\",\"type\":\"script|request|extract|oauth\"}}"
+             A hook needs at least {{\"name\":\"...\",\"type\":\"script|request|extract|oauth|delay|set\"}}"
         ))
     })?;
     let mut hook: Hook = serde_json::from_value(parsed.clone()).map_err(|error| {
@@ -4347,6 +4365,37 @@ fn build_hook(raw: &str, data: &WorkspaceData) -> CliResult<Hook> {
                 return Err(CliError::data(
                     "A hook of type \"oauth\" needs \"variable\": the environment variable it \
                      writes the token to",
+                ));
+            }
+        }
+        "delay" => {
+            let missing = || {
+                CliError::data(
+                    "A hook of type \"delay\" needs \"delayMs\": milliseconds to wait \
+                     (0-600000)",
+                )
+            };
+            let raw = parsed.get("delayMs").ok_or_else(missing)?;
+            let ms = raw.as_u64().ok_or_else(|| {
+                CliError::data("delayMs must be a whole number of milliseconds between 0 and 600000")
+            })?;
+            if ms > HOOK_DELAY_MAX_MS {
+                return Err(CliError::data(format!(
+                    "delayMs {ms} is above the maximum of {HOOK_DELAY_MAX_MS} ms (10 minutes)"
+                )));
+            }
+            hook.delay_ms = ms;
+        }
+        "set" => {
+            hook.variables
+                .retain(|variable| !variable.key.trim().is_empty());
+            for variable in &mut hook.variables {
+                variable.key = variable.key.trim().to_string();
+            }
+            if hook.variables.is_empty() {
+                return Err(CliError::data(
+                    "A hook of type \"set\" needs at least one variable with a \"key\" \
+                     (rows without one are dropped)",
                 ));
             }
         }
@@ -5898,12 +5947,12 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
     }
 
     #[test]
-    fn an_unknown_hook_type_lists_the_four_legal_ones() {
+    fn an_unknown_hook_type_lists_the_legal_ones() {
         let data = workspace_with(&["req_1"]);
         let error = build_hook(r#"{"name":"x","type":"http"}"#, &data).unwrap_err();
         assert_eq!(error.code, 4);
         assert!(error.message.contains("\"http\""), "{}", error.message);
-        for hook_type in ["script", "request", "extract", "oauth"] {
+        for hook_type in ["script", "request", "extract", "oauth", "delay", "set"] {
             assert!(error.message.contains(hook_type), "{} missing {hook_type}", error.message);
         }
         // Case does not decide legality.
@@ -5974,6 +6023,57 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
         // The defaults storage will fill in are already there.
         assert_eq!(minimal.oauth2, OAuth2Config::default());
         assert_eq!(minimal.timing, "pre");
+    }
+
+    #[test]
+    fn a_delay_hook_needs_a_delay_within_range() {
+        let data = workspace_with(&["req_1"]);
+        let missing = build_hook(r#"{"name":"d","type":"delay"}"#, &data).unwrap_err();
+        assert_eq!(missing.code, 4);
+        assert!(missing.message.contains("delayMs"), "{}", missing.message);
+        for bad in ["\"500\"", "-1", "1.5"] {
+            let raw = format!(r#"{{"name":"d","type":"delay","delayMs":{bad}}}"#);
+            let error = build_hook(&raw, &data).unwrap_err();
+            assert_eq!(error.code, 4, "{raw}");
+            assert!(error.message.contains("Invalid hook"), "{raw}: {}", error.message);
+        }
+        let over = build_hook(r#"{"name":"d","type":"delay","delayMs":600001}"#, &data).unwrap_err();
+        assert_eq!(over.code, 4);
+        assert!(over.message.contains("delayMs"), "{}", over.message);
+        assert!(over.message.contains("600000"), "{}", over.message);
+        let ok = build_hook(
+            r#"{"name":"d","type":"delay","delayMs":500,"timing":"post"}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(ok.delay_ms, 500);
+        assert_eq!(ok.timing, "post");
+        let pre = build_hook(r#"{"name":"d","type":"delay","delayMs":0}"#, &data).unwrap();
+        assert_eq!(pre.timing, "pre");
+        assert_eq!(pre.delay_ms, 0);
+    }
+
+    #[test]
+    fn a_set_hook_needs_at_least_one_keyed_variable() {
+        let data = workspace_with(&["req_1"]);
+        let none = build_hook(r#"{"name":"s","type":"set"}"#, &data).unwrap_err();
+        assert_eq!(none.code, 4);
+        assert!(none.message.contains("key"), "{}", none.message);
+        let blank = build_hook(
+            r#"{"name":"s","type":"set","variables":[{"key":"  ","value":"x"}]}"#,
+            &data,
+        )
+        .unwrap_err();
+        assert_eq!(blank.code, 4);
+        let kept = build_hook(
+            r#"{"name":"s","type":"set","variables":[{"key":" debug ","value":"true"},{"key":"","value":"x"}]}"#,
+            &data,
+        )
+        .unwrap();
+        assert_eq!(kept.variables.len(), 1);
+        assert_eq!(kept.variables[0].key, "debug");
+        assert_eq!(kept.variables[0].value, "true");
+        assert_eq!(kept.timing, "pre");
     }
 
     #[test]

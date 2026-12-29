@@ -154,6 +154,7 @@ export async function runRequestWithHooks(
       runtime,
       draft,
       lifecycleStart,
+      isCancelled,
     });
     runs.push(run);
     emit();
@@ -245,6 +246,7 @@ export async function runRequestWithHooks(
       draft,
       mainResponse: response,
       lifecycleStart,
+      isCancelled,
     });
     runs.push(run);
     emit();

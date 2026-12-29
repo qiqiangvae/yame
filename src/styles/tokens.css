@@ -86,6 +86,8 @@
   --method-delete: #ff9daa;
   --tag-script: #b3a7ff;
   --tag-extract: #8ef0b0;
+  --tag-set: #ffa8d4;
+  --tag-set-bg: rgba(255, 168, 212, 0.12);
   --method-other: #b7b7c8;
   --method-get-bg: rgba(56, 217, 255, 0.11);
   --method-post-bg: rgba(80, 230, 150, 0.12);
@@ -156,6 +158,8 @@
   --method-delete: #b02238;
   --tag-script: #5b47cf;
   --tag-extract: #0c7c58;
+  --tag-set: #a83b7d;
+  --tag-set-bg: rgba(200, 60, 140, 0.1);
   --method-other: #5f5f72;
   --method-get-bg: rgba(6, 140, 180, 0.1);
   --method-post-bg: rgba(12, 150, 90, 0.11);

@@ -424,6 +424,49 @@ async fn execute_hook(
                 }
             }
         }
+        "delay" => {
+            let ms = hook.delay_ms.min(HOOK_DELAY_MAX_MS);
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            let mut next = run.clone();
+            next.message = Some(format!("Waited {ms} ms"));
+            Ok(next)
+        }
+        "set" => {
+            // Resolve every row against a working copy first so a missing
+            // variable fails the hook without writing half of the rows.
+            let mut working = variables.clone();
+            let mut missing = Vec::new();
+            let mut writes = Vec::new();
+            for row in &hook.variables {
+                let key = row.key.trim();
+                if key.is_empty() {
+                    continue;
+                }
+                let value = wire::interpolate(&row.value, &working, &mut missing);
+                working.insert(key.to_string(), value.clone());
+                writes.push(FlowVariableWrite {
+                    key: key.to_string(),
+                    value,
+                    secret: row.secret,
+                });
+            }
+            if !missing.is_empty() {
+                Err(format!("Unresolved variables: {}", missing.join(", ")))
+            } else {
+                for write in &writes {
+                    if write.secret {
+                        secret_keys.insert(write.key.clone());
+                    } else {
+                        secret_keys.remove(&write.key);
+                    }
+                }
+                *variables = working;
+                let mut next = run.clone();
+                next.writes = mask(writes);
+                next.message = Some(writes_summary(&next.writes));
+                Ok(next)
+            }
+        }
         "extract" => {
             if timing != "post" {
                 Err("Extract hooks only run after the response".into())
@@ -1518,5 +1561,151 @@ mod script_hook_tests {
         assert_eq!(hook.status, "skipped");
         assert_eq!(hook.message.as_deref(), Some("Hook is disabled"));
         assert!(hook.logs.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_set_hook_writes_literals_and_interpolations_in_order() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let first = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_set",
+                "name": "Set vars",
+                "timing": "pre",
+                "type": "set",
+                "variables": [
+                    {"key": "debug", "value": "true"},
+                    {"key": "apiVersion", "value": "v{{ver}}"},
+                    {"key": "chain", "value": "{{debug}}-x"},
+                    {"key": "signKey", "value": "{{apiKey}}", "secret": true},
+                    {"key": "  ", "value": "dropped"}
+                ]
+            }]),
+        );
+        let second = request("req_two", &format!("{url}?v={{{{apiVersion}}}}&c={{{{chain}}}}"), json!([]));
+        let (data, flow) = workspace_of(
+            vec![first, second],
+            json!([
+                {"key": "ver", "value": "2", "enabled": true, "secret": false},
+                {"key": "apiKey", "value": "shh", "enabled": true, "secret": false}
+            ]),
+        );
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        assert_eq!(result.status, "ok", "{:?}", result.steps[0].error);
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok", "{:?}", hook.error);
+        let writes: Vec<(&str, &str)> = hook
+            .writes
+            .iter()
+            .map(|write| (write.key.as_str(), write.value.as_str()))
+            .collect();
+        assert_eq!(
+            writes,
+            vec![
+                ("debug", "true"),
+                ("apiVersion", "v2"),
+                ("chain", "true-x"),
+                ("signKey", "••••")
+            ]
+        );
+        let sent = result.steps[1].sent_request.as_ref().expect("sent request");
+        assert!(sent.url.contains("v=v2"), "{}", sent.url);
+        assert!(sent.url.contains("c=true-x"), "{}", sent.url);
+    }
+
+    #[tokio::test]
+    async fn a_set_hook_with_an_unresolved_variable_writes_nothing() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_set",
+                "name": "Set vars",
+                "timing": "pre",
+                "type": "set",
+                "variables": [
+                    {"key": "first", "value": "1"},
+                    {"key": "second", "value": "{{missing}}"}
+                ]
+            }]),
+        );
+        let (data, flow) = workspace_of(vec![node], json!([]));
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        assert_eq!(result.status, "failed");
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "error");
+        assert!(
+            hook.error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Unresolved variables: missing"),
+            "{:?}",
+            hook.error
+        );
+        assert!(hook.writes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_delay_hook_waits_before_sending() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_delay",
+                "name": "Throttle",
+                "timing": "pre",
+                "type": "delay",
+                "delayMs": 40
+            }]),
+        );
+        let (data, flow) = workspace_of(vec![node], json!([]));
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        assert_eq!(result.steps[0].status, "ok", "{:?}", result.steps[0].error);
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok");
+        assert_eq!(hook.message.as_deref(), Some("Waited 40 ms"));
+        assert!(hook.duration_ms >= 35, "duration {} ms", hook.duration_ms);
     }
 }

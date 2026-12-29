@@ -975,6 +975,92 @@ async function main(): Promise<void> {
     assert.equal(sent.length, 1);
   });
 
+  await scenario('delay · waits and reports the duration', async () => {
+    const context = harness();
+    const draft = makeRequest({ id: 'req_delay', url: `${base}/echo` });
+    const hook = makeHook({ id: 'hook_delay', name: 'Throttle', type: 'delay', delayMs: 30 });
+    const started = performance.now();
+    const result = await run(hook, context, draft);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.message, 'hooks.log.waited ms=30');
+    assert.ok(performance.now() - started >= 25);
+    assert.ok(result.durationMs >= 25);
+  });
+
+  await scenario('delay · cancelling during the wait stops it early', async () => {
+    const context = harness();
+    const draft = makeRequest({ id: 'req_delay', url: `${base}/echo` });
+    const hook = makeHook({ id: 'hook_delay', name: 'Throttle', type: 'delay', delayMs: 5000 });
+    let cancelled = false;
+    setTimeout(() => {
+      cancelled = true;
+    }, 30);
+    const started = performance.now();
+    const result = await executeHook({
+      hook,
+      global: false,
+      timing: 'pre',
+      runtime: context.runtime,
+      draft,
+      lifecycleStart: performance.now(),
+      isCancelled: () => cancelled,
+    });
+    assert.equal(result.status, 'ok');
+    assert.equal(result.message, 'hooks.delayCancelled');
+    assert.ok(performance.now() - started < 2000);
+  });
+
+  await scenario('set pre · writes literals and interpolations in order', async () => {
+    const context = harness();
+    context.runtime.variables.set('ver', '2');
+    const draft = makeRequest({ id: 'req_set', url: `${base}/echo` });
+    const hook = makeHook({
+      id: 'hook_set',
+      name: 'Set vars',
+      type: 'set',
+      variables: [
+        { key: 'debug', value: 'true', secret: false },
+        { key: 'apiVersion', value: 'v{{ver}}', secret: false },
+        { key: 'chain', value: '{{debug}}-x', secret: false },
+        { key: 'signKey', value: '{{token}}', secret: true },
+        { key: '   ', value: 'dropped', secret: false },
+      ],
+    });
+    const result = await run(hook, context, draft);
+    assert.equal(result.status, 'ok', result.error);
+    assert.deepEqual(result.writes, [
+      { key: 'debug', value: 'true', secret: false },
+      { key: 'apiVersion', value: 'v2', secret: false },
+      { key: 'chain', value: 'true-x', secret: false },
+      { key: 'signKey', value: '••••', secret: true },
+    ]);
+    assert.equal(context.runtime.variables.get('apiVersion'), 'v2');
+    assert.equal(context.runtime.variables.get('signKey'), 'old-secret');
+    assert.ok(context.runtime.secretKeys.has('signKey'));
+    assert.equal(draft.url, `${base}/echo`);
+  });
+
+  await scenario('set post · an unresolved variable fails without partial writes', async () => {
+    const context = harness();
+    const draft = makeRequest({ id: 'req_set', url: `${base}/echo` });
+    const hook = makeHook({
+      id: 'hook_set',
+      name: 'Set vars',
+      timing: 'post',
+      type: 'set',
+      variables: [
+        { key: 'first', value: '1', secret: false },
+        { key: 'second', value: '{{missing}}', secret: false },
+      ],
+    });
+    const result = await run(hook, context, draft, jsonResponse({ ok: true }));
+    assert.equal(result.status, 'error');
+    assert.match(result.error ?? '', /hooks\.unresolvedVariables/);
+    assert.ok((result.error ?? '').includes('names=missing'), result.error ?? '');
+    assert.equal(context.runtime.variables.has('first'), false);
+    assert.deepEqual(context.persisted, []);
+  });
+
   server.close();
 
   const failed = results.length;

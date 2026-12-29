@@ -256,13 +256,19 @@ export interface OAuthToken {
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
 export type HookTiming = 'pre' | 'post';
-export type HookType = 'script' | 'request' | 'extract' | 'oauth';
+export type HookType = 'script' | 'request' | 'extract' | 'oauth' | 'delay' | 'set';
 
 export interface HookExtraction {
   jsonPath: string;
   /** When set, read this response header (case-insensitive) instead of the JSON body. */
   header?: string | null;
   variable: string;
+  secret: boolean;
+}
+
+export interface HookVariable {
+  key: string;
+  value: string;
   secret: boolean;
 }
 
@@ -280,6 +286,10 @@ export interface Hook {
   oauth2?: OAuth2Config;
   /** Variable an `oauth` hook writes the access token to. */
   variable?: string;
+  /** Milliseconds a `delay` hook waits (0–600000). */
+  delayMs?: number;
+  /** Rows a `set` hook writes into the active environment. */
+  variables?: HookVariable[];
 }
 
 export type AssertionOperator =
