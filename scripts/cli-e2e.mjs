@@ -2027,6 +2027,102 @@ async function main() {
     // A folder cannot be moved into itself.
     await run([...workspace, 'mv', 'Demo/Inner', 'Demo/Inner'], { expectCode: 3 });
 
+    // assert suggest --from reads a stored snapshot instead of sending, so a
+    // write endpoint is not hit a second time just to get candidate paths.
+    const suggestUrl = `http://127.0.0.1:${port}/pick`;
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Suggest',
+      '--method',
+      'GET',
+      '--url',
+      suggestUrl,
+    ]);
+    await run([...workspace, 'run', 'Demo/Suggest'], { json: false });
+    const suggestHistoryBefore = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const sentBeforeSuggest = requestCount;
+    const liveSuggest = await json([...workspace, 'assert', 'suggest', 'Demo/Suggest']);
+    const fromSuggest = await json([
+      ...workspace,
+      'assert',
+      'suggest',
+      'Demo/Suggest',
+      '--from',
+      'last',
+    ]);
+    assert.deepEqual(fromSuggest.candidates, liveSuggest.candidates);
+    assert.equal(fromSuggest.status, liveSuggest.status);
+    assert.equal(requestCount, sentBeforeSuggest + 1, '--from sent a request');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      suggestHistoryBefore,
+      '--from wrote history',
+    );
+    const fromText = await run(
+      [...workspace, 'assert', 'suggest', 'Demo/Suggest', '--from', 'last'],
+      { json: false },
+    );
+    assert.match(fromText.stderr, /基于 .+ 的快照（环境 .+），不是刚发的/);
+    // The snapshot, not the current definition, is the source: pointing the
+    // request at a dead host changes nothing for --from.
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Suggest',
+      '--patch',
+      JSON.stringify({ url: 'http://127.0.0.1:1/dead' }),
+    ]);
+    const offline = await run(
+      [...workspace, 'assert', 'suggest', 'Demo/Suggest', '--from', 'last'],
+      { json: false },
+    );
+    assert.match(offline.stdout, /candidate\(s\)/);
+    assert.equal(requestCount, sentBeforeSuggest + 1, '--from reached the network');
+    // Flags that only shape a live send are refused, not silently ignored.
+    for (const extra of [['--env', 'Default'], ['--timeout', '1000'], ['--var', 'x=1']]) {
+      await run(
+        [...workspace, 'assert', 'suggest', 'Demo/Suggest', '--from', 'last', ...extra],
+        { expectCode: 3 },
+      );
+    }
+    // No text body and a non-JSON body are two different exit-4 errors.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/SuggestBinary',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/binary`,
+    ]);
+    await run([...workspace, 'run', 'Demo/SuggestBinary'], { json: false });
+    const noBody = await run(
+      [...workspace, 'assert', 'suggest', 'Demo/SuggestBinary', '--from', 'last'],
+      { json: false, expectCode: 4 },
+    );
+    assert.match(noBody.stderr, /没有文本响应体/);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/SuggestText',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/big`,
+    ]);
+    await run([...workspace, 'run', 'Demo/SuggestText'], { json: false });
+    const notJson = await run(
+      [...workspace, 'assert', 'suggest', 'Demo/SuggestText', '--from', 'last'],
+      { json: false, expectCode: 4 },
+    );
+    assert.match(notJson.stderr, /不是合法 JSON/);
+    assert.notEqual(noBody.stderr, notJson.stderr);
+
     assert.deepEqual(await json([...workspace, 'rm', 'Demo/Inner']), {
       deleted: true,
       path: 'Demo/Inner',

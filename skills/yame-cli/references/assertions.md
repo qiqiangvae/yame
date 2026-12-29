@@ -20,6 +20,7 @@ yame-cli assert add    "Orders/Create" --expr 'json("$.code")' --op equals --exp
 yame-cli assert rm     "Orders/Create" "code is 0"
 yame-cli assert toggle "Orders/Create" "code is 0" --disable
 yame-cli assert suggest "Orders/Create"
+yame-cli assert suggest "Orders/Create" --from last
 ```
 
 `--json` on all of them: `list` prints the array, `add` the updated array,
@@ -43,7 +44,8 @@ Pick one:
 
 Do not walk the response tree yourself and do not guess a JSON path.
 `assert suggest` sends the request once (variables resolved, oauth pre-hooks
-applied, **no history entry written**) and prints a candidate per node:
+applied, **no history entry written**) and prints a candidate per node. With
+`--from` it reads a stored snapshot instead of sending (below):
 
 ```
 $ yame-cli assert suggest "Orders/Create"
@@ -69,6 +71,35 @@ candidate `{path, type, sample, length?, sampled?, suggest[{op, expected?, expre
 - Transport failure → exit 2 with no candidates; a non-JSON body → exit 4.
 - `suggest` **never writes**. Copy a line into your shell, or rebuild it with
   `assert add`.
+
+### Reuse a stored response: `--from <id|last>`
+
+For a request you just ran (especially a POST that creates or refunds
+something), do not send it again just to get paths. `--from` reads an existing
+history snapshot and generates the same candidates without any network request:
+
+```bash
+yame-cli run "Orders/Create"
+yame-cli assert suggest "Orders/Create" --from last
+```
+
+- `last` means exactly what it means in `history show last`: the newest entry
+  that has a snapshot, including a failed send — as long as it has a body.
+  Any other value is a history id.
+- Zero network: no send, no oauth pre-hooks, no history entry. The candidate
+  set is identical to a live `assert suggest` over the same body.
+- `--json` `status` is the status recorded in the snapshot; `0` means the
+  original send failed in transport and is printed as is.
+- Exit 4 when the snapshot has no text body, when its body is not JSON, or
+  when the snapshot is marked truncated (a truncated body is never parsed).
+  The three messages differ, so a script can tell them apart.
+- `--env`, `--timeout` and `--var` only shape a live send; pairing them with
+  `--from` exits 3.
+- The snapshot may come from an older environment and may predate the current
+  request definition. Candidates describe *that* response, not a promise that
+  the assertion still holds for the request as defined now. stderr prints the
+  snapshot time and environment used:
+  `基于 <time> 的快照（环境 <name>），不是刚发的`
 
 Suggested operators by type: number/boolean → `equals` + `exists`; string →
 `exists` + `notEquals ""`; array/object → `length(...) gt 0` + `exists`;

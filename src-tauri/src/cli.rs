@@ -138,8 +138,15 @@ Assertions:
   assert toggle <path> <selector> [--enable|--disable]
                                               flip, or force, the enabled flag
   assert suggest <path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+  assert suggest <path> --from <id|last> [--depth N] [--limit N]
                                               send once (no history entry) and print candidate
                                               assertions; it never writes anything
+                                              --from reads a stored snapshot instead of sending
+                                              (no request, no network); `last` means the same as
+                                              `history show last`. The snapshot may come from an
+                                              older environment and predate the current request
+                                              definition, so its candidates are not a promise
+                                              about the request as it is defined now
 
 Hooks:
   hook ls [<request-path>] [--scope workspace]
@@ -2725,12 +2732,16 @@ Usage: yame-cli assert <action>
   assert rm     <request-path> <selector>
   assert toggle <request-path> <selector> [--enable|--disable]
   assert suggest <request-path> [--env NAME] [--timeout MS] [--depth N] [--limit N]
+  assert suggest <request-path> --from <id|last> [--depth N] [--limit N]
 
   <selector> matches, in order: the assertion id, its exact name, or a 1-based
   index into the list. An unmatched selector prints the list to pick from.
   `add` appends; it never replaces the existing assertions. Expression syntax
   and the legal operators are in the skill's references/assertions.md.
-  `suggest` sends one request (no history entry) and only prints candidates.";
+  `suggest` sends one request (no history entry) and only prints candidates.
+  With `--from` it reads a stored snapshot instead of sending; `last` means the
+  same as `history show last`. The snapshot may come from an older environment
+  and predate the current request definition.";
 
 async fn assert_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
@@ -3043,6 +3054,10 @@ struct AssertSuggestOutput {
 }
 
 async fn assert_suggest(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let from = take_value(args, "--from")?;
+    if from.is_some() {
+        reject_live_only_flags(args)?;
+    }
     let options = SendOptions::take(args)?;
     let depth = take_value(args, "--depth")?
         .map(|value| value.parse::<usize>().map_err(|_| "Invalid --depth"))
@@ -3054,34 +3069,30 @@ async fn assert_suggest(globals: &Globals, args: &mut Vec<String>) -> CliResult<
         .unwrap_or(200);
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or(A_HELP)?;
-    let (state, data, request) =
-        request_for(globals, path, "assert suggest <request-path> [--env NAME]")?;
-    let SentResponse { response, .. } = send_request(&state, &data, &request, options).await?;
-    // Sending is the point of the command, but a dead host is not: exit 2 with
-    // no candidates rather than an empty list that looks like a parse failure.
-    if let Some(error) = &response.error {
-        return Err(CliError::transport(format!(
-            "{} {}: {}",
-            response.status, response.status_text, error.message
-        )));
-    }
-    let Some(body) = response.body_text.as_deref() else {
-        return Err(CliError::data(
-            "Response has no text body; only JSON responses can be suggested from",
-        ));
+    let from_snapshot = from.is_some();
+    let (status, body) = match from {
+        Some(from) => snapshot_suggest_body(globals, path, &from)?,
+        None => live_suggest_body(globals, path, options).await?,
     };
-    let suggestion = suggestions::suggest(body, WalkLimit { nodes: limit, depth })
-        .map_err(|error| CliError::data(format!("Response body is not valid JSON: {error}")))?;
+    let suggestion = suggestions::suggest(&body, WalkLimit { nodes: limit, depth }).map_err(
+        |error| {
+            CliError::data(if from_snapshot {
+                format!("快照响应体不是合法 JSON：{error}")
+            } else {
+                format!("Response body is not valid JSON: {error}")
+            })
+        },
+    )?;
     if globals.json {
         return print_json(&AssertSuggestOutput {
             request_path: path.clone(),
-            status: response.status,
+            status,
             suggestion,
         });
     }
     println!(
         "{} {} · {} candidate(s){}",
-        response.status,
+        status,
         path,
         suggestion.candidates.len(),
         if suggestion.truncated {
@@ -3113,6 +3124,78 @@ async fn assert_suggest(globals: &Globals, args: &mut Vec<String>) -> CliResult<
         }
     }
     Ok(())
+}
+
+/// `--env` / `--timeout` / `--var` only shape a live send, so pairing them with
+/// `--from` is a usage error rather than a silently ignored flag.
+fn reject_live_only_flags(args: &[String]) -> CliResult<()> {
+    if let Some(flag) = ["--env", "--timeout", "--var"]
+        .into_iter()
+        .find(|flag| args.iter().any(|arg| arg == flag))
+    {
+        return Err(CliError::usage(format!(
+            "{flag} 只对现发请求有意义，不能与 --from 同用"
+        )));
+    }
+    Ok(())
+}
+
+/// The live path: one real send, same rules as before `--from` existed.
+async fn live_suggest_body(
+    globals: &Globals,
+    path: &str,
+    options: SendOptions,
+) -> CliResult<(u16, String)> {
+    let (state, data, request) =
+        request_for(globals, path, "assert suggest <request-path> [--env NAME]")?;
+    let SentResponse { response, .. } = send_request(&state, &data, &request, options).await?;
+    // Sending is the point of the command, but a dead host is not: exit 2 with
+    // no candidates rather than an empty list that looks like a parse failure.
+    if let Some(error) = &response.error {
+        return Err(CliError::transport(format!(
+            "{} {}: {}",
+            response.status, response.status_text, error.message
+        )));
+    }
+    let Some(body) = response.body_text else {
+        return Err(CliError::data(
+            "Response has no text body; only JSON responses can be suggested from",
+        ));
+    };
+    Ok((response.status, body))
+}
+
+/// Reuses a stored snapshot instead of sending, so a write endpoint is not hit
+/// a second time just to get candidate paths. The snapshot may predate the
+/// current request definition and environment; it is still the source of truth
+/// for these candidates.
+fn snapshot_suggest_body(globals: &Globals, path: &str, from: &str) -> CliResult<(u16, String)> {
+    let (state, data, _request) =
+        request_for(globals, path, "assert suggest <request-path> --from <id|last>")?;
+    let id = resolve_history_show_id(&data.history, from)?;
+    let snapshot = storage::read_history_snapshot(&state, &data.workspace.id, id)?.ok_or_else(
+        || {
+            CliError::usage(format!(
+                "No history snapshot for {id}; `yame-cli --json history` lists ids and hasSnapshot"
+            ))
+        },
+    )?;
+    if snapshot.response.truncated {
+        return Err(CliError::data("快照被截断，无法完整解析"));
+    }
+    let Some(body) = snapshot.response.body_text else {
+        return Err(CliError::data(
+            "快照没有文本响应体，只有 JSON 响应才能生成候选",
+        ));
+    };
+    if let Some(entry) = data.history.iter().find(|entry| entry.id == id) {
+        eprintln!(
+            "基于 {} 的快照（环境 {}），不是刚发的",
+            entry.at,
+            history_environment(entry)
+        );
+    }
+    Ok((snapshot.response.status, body))
 }
 
 /// Single-quotes a shell argument so a copy-pasted command keeps its JSON path.
@@ -3278,12 +3361,22 @@ fn pick_empty_reason(body: Option<&str>) -> &'static str {
 /// A YAML comment keeps the snapshot itself byte-identical while putting the
 /// environment next to the URL recorded that day.
 fn history_show_header(entry: &HistoryEntry) -> String {
-    let environment = match &entry.environment_name {
+    format!(
+        "# environment: {}  {} {}",
+        history_environment(entry),
+        entry.method,
+        entry.url
+    )
+}
+
+/// `None`: recorded before environments were tracked. `Some(None)`: sent
+/// without one. `Some(Some(name))`: the environment used that day.
+fn history_environment(entry: &HistoryEntry) -> &str {
+    match &entry.environment_name {
         Some(Some(name)) => name.as_str(),
         Some(None) => "none",
         None => "unrecorded",
-    };
-    format!("# environment: {environment}  {} {}", entry.method, entry.url)
+    }
 }
 
 fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliResult<&'a str> {
@@ -5652,7 +5745,8 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
         hook_selector_and_path, parse, parse_vars, pick_matches,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
-        resend_requires_yes, resolve_history_show_id, restore_sentence, select_assertion,
+        reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
+        select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
         CliError, Globals, HookScope, Parsed, SentRun, PICK_EMPTY,
@@ -6903,6 +6997,17 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             .unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.contains("snapshot"), "{}", error.message);
+    }
+
+    #[test]
+    fn from_rejects_flags_that_only_shape_a_live_send() {
+        let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        assert!(reject_live_only_flags(&args(&["Demo/Req", "--depth", "3"])).is_ok());
+        for flag in ["--env", "--timeout", "--var"] {
+            let error = reject_live_only_flags(&args(&["Demo/Req", flag, "x"])).unwrap_err();
+            assert_eq!(error.code, 3);
+            assert!(error.message.contains(flag), "{}", error.message);
+        }
     }
 
     #[test]
