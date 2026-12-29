@@ -90,7 +90,7 @@ hooks:
       expiresInPath: ""            # 留空 = 顶层 expires_in
 ```
 
-- 取 token 的规则与请求认证页相同：缓存未过期直接复用；过期且有 refresh token 就刷新；否则按 grant 请求。`authorization_code` 需要先在 Yame app 里取过一次（或已有 refresh token），钩子不会打开浏览器。
+- 取 token 的规则与请求认证页相同：缓存未过期直接复用；过期且有 refresh token 就刷新；否则按 grant 请求。刷新被令牌端点拒绝时丢弃已存 token，`client_credentials` 随即重新取一枚、`authorization_code` 报错并提示重新授权（规则见 [模块 2 · HTTP 引擎](02-http-engine.md)）。`authorization_code` 需要先在 Yame app 里取过一次（或已有 refresh token），钩子不会打开浏览器。
 - `variable` 为空或钩子时机不是 `pre` 时视为错误；存储层会把 `oauth` 钩子的时机规范化成 `pre`。
 - 写入的变量 `secret: true`：会进入 `.secrets.yaml`，执行日志与 UI 里只显示遮罩。
 - 响应字段映射（`accessTokenPath` / `refreshTokenPath` / `tokenTypePath` / `expiresInPath`）与请求认证页共用同一套解析：路径留空读标准顶层键；非空按 JSON Path 取第一个命中值；`expires_in` 同时接受数字与字符串数字。

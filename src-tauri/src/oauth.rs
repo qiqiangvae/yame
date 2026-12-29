@@ -189,6 +189,22 @@ fn save_token(
     })
 }
 
+/// Drops a token the endpoint refused, from memory and `.secrets.yaml`, so
+/// the next call does not retry a dead refresh token.
+fn clear_token(
+    state: &AppState,
+    workspace_id: &str,
+    config: &OAuth2Config,
+    username: &str,
+) -> Result<(), String> {
+    let section = token_cache_key(config, username);
+    let key = memory_key(state, workspace_id, &section);
+    if let Ok(mut cache) = token_cache().lock() {
+        cache.remove(&key);
+    }
+    storage::with_oauth_secret(state, workspace_id, &section, |_| false)
+}
+
 fn needs_refresh(token: &OAuthToken, now: u64) -> bool {
     token.access_token.is_empty()
         || token
@@ -251,6 +267,33 @@ struct TokenPayload {
     token_type: String,
     expires_at: Option<u64>,
     scope: Option<String>,
+}
+
+/// A failed token endpoint call. `rejected` means the endpoint refused the
+/// grant itself (4xx other than 429, or an `error` field in the body) —
+/// retrying with the same refresh token is pointless and the stored token is
+/// dropped. Transport failures, 5xx and malformed responses stay `false`, so
+/// the cached token survives a transient outage.
+#[derive(Debug)]
+struct OAuthFailure {
+    message: String,
+    rejected: bool,
+}
+
+impl OAuthFailure {
+    fn transient(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            rejected: false,
+        }
+    }
+
+    fn rejected(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            rejected: true,
+        }
+    }
 }
 
 fn json_u64(value: &serde_json::Value) -> Option<u64> {
@@ -331,9 +374,10 @@ async fn request_token(
     grant_type: &str,
     extras: &[(&str, &str)],
     label: &str,
-) -> Result<TokenPayload, String> {
-    validate_oauth_fields(config)?;
-    let token_url = validate_http_url(&config.token_url, "Token URL")?;
+) -> Result<TokenPayload, OAuthFailure> {
+    validate_oauth_fields(config).map_err(OAuthFailure::transient)?;
+    let token_url = validate_http_url(&config.token_url, "Token URL")
+        .map_err(OAuthFailure::transient)?;
     let use_basic = config.client_auth == "client_secret_basic";
 
     let body = {
@@ -357,7 +401,9 @@ async fn request_token(
         .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|error| format!("Could not initialize OAuth HTTP client: {error}"))?;
+        .map_err(|error| {
+            OAuthFailure::transient(format!("Could not initialize OAuth HTTP client: {error}"))
+        })?;
     let mut builder = client
         .post(token_url)
         .header(reqwest::header::ACCEPT, "application/json")
@@ -379,12 +425,16 @@ async fn request_token(
         .body(body)
         .send()
         .await
-        .map_err(|error| format!("OAuth {label} request failed: {error}"))?;
+        .map_err(|error| {
+            OAuthFailure::transient(format!("OAuth {label} request failed: {error}"))
+        })?;
     let status = response.status();
     let text = response
         .text()
         .await
-        .map_err(|error| format!("Could not read OAuth {label} response: {error}"))?;
+        .map_err(|error| {
+            OAuthFailure::transient(format!("Could not read OAuth {label} response: {error}"))
+        })?;
     let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     let error_code = value
         .get("error")
@@ -394,16 +444,23 @@ async fn request_token(
         let description = value
             .get("error_description")
             .and_then(serde_json::Value::as_str);
-        return Err(format_oauth_error(
+        let message = format_oauth_error(
             label,
             status.as_u16(),
             error_code,
             description,
             &text,
-        ));
+        );
+        let rejected = error_code.is_some()
+            || (status.is_client_error() && status.as_u16() != 429);
+        return Err(if rejected {
+            OAuthFailure::rejected(message)
+        } else {
+            OAuthFailure::transient(message)
+        });
     }
 
-    parse_token_payload(&value, config, status.as_u16(), label)
+    parse_token_payload(&value, config, status.as_u16(), label).map_err(OAuthFailure::transient)
 }
 
 fn parse_token_payload(
@@ -479,7 +536,7 @@ async fn fetch_refresh(
     config: &OAuth2Config,
     refresh_token: &str,
     label: &str,
-) -> Result<OAuthToken, String> {
+) -> Result<OAuthToken, OAuthFailure> {
     let payload = request_token(
         config,
         "refresh_token",
@@ -497,7 +554,8 @@ async fn fetch_refresh(
         config,
         &input.username,
         &token,
-    )?;
+    )
+    .map_err(OAuthFailure::transient)?;
     Ok(token)
 }
 
@@ -505,7 +563,7 @@ async fn fetch_client_credentials(
     state: &AppState,
     input: &OAuthRequestInput,
     config: &OAuth2Config,
-) -> Result<OAuthToken, String> {
+) -> Result<OAuthToken, OAuthFailure> {
     let payload = request_token(
         config,
         "client_credentials",
@@ -520,7 +578,8 @@ async fn fetch_client_credentials(
         config,
         &input.username,
         &token,
-    )?;
+    )
+    .map_err(OAuthFailure::transient)?;
     Ok(token)
 }
 
@@ -528,9 +587,11 @@ async fn fetch_password(
     state: &AppState,
     input: &OAuthRequestInput,
     config: &OAuth2Config,
-) -> Result<OAuthToken, String> {
+) -> Result<OAuthToken, OAuthFailure> {
     if input.username.trim().is_empty() || input.password.is_empty() {
-        return Err("OAuth username and password are required for the password grant".into());
+        return Err(OAuthFailure::transient(
+            "OAuth username and password are required for the password grant",
+        ));
     }
     let payload = request_token(
         config,
@@ -550,20 +611,27 @@ async fn fetch_password(
         config,
         &input.username,
         &token,
-    )?;
+    )
+    .map_err(OAuthFailure::transient)?;
     Ok(token)
 }
 
 pub async fn exchange(state: &AppState, input: OAuthRequestInput) -> Result<OAuthToken, String> {
     let config = input.config.clone().normalized();
     match config.grant_type.as_str() {
-        "client_credentials" => fetch_client_credentials(state, &input, &config).await,
-        "password" => fetch_password(state, &input, &config).await,
+        "client_credentials" => fetch_client_credentials(state, &input, &config)
+            .await
+            .map_err(|error| error.message),
+        "password" => fetch_password(state, &input, &config)
+            .await
+            .map_err(|error| error.message),
         "refresh_token" => {
             let refresh_token = cached_refresh_token(state, &input, &config).ok_or_else(|| {
                 "No refresh token available. Authorize first or provide a refresh token.".to_string()
             })?;
-            fetch_refresh(state, &input, &config, &refresh_token, "refresh").await
+            fetch_refresh(state, &input, &config, &refresh_token, "refresh")
+                .await
+                .map_err(|error| error.message)
         }
         "authorization_code" => {
             Err("Authorization Code grant uses the browser authorization flow".into())
@@ -576,7 +644,9 @@ pub async fn refresh(state: &AppState, input: OAuthRequestInput) -> Result<OAuth
     let config = input.config.clone().normalized();
     let refresh_token = cached_refresh_token(state, &input, &config)
         .ok_or_else(|| "No refresh token available. Fetch a new token first.".to_string())?;
-    fetch_refresh(state, &input, &config, &refresh_token, "refresh").await
+    fetch_refresh(state, &input, &config, &refresh_token, "refresh")
+        .await
+        .map_err(|error| error.message)
 }
 
 /// Resolves an auth config's OAuth fields with the same variables as the wire
@@ -666,11 +736,42 @@ pub async fn ensure_token(state: &AppState, input: OAuthRequestInput) -> Result<
         }
     }
     if let Some(refresh_token) = cached_refresh_token(state, &input, &config) {
-        return fetch_refresh(state, &input, &config, &refresh_token, "refresh").await;
+        match fetch_refresh(state, &input, &config, &refresh_token, "refresh").await {
+            Ok(token) => return Ok(token),
+            Err(error) if !error.rejected => return Err(error.message),
+            Err(error) => {
+                // The token endpoint refused the refresh token: drop it first,
+                // so no later call retries a dead token.
+                match config.grant_type.as_str() {
+                    "client_credentials" => {
+                        clear_token(state, &input.workspace_id, &config, &input.username)?;
+                        return match fetch_client_credentials(state, &input, &config).await {
+                            Ok(token) => Ok(token),
+                            Err(retry) => Err(format!(
+                                "{}; re-acquiring a token with client_credentials also failed: {}",
+                                error.message, retry.message
+                            )),
+                        };
+                    }
+                    "authorization_code" => {
+                        clear_token(state, &input.workspace_id, &config, &input.username)?;
+                        return Err(format!(
+                            "{} The stored token was cleared; authorize again.",
+                            error.message
+                        ));
+                    }
+                    _ => return Err(error.message),
+                }
+            }
+        }
     }
     match config.grant_type.as_str() {
-        "client_credentials" => fetch_client_credentials(state, &input, &config).await,
-        "password" => fetch_password(state, &input, &config).await,
+        "client_credentials" => fetch_client_credentials(state, &input, &config)
+            .await
+            .map_err(|error| error.message),
+        "password" => fetch_password(state, &input, &config)
+            .await
+            .map_err(|error| error.message),
         _ => Err(
             "OAuth token is missing or expired and no refresh token is available. Fetch a new token first."
                 .into(),
@@ -999,7 +1100,8 @@ pub async fn authorize(
         ],
         "token exchange",
     )
-    .await?;
+    .await
+    .map_err(|error| error.message)?;
     let token = token_from_payload(payload, &config, None);
     save_token(
         state,
@@ -1406,6 +1508,136 @@ mod tests {
             .expect("reuse cached token");
         assert_eq!(reused.access_token, "still-valid");
         assert_eq!(captured.lock().expect("lock").len(), 1);
+    }
+
+    fn expired_token(refresh: &str) -> OAuthToken {
+        OAuthToken {
+            access_token: "old-access".into(),
+            refresh_token: Some(refresh.into()),
+            token_type: "Bearer".into(),
+            expires_at: Some(now_ms().saturating_sub(5_000)),
+            scope: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn ensure_token_falls_back_to_client_credentials_when_refresh_is_rejected() {
+        let (url, captured) = mock_token_server(vec![
+            (
+                400,
+                r#"{"error":"invalid_grant","error_description":"refresh token expired"}"#.into(),
+            ),
+            (
+                200,
+                r#"{"access_token":"fresh-access","token_type":"Bearer","expires_in":3600}"#.into(),
+            ),
+        ])
+        .await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let config = base_config(&url);
+        save_token(&state, &workspace_id, &config, "", &expired_token("dead-refresh"))
+            .expect("seed token");
+
+        let token = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect("fallback token");
+        assert_eq!(token.access_token, "fresh-access");
+
+        let requests = captured.lock().expect("lock");
+        assert_eq!(requests.len(), 2);
+        let refresh = requests[0].form();
+        assert_eq!(refresh.get("grant_type").map(String::as_str), Some("refresh_token"));
+        assert_eq!(refresh.get("refresh_token").map(String::as_str), Some("dead-refresh"));
+        let retry = requests[1].form();
+        assert_eq!(retry.get("grant_type").map(String::as_str), Some("client_credentials"));
+
+        let stored = load_token(&state, &workspace_id, &config, "")
+            .expect("load")
+            .expect("stored token");
+        assert_eq!(stored.access_token, "fresh-access");
+        assert!(stored.refresh_token.is_none());
+    }
+
+    #[tokio::test]
+    async fn ensure_token_reports_both_failures_and_clears_the_rejected_token() {
+        let (url, _) = mock_token_server(vec![
+            (
+                400,
+                r#"{"error":"invalid_grant","error_description":"refresh token expired"}"#.into(),
+            ),
+            (
+                400,
+                r#"{"error":"invalid_client","error_description":"bad client"}"#.into(),
+            ),
+        ])
+        .await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let config = base_config(&url);
+        save_token(&state, &workspace_id, &config, "", &expired_token("dead-refresh"))
+            .expect("seed token");
+
+        let error = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect_err("both attempts fail");
+        assert!(error.contains("OAuth refresh failed: HTTP 400 invalid_grant"), "{error}");
+        assert!(error.contains("client_credentials also failed"), "{error}");
+        assert!(error.contains("invalid_client"), "{error}");
+        assert!(load_token(&state, &workspace_id, &config, "").expect("load").is_none());
+    }
+
+    #[tokio::test]
+    async fn ensure_token_clears_a_rejected_authorization_code_token() {
+        let (url, captured) = mock_token_server(vec![(
+            400,
+            r#"{"error":"invalid_grant","error_description":"refresh token expired"}"#.into(),
+        )])
+        .await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let mut config = base_config(&url);
+        config.grant_type = "authorization_code".into();
+        save_token(&state, &workspace_id, &config, "", &expired_token("dead-refresh"))
+            .expect("seed token");
+
+        let error = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect_err("rejected refresh");
+        assert!(error.contains("invalid_grant"), "{error}");
+        assert!(
+            error.contains("The stored token was cleared; authorize again."),
+            "{error}"
+        );
+        assert!(load_token(&state, &workspace_id, &config, "").expect("load").is_none());
+
+        let again = ensure_token(&state, input(&workspace_id, config))
+            .await
+            .expect_err("no token left");
+        assert!(again.contains("no refresh token is available"), "{again}");
+        assert_eq!(captured.lock().expect("lock").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn ensure_token_keeps_the_token_when_refresh_fails_transiently() {
+        let (url, captured) =
+            mock_token_server(vec![(503, "service unavailable".into())]).await;
+        let state = test_state();
+        let workspace_id = test_workspace(&state);
+        let mut config = base_config(&url);
+        config.grant_type = "authorization_code".into();
+        save_token(&state, &workspace_id, &config, "", &expired_token("keep-refresh"))
+            .expect("seed token");
+
+        let error = ensure_token(&state, input(&workspace_id, config.clone()))
+            .await
+            .expect_err("transient failure");
+        assert!(error.contains("HTTP 503"), "{error}");
+        assert_eq!(captured.lock().expect("lock").len(), 1);
+        let stored = load_token(&state, &workspace_id, &config, "")
+            .expect("load")
+            .expect("token kept");
+        assert_eq!(stored.refresh_token.as_deref(), Some("keep-refresh"));
     }
 
     #[test]
