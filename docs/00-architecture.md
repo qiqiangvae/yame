@@ -83,6 +83,7 @@ src-tauri/
   src/importer/              ← 模块 13（格式识别与转换，写盘复用 storage）
   src/http.rs                ← 模块 02
   src/git.rs                 ← 模块 03
+  src/script_hook.rs         ← 模块 12（内嵌 QuickJS 沙箱，app 与 CLI 共用）
   src/commands/              各 agent 只实现自己的 commands 子模块
 ```
 
@@ -213,6 +214,7 @@ interface RemoteStatus {
 | `send_request` / `cancel_request` | HTTP | 02 |
 | `save_export_file` | Rust 侧弹保存对话框并写入响应 | 02 |
 | `write_dev_export` | QA 管道写 `YAME_EXPORT` 固定路径 | 02 |
+| `run_script_hook` | 执行一个 `script` 钩子（内嵌 QuickJS 沙箱，5 秒 / 64 MiB 上限） | 12 |
 | `oauth_authorize` / `oauth_exchange` / `oauth_refresh` / `oauth_ensure_token` / `oauth_token_status` / `oauth_cancel` | OAuth 2.0 授权码（PKCE S256）/ 令牌交换 / 刷新 / 发送前续期 / 缓存状态 / 取消授权 | OAuth |
 | `version_changes` / `version_sensitive` / `version_commit` | 当前工作区变更与快照 | 03 |
 | `version_snapshots` / `version_snapshot_detail` / `version_entity_diff` | 历史与字段 diff | 03 |

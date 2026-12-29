@@ -1253,7 +1253,6 @@ export const en = {
   'hooks.noEnvironment': 'No active environment',
   'hooks.disabled': 'disabled for this request',
   'hooks.skipped': 'Skipped',
-  'hooks.scriptTimeout': 'Hook script timed out (5 s)',
   'hooks.scriptFailed': 'Hook script failed',
   'hooks.noRequestSelected': 'Choose a request for this hook',
   'hooks.requestMissing': 'The selected request no longer exists',

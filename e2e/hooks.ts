@@ -1,15 +1,16 @@
 /**
  * Hook regression suite for the real hook pipeline.
  *
- * `scripts/hooks-e2e.mjs` bundles `src/lib/hooks.ts` and
- * `src/lib/hookWorker.ts` with esbuild, stubs the Tauri API/i18n modules and
- * runs this file in Node. Script hooks execute in the real worker; `request`
- * hooks hit a local mock server through a fetch-backed `api.sendRequest`.
+ * `scripts/hooks-e2e.mjs` bundles `src/lib/hooks.ts` with esbuild, stubs the
+ * Tauri API/i18n modules and runs this file in Node. The `ym` script sandbox is
+ * embedded QuickJS in Rust, so `api.runScriptHook` answers from a preset
+ * `ScriptOutput` here and the script semantics themselves are covered by the
+ * Rust unit tests; `request` hooks hit a local mock server through a
+ * fetch-backed `api.sendRequest`.
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Worker as NodeWorker } from 'node:worker_threads';
 import {
   environmentVariables,
   executeHook,
@@ -29,36 +30,14 @@ import type {
   RequestNode,
   WorkspaceData,
 } from '../src/types';
-import { oauthStub, resetOAuth, resetSent, sent } from './support/hooks-api';
-
-/** Browser Worker shim: runs the real hook worker bundled by the test script. */
-class ScriptWorker {
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: ((event: { message?: string }) => void) | null = null;
-  private worker: NodeWorker;
-
-  constructor() {
-    const workerPath = process.env.YAME_HOOK_WORKER;
-    if (!workerPath) throw new Error('YAME_HOOK_WORKER is not set');
-    this.worker = new NodeWorker(workerPath);
-    this.worker.on('message', (data) => this.onmessage?.({ data }));
-    this.worker.on('error', (error) => this.onerror?.({ message: String(error) }));
-  }
-
-  postMessage(data: unknown): void {
-    this.worker.postMessage(data);
-  }
-
-  terminate(): void {
-    void this.worker.terminate();
-  }
-}
-
-(globalThis as unknown as { window: unknown }).window = {
-  setTimeout,
-  clearTimeout,
-};
-(globalThis as unknown as { Worker: unknown }).Worker = ScriptWorker;
+import {
+  oauthStub,
+  resetOAuth,
+  resetScript,
+  resetSent,
+  scriptStub,
+  sent,
+} from './support/hooks-api';
 
 const server = http.createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -107,6 +86,7 @@ const results: { name: string; error: unknown }[] = [];
 async function scenario(name: string, run: () => Promise<void>): Promise<void> {
   resetSent();
   resetOAuth();
+  resetScript();
   try {
     await run();
     console.log(`  ok    ${name}`);
@@ -238,7 +218,7 @@ function ids(entries: OrderedHook[]): string[] {
 async function main(): Promise<void> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  console.log(`\nHook regression · worker + pipeline · mock=${base}\n`);
+  console.log(`\nHook regression · pipeline · mock=${base}\n`);
 
   await scenario('ordering · pre globals first, post request hooks first', async () => {
     const globals = [
@@ -256,7 +236,7 @@ async function main(): Promise<void> {
     ]);
   });
 
-  await scenario('script pre · writes env, mutates request, logs', async () => {
+  await scenario('script pre · output mutates the draft and writes env', async () => {
     const context = harness();
     const draft = makeRequest({
       id: 'req_main',
@@ -267,14 +247,23 @@ async function main(): Promise<void> {
     const hook = makeHook({
       id: 'hook_sign',
       name: 'Sign request',
-      script: [
-        "ym.env.set('traceId', 'trace-abc');",
-        "ym.request.headers.set('X-Trace', ym.env.get('traceId'));",
-        "ym.request.url = ym.request.url + '?from=hook';",
-        "ym.request.body = JSON.stringify({ ok: true });",
-        "ym.console.log('prepared');",
-      ].join('\n'),
+      script: "ym.env.set('traceId', 'trace-abc');",
     });
+    scriptStub.output = {
+      ok: true,
+      logs: ['prepared'],
+      envSets: [{ key: 'traceId', value: 'trace-abc', secret: false }],
+      envUnsets: [],
+      request: {
+        method: 'POST',
+        url: `${base}/echo?from=hook`,
+        body: JSON.stringify({ ok: true }),
+        headers: [
+          { key: 'Accept', value: 'application/json', enabled: true },
+          { key: 'X-Trace', value: 'trace-abc', enabled: true },
+        ],
+      },
+    };
 
     const result = await run(hook, context, draft);
 
@@ -298,6 +287,40 @@ async function main(): Promise<void> {
     assert.deepEqual(result.writes, [
       { key: 'traceId', value: 'trace-abc', secret: false },
     ]);
+    // The sandbox gets the code, the variables, the secret keys and the draft.
+    assert.equal(scriptStub.calls.length, 1);
+    assert.equal(scriptStub.calls[0].code, hook.script);
+    assert.deepEqual(scriptStub.calls[0].secretKeys, ['token']);
+    assert.equal(scriptStub.calls[0].variables.baseUrl, base);
+    assert.equal(scriptStub.calls[0].response, null);
+    assert.equal(scriptStub.calls[0].request?.url, `${base}/echo`);
+  });
+
+  await scenario('script pre · an unchanged request is not reported as mutated', async () => {
+    const context = harness();
+    const draft = makeRequest({ id: 'req_main', url: `${base}/echo` });
+    scriptStub.output = {
+      ok: true,
+      logs: [],
+      envSets: [],
+      envUnsets: [],
+      request: {
+        method: draft.method,
+        url: draft.url,
+        body: '',
+        headers: [],
+      },
+    };
+
+    const result = await run(
+      makeHook({ id: 'hook_noop', name: 'Noop' }),
+      context,
+      draft,
+    );
+
+    assert.equal(result.status, 'ok');
+    assert.equal(result.mutated, false);
+    assert.equal(result.message, undefined);
   });
 
   await scenario('script pre · secret writes stay masked in the run log', async () => {
@@ -305,8 +328,13 @@ async function main(): Promise<void> {
     const hook = makeHook({
       id: 'hook_secret',
       name: 'Store secret',
-      script: "ym.env.set('apiKey', 's3cr3t', { secret: true });",
     });
+    scriptStub.output = {
+      ok: true,
+      logs: [],
+      envSets: [{ key: 'apiKey', value: 's3cr3t', secret: true }],
+      envUnsets: [],
+    };
 
     const result = await run(hook, context, makeRequest({ id: 'req_main' }));
 
@@ -328,29 +356,19 @@ async function main(): Promise<void> {
       name: 'Boom',
       script: "throw new Error('boom');",
     });
+    scriptStub.output = {
+      ok: false,
+      error: 'Error: boom',
+      logs: [],
+      envSets: [],
+      envUnsets: [],
+    };
 
     const result = await run(hook, context, makeRequest({ id: 'req_main' }));
 
     assert.equal(result.status, 'error');
     assert.match(result.error ?? '', /boom/);
     assert.equal(context.persisted.length, 0);
-  });
-
-  await scenario('script pre · network APIs are unavailable', async () => {
-    const context = harness();
-    const hook = makeHook({
-      id: 'hook_net',
-      name: 'Network lockdown',
-      script:
-        "ym.console.log([typeof fetch, typeof WebSocket, typeof XMLHttpRequest, typeof importScripts].join(','));",
-    });
-
-    const result = await run(hook, context, makeRequest({ id: 'req_main' }));
-
-    assert.equal(result.status, 'ok');
-    assert.deepEqual(result.logs, [
-      'undefined,undefined,undefined,undefined',
-    ]);
   });
 
   await scenario('disabled hook · skipped without running the script', async () => {
@@ -368,6 +386,7 @@ async function main(): Promise<void> {
     assert.equal(result.message, 'hooks.disabled');
     assert.equal(context.persisted.length, 0);
     assert.equal(context.runtime.variables.has('token'), true);
+    assert.equal(scriptStub.calls.length, 0);
   });
 
   await scenario('script pre · env.unset removes a secret variable', async () => {
@@ -375,8 +394,13 @@ async function main(): Promise<void> {
     const hook = makeHook({
       id: 'hook_unset',
       name: 'Drop token',
-      script: "ym.env.unset('token');",
     });
+    scriptStub.output = {
+      ok: true,
+      logs: [],
+      envSets: [],
+      envUnsets: ['token'],
+    };
 
     const result = await run(hook, context, makeRequest({ id: 'req_main' }));
 
@@ -518,11 +542,6 @@ async function main(): Promise<void> {
   await scenario('request hook · sees variables written by an earlier hook', async () => {
     const target = makeRequest({ id: 'req_token', url: '{{baseUrl}}/token' });
     const context = harness([target]);
-    const setBase = makeHook({
-      id: 'hook_base',
-      name: 'Point at alt base',
-      script: `ym.env.set('baseUrl', ${JSON.stringify(`${base}/alt`)});`,
-    });
     const login = makeHook({
       id: 'hook_login',
       name: 'Login',
@@ -531,8 +550,8 @@ async function main(): Promise<void> {
       extractions: [{ jsonPath: '$.token', variable: 'authToken', secret: false }],
     });
 
-    const first = await run(setBase, context, makeRequest({ id: 'req_main' }));
-    assert.equal(first.status, 'ok');
+    // A hook earlier in the chain wrote this variable.
+    context.runtime.variables.set('baseUrl', `${base}/alt`);
     const second = await run(login, context, makeRequest({ id: 'req_main' }));
 
     assert.equal(second.status, 'ok');

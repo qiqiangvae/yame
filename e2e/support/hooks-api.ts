@@ -1,8 +1,10 @@
 /**
- * Node stand-in for `src/api.ts` used by the hook tests. hooks.ts only calls
- * `api.sendRequest`, so the stub keeps the same contract and performs a real
- * fetch against the test's local mock server.
+ * Node stand-in for `src/api.ts` used by the hook tests. `api.sendRequest`
+ * performs a real fetch against the test's local mock server; the script
+ * sandbox is Rust/QuickJS and cannot run under Node, so `api.runScriptHook`
+ * answers from a preset `ScriptOutput` (see `scriptStub`).
  */
+import type { ScriptInput, ScriptOutput } from '../../src/lib/hookProtocol';
 import type {
   HttpResponse,
   OAuthRequestInput,
@@ -26,6 +28,17 @@ export const oauthStub = {
   calls: [] as OAuthRequestInput[],
 };
 
+/** Script stub: the test sets the ScriptOutput the sandbox would return. */
+export const scriptStub = {
+  output: null as ScriptOutput | null,
+  calls: [] as ScriptInput[],
+};
+
+export function resetScript(): void {
+  scriptStub.output = null;
+  scriptStub.calls.length = 0;
+}
+
 export function resetOAuth(): void {
   oauthStub.error = null;
   oauthStub.calls.length = 0;
@@ -40,6 +53,14 @@ function requestBody(input: SendRequestInput): string | undefined {
 }
 
 export const api = {
+  async runScriptHook(input: ScriptInput): Promise<ScriptOutput> {
+    scriptStub.calls.push(input);
+    if (!scriptStub.output) {
+      throw new Error('scriptStub has no preset ScriptOutput for this scenario');
+    }
+    return scriptStub.output;
+  },
+
   async oauthEnsureToken(input: OAuthRequestInput): Promise<OAuthToken> {
     oauthStub.calls.push(input);
     if (oauthStub.error) throw new Error(oauthStub.error);

@@ -8,7 +8,7 @@
 
 **目标**：用显示名路径寻址，不要求调用方预先知道 ID；写操作经过 storage 层（ID、slug、重命名、secret 拆分、原子写与 app 完全一致）；用当前环境解析 `{{变量}}`、params 与 auth，真实发送请求并写历史；复用 app 的导入、Git 与更新实现，避免行为漂移；除 `update download` 之外的读取与执行命令都提供 `--json`（见 §8.1）。
 
-**非目标**：不执行 JavaScript hooks（`pre` / `post` 钩子在渲染进程中运行，流程运行只支持 `extract` / `request`，`script` 仍需在 app 内跑）；不编辑 `config.yaml` 的界面设置（主题、窗口布局仍由 app 管理）；不做多用户或远程协作（`--workspace` 只切换本机工作区）；不替代 MCP（CLI 是更轻的进程边界，MCP 可在其上封装）。
+**非目标**：不编辑 `config.yaml` 的界面设置（主题、窗口布局仍由 app 管理）；不做多用户或远程协作（`--workspace` 只切换本机工作区）；不替代 MCP（CLI 是更轻的进程边界，MCP 可在其上封装）。
 
 ## 2. 架构
 
@@ -80,7 +80,7 @@ yame（唯一可执行文件）
 5. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），断言 `expected` 只用环境变量插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
 6. `--pick <jsonpath>` 把文本输出换成命中值：复用断言同一个求值器对 `body_text` 求值，每个命中打印一个 JSON 字面量（字符串带引号、对象/数组紧凑单行、`null` 打印 `null`），不打状态行与 body。它只作用于文本输出（与 `--json` 或 `--dry-run` 同用退出码 3），断言照常求值、历史照常写完整快照；有断言时 stderr 始终留一行 `Assertions: <passed>/<enabled> passed`，断言失败以 1 结束并优先于零命中，零命中（键不存在、通配符遇到空数组、body 不是 JSON）以 4 结束，路径语法错误在发送前按 3 拒绝。这样设计是因为 agent 读响应通常只要一个字段，整段 body 进上下文既贵又会因截断丢掉关键值；命中值保持 JSON 字面量而不是裸字符串，调用方才能直接按类型解析。命令形态与逐项输出约定见 `skills/yame-cli/references/io.md`。
 
-传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
+传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
 `run` 接受多个路径：所有路径**先全部解析**（出现流程即退出码 3 并提示一次只能跑一个流程，此前一条都不会发送），随后按顺序各按单条语义执行 —— 每条各发一次、各跑 pre 钩子、各写一条历史与快照、各套一次 `--var` / `--env` / `--timeout` 等选项。中途失败不短路，后面的路径照跑；文本输出在每条前打印 `== <path>`，末尾一行 `passed N/M` 后再逐条列出失败路径与原因，`--json` 输出单个 `{passed, total, runs}` 文档（每条带 `path`，dry-run 时该条带 `request`）。**退出码取第一条失败请求的既有错误码**（1 断言 / 2 传输 / 3 用法 / 4 数据 / 5 冲突），全过为 0。零路径是用法错误（退出码 3）。单条路径的输出、退出码与历史写入保持不变。历史上多给的路径被静默丢弃（只跑第一条且退出 0），这是修复；命令形态与输出示例见 `skills/yame-cli/references/requests.md`。
 
@@ -92,7 +92,7 @@ yame（唯一可执行文件）
 
 流程由 `flow create` / `flow update` / `flow step` 维护，步骤保存为 `requestId` 列表（数据模型见 [模块 16 · 流程](16-flow.md)）；命令形态见 `skills/yame-cli/references/flows.md`。引擎层语义：
 
-1. 用 `--env` 或活动环境的已启用变量初始化本次运行的**内存变量集**，不写回环境，结束后丢弃。接着逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）→ 断言评估；每步是请求自身，含请求的 `disabledGlobalHookIds`。`script` 钩子报错（无 JS 运行时），`extract` 读响应体或响应头，`request` 调用同工作区请求并提取。
+1. 用 `--env` 或活动环境的已启用变量初始化本次运行的**内存变量集**，不写回环境，结束后丢弃。接着逐步执行：`pre` 钩子（全局→请求）→ 发送请求 → `post` 钩子（请求→全局）→ 断言评估；每步是请求自身，含请求的 `disabledGlobalHookIds`。`script` 在内嵌 QuickJS 沙箱里执行（与应用同一引擎，见 [模块 12 · 钩子](12-hooks.md)），`extract` 读响应体或响应头，`request` 调用同工作区请求并提取。
 2. 钩子 `warn`（提取未命中）或 `error` 且未设 `continueOnError`、传输失败、请求缺失、任一启用断言 `failed` 都判定该步失败。默认（`stop`）流程停止、后续步骤记为 `skipped`；`--continue-on-error` 对应界面批量运行的「不中断」模式，**断言失败后继续执行后续步骤**，但传输失败、钩子失败、请求缺失仍然停止 —— 后几种情况下后续步骤缺少可依赖的变量。任何一种模式下只要有步骤失败，最终 `status` 仍是 `failed`、退出码非零。
 3. `--from <N>`（1-based）从第 N 步开始：前面的步骤记为 `skipped`、注明起点且不发送；变量基线仍取环境，所以被跳过步骤本该提取的变量在后续步骤里缺失（URL 引用即按未解析变量判定传输失败）。`0` 或超出步骤数是用法错误（退出码 3），并打印步骤总数；可与 `--continue-on-error` 并用。`--json` 结果里的 `fromStep` 是起点。
 4. 不写历史记录（一次流程跑十几个子请求，逐条入历史会让历史面板失去意义）。失败时 stderr 给出一行摘要（步骤序号、步骤名、原因）；退出码断言失败 1、传输失败 2、两者并存以 2 优先。零步骤的流程不再是静默成功：文本模式打印提示，`--json` 的 `status` 仍是 `ok`、`steps` 为空数组。
@@ -107,7 +107,7 @@ secret 的存储事实（标记存在 key 上、跨环境传播、值写入 `.se
 
 ### 5.4 钩子
 
-钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜作用域：给了请求路径就是请求级，没有路径时必须显式声明工作区级，两者都给或都不给是用法错误。三种写入路径的契约刻意不同：`hook add` 是**追加**，只动 hooks 一个字段，写入前校验（类型、必填项、timing 与类型是否相容），不合法直接退出码 4；storage 的 `normalize_hooks` 是 app 的**写入契约**，它会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`），错误要拖到 `flow run` 才以「script hooks run in the app」暴露；`req update --patch` 仍能整份覆盖 `hooks`，零校验。CLI 层加校验而 `normalize_hooks` 行为不动，是因为归一化仍是 app 的防御线 —— agent 不该靠它兜底。
+钩子有两套作用域，是两个不同的文件：请求级在请求节点的 `hooks:` 上，工作区级（全局）在 `workspace.yaml` 的 `hooks:` 上。CLI 不猜作用域：给了请求路径就是请求级，没有路径时必须显式声明工作区级，两者都给或都不给是用法错误。三种写入路径的契约刻意不同：`hook add` 是**追加**，只动 hooks 一个字段，写入前校验（类型、必填项、timing 与类型是否相容），不合法直接退出码 4；storage 的 `normalize_hooks` 是 app 的**写入契约**，它会把不合法值悄悄改成合法值（未知 type 变 `script`、非 `post` 的 timing 变 `pre`、`extract` 强制 `post`、`oauth` 强制 `pre`），错误要拖到 `flow run` 才暴露；`req update --patch` 仍能整份覆盖 `hooks`，零校验。CLI 层加校验而 `normalize_hooks` 行为不动，是因为归一化仍是 app 的防御线 —— agent 不该靠它兜底。
 
 selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试）、字段默认值、按类型的必填项、以及每种类型在 `run` / `flow run` / app 里跑不跑，全部见 `skills/yame-cli/references/hooks.md`；钩子的执行语义见 [模块 12 · 钩子](12-hooks.md)。
 
@@ -225,5 +225,4 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 
 ## 11. 后续
 
-- 在 CLI 中执行 hooks，或明确提供跳过/包含开关。
 - 用 MCP 封装现有命令，保持 CLI 为唯一实现。

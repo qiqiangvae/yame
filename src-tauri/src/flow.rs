@@ -10,16 +10,20 @@
 //! failure, a failing hook or a missing request still does — the rest of the
 //! run has nothing to stand on in those cases.
 //!
-//! `script` hooks are a browser Worker feature and are rejected here.
+//! Each step executes against a draft copy of its request: `script` and the
+//! other hook types mutate the draft, which is what gets sent, while the
+//! request's own assertions keep reading the stored request — the same split
+//! the app uses.
 
 use crate::assertions;
 use crate::http;
 use crate::jsonpath;
 use crate::models::*;
+use crate::script_hook;
 use crate::state::AppState;
 use crate::wire::{self, WireOverrides};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 /// How a failed step affects the rest of the flow. Mirrors the app's
@@ -65,6 +69,9 @@ pub async fn run_flow(
         None => wire::active_environment(data),
     };
     let mut variables = wire::env_variables(env);
+    // Variables whose value lives in `.secrets.yaml`; a script that rewrites
+    // one of them keeps it masked unless it says otherwise.
+    let mut secret_keys = secret_variable_keys(env);
     let scope = crate::cookies::CookieScope::Workspace(data.workspace.id.clone());
     let mut steps = Vec::new();
     let mut status = "ok";
@@ -121,9 +128,11 @@ pub async fn run_flow(
         let started = Instant::now();
         let mut hooks = Vec::new();
         let mut failure: Option<String> = None;
+        // Hooks mutate this draft, never the stored request.
+        let mut draft = request.clone();
 
         for (hook, global) in ordered_hooks(data, request, "pre") {
-            let run = execute_hook(state, &scope, data, &mut variables, hook, global, "pre", None, overrides.clone()).await;
+            let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "pre", None, overrides.clone()).await;
             let stop = fails_step(&run, hook);
             let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
             hooks.push(run);
@@ -140,7 +149,7 @@ pub async fn run_flow(
             match crate::oauth::ensure_token_for_auth(
                 state,
                 &data.workspace.id,
-                &request.auth,
+                &draft.auth,
                 &variables,
             )
             .await
@@ -150,7 +159,7 @@ pub async fn run_flow(
             }
             if failure.is_none() {
                 let (input, _missing) = wire::build_send_input_with_variables(
-                    request,
+                    &draft,
                     &variables,
                     &state.config(),
                     &request.id,
@@ -168,7 +177,7 @@ pub async fn run_flow(
         if failure.is_none() {
             let main_response = response.as_ref().expect("response set above");
             for (hook, global) in ordered_hooks(data, request, "post") {
-                let run = execute_hook(state, &scope, data, &mut variables, hook, global, "post", Some(main_response), overrides.clone()).await;
+                let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "post", Some(main_response), overrides.clone()).await;
                 let stop = fails_step(&run, hook);
                 let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
                 hooks.push(run);
@@ -290,6 +299,8 @@ async fn execute_hook(
     scope: &crate::cookies::CookieScope,
     data: &WorkspaceData,
     variables: &mut HashMap<String, String>,
+    secret_keys: &mut HashSet<String>,
+    draft: &mut RequestNode,
     hook: &Hook,
     global: bool,
     timing: &str,
@@ -307,6 +318,7 @@ async fn execute_hook(
         message: None,
         error: None,
         writes: Vec::new(),
+        logs: Vec::new(),
         duration_ms: 0,
     };
     if !hook.enabled {
@@ -316,10 +328,63 @@ async fn execute_hook(
     }
 
     let outcome: Result<FlowHookRun, String> = match hook.hook_type.as_str() {
-        "script" => Err(
-            "script hooks run in the Yame app; yame-cli supports extract and request hooks only"
-                .into(),
-        ),
+        "script" => {
+            let before = script_request(draft);
+            let output = script_hook::run_script(&script_hook::ScriptInput {
+                code: hook.script.clone(),
+                variables: variables.clone(),
+                secret_keys: secret_keys.iter().cloned().collect(),
+                request: Some(before.clone()),
+                response: main_response.map(script_response),
+            });
+            if !output.ok {
+                Err(output
+                    .error
+                    .unwrap_or_else(|| "Script failed".into()))
+            } else {
+                let mutated = matches!(&output.request, Some(after) if *after != before);
+                if mutated {
+                    if let Some(after) = &output.request {
+                        apply_script_request(draft, after);
+                    }
+                }
+                for write in &output.env_sets {
+                    variables.insert(write.key.clone(), write.value.clone());
+                    if write.secret {
+                        secret_keys.insert(write.key.clone());
+                    } else {
+                        secret_keys.remove(&write.key);
+                    }
+                }
+                for key in &output.env_unsets {
+                    variables.remove(key);
+                    secret_keys.remove(key);
+                }
+                let mut next = run.clone();
+                next.writes = mask(
+                    output
+                        .env_sets
+                        .iter()
+                        .map(|write| FlowVariableWrite {
+                            key: write.key.clone(),
+                            value: write.value.clone(),
+                            secret: write.secret,
+                        })
+                        .collect(),
+                );
+                next.logs = output.logs;
+                next.message = if let Some(first) = next.logs.first() {
+                    Some(first.clone())
+                } else if !output.env_sets.is_empty() || !output.env_unsets.is_empty() {
+                    Some(writes_summary(&next.writes))
+                } else if mutated {
+                    Some("Request mutated".into())
+                } else {
+                    None
+                };
+                Ok(next)
+            }
+        }
         "oauth" => {
             if timing != "pre" {
                 Err("OAuth hooks only run before the request".into())
@@ -537,6 +602,78 @@ fn extract(
     Ok((writes, missing))
 }
 
+/// Enabled variables that live in `.secrets.yaml`.
+fn secret_variable_keys(env: Option<&Environment>) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    if let Some(environment) = env {
+        for variable in &environment.variables {
+            if variable.enabled && variable.secret && !variable.key.is_empty() {
+                keys.insert(variable.key.clone());
+            }
+        }
+    }
+    keys
+}
+
+/// The draft request in the shape a script sees it.
+fn script_request(node: &RequestNode) -> script_hook::ScriptRequest {
+    script_hook::ScriptRequest {
+        method: node.method.clone(),
+        url: node.url.clone(),
+        body: node.body.raw.clone(),
+        headers: node
+            .headers
+            .iter()
+            .map(|header| script_hook::ScriptHeader {
+                key: header.key.clone(),
+                value: header.value.clone(),
+                enabled: header.enabled,
+                description: header.description.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// The main response in the shape a script sees it.
+fn script_response(response: &HttpResponse) -> script_hook::ScriptResponse {
+    script_hook::ScriptResponse {
+        status: response.status,
+        status_text: response.status_text.clone(),
+        headers: response.headers.clone(),
+        body_text: response.body_text.clone().unwrap_or_default(),
+        time_ms: response.time_ms,
+    }
+}
+
+/// Writes a script's request back onto the draft. Mirrors the app's
+/// `applyScriptRequest`: an empty method falls back to GET, headers without a
+/// key are dropped, and a body written onto a `none` body becomes `text`.
+fn apply_script_request(node: &mut RequestNode, script: &script_hook::ScriptRequest) {
+    node.method = if script.method.is_empty() {
+        "GET".into()
+    } else {
+        script.method.to_uppercase()
+    };
+    node.url = script.url.clone();
+    node.headers = script
+        .headers
+        .iter()
+        .filter(|header| !header.key.trim().is_empty())
+        .map(|header| KeyValue {
+            key: header.key.clone(),
+            value: header.value.clone(),
+            enabled: header.enabled,
+            description: header.description.clone(),
+        })
+        .collect();
+    if script.body != node.body.raw {
+        if node.body.body_type == "none" && !script.body.is_empty() {
+            node.body.body_type = "text".into();
+        }
+        node.body.raw = script.body.clone();
+    }
+}
+
 fn mask(writes: Vec<FlowVariableWrite>) -> Vec<FlowVariableWrite> {
     writes
         .into_iter()
@@ -639,11 +776,32 @@ mod oauth_hook_tests {
         let state = state();
         let data = workspace(&state);
         let mut variables = HashMap::new();
+        let mut draft = RequestNode {
+            id: "req_main".into(),
+            name: "req_main".into(),
+            method: "GET".into(),
+            url: String::new(),
+            params: Vec::new(),
+            headers: Vec::new(),
+            body: RequestBody::default(),
+            auth: AuthConfig::default(),
+            docs: String::new(),
+            hooks: Vec::new(),
+            assertions: Vec::new(),
+            disabled_global_hook_ids: Vec::new(),
+            use_cookie_jar: true,
+            timeout_ms: None,
+            order: 0,
+            created_at: String::new(),
+            rel_path: String::new(),
+        };
         let run = execute_hook(
             &state,
             &CookieScope::Ephemeral,
             &data,
             &mut variables,
+            &mut HashSet::new(),
+            &mut draft,
             &hook,
             true,
             "pre",
@@ -677,11 +835,32 @@ mod oauth_hook_tests {
         let state = state();
         let data = workspace(&state);
         let mut variables = HashMap::new();
+        let mut draft = RequestNode {
+            id: "req_main".into(),
+            name: "req_main".into(),
+            method: "GET".into(),
+            url: String::new(),
+            params: Vec::new(),
+            headers: Vec::new(),
+            body: RequestBody::default(),
+            auth: AuthConfig::default(),
+            docs: String::new(),
+            hooks: Vec::new(),
+            assertions: Vec::new(),
+            disabled_global_hook_ids: Vec::new(),
+            use_cookie_jar: true,
+            timeout_ms: None,
+            order: 0,
+            created_at: String::new(),
+            rel_path: String::new(),
+        };
         let run = execute_hook(
             &state,
             &CookieScope::Ephemeral,
             &data,
             &mut variables,
+            &mut HashSet::new(),
+            &mut draft,
             &hook,
             false,
             "pre",
@@ -968,5 +1147,376 @@ mod run_mode_tests {
         .expect("flow run");
         assert_eq!(result.status, "failed");
         assert_eq!(statuses(&result), ["skipped", "failed", "ok"]);
+    }
+}
+
+#[cfg(test)]
+mod script_hook_tests {
+    use super::*;
+    use crate::state::GitRuntime;
+    use serde_json::{json, Value};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// One HTTP endpoint that answers every request with `body`.
+    fn server(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://{addr}/run")
+    }
+
+    fn state() -> AppState {
+        AppState {
+            root: std::env::temp_dir().join(format!("yame-flow-script-{}", uuid::Uuid::new_v4())),
+            config: std::sync::Mutex::new(AppConfig::default()),
+            cancels: std::sync::Mutex::new(HashMap::new()),
+            git: GitRuntime::default(),
+            cookies: std::sync::Mutex::new(HashMap::new()),
+            scope: std::sync::Mutex::new(crate::state::WriteScope::Strict),
+        }
+    }
+
+    fn request(id: &str, url: &str, hooks: Value) -> RequestNode {
+        serde_json::from_value(json!({
+            "id": id,
+            "name": id,
+            "method": "POST",
+            "url": url,
+            "params": [],
+            "headers": [],
+            "body": {"type": "none", "raw": "", "form": []},
+            "auth": {"type": "none"},
+            "docs": "",
+            "hooks": hooks,
+            "assertions": [],
+            "disabledGlobalHookIds": [],
+            "order": 0,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "relPath": format!("Demo/{id}.req.yaml"),
+        }))
+        .expect("request node")
+    }
+
+    fn workspace_of(requests: Vec<RequestNode>, variables: Value) -> (WorkspaceData, FlowNode) {
+        let flow = FlowNode {
+            id: "flow_1".into(),
+            name: "Demo".into(),
+            steps: requests
+                .iter()
+                .map(|item| FlowStep { request_id: item.id.clone() })
+                .collect(),
+            order: 0,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            rel_path: "Demo/Demo.flow.yaml".into(),
+        };
+        let data = WorkspaceData {
+            workspace: serde_json::from_value(json!({
+                "id": "ws_1", "name": "Demo", "slug": "demo",
+                "createdAt": "2026-01-01T00:00:00Z", "activeEnvironmentId": "env_1",
+                "color": "blue",
+            }))
+            .expect("workspace meta"),
+            tree: vec![TreeNode::Folder(FolderNode {
+                id: "dir_1".into(),
+                name: "Demo".into(),
+                description: String::new(),
+                order: 0,
+                rel_path: "Demo".into(),
+                children: requests.into_iter().map(TreeNode::Request).collect(),
+            })],
+            environments: vec![serde_json::from_value(json!({
+                "id": "env_1", "name": "Test", "order": 0, "relPath": "env_1.env.yaml",
+                "variables": variables,
+            }))
+            .expect("environment")],
+            history: Vec::new(),
+            hooks: Vec::new(),
+            data_dir: String::new(),
+        };
+        (data, flow)
+    }
+
+    #[tokio::test]
+    async fn script_pre_rewrites_the_request_that_is_sent() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let first = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_trace",
+                "name": "Add trace",
+                "timing": "pre",
+                "type": "script",
+                "script": "ym.request.headers.set('X-Trace', 'trace-1'); ym.request.url = ym.request.url + '?from=hook'; ym.request.body = JSON.stringify({ok:true}); ym.env.set('traceId', 'trace-1'); ym.console.log('prepared');",
+            }]),
+        );
+        let second = request("req_two", &format!("{url}/{{{{traceId}}}}"), json!([]));
+        let (data, flow) = workspace_of(vec![first, second], json!([]));
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        assert_eq!(result.status, "ok", "{:?}", result.steps[0].error);
+        let sent = result.steps[0].sent_request.as_ref().expect("sent request");
+        assert!(sent.url.ends_with("?from=hook"), "{}", sent.url);
+        assert!(sent
+            .headers
+            .iter()
+            .any(|header| header.key == "X-Trace" && header.value == "trace-1"));
+        assert_eq!(sent.body.raw.as_deref(), Some("{\"ok\":true}"));
+        assert_eq!(sent.body.kind, "text");
+
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok", "{:?}", hook.error);
+        assert_eq!(hook.logs, vec!["prepared".to_string()]);
+        assert_eq!(hook.message.as_deref(), Some("prepared"));
+
+        // The write is run-scoped and visible to the next step.
+        assert_eq!(
+            result.variables.get("traceId").map(String::as_str),
+            Some("trace-1")
+        );
+        assert!(result.steps[1]
+            .sent_request
+            .as_ref()
+            .expect("second send")
+            .url
+            .ends_with("/trace-1"));
+    }
+
+    #[tokio::test]
+    async fn script_writes_keep_their_secret_flag() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_secret",
+                "name": "Rotate",
+                "timing": "pre",
+                "type": "script",
+                "script": "ym.env.set('token', 'rotated'); ym.env.set('apiKey', 'k');",
+            }]),
+        );
+        let (data, flow) = workspace_of(
+            vec![node],
+            json!([
+                {"key": "token", "value": "old", "enabled": true, "secret": true},
+                {"key": "apiKey", "value": "old", "enabled": true, "secret": false},
+            ]),
+        );
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok", "{:?}", hook.error);
+        assert_eq!(
+            hook.writes
+                .iter()
+                .map(|write| (write.key.as_str(), write.value.as_str(), write.secret))
+                .collect::<Vec<_>>(),
+            vec![("token", "••••", true), ("apiKey", "k", false)]
+        );
+        // The first log wins; here there is none, so the write summary shows.
+        assert_eq!(hook.message.as_deref(), Some("token, apiKey = k"));
+        assert_eq!(
+            result.variables.get("token").map(String::as_str),
+            Some("rotated")
+        );
+    }
+
+    #[tokio::test]
+    async fn script_env_unset_drops_the_variable() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_unset",
+                "name": "Drop",
+                "timing": "pre",
+                "type": "script",
+                "script": "ym.env.unset('token');",
+            }]),
+        );
+        let (data, flow) = workspace_of(
+            vec![node],
+            json!([{"key": "token", "value": "old", "enabled": true, "secret": true}]),
+        );
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok", "{:?}", hook.error);
+        assert!(hook.writes.is_empty());
+        assert!(result.variables.get("token").is_none());
+    }
+
+    #[tokio::test]
+    async fn script_post_reads_the_response() {
+        let url = server(r#"{"code":7}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_post",
+                "name": "Read response",
+                "timing": "post",
+                "type": "script",
+                "script": "ym.console.log(ym.response.status + ' ' + ym.response.json().code); ym.env.set('code', String(ym.response.json().code));",
+            }]),
+        );
+        let (data, flow) = workspace_of(vec![node], json!([]));
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "ok", "{:?}", hook.error);
+        assert_eq!(hook.logs, vec!["200 7".to_string()]);
+        assert_eq!(
+            result.variables.get("code").map(String::as_str),
+            Some("7")
+        );
+        // A post hook sees the response but does not change what was sent.
+        assert_eq!(hook.writes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_script_fails_the_step_unless_continue_on_error() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        for (continue_on_error, expected_step, expected_hook) in
+            [(false, "failed", "error"), (true, "ok", "error")]
+        {
+            let node = request(
+                "req_one",
+                &url,
+                json!([{
+                    "id": "hook_boom",
+                    "name": "Boom",
+                    "timing": "pre",
+                    "type": "script",
+                    "script": "throw new Error('boom');",
+                    "continueOnError": continue_on_error,
+                }]),
+            );
+            let second = request("req_two", &url, json!([]));
+            let (data, flow) = workspace_of(vec![node, second], json!([]));
+
+            let result = run_flow(
+                &state,
+                &data,
+                &flow,
+                None,
+                WireOverrides::default(),
+                FlowRunMode::Stop,
+                0,
+            )
+            .await
+            .expect("flow run");
+
+            assert_eq!(result.steps[0].status, expected_step);
+            assert_eq!(result.steps[0].hooks[0].status, expected_hook);
+            let error = result.steps[0].hooks[0].error.clone().unwrap_or_default();
+            assert!(error.contains("boom"), "{error}");
+            assert_eq!(
+                result.steps[0].sent_request.is_some(),
+                continue_on_error,
+                "a failing pre hook stops the send unless continueOnError"
+            );
+            assert_eq!(result.steps[1].status, if continue_on_error { "ok" } else { "skipped" });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_disabled_script_hook_is_skipped() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let node = request(
+            "req_one",
+            &url,
+            json!([{
+                "id": "hook_off",
+                "name": "Off",
+                "enabled": false,
+                "timing": "pre",
+                "type": "script",
+                "script": "throw new Error('should not run');",
+            }]),
+        );
+        let (data, flow) = workspace_of(vec![node], json!([]));
+
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+        )
+        .await
+        .expect("flow run");
+
+        assert_eq!(result.steps[0].status, "ok");
+        let hook = &result.steps[0].hooks[0];
+        assert_eq!(hook.status, "skipped");
+        assert_eq!(hook.message.as_deref(), Some("Hook is disabled"));
+        assert!(hook.logs.is_empty());
     }
 }

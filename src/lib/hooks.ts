@@ -20,9 +20,7 @@ import {
 import { normalizeOAuth2Config } from './auth';
 import { queryJsonPath, stringifyJsonValue } from './jsonpath';
 import { MASK } from './mask';
-import type { ScriptInput, ScriptOutput, ScriptRequest, ScriptResponse } from './hookProtocol';
-
-const SCRIPT_TIMEOUT_MS = 5_000;
+import type { ScriptRequest, ScriptResponse } from './hookProtocol';
 
 export interface HookRuntime {
   workspaceId: string;
@@ -149,37 +147,6 @@ function responseForScript(response: HttpResponse): ScriptResponse {
     bodyText: response.bodyText ?? '',
     timeMs: response.timeMs,
   };
-}
-
-function runScript(input: ScriptInput): Promise<ScriptOutput> {
-  return new Promise((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./hookWorker.ts', import.meta.url), { type: 'module' });
-    } catch (error) {
-      reject(new Error(String(error)));
-      return;
-    }
-    let settled = false;
-    const finish = (action: () => void) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      worker.terminate();
-      action();
-    };
-    const timer = window.setTimeout(
-      () => finish(() => reject(new Error(t('hooks.scriptTimeout')))),
-      SCRIPT_TIMEOUT_MS,
-    );
-    worker.onmessage = (event: MessageEvent<ScriptOutput>) => {
-      finish(() => resolve(event.data));
-    };
-    worker.onerror = (event) => {
-      finish(() => reject(new Error(event.message || t('hooks.scriptFailed'))));
-    };
-    worker.postMessage(input);
-  });
 }
 
 function writesSummary(writes: { key: string; value: string; secret: boolean }[]): string {
@@ -346,7 +313,7 @@ export async function executeHook({
 
     if (hook.type === 'script') {
       const before = requestForScript(draft);
-      const output = await runScript({
+      const output = await api.runScriptHook({
         code: hook.script,
         variables: Object.fromEntries(runtime.variables),
         secretKeys: [...runtime.secretKeys],

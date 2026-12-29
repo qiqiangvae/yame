@@ -31,7 +31,7 @@ Three concepts decide most mistakes:
   `json("$.path")`, …). They never write variables.
 - **Hooks run the side effects**: `oauth` mints a token into a variable,
   `extract` copies a response field into one, `request` reuses another request.
-  `script` runs only inside the app, never in the CLI.
+  `script` runs in an embedded QuickJS sandbox, the same engine in the app and in `flow run`.
 - **Nothing syncs by itself.** Snapshots are local Git commits in the workspace;
   pushing to a remote is always an explicit action.
 
@@ -99,7 +99,7 @@ Read the reference before using a group you have not used in this session.
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
 3. **Single `run` executes oauth pre-hooks only.** `extract`, `request` and
-   `script` hooks need `flow run` or the app; `script` never runs in the CLI.
+   `script` hooks need `flow run` or the app; `flow run` executes every hook type.
    `run --dry-run` skips oauth pre-hooks and token exchange and warns on
    stderr that `Authorization` may not be injected.
 4. **Flow variables are run-scoped.** `flow run` never writes hook-written

@@ -15,6 +15,7 @@ mod proxy;
 mod oauth;
 #[cfg(test)]
 mod parity;
+mod script_hook;
 mod state;
 mod storage;
 mod suggestions;
@@ -340,6 +341,7 @@ pub fn run() {
             commands::cookies::delete_cookies,
             commands::cookies::clear_cookies,
             commands::cookies::preview_cookie_header,
+            commands::hooks::run_script_hook,
             commands::http::send_request,
             commands::http::cancel_request,
             commands::http::save_export_file,

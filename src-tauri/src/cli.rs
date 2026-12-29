@@ -161,8 +161,9 @@ Flows:
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
                                               (1-based), earlier steps are skipped and not sent
-                                              oauth / extract / request hooks run here; script hooks
-                                              need the app
+                                              every hook type runs here: script, oauth, request and
+                                              extract, global then request, pre before the send and
+                                              post after the response
 
 Import and Git:
   import <file>
