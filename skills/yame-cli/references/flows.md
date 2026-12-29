@@ -59,6 +59,7 @@ yame-cli run "E2E/Checkout"                    # `run` accepts a flow path too
 yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
 yame-cli flow run "E2E/Checkout" --continue-on-error
 yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
+yame-cli flow run "E2E/Checkout" --show-response   # failed step: URL + masked body
 ```
 
 Semantics:
@@ -75,6 +76,18 @@ Semantics:
   unresolved variable. Combines with `--continue-on-error`. `0` or a value past
   the last step is a usage error (exit 3) naming the step count.
 - `--from` belongs to `flow run`; `run <flow>` always starts at step 1.
+- A failed step always prints `final URL: <url>` after its status line, so a
+  redirect can be told apart from the URL you wrote. `--show-response` (text
+  output only) also prints that step's response body, after masking and
+  truncation: the request's `Authorization` / `Proxy-Authorization` value and
+  credential, its `Cookie` values, and enabled secret environment values are
+  replaced with `********` **before** the first 8192 bytes are kept at a
+  character boundary (so no secret or multibyte character is cut in half).
+  A cut prints `已截断，原始长度 N 字节`; a binary body (or a response with no
+  content type) prints only `[binary <size> bytes: <type>]`. Each printed body
+  is introduced by `响应体已按掩码策略输出`. `--show-response` belongs to
+  `flow run`, applies to failed steps only, and has no env-var or config
+  equivalent; `--json` ignores it because the full response is already there.
 - Each step runs the request with its own hooks plus the workspace globals:
   `pre` = globals then request hooks, `post` = request hooks then globals.
   `disabledGlobalHookIds` is respected.

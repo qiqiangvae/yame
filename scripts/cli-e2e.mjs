@@ -19,9 +19,10 @@ const secretValue = 'test-token-value';
 
 // Exit codes: 0 success, 1 assertion failed, 2 transport failed,
 // 3 usage error, 4 data error.
-function run(args, { json = true, expectFailure = false, expectCode, input } = {}) {
+function run(args, { json = true, expectFailure = false, expectCode, input, extraEnv } = {}) {
+  const childEnv = extraEnv ? { ...env, ...extraEnv } : env;
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, json ? ['--json', ...args] : args, { cwd: root, env });
+    const child = spawn(bin, json ? ['--json', ...args] : args, { cwd: root, env: childEnv });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -116,6 +117,19 @@ async function main() {
       if (req.url === '/echo-auth') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ authorization: req.headers.authorization ?? null }));
+        return;
+      }
+      if (req.url === '/big') {
+        // The Authorization value starts just before the 8192-byte cut, so a
+        // masker that truncated first would leak half of it.
+        const token = req.headers.authorization ?? '';
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end(`${'x'.repeat(8180)}${token}${'y'.repeat(100)}`);
+        return;
+      }
+      if (req.url === '/binary') {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.end(Buffer.from('BINARYBODY-do-not-print'));
         return;
       }
       if (req.url === '/short') {
@@ -671,6 +685,97 @@ async function main() {
     assert.equal(failedFlowJson.status, 'failed');
     assert.equal(failedFlowJson.steps[0].assertions[0].status, 'failed');
     await run([...workspace, 'rm', 'Demo/AssertFlow'], { json: false });
+
+    // flow run: a failed step prints its final URL; --show-response adds the
+    // response body after masking known secrets and cutting it to 8192 bytes.
+    // The Authorization value is echoed in every body, so the tests below
+    // double as the leak check. Nothing but the flag may turn the body on.
+    const showToken = 'Bearer ' + 'show-response-secret-value';
+    const showHeaders = [{ key: 'Authorization', value: showToken, enabled: true, description: '' }];
+    const failingAssertion = [
+      { id: 'ast_show', name: 'status 599', enabled: true, expression: 'status', operator: 'equals', expected: '599' },
+    ];
+    for (const [name, path] of [
+      ['ShowEcho', '/echo-auth'],
+      ['ShowBig', '/big'],
+      ['ShowBinary', '/binary'],
+    ]) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}${path}`,
+      ]);
+      await json([
+        ...workspace,
+        'req',
+        'update',
+        `Demo/${name}`,
+        '--patch',
+        JSON.stringify({ headers: showHeaders, assertions: failingAssertion }),
+      ]);
+    }
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ShowFlow',
+      '--steps',
+      'Demo/ShowEcho,Demo/ShowBig,Demo/ShowBinary',
+    ]);
+
+    const plainShow = await run([...workspace, 'flow', 'run', 'Demo/ShowFlow'], {
+      json: false,
+      expectCode: 1,
+    });
+    assert.match(plainShow.stdout, new RegExp(`final URL: http://127\\.0\\.0\\.1:${port}/echo-auth`));
+    for (const text of [plainShow.stdout, plainShow.stderr]) {
+      assert.ok(!text.includes('show-response-secret-value'), `a body leaked without the flag:\n${text}`);
+      assert.ok(!text.includes('"authorization"'), 'a response body leaked without the flag');
+      assert.ok(!text.includes('响应体已按掩码策略输出'), 'the notice must only follow the flag');
+    }
+
+    // An environment variable or config must not be an implicit way in.
+    const implicitShow = await run([...workspace, 'flow', 'run', 'Demo/ShowFlow'], {
+      json: false,
+      expectCode: 1,
+      extraEnv: { YAME_SHOW_RESPONSE: '1', SHOW_RESPONSE: '1' },
+    });
+    assert.ok(!implicitShow.stdout.includes('show-response-secret-value'), 'an env var opened the body');
+    assert.ok(!implicitShow.stdout.includes('响应体已按掩码策略输出'));
+
+    const shownFlow = await run(
+      [...workspace, 'flow', 'run', 'Demo/ShowFlow', '--continue-on-error', '--show-response'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(
+      shownFlow.stdout.split('响应体已按掩码策略输出').length - 1,
+      2,
+      'only the two text bodies print the notice',
+    );
+    assert.ok(!shownFlow.stdout.includes('show-response-secret-value'), 'the token was not masked');
+    assert.ok(shownFlow.stdout.includes('"authorization":"********"'), 'the echoed header was not masked');
+    // /big puts the token across the 8192-byte boundary; masking happens first,
+    // so no half token and no split character can appear.
+    assert.ok(!shownFlow.stdout.includes('Bearer show'), 'a half token crossed the cut');
+    assert.match(shownFlow.stdout, /已截断，原始长度 \d+ 字节/, 'the truncation marker is missing');
+    assert.ok(shownFlow.stdout.includes('[binary 23 bytes: application/octet-stream]'), shownFlow.stdout);
+    assert.ok(!shownFlow.stdout.includes('BINARYBODY'), 'binary bytes reached stdout');
+
+    const shownJson = await run(
+      [...workspace, 'flow', 'run', 'Demo/ShowFlow', '--show-response'],
+      { expectCode: 1 },
+    );
+    const shownDoc = JSON.parse(shownJson.stdout);
+    assert.equal(shownDoc.status, 'failed');
+    assert.ok(!shownJson.stdout.includes('响应体已按掩码策略输出'), '--json must not print text output');
+    for (const name of ['ShowFlow', 'ShowEcho', 'ShowBig', 'ShowBinary']) {
+      await run([...workspace, 'rm', `Demo/${name}`], { json: false });
+    }
 
     // --from takes a 1-based step index and skips earlier steps without
     // sending them: the first step points at an unreachable host, so a run
