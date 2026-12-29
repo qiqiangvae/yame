@@ -13,7 +13,7 @@ import {
 import type { BodyType, KeyValue, RequestPatch } from '../../types';
 import { activeEnvironmentOf, useApp } from '../../store';
 import { findRequest, nodePathNames } from '../../lib/tree';
-import { buildWireRequest, missingVariables } from '../../lib/wire';
+import { buildWireRequest, missingVariables, withTempVariables } from '../../lib/wire';
 import { buildCurlCommand } from '../../lib/curl';
 import { copyToClipboard } from '../../lib/clipboard';
 import {
@@ -106,9 +106,15 @@ export function RequestPanel() {
 
   const request = data ? findRequest(data.tree, activeTabId) : null;
 
+  const tempVariables = useApp((state) => state.tempVariables);
+  const effectiveEnv = useMemo(
+    () => withTempVariables(env, tempVariables),
+    [env, tempVariables],
+  );
+
   const missing = useMemo(
-    () => missingVariables(request?.url ?? '', env),
-    [request?.url, env],
+    () => missingVariables(request?.url ?? '', effectiveEnv),
+    [request?.url, effectiveEnv],
   );
 
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
@@ -151,7 +157,7 @@ export function RequestPanel() {
   // cookies a previous send of this same request already collected.
   const copyCurl = async () => {
     if (!request) return;
-    const built = buildWireRequest(request, env, defaults);
+    const built = buildWireRequest(request, effectiveEnv, defaults);
     const jarCookie = cookieJar && cookieJar.scope !== 'off' ? cookieJar.sent : null;
     try {
       await copyToClipboard(buildCurlCommand(built.input, jarCookie));

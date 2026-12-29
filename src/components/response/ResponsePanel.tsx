@@ -25,6 +25,7 @@ import { findRequest } from '../../lib/tree';
 import { responseViewModeOf } from '../../lib/responseViewMode';
 import { HookRunLog } from '../hooks/HookRunLog';
 import { AssertionRunList } from '../assertions/AssertionRunList';
+import { TempVariablesPane } from '../temp/TempVariables';
 import { useVariableContext, type VariableRenderContext } from '../request/VarRender';
 import { assertionStats } from '../../lib/assertions';
 import {
@@ -48,7 +49,7 @@ import { requestAuthFocus } from '../request/events';
 import { useT } from '../../i18n';
 import type { Assertion, HistoryEntry, Hook, HttpResponse } from '../../types';
 
-type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions';
+type ResponseTab = 'body' | 'cookies' | 'timing' | 'hooks' | 'assertions' | 'temp';
 
 /** Keeps the send clock across tab switches (store drops startedAt on success). */
 const rememberedStarts = new Map<string, number>();
@@ -102,6 +103,7 @@ function ResponseView({ tabId }: { tabId: string | null }) {
   const hookRuns = useApp((state) => (tabId ? state.hookRuns[tabId] : undefined)) ?? [];
   const assertionRuns =
     useApp((state) => (tabId ? state.assertionRuns[tabId] : undefined)) ?? [];
+  const tempVariableCount = useApp((state) => state.tempVariables.length);
   const assertionSummary = useMemo(() => assertionStats(assertionRuns), [assertionRuns]);
   const toast = useApp((state) => state.toast);
   const updateRequest = useApp((state) => state.updateRequest);
@@ -645,6 +647,18 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 {t('response.tabs.assertions')}
                 <span className="response-tab-count count-pill">{assertionRuns.length}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                id="response-tab-temp"
+                aria-selected={tab === 'temp'}
+                aria-controls="response-panel-temp"
+                className={`response-tab ${tab === 'temp' ? 'on' : ''}`}
+                onClick={() => setTab('temp')}
+              >
+                {t('response.tabs.temp')}
+                <span className="response-tab-count count-pill">{tempVariableCount}</span>
+              </button>
             </div>
           </div>
 
@@ -775,6 +789,8 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                 />
               )
             ) : null}
+
+            {tab === 'temp' ? <TempVariablesPane /> : null}
           </div>
         </div>
       ) : (

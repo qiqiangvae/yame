@@ -486,6 +486,18 @@ export interface EnvironmentVariable {
   secret: boolean;
 }
 
+/**
+ * Memory-only variable written by single-request hooks. It lives until the
+ * active environment changes or the app closes, and is only persisted when
+ * the user saves that row to the environment.
+ */
+export interface TempVariable {
+  key: string;
+  value: string;
+  secret: boolean;
+  saved: boolean;
+}
+
 export interface Environment {
   id: string;
   name: string;

@@ -37,7 +37,7 @@
   - 元信息 pill：`<182> ms`、`<1.34> KB`、`HTTP/2`；hover title 显示精确字节 / 毫秒。
   - 断言 pill（请求配置了启用的断言时）：全部通过显示通过数，否则显示失败条数；hover title 显示启用 / 通过 / 失败汇总。
   - 右侧：Pretty / Raw segmented、Copy、Copy cURL、Save、Clear（带 title/aria-label）。Copy cURL 在所有结果 tab、错误、取消与历史快照状态可用，取本次实际发送的 URL、headers、auth、body（含默认 Content-Type）；加载中沿用仅 Cancel，不显示 Copy cURL。
-- Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count) / Assertions (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
+- Tabs（35px）：Body / Cookies (count) / Timing / Hooks (count) / Assertions (count) / Temp variables (count)。右侧 Wrap toggle（仅 Body 文本时显示）。
   - 当前激活 tab 使用共享下划线。
 - 内容区：
   - Body 模式：左侧 CodeArea（行号、JSON 高亮、可选 wrap）；右侧常驻 Details 栏（默认 360px，可在 220–640px 间拖动调整，双击拖拽条恢复默认）显示 Headers + Timing（沿用原型）。
@@ -45,6 +45,7 @@
   - Timing 模式：完整执行时间线（钩子 + 主请求）+ 每阶段数值；详情：最终 URL、HTTP 版本、开始时间。
   - Hooks 模式：本次执行的钩子清单、状态、耗时与详情。
   - Assertions 模式：断言结果摘要（启用 / 通过 / 失败 / 禁用）与列表（名称、完整表达式、实际值 / 期望值、失败原因、禁用项）；结果来自响应后钩子之后的纯判断，不改变响应状态或历史。
+- Temp variables 模式：单请求钩子写入的临时变量（语义见 [模块 12 · 钩子](12-hooks.md) §5）。顶部说明“仅本次打开有效 · 切换环境或退出后清空 · 保存到环境才会写进环境文件”与「清空」；每行显示变量名与值（secret 默认遮罩，可切换显示），悬停/聚焦时出现保存到环境、显示/隐藏、移除图标，已保存的行显示「已存」；空态给出引导文案。同一份列表也出现在侧栏环境菜单的「临时变量」弹框（500px 级别宽度、底部清空与完成），弹框可随时打开，不依赖当前响应页签。
 - 折叠条：未收到响应时只有请求目标胶囊 `POST {{baseUrl}}/v1/customers` + `⌘↵` 提示（**没有**「响应就绪后在此显示」这句占位文案），整条不可点、不发送；折叠前有过响应时携带摘要 `● 200 OK · 182 ms · 1.34 KB`（状态 pill 用状态色，耗时/大小在 < 1100px 收起，进 title）。条本体在已授予时是 `<button aria-expanded>`，点它展开；未授予时是静态 `<div>`。
 - 空白（已授予、未折叠）：不再是一整块 EmptyState。上方是发送引导 + `⌘↵`，中部是**这条请求最近 3 次历史**（点击打开快照，无快照的条目禁用），下方是**URL 变量解析值**（secret 仍按掩码显示，缺失变量标灰）。底部回显方法与 URL。未授予的标签永远只有细条，不出现这块内容。
 - 加载：header 显示 `Sending…` + elapsed（每 100ms 更新，组件本地 interval，卸载清理）；body 区域显示骨架或简洁 spinner；可 Cancel。

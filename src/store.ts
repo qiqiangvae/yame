@@ -70,6 +70,7 @@ import type {
   SnapshotInfo,
   TabState,
   ThemeConfig,
+  TempVariable,
   ToastItem,
   TreeNode,
   UpdateProgress,
@@ -308,6 +309,11 @@ export interface AppStoreState {
   sending: Record<string, boolean>;
   responses: Record<string, ResponseState>;
   /**
+   * Memory-only variables written by single-request hooks. Cleared when the
+   * active environment changes, the workspace switches, or the app closes.
+   */
+  tempVariables: TempVariable[];
+  /**
    * Per-tab response-panel fold intent: the tab was pressed back into the
    * 41px bar. The single source of truth for folding (see
    * `design/request-response-empty-state.md`) and deliberately *not* part of
@@ -421,6 +427,10 @@ export interface AppStoreActions {
   ) => Promise<SaveEnvironmentResult>;
   deleteEnvironment: (envId: string) => Promise<void>;
   setActiveEnvironment: (envId: string | null) => Promise<void>;
+  /** Writes one temp variable into the active environment. */
+  saveTempVariable: (key: string) => Promise<void>;
+  removeTempVariable: (key: string) => void;
+  clearTempVariables: () => void;
   toggleSecretVisibility: (envId: string, key: string) => void;
   saveWorkspaceHooks: (hooks: Hook[]) => Promise<boolean>;
 
@@ -853,6 +863,7 @@ export const useApp = create<AppStore>((set, get) => ({
   saving: {},
   sending: {},
   responses: {},
+  tempVariables: [],
   responseCollapsed: {},
   responseGranted: {},
   hookRuns: {},
@@ -930,6 +941,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         snapshotCompare: null,
         responses: {},
+        tempVariables: [],
         responseCollapsed: {},
         responseGranted: {},
         hookRuns: {},
@@ -1051,6 +1063,7 @@ export const useApp = create<AppStore>((set, get) => ({
         snapshotRequests: {},
         snapshotCompare: null,
         responses: {},
+        tempVariables: [],
         responseCollapsed: {},
         responseGranted: {},
         hookRuns: {},
@@ -1149,6 +1162,7 @@ export const useApp = create<AppStore>((set, get) => ({
             recentlyClosed: [],
             snapshotRequests: {},
             responses: {},
+            tempVariables: [],
             responseCollapsed: {},
             responseGranted: {},
             hookRuns: {},
@@ -1193,6 +1207,10 @@ export const useApp = create<AppStore>((set, get) => ({
       // Leaving `dirty` set would make flushSaves write those stale edits back
       // over what was just loaded — and the baseline is fresh, so nothing stops it.
       for (const id of Object.keys(get().dirty)) cancelRequestSave(id);
+      // A concurrently active environment switch means temp variables belong
+      // to the environment this workspace just left.
+      const envChanged =
+        get().data?.workspace.activeEnvironmentId !== data.workspace.activeEnvironmentId;
       set((state) => ({
         data,
         tabs,
@@ -1201,6 +1219,7 @@ export const useApp = create<AppStore>((set, get) => ({
         historyTabs,
         dirty: {},
         saving: {},
+        tempVariables: envChanged ? [] : state.tempVariables,
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? data.workspace : w,
         ),
@@ -1757,17 +1776,29 @@ export const useApp = create<AppStore>((set, get) => ({
       }));
     };
 
+    // Single-request hook writes land in the memory-only temp variable layer;
+    // the environment files only change when the user saves a row to the env.
     const persistWrites = async (updates: EnvironmentVariableUpdate[]) => {
       if (!updates.length) return;
-      const envId = environment?.id ?? data.workspace.activeEnvironmentId;
-      if (!envId) throw new Error(t('hooks.noActiveEnvironment'));
-      await api.setEnvironmentVariables({
-        workspaceId,
-        envId,
-        updates,
+      set((current) => {
+        let next = [...current.tempVariables];
+        for (const update of updates) {
+          if (update.remove) {
+            next = next.filter((item) => item.key !== update.key);
+            continue;
+          }
+          const row: TempVariable = {
+            key: update.key,
+            value: update.value,
+            secret: update.secret,
+            saved: false,
+          };
+          const index = next.findIndex((item) => item.key === update.key);
+          if (index >= 0) next[index] = row;
+          else next.push(row);
+        }
+        return { tempVariables: next };
       });
-      // Secret flags propagate to other environments, so reload them all.
-      await get().reloadWorkspace();
     };
 
     const runtime: HookRuntime = {
@@ -1779,6 +1810,11 @@ export const useApp = create<AppStore>((set, get) => ({
       secretKeys: secretVariableKeys(environment),
       persist: persistWrites,
     };
+    for (const item of state.tempVariables) {
+      runtime.variables.set(item.key, item.value);
+      if (item.secret) runtime.secretKeys.add(item.key);
+      else runtime.secretKeys.delete(item.key);
+    }
 
     const outcome = await runRequestWithHooks({
       request,
@@ -2317,6 +2353,10 @@ export const useApp = create<AppStore>((set, get) => ({
                 environments: state.data.environments.filter((item) => item.id !== envId),
                 workspace: { ...state.data.workspace, activeEnvironmentId },
               },
+              tempVariables:
+                activeEnvironmentId !== data.workspace.activeEnvironmentId
+                  ? []
+                  : state.tempVariables,
               workspaces: state.workspaces.map((workspace) =>
                 workspace.id === workspaceId
                   ? { ...workspace, activeEnvironmentId }
@@ -2337,6 +2377,7 @@ export const useApp = create<AppStore>((set, get) => ({
     if (!data) return;
     try {
       await api.setActiveEnvironment(data.workspace.id, envId);
+      const changed = data.workspace.activeEnvironmentId !== envId;
       set((state) => ({
         data: state.data
           ? {
@@ -2344,6 +2385,8 @@ export const useApp = create<AppStore>((set, get) => ({
               workspace: { ...state.data.workspace, activeEnvironmentId: envId },
             }
           : state.data,
+        // Temp variables belong to the environment they were written against.
+        tempVariables: changed ? [] : state.tempVariables,
         workspaces: state.workspaces.map((w) =>
           w.id === data.workspace.id ? { ...w, activeEnvironmentId: envId } : w,
         ),
@@ -2351,6 +2394,47 @@ export const useApp = create<AppStore>((set, get) => ({
     } catch (error) {
       get().toast('error', t('toast.activateEnvironment', { error: String(error) }));
     }
+  },
+
+  async saveTempVariable(key) {
+    const state = get();
+    const data = state.data;
+    if (!data) return;
+    const row = state.tempVariables.find((item) => item.key === key);
+    if (!row) return;
+    const environment = activeEnvironmentOf(state);
+    const envId = environment?.id ?? data.workspace.activeEnvironmentId;
+    if (!envId) {
+      get().toast('error', t('hooks.noActiveEnvironment'));
+      return;
+    }
+    try {
+      await api.setEnvironmentVariables({
+        workspaceId: data.workspace.id,
+        envId,
+        updates: [{ key: row.key, value: row.value, enabled: true, secret: row.secret }],
+      });
+      // Secret flags propagate to other environments, so reload them all.
+      await get().reloadWorkspace();
+      set((current) => ({
+        tempVariables: current.tempVariables.map((item) =>
+          item.key === key ? { ...item, saved: true } : item,
+        ),
+      }));
+      get().toast('success', t('tempVars.savedToEnvironment', { name: key }));
+    } catch (error) {
+      get().toast('error', t('tempVars.saveFailed', { error: String(error) }));
+    }
+  },
+
+  removeTempVariable(key) {
+    set((state) => ({
+      tempVariables: state.tempVariables.filter((item) => item.key !== key),
+    }));
+  },
+
+  clearTempVariables() {
+    set({ tempVariables: [] });
   },
 
   async saveWorkspaceHooks(hooks) {
