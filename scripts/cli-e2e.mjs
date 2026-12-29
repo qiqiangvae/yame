@@ -1527,6 +1527,59 @@ async function main() {
       'each batch path writes its own history entry',
     );
 
+    // --pick applies to every path: an entry prints only its hit values, a miss
+    // fails that entry with code 4 and is broken out in the summary, and a
+    // failed assertion is not counted again as a pick miss.
+    for (const name of ['BatchPick', 'BatchPick2']) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/pick`,
+      ]);
+    }
+    const batchPick = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', '$.data.id'],
+      { json: false },
+    );
+    assert.equal(batchPick.stdout, '== Demo/BatchPick\n42\n== Demo/BatchPick2\n42\npassed 2/2\n');
+    assert.equal(batchPick.stderr, '');
+    const batchPickMiss = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$.data.id'],
+      { json: false, expectCode: 4 },
+    );
+    assert.match(batchPickMiss.stdout, /^passed 1\/2 · pick 未命中 1 条$/m);
+    assert.match(batchPickMiss.stdout, /Demo\/Batch1: 路径合法但没有命中/);
+
+    // A missing key and an empty wildcard are both misses, and both fail.
+    for (const path of ['$.nope', '$.empty[*]']) {
+      const miss = await run(
+        [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', path],
+        { json: false, expectCode: 4 },
+      );
+      assert.match(miss.stdout, /^passed 0\/2 · pick 未命中 2 条$/m);
+    }
+
+    // The assertion failure sets the exit code and is not also a pick miss.
+    const batchPickAssertion = await run(
+      [...workspace, 'run', 'Demo/BatchFail', 'Demo/BatchPick', '--pick', '$.nope'],
+      { json: false, expectCode: 1 },
+    );
+    assert.match(batchPickAssertion.stdout, /^passed 0\/2 · pick 未命中 1 条$/m);
+
+    // Bad pick syntax is rejected before anything is sent.
+    const countBeforeBadPick = requestCount;
+    const badPick = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$..nope'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(badPick.stderr, /Invalid --pick path/);
+    assert.equal(requestCount, countBeforeBadPick, 'an invalid batch pick still sent a request');
+
     // A single path keeps the plain single-run output (no summary, no heading).
     const singleAgain = await run([...workspace, 'run', 'Demo/Batch1'], { json: false });
     assert.ok(!singleAgain.stdout.includes('passed '), 'single run grew a batch summary');
@@ -1588,7 +1641,7 @@ async function main() {
     assert.equal(requestCount, countBeforeFlowList, 'a rejected batch still sent an earlier path');
 
     await run([...workspace, 'rm', 'Demo/BatchFlow'], { json: false });
-    for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar']) {
+    for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar', 'BatchPick', 'BatchPick2']) {
       await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }
 
