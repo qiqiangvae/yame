@@ -96,6 +96,11 @@ async function main() {
         );
         return;
       }
+      if (req.url === '/boom') {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ message: 'boom' }));
+        return;
+      }
       if (req.url === '/users/42') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, url: req.url }));
@@ -599,8 +604,9 @@ async function main() {
     assert.equal(failedJson.assertions[0].status, 'failed');
     assert.match(failedRun.stderr, /Assertion/);
 
-    // --pick prints only the selected values, one JSON literal per line, with
-    // no status line. A miss is exit 4; bad syntax and --json are exit 3.
+    // --pick keeps stdout to the selected values, one JSON literal per line;
+    // the status line goes to stderr so a 500 cannot pass for a 200. A miss is
+    // exit 4; bad syntax and --json are exit 3.
     await json([
       ...workspace,
       'req',
@@ -615,7 +621,12 @@ async function main() {
       json: false,
     });
     assert.equal(pickScalar.stdout, '42\n');
-    assert.equal(pickScalar.stderr, '');
+    assert.match(pickScalar.stderr, /^200 OK  \d+ms  \d+$/m);
+    assert.equal(pickScalar.stderr.trim().split('\n').length, 1);
+    // Without --pick the status line stays on stdout, so stderr is empty.
+    const statusWithoutPick = await run([...workspace, 'run', 'Demo/Pick'], { json: false });
+    assert.match(statusWithoutPick.stdout, /^200 OK  \d+ms  \d+$/m);
+    assert.equal(statusWithoutPick.stderr, '');
     // history show --pick reads the stored snapshot with the same output rules
     // and never sends; --json with --pick and a bad path are exit 3.
     const showPick = await run(
@@ -681,13 +692,36 @@ async function main() {
       { json: false, expectCode: 1 },
     );
     assert.equal(pickFailedAssertion.stdout, 'true\n');
-    assert.match(pickFailedAssertion.stderr, /Assertions: 0\/1 passed/);
+    assert.match(pickFailedAssertion.stderr, /^200 OK  \d+ms  \d+\nAssertions: 0\/1 passed\n/m);
     const pickFailedAndEmpty = await run(
       [...workspace, 'run', 'Demo/Inner/Ping', '--pick', '$.nope'],
       { json: false, expectCode: 1 },
     );
     assert.equal(pickFailedAndEmpty.stdout, '');
     assert.match(pickFailedAndEmpty.stderr, /Assertions: 0\/1 passed/);
+    // A 500 is visible on stderr but is not a verdict: without assertions it
+    // still exits 0, and a batch of 500s still says passed 2/2.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Boom',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/boom`,
+    ]);
+    const pick500 = await run([...workspace, 'run', 'Demo/Boom', '--pick', '$.message'], {
+      json: false,
+    });
+    assert.equal(pick500.stdout, '"boom"\n');
+    assert.match(pick500.stderr, /^500 Internal Server Error  \d+ms  \d+$/m);
+    const batch500 = await run(
+      [...workspace, 'run', 'Demo/Boom', 'Demo/Boom', '--pick', '$.message'],
+      { json: false },
+    );
+    assert.equal(batch500.stdout, '== Demo/Boom\n"boom"\n== Demo/Boom\n"boom"\npassed 2/2\n');
+    assert.equal(batch500.stderr.match(/^500 Internal Server Error  \d+ms  \d+$/gm).length, 2);
     await run([...workspace, 'rm', 'Demo/Pick'], { json: false });
 
     const flow = await json([
@@ -1677,7 +1711,7 @@ async function main() {
       { json: false },
     );
     assert.equal(batchPick.stdout, '== Demo/BatchPick\n42\n== Demo/BatchPick2\n42\npassed 2/2\n');
-    assert.equal(batchPick.stderr, '');
+    assert.equal(batchPick.stderr.match(/^200 OK  \d+ms  \d+$/gm).length, 2);
     const batchPickMiss = await run(
       [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$.data.id'],
       { json: false, expectCode: 4 },

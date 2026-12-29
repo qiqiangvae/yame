@@ -124,7 +124,12 @@ passed 1/2
 ```
 
 - `--pick` applies to every path: each `== <path>` block carries only that
-  response's hits (`run A B --pick '$.data.id'`). A zero-hit entry is a
+  response's hits on stdout (`run A B --pick '$.data.id'`), after that entry's
+  status line on stderr; when the request has assertions the `Assertions:`
+  line follows the hits. The order is `== <path>` → status line → hits →
+  assertion summary. The status line makes an HTTP 4xx/5xx visible but does
+  not fail the entry by itself — the exit code still comes from assertions,
+  transport and pick misses. A zero-hit entry is a
   failure with code 4. If the same request also fails an assertion, the
   assertion sets that entry's code (1) and the entry is **not** counted again
   as a pick miss. When there are misses the summary line grows a
