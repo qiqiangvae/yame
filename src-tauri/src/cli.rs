@@ -91,8 +91,11 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
-  history show <id|last>          the request that was actually sent plus its response;
+  history show <id|last> [--pick <jsonpath>]
+                                  the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
+                                  --pick reads response.bodyText only, one JSON literal per
+                                  line (text output only); exit 4 when nothing matches
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
                                   requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
@@ -3035,9 +3038,22 @@ fn history_list_line(entry: &HistoryEntry) -> String {
 /// The wire request that was actually sent plus the response it got — the
 /// history list only keeps the summary, the body lives in the snapshot file.
 fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let pick = take_value(args, "--pick")?;
+    if pick.is_some() && globals.json {
+        return Err(CliError::usage(
+            "--pick only applies to text output; drop --json",
+        ));
+    }
+    if let Some(path) = &pick {
+        if !jsonpath::is_valid(path) {
+            return Err(CliError::usage(format!(
+                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
+            )));
+        }
+    }
     let rest = positionals(std::mem::take(args))?;
     let [id] = rest.as_slice() else {
-        return Err("Usage: yame-cli history show <id>".into());
+        return Err("Usage: yame-cli history show <id> [--pick <jsonpath>]".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -3052,11 +3068,35 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if globals.json {
         return print_json(&snapshot);
     }
+    if let Some(path) = &pick {
+        for value in history_show_pick(snapshot.response.body_text.as_deref(), path)? {
+            println!("{value}");
+        }
+        return Ok(());
+    }
     if let Some(entry) = data.history.iter().find(|entry| entry.id == id) {
         println!("{}", history_show_header(entry));
     }
     print!("{}", serde_yaml::to_string(&snapshot).map_err(|e| e.to_string())?);
     Ok(())
+}
+
+fn history_show_pick(body: Option<&str>, path: &str) -> CliResult<Vec<String>> {
+    let picked = pick_matches(body, path);
+    if picked.is_empty() {
+        return Err(CliError::data(pick_empty_reason(body)));
+    }
+    Ok(picked)
+}
+
+/// `run --pick` folds every zero-hit cause into one sentence; a snapshot read
+/// later has no status line to explain itself, so the unparseable-body case is
+/// named separately for a script that tells "no such key" from "not JSON".
+fn pick_empty_reason(body: Option<&str>) -> &'static str {
+    match body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok()) {
+        Some(_) => PICK_EMPTY,
+        None => "响应体不是 JSON，无法按 --pick 路径取值",
+    }
 }
 
 /// A YAML comment keeps the snapshot itself byte-identical while putting the
@@ -5256,12 +5296,13 @@ mod tests {
         body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
-        history_show_header, hook_scope, hook_scope_flag, hook_selector_and_path, parse,
-        parse_vars, pick_matches, references_secret, request_run_error, resend_missing_file,
+        history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
+        hook_selector_and_path, parse, parse_vars, pick_matches,
+        references_secret, request_run_error, resend_missing_file,
         resend_requires_yes, resolve_history_show_id, restore_sentence, select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
         take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, CliError,
-        HookScope, Parsed, SentRun,
+        Globals, HookScope, Parsed, SentRun, PICK_EMPTY,
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
@@ -6426,6 +6467,45 @@ flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, his
             .unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.contains("snapshot"), "{}", error.message);
+    }
+
+    #[test]
+    fn history_show_pick_prints_one_json_literal_per_hit() {
+        let body = Some(r#"{"id":42,"name":"x","nil":null,"obj":{"a":1},"items":[1,2]}"#);
+        assert_eq!(history_show_pick(body, "$.id").unwrap(), ["42"]);
+        assert_eq!(history_show_pick(body, "$.name").unwrap(), [r#""x""#]);
+        assert_eq!(history_show_pick(body, "$.nil").unwrap(), ["null"]);
+        assert_eq!(history_show_pick(body, "$.obj").unwrap(), [r#"{"a":1}"#]);
+        assert_eq!(history_show_pick(body, "$.items").unwrap(), ["[1,2]"]);
+        assert_eq!(history_show_pick(body, "$.items[1]").unwrap(), ["2"]);
+    }
+
+    #[test]
+    fn history_show_pick_names_a_non_json_body_apart_from_a_miss() {
+        let body = Some(r#"{"items":[]}"#);
+        let error = history_show_pick(body, "$.nope").unwrap_err();
+        assert_eq!(error.code, 4);
+        assert_eq!(error.message, PICK_EMPTY);
+        let error = history_show_pick(body, "$.items[*]").unwrap_err();
+        assert_eq!(error.code, 4);
+        assert_eq!(error.message, PICK_EMPTY);
+        for body in [Some("not json"), Some(""), None] {
+            let error = history_show_pick(body, "$.a").unwrap_err();
+            assert_eq!(error.code, 4);
+            assert!(error.message.contains("不是 JSON"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn history_show_pick_is_refused_before_the_snapshot_is_read() {
+        let mut args = vec!["last".into(), "--pick".into(), "$.message".into()];
+        let json = Globals { home: None, workspace: None, json: true };
+        assert_eq!(history_show(&json, &mut args).unwrap_err().code, 3);
+        let text = Globals { home: None, workspace: None, json: false };
+        let mut args = vec!["last".into(), "--pick".into(), "$..message".into()];
+        let error = history_show(&text, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.starts_with("Invalid --pick path"), "{}", error.message);
     }
 
     #[test]

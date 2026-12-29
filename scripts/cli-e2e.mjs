@@ -602,6 +602,31 @@ async function main() {
     });
     assert.equal(pickScalar.stdout, '42\n');
     assert.equal(pickScalar.stderr, '');
+    // history show --pick reads the stored snapshot with the same output rules
+    // and never sends; --json with --pick and a bad path are exit 3.
+    const showPick = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', '$.data.id'],
+      { json: false },
+    );
+    assert.equal(showPick.stdout, '42\n');
+    assert.equal(showPick.stderr, '');
+    const showPickArray = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', '$.items'],
+      { json: false },
+    );
+    assert.equal(showPickArray.stdout, '[{"name":"a"},{"name":"b"},{"name":"c"}]\n');
+    const showPickMissing = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', '$.nope'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(showPickMissing.stdout, '');
+    assert.match(showPickMissing.stderr, /没有命中/);
+    const showPickSyntax = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', '$..nope'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(showPickSyntax.stderr, /Invalid --pick path/);
+    await run([...workspace, 'history', 'show', 'last', '--pick', '$.data.id'], { expectCode: 3 });
     const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
       json: false,
     });
