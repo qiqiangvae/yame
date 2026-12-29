@@ -960,6 +960,35 @@ async function main() {
     assert.equal(runWithToken.status, 200);
     assert.equal(tokenRequests, 1, 'run reuses the cached token');
 
+    // --dry-run reuses the cached, unexpired token: the preview shows the
+    // injected Authorization, masked by default, without refreshing or calling
+    // the token endpoint and without touching the cache file.
+    const secretsFile = path.join(env.YAME_HOME, 'workspaces', 'sandbox', '.secrets.yaml');
+    const secretsBefore = fs.readFileSync(secretsFile, 'utf8');
+    const dryTokenText = await run([...workspace, 'run', 'Demo/Token', '--dry-run'], {
+      json: false,
+    });
+    assert.match(dryTokenText.stdout, /^Authorization: Bearer \*{8}$/m);
+    assert.match(
+      dryTokenText.stderr,
+      /^dry-run: using cached token, expires at \S+; a real send may refresh it or get a 401$/m,
+    );
+    const dryTokenJson = await json([...workspace, 'run', 'Demo/Token', '--dry-run']);
+    assert.equal(
+      dryTokenJson.headers.find((header) => header.key === 'Authorization').value,
+      'Bearer ********',
+    );
+    const dryTokenShown = await run(
+      [...workspace, 'run', 'Demo/Token', '--dry-run', '--show-secrets'],
+      { json: false },
+    );
+    assert.equal(
+      dryTokenShown.stdout.split('\n').find((line) => line.startsWith('Authorization: ')),
+      `Authorization: Bearer ${tokenOnce.accessToken}`,
+    );
+    assert.equal(tokenRequests, 1, 'dry-run must not refresh or exchange a token');
+    assert.equal(fs.readFileSync(secretsFile, 'utf8'), secretsBefore, 'dry-run rewrote the token cache');
+
     await json([
       ...workspace,
       'req',
@@ -1134,16 +1163,48 @@ async function main() {
     assert.match(scriptFlow.steps[1].sentRequest.url, /\?t=trace-1$/);
     assert.equal(scriptFlow.variables.traceId, 'trace-1');
 
-    // Dry-run skips oauth pre-hooks and token exchange, says so on stderr,
-    // leaves {{accessToken}} unresolved, and does not hit the token endpoint.
+    // Dry-run reuses the cached hook token: the hook variable resolves and the
+    // Authorization is masked, without running the hook or hitting the endpoint.
     const dryHooked = await run([...workspace, 'run', 'Demo/Hooked', '--dry-run'], {
       json: false,
     });
-    assert.match(dryHooked.stderr, /pre-hooks/);
-    assert.match(dryHooked.stderr, /not run/);
-    assert.match(dryHooked.stderr, /unresolved variables: accessToken/);
-    assert.match(dryHooked.stdout, /Authorization: Bearer \{\{accessToken\}\}/);
-    assert.equal(tokenRequests, beforeHook + 1, 'dry-run ran the oauth hook');
+    assert.match(dryHooked.stderr, /^dry-run: using cached token, expires at .*$/m);
+    assert.doesNotMatch(dryHooked.stderr, /unresolved variables/);
+    assert.match(dryHooked.stdout, /^Authorization: Bearer \*{8}$/m);
+    assert.equal(tokenRequests, beforeHook + 1, 'dry-run must not re-fetch the hook token');
+
+    // No cached token for this OAuth config: the preview stays without
+    // Authorization and says a real send would exchange one.
+    const missingOAuth = oauthConfig('authorization_code');
+    missingOAuth.oauth2.clientId = 'missing-client';
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/NoToken',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/NoToken',
+      '--patch',
+      JSON.stringify({ auth: missingOAuth }),
+    ]);
+    const dryMissing = await run([...workspace, 'run', 'Demo/NoToken', '--dry-run'], {
+      json: false,
+    });
+    assert.match(
+      dryMissing.stderr,
+      /^dry-run: no usable cached token; a real send would exchange\/refresh one$/m,
+    );
+    assert.doesNotMatch(dryMissing.stdout, /^Authorization:/m);
+    assert.equal(tokenRequests, beforeHook + 1, 'dry-run must not exchange a token');
+    await run([...workspace, 'rm', 'Demo/NoToken'], { json: false });
 
     await run([...workspace, 'rm', 'Demo/HookedFlow'], { json: false });
     await run([...workspace, 'rm', 'Demo/Hooked'], { json: false });
