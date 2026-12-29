@@ -101,6 +101,36 @@ the request was sent; it does not retry.
 undo, so it refuses with exit 3 unless you pass `--yes`, and the refusal names
 how many entries would go. `--json` prints `{"cleared": <count>}`.
 
+## Reading one field: `run --pick`
+
+```bash
+$YAME run "Orders/Create" --pick '$.data.id'        # 42
+$YAME run "Orders/Create" --pick '$.items[*].name'  # one name per line
+```
+
+`--pick <jsonpath>` prints only the values the path selects from the response
+body, instead of the status line and the whole body. It is text output only:
+with `--json` it exits 3, and it exits 3 with `--dry-run` (there is no response
+to read).
+
+- Every hit prints as a JSON literal on its own line, in evaluator order:
+  strings keep their quotes (`"a"`), `null` prints `null`, and an object or
+  array prints compact on one line (`--pick '$.items'` prints the whole
+  `[...]`, not one element per line).
+- The syntax is the assertion evaluator's: `$`, `.key`, `['key']`, `[0]`,
+  `[*]`. Recursive descent, filters and slices are not supported.
+- A path that does not parse exits 3 before anything is sent and says it is a
+  syntax problem.
+- Zero hits — a missing key, a wildcard over an empty array, or a body that is
+  not JSON — exits 4 with `路径合法但没有命中：键不存在或数组为空` on stderr.
+  The request was still sent and its history entry written.
+- Assertions still run and history still records the full response. When the
+  request has assertions, stderr always carries one
+  `Assertions: <passed>/<enabled> passed` line (without the per-assertion
+  detail). A failed assertion exits 1 even when the pick also matched nothing —
+  zero hits is exit 4 only when assertions pass; a transport error still
+  exits 2.
+
 ## Git
 
 ```bash

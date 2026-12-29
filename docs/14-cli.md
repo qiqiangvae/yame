@@ -78,6 +78,7 @@ yame（唯一可执行文件）
 3. 通过 `http::execute` 发送；超时取 `--timeout`，否则请求文件的 `timeoutMs`，否则 config 的 `request.timeoutMs`，夹在 1–300 秒；`--no-follow-redirects` 覆盖 config 的重定向设置，`--no-cookie-jar` 让本次既不发送也不记录 Cookie（见 §8.3）。
 4. 无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留。`--var` 覆盖的 secret 键在快照中按 `********` 掩码。
 5. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），断言 `expected` 只用环境变量插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
+6. `--pick <jsonpath>` 把文本输出换成命中值：复用断言同一个求值器对 `body_text` 求值，每个命中打印一个 JSON 字面量（字符串带引号、对象/数组紧凑单行、`null` 打印 `null`），不打状态行与 body。它只作用于文本输出（与 `--json` 或 `--dry-run` 同用退出码 3），断言照常求值、历史照常写完整快照；有断言时 stderr 始终留一行 `Assertions: <passed>/<enabled> passed`，断言失败以 1 结束并优先于零命中，零命中（键不存在、通配符遇到空数组、body 不是 JSON）以 4 结束，路径语法错误在发送前按 3 拒绝。这样设计是因为 agent 读响应通常只要一个字段，整段 body 进上下文既贵又会因截断丢掉关键值；命中值保持 JSON 字面量而不是裸字符串，调用方才能直接按类型解析。命令形态与逐项输出约定见 `skills/yame-cli/references/io.md`。
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**；传输错误时断言根本不会被评估，所以两者不会混淆。**`run` 执行 oauth pre 钩子**（先工作区全局，再请求自身），让引用 `{{token}}` 的请求头可用；其它钩子类型需要 `flow run` 或 app（`script` 只能在 app 的 Web Worker 里跑）。断言因此只能插值环境变量加上这些钩子写入的变量；依赖 post extract 变量的断言要用流程（见 §5.2）。
 
@@ -162,8 +163,8 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 0 | 成功 | — |
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
-| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到 |
-| 4 | 数据校验失败 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截 |
+| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误 |
+| 4 | 数据校验失败 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中 |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 

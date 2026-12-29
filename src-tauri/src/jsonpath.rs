@@ -118,6 +118,13 @@ fn parse_path(raw: &str) -> Option<Vec<Token>> {
     Some(tokens)
 }
 
+/// Whether `raw` parses as a path. `query` returns no matches for both a bad
+/// path and a valid one that misses, so callers that must tell them apart ask
+/// this before querying.
+pub fn is_valid(raw: &str) -> bool {
+    parse_path(raw).is_some()
+}
+
 pub fn query<'a>(root: &'a Value, raw: &str) -> Vec<&'a Value> {
     let Some(tokens) = parse_path(raw) else {
         return Vec::new();

@@ -10,7 +10,9 @@ use crate::models::*;
 use crate::state::AppState;
 use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
-use crate::{assertions, cookies, flow, git, http, importer, oauth, storage, update, version};
+use crate::{
+    assertions, cookies, flow, git, http, importer, jsonpath, oauth, storage, update, version,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
@@ -69,8 +71,8 @@ Tree:
   rename <path> <new-name>        rename a folder, request or flow
 
 Requests:
-  run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
-             [--dry-run] [--show-secrets]
+run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+             [--dry-run] [--show-secrets] [--pick <jsonpath>]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
                                   every path runs in order even when one fails; each writes its
@@ -84,6 +86,8 @@ Requests:
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
+                                  --pick prints only the values at <jsonpath>, one JSON literal
+                                  per line (text output only); exit 4 when nothing matches
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
@@ -1707,10 +1711,33 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--show-secrets is only valid with --dry-run",
         ));
     }
+    let pick = take_value(args, "--pick")?;
+    if pick.is_some() && globals.json {
+        return Err(CliError::usage(
+            "--pick only applies to text output; drop --json",
+        ));
+    }
+    if let Some(path) = &pick {
+        if !jsonpath::is_valid(path) {
+            return Err(CliError::usage(format!(
+                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
+            )));
+        }
+    }
+    if dry_run && pick.is_some() {
+        return Err(CliError::usage(
+            "--pick prints a sent response; drop --dry-run",
+        ));
+    }
     let options = SendOptions::take(args)?;
     let rest = positionals(std::mem::take(args))?;
     if rest.is_empty() {
         return Err("Usage: yame-cli run <path> [<path>...]".into());
+    }
+    if pick.is_some() && rest.len() > 1 {
+        return Err(CliError::usage(
+            "--pick only applies to a single request, not a batch",
+        ));
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -1725,6 +1752,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             options,
             dry_run,
             show_secrets,
+            pick.as_deref(),
         )
         .await;
     }
@@ -1749,6 +1777,7 @@ async fn run_one(
     options: SendOptions,
     dry_run: bool,
     show_secrets: bool,
+    pick: Option<&str>,
 ) -> CliResult<()> {
     if let TreeNode::Flow(flow) = node {
         if dry_run {
@@ -1759,6 +1788,11 @@ async fn run_one(
         if !options.vars.is_empty() {
             return Err(CliError::usage(
                 "--var only applies to a single request, not a flow",
+            ));
+        }
+        if pick.is_some() {
+            return Err(CliError::usage(
+                "--pick only applies to a single request, not a flow",
             ));
         }
         return print_flow_run(
@@ -1780,8 +1814,9 @@ async fn run_one(
         return dry_run_request(globals, state, data, request, options, show_secrets);
     }
     let run = send_and_record(state, data, request, options).await?;
-    print_request_run(globals, &run.response, &run.assertion_runs)?;
-    match run.failure() {
+    let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
+    print_request_run(globals, &run.response, &run.assertion_runs, picked.as_deref())?;
+    match request_run_error(&run, picked.as_deref()) {
         Some(error) => Err(error),
         None => Ok(()),
     }
@@ -1813,7 +1848,7 @@ async fn send_and_record(
         &response,
         Some(request.name.clone()),
     )?;
-    Ok(SentRun {
+Ok(SentRun {
         response,
         assertion_runs,
     })
@@ -1890,7 +1925,7 @@ async fn run_batch(
             match send_and_record(state, data, request, options.clone()).await {
                 Ok(run) => {
                     if !globals.json {
-                        print_request_run(globals, &run.response, &run.assertion_runs)?;
+                        print_request_run(globals, &run.response, &run.assertion_runs, None)?;
                     }
                     Ok(BatchResult::Sent(run))
                 }
@@ -2006,16 +2041,54 @@ impl<'a> BatchRunItem<'a> {
     }
 }
 
+/// One JSON literal per matched value, in evaluator order. Strings keep their
+/// quotes: `--pick` is output for a parser, not for a person.
+fn pick_matches(body: Option<&str>, path: &str) -> Vec<String> {
+    let Some(root) = body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+    else {
+        return Vec::new();
+    };
+    jsonpath::query(&root, path)
+        .into_iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为空";
+
+/// The failure a single-request run ends with, in order: transport, assertion,
+/// then an empty pick. Assertion before pick because an agent that reads only
+/// the picked value must not mistake a failed assertion for a success.
+fn request_run_error(run: &SentRun, picked: Option<&[String]>) -> Option<CliError> {
+    run.failure().or_else(|| {
+        picked
+            .is_some_and(<[String]>::is_empty)
+            .then(|| CliError::data(PICK_EMPTY))
+    })
+}
+
 fn print_request_run(
     globals: &Globals,
     response: &HttpResponse,
     assertion_runs: &[AssertionRun],
+    picked: Option<&[String]>,
 ) -> CliResult<()> {
     if globals.json {
         return print_json(&RequestRunOutput {
             response,
             assertions: assertion_runs,
         });
+    }
+    if let Some(values) = picked {
+        // The status line and body are replaced by the picked values, but the
+        // verdict still has to reach a caller that reads only the values.
+        if !assertion_runs.is_empty() {
+            eprintln!("{}", assertion_summary(assertion_runs));
+        }
+        for value in values {
+            println!("{value}");
+        }
+        return Ok(());
     }
     match &response.error {
         Some(error) => println!("{} {}: {}", response.status, response.status_text, error.message),
@@ -2037,15 +2110,7 @@ fn print_request_run(
         );
     }
     if !assertion_runs.is_empty() {
-        let enabled = assertion_runs
-            .iter()
-            .filter(|run| run.status != "skipped")
-            .count();
-        let passed = assertion_runs
-            .iter()
-            .filter(|run| run.status == "ok")
-            .count();
-        println!("Assertions: {passed}/{enabled} passed");
+        println!("{}", assertion_summary(assertion_runs));
         for run in assertion_runs {
             let detail = run
                 .message
@@ -2055,6 +2120,18 @@ fn print_request_run(
         }
     }
     Ok(())
+}
+
+fn assertion_summary(assertion_runs: &[AssertionRun]) -> String {
+    let enabled = assertion_runs
+        .iter()
+        .filter(|run| run.status != "skipped")
+        .count();
+    let passed = assertion_runs
+        .iter()
+        .filter(|run| run.status == "ok")
+        .count();
+    format!("Assertions: {passed}/{enabled} passed")
 }
 
 #[derive(Serialize)]
@@ -3054,7 +3131,7 @@ async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<
             "The request was sent, but writing it to history failed: {error}"
         )));
     }
-    print_request_run(globals, &response, &[])?;
+    print_request_run(globals, &response, &[], None)?;
     if let Some(error) = &response.error {
         return Err(CliError::transport(format!(
             "{} {}: {}",
@@ -5111,18 +5188,18 @@ mod tests {
     use super::{
         body_byte_len, build_assertion, build_hook, change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
-        flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
-        hook_scope,
-        hook_scope_flag, hook_selector_and_path, parse, parse_vars, references_secret,
+flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
+        hook_scope, hook_scope_flag, hook_selector_and_path, parse, parse_vars, pick_matches,
+        references_secret, request_run_error,
         resend_missing_file, resend_requires_yes, resolve_history_show_id, restore_sentence,
-        select_assertion, select_hook, sensitive_block_message, shell_quote, split_globals,
-        split_parent, step_index, take_switch, take_toggle, take_value, take_values, ws_index,
-        ws_rm_refusal, CliError, HookScope, Parsed,
+        select_assertion, select_hook, sensitive_block_message, shell_quote,
+        split_globals, split_parent, step_index, take_switch, take_toggle, take_value, take_values,
+        ws_index, ws_rm_refusal, CliError, HookScope, Parsed, SentRun,
     };
     use crate::models::{
-        Assertion, AuthConfig, ChangeEntity, DiffRow, Environment, EnvironmentVariable, FormField,
-        HistoryEntry, Hook, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode,
-        WireBody, WorkspaceData,
+        Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
+        EnvironmentVariable, FormField, HistoryEntry, Hook, HttpError, HttpResponse, OAuth2Config,
+        RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody, WorkspaceData,
     };
 
     #[test]
@@ -6319,5 +6396,92 @@ mod tests {
             &data(Vec::new()),
             &request("bearer", vec![Hook { enabled: false, ..oauth_hook("h2") }], Vec::new())
         ));
+    }
+
+    /* --pick                                                         */
+
+    #[test]
+    fn pick_prints_json_literals_in_evaluator_order() {
+        let body = Some(r#"{"data":{"id":42,"name":"x","nil":null,"tags":["a","b"]}}"#);
+        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
+        assert_eq!(pick_matches(body, "$.data.name"), [r#""x""#]);
+        assert_eq!(pick_matches(body, "$.data.nil"), ["null"]);
+        assert_eq!(pick_matches(body, "$.data.tags[*]"), [r#""a""#, r#""b""#]);
+        assert_eq!(pick_matches(body, "$.data.tags"), [r#"["a","b"]"#]);
+    }
+
+    #[test]
+    fn pick_treats_a_missing_key_an_empty_array_and_a_non_json_body_as_no_match() {
+        let body = Some(r#"{"items":[]}"#);
+        assert!(pick_matches(body, "$.nope").is_empty());
+        assert!(pick_matches(body, "$.items[*]").is_empty());
+        assert!(pick_matches(Some("not json"), "$.a").is_empty());
+        assert!(pick_matches(None, "$.a").is_empty());
+        assert!(crate::jsonpath::is_valid("$.items[0]"));
+        assert!(!crate::jsonpath::is_valid("$..nope"));
+        assert!(!crate::jsonpath::is_valid(""));
+    }
+
+    fn pick_response(error: Option<&str>) -> HttpResponse {
+        HttpResponse {
+            request_id: "req_1".into(),
+            ok: error.is_none(),
+            status: if error.is_some() { 0 } else { 200 },
+            status_text: if error.is_some() { String::new() } else { "OK".into() },
+            http_version: "HTTP/2".into(),
+            headers: Vec::new(),
+            body_text: Some(r#"{"ok":true}"#.into()),
+            body_base64: None,
+            content_type: Some("application/json".into()),
+            size: 11,
+            time_ms: 5,
+            header_time_ms: 3,
+            final_url: "https://api.test".into(),
+            truncated: false,
+            cookies: Vec::new(),
+            cookie_jar: None,
+            error: error.map(|message| HttpError {
+                kind: "connect".into(),
+                message: message.into(),
+            }),
+        }
+    }
+
+    fn assertion_run(status: &str) -> AssertionRun {
+        AssertionRun {
+            assertion_id: "ast_1".into(),
+            name: "ok is false".into(),
+            expression: r#"json("$.ok") equals false"#.into(),
+            status: status.into(),
+            actual: None,
+            expected: None,
+            message: None,
+        }
+    }
+
+    #[test]
+    fn a_failed_assertion_outranks_an_empty_pick() {
+        let empty: Vec<String> = Vec::new();
+        let run = |status: &str| SentRun {
+            response: pick_response(None),
+            assertion_runs: vec![assertion_run(status)],
+        };
+        assert_eq!(
+            request_run_error(&run("failed"), Some(&empty)).unwrap().code,
+            1
+        );
+        let none = request_run_error(&run("ok"), Some(&empty)).unwrap();
+        assert_eq!(none.code, 4);
+        assert!(none.message.contains("没有命中"), "{}", none.message);
+        let transport = SentRun {
+            response: pick_response(Some("refused")),
+            assertion_runs: Vec::new(),
+        };
+        assert_eq!(
+            request_run_error(&transport, Some(&empty)).unwrap().code,
+            2
+        );
+        assert!(request_run_error(&run("ok"), Some(&["42".into()])).is_none());
+        assert!(request_run_error(&run("ok"), None).is_none());
     }
 }
