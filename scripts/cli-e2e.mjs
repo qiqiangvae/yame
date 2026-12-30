@@ -187,6 +187,11 @@ async function main() {
         res.end(JSON.stringify({ ok: true }));
         return;
       }
+      if (req.url.startsWith('/echo-wire')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ url: req.url, headers: req.headers }));
+        return;
+      }
       if (req.url === '/echo-request') {
         echoRequests += 1;
         let body = '';
@@ -2329,6 +2334,120 @@ async function main() {
     for (const name of ['VarEnv', 'HookVarEnv']) {
       await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
     }
+
+    // --header / --param override this run only. `run` and `flow run` share one
+    // merge path: the same assertions run against both, and the request file
+    // stays byte-identical.
+    const overrideNode = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Override',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-wire?page=0&urlOnly=1`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Override',
+      '--patch',
+      JSON.stringify({
+        params: [
+          { key: 'page', value: '1', enabled: true },
+          { key: 'page', value: 'old', enabled: true },
+          { key: 'keep', value: '1', enabled: true },
+        ],
+        headers: [
+          { key: 'X-Debug', value: 'file', enabled: true },
+          { key: 'X-Auth-Key', value: 'file-key', enabled: true },
+        ],
+        auth: { type: 'apiKey', key: 'X-Auth-Key', value: 'auth-key', addTo: 'header' },
+      }),
+    ]);
+    const overrideFile = path.join(wsDir, overrideNode.relPath);
+    const overrideBytes = fs.readFileSync(overrideFile, 'utf8');
+    const overrideFlags = [
+      '--header',
+      'X-Debug: 1',
+      '--header',
+      'x-debug: 2',
+      '--header',
+      'X-Auth-Key: cli-key',
+      '--param',
+      'page=3',
+      '--param',
+      'page=2',
+    ];
+    const assertOverriddenWire = (request) => {
+      const url = new URL(request.url);
+      assert.deepEqual(url.searchParams.getAll('page'), ['2'], request.url);
+      assert.equal(url.searchParams.get('urlOnly'), '1', request.url);
+      assert.equal(url.searchParams.get('keep'), '1', request.url);
+      const values = (name) =>
+        request.headers
+          .filter((header) => header.key.toLowerCase() === name)
+          .map((header) => header.value);
+      assert.deepEqual(values('x-debug'), ['2']);
+      assert.deepEqual(values('x-auth-key'), ['cli-key']);
+    };
+
+    // The server receives exactly the overridden wire, and `history show`
+    // stores that same request.
+    const runOverride = await json([...workspace, 'run', 'Demo/Override', ...overrideFlags]);
+    const received = JSON.parse(runOverride.bodyText);
+    const receivedUrl = new URL(received.url, `http://127.0.0.1:${port}`);
+    assert.deepEqual(receivedUrl.searchParams.getAll('page'), ['2']);
+    assert.equal(receivedUrl.searchParams.get('urlOnly'), '1');
+    assert.equal(receivedUrl.searchParams.get('keep'), '1');
+    assert.equal(received.headers['x-debug'], '2');
+    assert.equal(received.headers['x-auth-key'], 'cli-key');
+    assertOverriddenWire((await json([...workspace, 'history', 'show', 'last'])).request);
+
+    // --dry-run shows the same wire the real send used.
+    const dryOverride = await json([...workspace, 'run', 'Demo/Override', '--dry-run', ...overrideFlags]);
+    assertOverriddenWire(dryOverride);
+    assert.deepEqual(dryOverride, (await json([...workspace, 'history', 'show', 'last'])).request);
+
+    // flow run applies the same overrides to every step.
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/OverrideFlow',
+      '--steps',
+      overrideNode.id,
+    ]);
+    await json([...workspace, 'flow', 'step', 'add', 'Demo/OverrideFlow', overrideNode.id]);
+    const overrideFlow = await json([...workspace, 'flow', 'run', 'Demo/OverrideFlow', ...overrideFlags]);
+    assert.equal(overrideFlow.steps.length, 2);
+    for (const step of overrideFlow.steps) {
+      assertOverriddenWire(step.sentRequest);
+    }
+
+    assert.equal(fs.readFileSync(overrideFile, 'utf8'), overrideBytes, 'overrides wrote the request file');
+
+    // A malformed flag exits 3 before sending or writing history.
+    const overrideHistory = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const missingColon = await run([...workspace, 'run', 'Demo/Override', '--header', 'no-colon'], {
+      expectCode: 3,
+    });
+    assert.match(missingColon.stderr, /--header/);
+    const missingEquals = await run(
+      [...workspace, 'flow', 'run', 'Demo/OverrideFlow', '--param', 'no-equals'],
+      { expectCode: 3 },
+    );
+    assert.match(missingEquals.stderr, /--param/);
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      overrideHistory,
+      'a malformed override sent a request',
+    );
+
+    await run([...workspace, 'rm', 'Demo/OverrideFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Override'], { json: false });
 
     // Single-request run executes pre/post oauth/extract/set/delay hooks with
     // the same ordering and variable set as flow run; script/request hooks are
