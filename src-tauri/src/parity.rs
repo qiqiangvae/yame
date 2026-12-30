@@ -217,6 +217,7 @@ mod tests {
             crate::flow::FlowRunMode::Stop,
             0,
             None,
+            None,
         )
         .await
         .expect("flow run");

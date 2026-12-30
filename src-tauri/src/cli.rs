@@ -240,11 +240,14 @@ Flows:
                                               without --name: \"{name} copy\", \"{name} copy 2\", ...
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
            [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
+           [--continue-on-error] [--from N] [--to N] [--show-response]
+           [--fail-on-http[=CODES]]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
-                                              (1-based), earlier steps are skipped and not sent
+                                              (1-based), earlier steps are skipped and not sent;
+                                              --to stops after step N (1-based), later steps are
+                                              skipped and not sent; with both, only that range runs
                                               every hook type runs here: script, oauth, request and
                                               extract, global then request, pre before the send and
                                               post after the response
@@ -2474,6 +2477,7 @@ async fn run_one(
             options.overrides,
             FlowRunMode::Stop,
             0,
+            None,
             false,
             fail_on_http,
         )
@@ -3154,11 +3158,13 @@ Usage: yame-cli flow <action>
   flow duplicate <flow-path> [--name NEW]  (without --name: \"{name} copy\", \"{name} copy 2\", ...)
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
            [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
+           [--continue-on-error] [--from N] [--to N] [--show-response]
+           [--fail-on-http[=CODES]]
   (flow steps are numbered from 1; --json prints the updated flow node; --var
    applies to this run only and never writes the environment file; --header /
    --param apply to every step and never write the request file)
   --show-response prints a failed step's response body, masked and cut to 8192 bytes
+  --to N stops after step N (1-based); later steps are skipped and not sent
   --fail-on-http fails a step on a rejected status (bare = >=500, or 4xx,5xx /
   404 style lists); exit 7 when only that failed";
 
@@ -3393,6 +3399,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let mode = flow_run_mode(args)?;
     let show_response = take_switch(args, "--show-response");
     let from = take_value(args, "--from")?;
+    let to = take_value(args, "--to")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
@@ -3405,6 +3412,20 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         Some(raw) => step_index(&raw, "--from", flow.steps.len())?,
         None => 0,
     };
+    let to = match to {
+        Some(raw) => Some(step_index(&raw, "--to", flow.steps.len())?),
+        None => None,
+    };
+    if let Some(to) = to {
+        if to < from {
+            return Err(CliError::usage(format!(
+                "--to {} is before --from {}: the flow has {} step(s)",
+                to + 1,
+                from + 1,
+                flow.steps.len()
+            )));
+        }
+    }
     print_flow_run(
         globals,
         &state,
@@ -3415,6 +3436,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         options.overrides,
         mode,
         from,
+        to,
         show_response,
         fail_on_http.as_ref(),
     )
@@ -3432,11 +3454,12 @@ async fn print_flow_run(
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
+    to: Option<usize>,
     show_response: bool,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     let result =
-        flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from, fail_on_http)
+        flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from, to, fail_on_http)
             .await
             .map_err(CliError::from)?;
     if globals.json {
@@ -7617,6 +7640,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             request_id: "req_1".into(),
             request_name: "Orders/Create".into(),
             status: "failed".into(),
+            skip_reason: None,
             sent_request: None,
             response: error.map(|message| HttpResponse {
                 request_id: "req_1".into(),
@@ -7651,6 +7675,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             status: "failed".into(),
             mode: "stop".into(),
             from_step: 1,
+            to_step: None,
             steps: vec![step],
             variables: Default::default(),
         };

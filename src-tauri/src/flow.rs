@@ -107,6 +107,7 @@ pub async fn run_flow(
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
+    to: Option<usize>,
     fail_on_http: Option<&HttpFailPolicy>,
 ) -> Result<FlowRunResult, String> {
     let from = from.min(flow.steps.len());
@@ -141,16 +142,25 @@ pub async fn run_flow(
 
     for (index, step) in flow.steps.iter().enumerate() {
         let request = find_request(&data.tree, &step.request_id);
-        if index < from {
+        let truncated = to.filter(|last| index > *last);
+        let skip = if index < from {
+            Some((format!("Skipped — the run started at step {}", from + 1), "before-from"))
+        } else if let Some(last) = truncated {
+            Some((format!("Truncated — the run stopped at step {}", last + 1), "after-to"))
+        } else {
+            None
+        };
+        if let Some((reason, skip_reason)) = skip {
             steps.push(FlowStepRun {
                 request_id: step.request_id.clone(),
                 request_name: request.map(|item| item.name.clone()).unwrap_or_else(|| step.request_id.clone()),
                 status: "skipped".into(),
+                skip_reason: Some(skip_reason.into()),
                 sent_request: None,
                 response: None,
                 hooks: Vec::new(),
                 assertions: Vec::new(),
-                error: Some(format!("Skipped — the run started at step {}", from + 1)),
+                error: Some(reason),
                 duration_ms: 0,
             });
             continue;
@@ -160,6 +170,7 @@ pub async fn run_flow(
                 request_id: step.request_id.clone(),
                 request_name: request.map(|item| item.name.clone()).unwrap_or_else(|| step.request_id.clone()),
                 status: "skipped".into(),
+                skip_reason: Some("aborted".into()),
                 sent_request: None,
                 response: None,
                 hooks: Vec::new(),
@@ -177,6 +188,7 @@ pub async fn run_flow(
                 request_id: step.request_id.clone(),
                 request_name: step.request_id.clone(),
                 status: "failed".into(),
+                skip_reason: None,
                 sent_request: None,
                 response: None,
                 hooks: Vec::new(),
@@ -303,6 +315,7 @@ pub async fn run_flow(
             request_id: request.id.clone(),
             request_name: request.name.clone(),
             status: if failure.is_some() { "failed".into() } else { "ok".into() },
+            skip_reason: None,
             sent_request,
             response,
             hooks,
@@ -321,6 +334,7 @@ pub async fn run_flow(
             FlowRunMode::Continue => "continue".into(),
         },
         from_step: from + 1,
+        to_step: to.map(|last| last + 1),
         steps,
         variables: variables.into_iter().collect(),
     })
@@ -1326,13 +1340,14 @@ mod run_mode_tests {
         let url = server(r#"{"code":1}"#);
         let state = state();
         let (data, flow) = workspace_data(&url, "0");
-        let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), FlowRunMode::Stop, 0, None)
+        let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), FlowRunMode::Stop, 0, None, None)
             .await
             .expect("flow run");
         assert_eq!(result.status, "failed");
         assert_eq!(result.mode, "stop");
         assert_eq!(statuses(&result), ["failed", "skipped"]);
         assert!(result.steps[1].error.is_some());
+        assert_eq!(result.steps[1].skip_reason.as_deref(), Some("aborted"));
     }
 
     #[tokio::test]
@@ -1348,7 +1363,7 @@ mod run_mode_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1376,7 +1391,7 @@ mod run_mode_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1391,7 +1406,7 @@ mod run_mode_tests {
         let (data, mut flow) = workspace_data("http://127.0.0.1:1/run", "0");
         flow.steps.clear();
         for mode in [FlowRunMode::Stop, FlowRunMode::Continue] {
-            let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), mode, 0, None)
+            let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), mode, 0, None, None)
                 .await
                 .expect("flow run");
             assert_eq!(result.status, "ok");
@@ -1417,7 +1432,7 @@ mod run_mode_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            1,
+            1, None,
             None,
         )
         .await
@@ -1461,7 +1476,7 @@ mod run_mode_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            1,
+            1, None,
             None,
         )
         .await
@@ -1488,7 +1503,7 @@ mod run_mode_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Continue,
-            1,
+            1, None,
             None,
         )
         .await
@@ -1556,7 +1571,7 @@ mod run_mode_tests {
             &vars(&[("id", "42")]),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1582,7 +1597,7 @@ mod run_mode_tests {
             &vars(&[("nope", "1")]),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1605,7 +1620,7 @@ mod run_mode_tests {
             &vars(&[("token", "42")]),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1629,12 +1644,106 @@ mod run_mode_tests {
             &vars(&[("token", "42")]),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            1,
+            1, None,
             None,
         )
         .await
         .expect_err("token is only written by the skipped step");
         assert!(error.contains("Unknown --var key \"token\""), "{error}");
+    }
+
+    #[tokio::test]
+    async fn to_truncates_the_run_after_the_given_step() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let (data, flow) = workspace_of(vec![
+            request("req_one", &url, "0"),
+            request("req_two", &url, "0"),
+            request("req_three", &url, "0"),
+        ]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &BTreeMap::new(),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+            Some(1),
+            None,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(result.status, "ok");
+        assert_eq!(result.to_step, Some(2));
+        assert_eq!(statuses(&result), ["ok", "ok", "skipped"]);
+        assert!(result.steps[2].sent_request.is_none());
+        assert_eq!(result.steps[2].skip_reason.as_deref(), Some("after-to"));
+        assert!(result.steps[2].error.as_deref().unwrap().contains("step 2"));
+    }
+
+    #[tokio::test]
+    async fn from_and_to_run_only_the_range_in_between() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let (data, flow) = workspace_of(vec![
+            request("req_one", &url, "0"),
+            request("req_two", &url, "0"),
+            request("req_three", &url, "0"),
+            request("req_four", &url, "0"),
+        ]);
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &BTreeMap::new(),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            1,
+            Some(2),
+            None,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(statuses(&result), ["skipped", "ok", "ok", "skipped"]);
+        let reasons: Vec<Option<&str>> =
+            result.steps.iter().map(|step| step.skip_reason.as_deref()).collect();
+        assert_eq!(
+            reasons,
+            [Some("before-from"), None, None, Some("after-to")]
+        );
+        assert!(result.steps[0].error.as_deref().unwrap().contains("started at step 2"));
+        assert!(result.steps[3].error.as_deref().unwrap().contains("stopped at step 3"));
+    }
+
+    #[tokio::test]
+    async fn a_key_written_after_the_to_cut_is_still_an_allowed_override() {
+        let url = server(r#"{"code":0}"#);
+        let state = state();
+        let first = request("req_one", &url, "0");
+        let mut second = request("req_two", &url, "0");
+        second.hooks.push(set_hook("token", "hook-value"));
+        let (data, flow) = workspace_of(vec![first, second]);
+        // The whole flow is checked, so a key only written past the cut is not
+        // reported as a typo.
+        let result = run_flow(
+            &state,
+            &data,
+            &flow,
+            None,
+            &vars(&[("token", "42")]),
+            WireOverrides::default(),
+            FlowRunMode::Stop,
+            0,
+            Some(0),
+            None,
+        )
+        .await
+        .expect("flow run");
+        assert_eq!(statuses(&result), ["ok", "skipped"]);
+        assert_eq!(result.steps[1].skip_reason.as_deref(), Some("after-to"));
     }
 }
 
@@ -1762,7 +1871,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1827,7 +1936,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1878,7 +1987,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1915,7 +2024,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -1962,7 +2071,7 @@ mod script_hook_tests {
                 &BTreeMap::new(),
                 WireOverrides::default(),
                 FlowRunMode::Stop,
-                0,
+                0, None,
                 None,
             )
             .await
@@ -2007,7 +2116,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -2058,7 +2167,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -2114,7 +2223,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
@@ -2159,7 +2268,7 @@ mod script_hook_tests {
             &BTreeMap::new(),
             WireOverrides::default(),
             FlowRunMode::Stop,
-            0,
+            0, None,
             None,
         )
         .await
