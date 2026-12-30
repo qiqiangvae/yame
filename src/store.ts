@@ -630,10 +630,27 @@ interface SaveResult {
 }
 
 /**
+ * Saves in flight, one chain per request. A save asked for while another is
+ * still writing waits its turn instead of being dropped, so `flushSaves`
+ * really covers every edit typed before it was called.
+ */
+const savingTasks = new Map<string, Promise<SaveResult | null>>();
+
+function saveRequest(id: string, force: boolean): Promise<SaveResult | null> {
+  const previous = savingTasks.get(id) ?? Promise.resolve(null);
+  const task = previous.then(() => writeRequest(id, force));
+  savingTasks.set(id, task);
+  void task.then(() => {
+    if (savingTasks.get(id) === task) savingTasks.delete(id);
+  });
+  return task;
+}
+
+/**
  * Writes one request with what the store holds right now. Returns `conflict`
  * instead of raising when the CLI got to the file first; the caller decides.
  */
-async function saveRequest(
+async function writeRequest(
   id: string,
   force: boolean,
 ): Promise<SaveResult | null> {
@@ -642,7 +659,7 @@ async function saveRequest(
   const workspaceId = state.data?.workspace.id;
   if (!workspaceId) return null;
   const request = state.data ? findRequest(state.data.tree, id) : null;
-  if (!request || state.saving[id]) return null;
+  if (!request) return null;
   const version = editVersions.get(id) ?? 0;
   useApp.setState((current) => ({ saving: { ...current.saving, [id]: true } }));
   try {
@@ -680,9 +697,12 @@ async function saveRequest(
     useApp.setState((current) => ({
       saving: { ...current.saving, [id]: false },
       dirty: { ...current.dirty, [id]: !unchanged },
-      data: current.data
-        ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => savedNode) }
-        : current.data,
+      // The returned copy was written before anything typed during the flight,
+      // so it only replaces the node when the store still holds what was sent.
+      data:
+        unchanged && current.data
+          ? { ...current.data, tree: updateNodeInTree(current.data.tree, id, () => savedNode) }
+          : current.data,
     }));
     if (!unchanged) scheduleRequestSave(get, id);
     queueGitRefresh(get);

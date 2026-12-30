@@ -109,6 +109,34 @@ function signatureOf(request: RequestNode): string {
   );
 }
 
+{
+  // Untouched parts are cached by object identity; editing one part replaces
+  // only that part's object, so the others stay cached and the signature still
+  // reacts to every edit.
+  const base = makeRequest();
+  const first = signatureOf(base);
+  assert.equal(
+    signatureOf({ ...base }),
+    first,
+    're-serialising the same parts yields the same signature',
+  );
+  assert.notEqual(
+    signatureOf({ ...base, body: { ...base.body, raw: '{"a":2}' } }),
+    first,
+    'a body edit changes the signature while the other parts stay cached',
+  );
+  assert.notEqual(
+    signatureOf({ ...base, url: 'https://api.example.com/orders?x=1' }),
+    first,
+    'a url edit changes the signature while the body stays cached',
+  );
+  assert.notEqual(
+    signatureOf({ ...base, headers: [{ key: 'Accept', value: '*/*', enabled: true }] }),
+    first,
+    'a header edit changes the signature while the body stays cached',
+  );
+}
+
 // ---- the marker turns on for anything the send would do differently ---------
 
 const stale = (patch: Partial<RequestNode>, message: string) => {

@@ -119,6 +119,10 @@ export function RequestPanel() {
 
   const [editorTabByRequest, setEditorTabByRequest] = useState<Record<string, EditorTab>>({});
   const nameRef = useRef<HTMLInputElement>(null);
+  // The name field is as wide as its text, but it is only re-measured when
+  // editing ends: growing on every keystroke would shift the breadcrumb beside it.
+  const [frozenNameWidth, setFrozenNameWidth] = useState<number | null>(null);
+  const nameWidth = Math.min(Math.max(nameUnits(request?.name ?? ''), 16), 40);
 
   useEffect(() => {
     const onFocusName = () => {
@@ -264,9 +268,11 @@ export function RequestPanel() {
           <input
             ref={nameRef}
             className="request-name-input"
-            style={{ width: `${Math.min(Math.max(nameUnits(request.name), 16), 40)}ch` }}
+            style={{ width: `${frozenNameWidth ?? nameWidth}ch` }}
             value={request.name}
             onChange={(event) => patch({ name: event.target.value })}
+            onFocus={() => setFrozenNameWidth(nameWidth)}
+            onBlur={() => setFrozenNameWidth(null)}
             placeholder={t('request.namePlaceholder')}
             spellCheck={false}
             aria-label={t('request.nameAria')}
@@ -395,18 +401,6 @@ export function RequestPanel() {
         </div>
       </div>
 
-      {missing.length ? (
-        <div className="request-url-warning" role="status">
-          <AlertTriangle size={11} />
-          <span>
-            {t('request.unknownVariable', {
-              count: missing.length,
-              names: missing.map((name) => `"${name}"`).join(', '),
-            })}
-          </span>
-        </div>
-      ) : null}
-
       <TabGroup
         className="request-subtabs"
         ariaLabel={t('request.sections')}
@@ -422,6 +416,19 @@ export function RequestPanel() {
       />
 
       <div className="request-content" role="tabpanel">
+        {/* Floats over the tab content like the JSON warning floats over the
+            code, so a variable left unresolved never shifts the layout. */}
+        {missing.length ? (
+          <div className="request-url-warning" role="status">
+            <AlertTriangle size={11} />
+            <span>
+              {t('request.unknownVariable', {
+                count: missing.length,
+                names: missing.map((name) => `"${name}"`).join(', '),
+              })}
+            </span>
+          </div>
+        ) : null}
         {editorTab === 'params' ? (
           <KeyValueTable<KeyValue>
             rows={request.params}

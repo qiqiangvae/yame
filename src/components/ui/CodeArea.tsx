@@ -102,15 +102,6 @@ interface DragState {
   manual: boolean;
 }
 
-/** Counts lines without materialising a potentially huge split array. */
-function countLines(value: string): number {
-  let lines = 1;
-  for (let index = 0; index < value.length; index += 1) {
-    if (value.charCodeAt(index) === 10) lines += 1;
-  }
-  return lines;
-}
-
 const LineNumbers = memo(function LineNumbers({ count }: { count: number }) {
   return (
     <>
@@ -123,19 +114,19 @@ const LineNumbers = memo(function LineNumbers({ count }: { count: number }) {
   );
 });
 
-function highlightJson(value: string): ReactNode {
-  if (value.length > MAX_HIGHLIGHT) return value;
+/** Tokenizes one line of JSON. A `:` never sits on another line, so the key lookahead stays local. */
+function highlightJsonLine(line: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   const regex = /("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])|(\s+)/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;
-  while ((match = regex.exec(value))) {
-    if (match.index > last) nodes.push(value.slice(last, match.index));
+  while ((match = regex.exec(line))) {
+    if (match.index > last) nodes.push(line.slice(last, match.index));
     if (match[1] !== undefined) {
       let lookahead = regex.lastIndex;
-      while (lookahead < value.length && /\s/.test(value[lookahead])) lookahead += 1;
-      const isKey = value[lookahead] === ':';
+      while (lookahead < line.length && /\s/.test(line[lookahead])) lookahead += 1;
+      const isKey = line[lookahead] === ':';
       nodes.push(
         <span key={`t${key++}`} className={isKey ? 'tok-key' : 'tok-string'}>
           {match[1]}
@@ -164,7 +155,27 @@ function highlightJson(value: string): ReactNode {
     }
     last = regex.lastIndex;
   }
-  if (last < value.length) nodes.push(value.slice(last));
+  if (last < line.length) nodes.push(line.slice(last));
+  return nodes;
+}
+
+/**
+ * One line's tokens, cached by its own text. A keystroke rewrites one line, so
+ * the other lines come back as the same node arrays: React finds identical
+ * elements and skips their subtree, and their DOM never changes.
+ */
+const jsonLineCache = new Map<string, ReactNode[]>();
+const JSON_LINE_CACHE_LIMIT = 4000;
+
+function jsonLineNodes(line: string): ReactNode[] {
+  const cached = jsonLineCache.get(line);
+  if (cached) return cached;
+  const nodes = highlightJsonLine(line);
+  if (jsonLineCache.size >= JSON_LINE_CACHE_LIMIT) {
+    const oldest = jsonLineCache.keys().next().value;
+    if (oldest !== undefined) jsonLineCache.delete(oldest);
+  }
+  jsonLineCache.set(line, nodes);
   return nodes;
 }
 
@@ -313,6 +324,10 @@ export function CodeArea({
   const linkLayerRef = useRef<HTMLDivElement>(null);
   const hoverLinkRef = useRef<TextLink | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  /** A left button went down on the textarea and has not come back up yet. */
+  const pressingRef = useRef(false);
+  const selectionFrameRef = useRef(0);
+  const lastCaretRef = useRef('');
   const [findMarks, setFindMarks] = useState<FindMark[]>([]);
   const findScrollRef = useRef<{ top: number; left: number } | null>(null);
   const findAppliedRef = useRef<{ value: string; query: string; current: number } | null>(null);
@@ -320,19 +335,14 @@ export function CodeArea({
   const toast = useApp((state) => state.toast);
   const t = useT();
 
-  const highlighted = useMemo(
-    () => (language === 'json' ? highlightJson(value) : value),
-    [value, language],
-  );
+  const lines = useMemo(() => value.split('\n'), [value]);
+  const jsonLines = language === 'json' && value.length <= MAX_HIGHLIGHT;
   const links = useMemo(
     () => (value.length <= MAX_HIGHLIGHT ? findLinks(value) : []),
     [value],
   );
   const showGutter = lineNumbers && !wrap;
-  const lineCount = useMemo(
-    () => (showGutter ? countLines(value) : 0),
-    [showGutter, value],
-  );
+  const lineCount = showGutter ? lines.length : 0;
 
   const drawLinkHover = (link: TextLink | null) => {
     const layer = linkLayerRef.current;
@@ -418,9 +428,20 @@ export function CodeArea({
     }
     const box = pre.getBoundingClientRect();
     caret.hidden = false;
-    caret.style.left = `${rect.left - box.left}px`;
-    caret.style.top = `${rect.top - box.top}px`;
+    const left = rect.left - box.left;
+    const top = rect.top - box.top;
+    caret.style.left = `${left}px`;
+    caret.style.top = `${top}px`;
     caret.style.height = `${rect.height}px`;
+    // Typing during the blink's off phase would otherwise leave the caret dark
+    // until the next cycle; a moved caret starts a fresh blink.
+    const key = `${left}:${top}:${rect.height}`;
+    if (lastCaretRef.current !== key) {
+      lastCaretRef.current = key;
+      if (typeof caret.getAnimations === 'function') {
+        for (const animation of caret.getAnimations()) animation.currentTime = 0;
+      }
+    }
   };
 
   // WebKit paints a textarea's own selection above the line box when line-height exceeds
@@ -575,9 +596,16 @@ export function CodeArea({
     setHoveredLink(null);
   };
 
-  useEffect(() => {
+  // Runs before paint: the caret and the mirrored selection are placed from the
+  // text that was just committed, so they land in the same frame the glyphs do.
+  useLayoutEffect(() => {
     setHoveredLink(null);
     syncScroll();
+    const textarea = textareaRef.current;
+    if (textarea && onCursorChange && document.activeElement === textarea) {
+      const cursor = cursorOf(value, textarea.selectionStart);
+      onCursorChange(cursor.line, cursor.column);
+    }
   }, [value, wrap]);
 
   useEffect(() => {
@@ -610,10 +638,19 @@ export function CodeArea({
       syncSelection();
       if (schedule) drag.frame = requestAnimationFrame(() => extendDrag());
     };
+    const scheduleSync = () => {
+      if (selectionFrameRef.current) return;
+      selectionFrameRef.current = requestAnimationFrame(() => {
+        selectionFrameRef.current = 0;
+        syncSelection();
+      });
+    };
     const onMove = (event: MouseEvent) => {
       const drag = dragRef.current;
       if (!drag) {
-        if (event.buttons === 1) syncSelection();
+        // Only a press that started on this textarea has a selection to paint;
+        // dragging anywhere else in the app must not force a layout here.
+        if (pressingRef.current && event.buttons === 1) scheduleSync();
         return;
       }
       drag.x = event.clientX;
@@ -630,6 +667,7 @@ export function CodeArea({
       }
     };
     const onUp = () => {
+      pressingRef.current = false;
       const drag = dragRef.current;
       if (!drag) {
         syncSelection();
@@ -655,6 +693,8 @@ export function CodeArea({
     return () => {
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
+      cancelAnimationFrame(selectionFrameRef.current);
+      selectionFrameRef.current = 0;
       stopDrag();
     };
   }, []);
@@ -681,6 +721,7 @@ export function CodeArea({
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLTextAreaElement>) => {
     stopDrag();
+    pressingRef.current = event.button === 0;
     const link = event.button === 0 ? linkAt(event.clientX, event.clientY) : null;
     if (link && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -706,21 +747,25 @@ export function CodeArea({
 
   const handleChange = (next: string) => {
     onChange?.(next);
-    requestAnimationFrame(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      if (onCursorChange) {
-        const cursor = cursorOf(next, textarea.selectionStart);
-        onCursorChange(cursor.line, cursor.column);
-      }
-      syncSelection();
-    });
+    // The caret and selection are placed by the layout effect that runs when
+    // the new value commits, so nothing is deferred to a later frame here.
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const textarea = event.currentTarget;
     if (event.key === 'Tab' && !readOnly) {
       event.preventDefault();
+      // Going through the editing pipeline keeps the insert on the browser's
+      // native undo stack; rewriting `value` would clear it. If the platform
+      // refuses the command, fall back to the value rewrite below.
+      let sawInput = false;
+      const markInput = () => {
+        sawInput = true;
+      };
+      textarea.addEventListener('input', markInput, { once: true });
+      document.execCommand('insertText', false, '  ');
+      textarea.removeEventListener('input', markInput);
+      if (sawInput) return;
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
       const next = `${value.slice(0, start)}  ${value.slice(end)}`;
@@ -775,9 +820,24 @@ export function CodeArea({
               ))}
             </span>
           ) : null}
-          {highlighted}
-          {value.endsWith('\n') ? '\n' : ''}
-          {value ? null : '\u200b'}
+          {/* One block per line: an edit reflows only the line it touched, and
+              the newline stays in the DOM so text offsets still match value.
+              Past the highlight limit a plain text node is cheaper than tens
+              of thousands of line blocks. */}
+          {value.length > MAX_HIGHLIGHT ? (
+            <>
+              {value}
+              {value.endsWith('\n') ? '\n' : null}
+            </>
+          ) : (
+            lines.map((line, index) => (
+              <span className="code-line" key={index}>
+                {jsonLines ? jsonLineNodes(line) : line}
+                {index < lines.length - 1 ? '\n' : null}
+                {!value && index === 0 ? '\u200b' : null}
+              </span>
+            ))
+          )}
         </pre>
         {/* A readonly textarea carries the selection; the drag handler above replaces
             WebKit's missing edge auto-scroll. */}

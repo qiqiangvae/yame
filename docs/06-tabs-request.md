@@ -38,7 +38,7 @@
 
 - Method 自定义下拉：GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS；触发器含状态色圆点 + mono 字重；菜单高度 34/项，键盘 ↑↓ Enter。
 - URL 输入：mono 12.5；`{{var}}` 以紫色背景高亮（覆盖层或 contenteditable；推荐用透明 textarea + 高亮层，需正确对齐、支持选中与光标）。
-  - 若引用的变量不存在或 disabled：下方/内联显示警告 `Unknown variable "x"`，不阻止发送。
+  - 若引用的变量不存在或 disabled：内容区右上角悬浮警告药丸 `Unknown variable "x"`（不占布局、不阻止发送；样式同 JSON 警告条）。
   - Enter 发送（非输入法组合中）。
   - 粘贴带 `?k=v` 的 URL 时拆成 Params：查询串按 `&`、`=` 拆行（值解码一次，`{{var}}` 与重复 key 原样保留），追加在已有 Params 之后，URL 只留 `?` 之前的部分，保证发送的 wire URL 不变；含 fragment、只有 `?` 无参数、或某段不带 `=` 时整条 URL 原样粘贴不拆。
 - Send 按钮：
@@ -51,7 +51,7 @@
   - OAuth 2.0 的令牌由后端换发，复制出来不含 `Authorization`，toast 提示令牌需自行补上。
   - 变量未解析完时照常复制，toast 里列出未解析的变量名。
   - 响应栏的 Copy cURL 是另一回事：它取本次实际发出的 wire 请求（`sentRequest`），钩子与 jar 的最终结果都在里面，见 `docs/07-response.md`。
-- 自动保存：输入后 600ms 落盘（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；点发送（`⌘↵`）时不等定时器，立即把当前请求落盘；保存失败时 toast 并保持 dirty。
+- 自动保存：输入后 600ms 落盘（超过 500 KB 的请求体延后到 2s，避免反复序列化大 body）；点发送（`⌘↵`）时不等定时器，立即把当前请求落盘；保存失败时 toast 并保持 dirty。同一请求的保存按顺序排队，`flushSaves` 会等排队中的写盘完成；写盘返回的节点只在保存期间没有新输入时替换前端状态，否则保留较新的本地编辑并再排一次保存（保存途中敲的字不会被旧快照回退）。
 
 ### 3.3 子标签
 
