@@ -292,6 +292,19 @@ async function main() {
     );
     assert.match(createConflict.stderr, /--url a conflicts with --patch url b/);
 
+    // req update shares this method check; an unknown one is exit 4 and the
+    // request is never created.
+    const createBadMethod = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Nope', '--method', 'GIT'],
+      { expectCode: 4 },
+    );
+    assert.match(createBadMethod.stderr, /Unknown method GIT/);
+    assert.ok(
+      !(await json([...workspace, 'ls', '-r', 'Deep'])).some(
+        (node) => node.path === 'Deep/Nested/Nope',
+      ),
+    );
+
     // A rejected patch writes nothing, not even the folders --parents would add.
     const beforeBadPatch = await json([...workspace, 'ls', '-r']);
     await run(
@@ -411,6 +424,81 @@ async function main() {
       [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{}', '--ops', '{}'],
       { expectCode: 3 },
     );
+
+    // --method/--url change just those fields, with no patch document.
+    const beforeFields = await json([...workspace, 'show', 'Demo/Inner/Ping']);
+    const fieldUpdated = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'post',
+      '--url',
+      '{{baseUrl}}/v2/orders',
+    ]);
+    assert.equal(fieldUpdated.method, 'POST');
+    assert.equal(fieldUpdated.url, '{{baseUrl}}/v2/orders');
+    assert.deepEqual(
+      { ...fieldUpdated, method: beforeFields.method, url: beforeFields.url },
+      beforeFields,
+    );
+    // Only --method still leaves url (and everything else) alone.
+    const methodOnly = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'PATCH',
+    ]);
+    assert.equal(methodOnly.method, 'PATCH');
+    assert.deepEqual({ ...methodOnly, method: fieldUpdated.method }, fieldUpdated);
+    const afterFieldEdits = await json([...workspace, 'show', 'Demo/Inner/Ping']);
+    assert.deepEqual(afterFieldEdits, methodOnly);
+
+    // Unknown methods and query strings are rejected before writing.
+    const badMethod = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'GIT'],
+      { expectCode: 4 },
+    );
+    assert.match(badMethod.stderr, /Unknown method GIT/);
+    const inlineQuery = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--url', 'http://x/a?page=2'],
+      { expectCode: 3 },
+    );
+    assert.match(inlineQuery.stderr, /params/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Ping']), afterFieldEdits);
+
+    // --ops is a different edit shape; --method/--url can join --patch, but a
+    // field both set must agree.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+    // The shape error wins over the method value, so even a bad method is 3.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'GIT', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+    const updateConflict = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--patch', '{"method":"PUT"}'],
+      { expectCode: 4 },
+    );
+    assert.match(updateConflict.stderr, /--method POST conflicts with --patch method PUT/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Ping']), afterFieldEdits);
+
+    // Put it back for the run tests below.
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
 
     await json([
       ...workspace,

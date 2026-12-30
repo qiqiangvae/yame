@@ -85,7 +85,7 @@ Read the reference before using a group you have not used in this session.
 | Command | Reference |
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
-| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
+| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) / `--method`, `--url` (just the verb or address) | [references/requests.md](references/requests.md) |
 | `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | built-in generators `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt:1:100}}`, `{{$pick:A\|B}}` in any request field | [references/generators.md](references/generators.md) |
@@ -101,8 +101,10 @@ Read the reference before using a group you have not used in this session.
 
 1. **Do not feed a whole `show --json` node into `req update --patch`.** Only
    fields `RequestPatch` declares are accepted; `type`, `id`, `order`,
-   `createdAt`, `relPath` make the command fail with exit 4. Pick the fields you
-   actually want to change: `jq '{url: "..."}' node.json > patch.json`.
+   `createdAt`, `relPath` make the command fail with exit 4. Changing just the
+   URL or method needs no patch at all: `req update "A/B" --url "..." --method
+   POST`. For other fields pick only what you change:
+   `jq '{headers: .headers}' node.json > patch.json`.
 2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
