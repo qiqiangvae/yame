@@ -1039,6 +1039,9 @@ pub struct FlowStepRun {
     pub request_name: String,
     /// `ok`, `failed` or `skipped`.
     pub status: String,
+    /// Why a `skipped` step did not run: `before-from`, `after-to` (the run was
+    /// truncated by `--to`) or `aborted` (an earlier step stopped the run).
+    pub skip_reason: Option<String>,
     /// The request as actually sent: variables resolved and pre-hooks applied.
     pub sent_request: Option<SendRequestInput>,
     pub response: Option<HttpResponse>,
@@ -1059,6 +1062,9 @@ pub struct FlowRunResult {
     pub mode: String,
     /// 1-based step the run started from; earlier steps are `skipped`.
     pub from_step: usize,
+    /// 1-based last step the run was told to reach (`--to`); `None` runs to the
+    /// end.
+    pub to_step: Option<usize>,
     pub steps: Vec<FlowStepRun>,
     pub variables: BTreeMap<String, String>,
 }

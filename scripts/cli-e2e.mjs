@@ -1789,6 +1789,145 @@ async function main() {
       ['skipped', 'failed'],
     );
     assert.match(fromMissingJson.steps[1].error, /unresolved environment variables/);
+
+    // --to stops after step N; later steps are listed but never sent, and
+    // skipReason tells a cut run apart from one that stopped on a failure.
+    for (const name of ['ToOne', 'ToTwo', 'ToThree', 'ToFour']) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+    }
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ToFlow',
+      '--steps',
+      'Demo/ToOne,Demo/ToTwo,Demo/ToThree,Demo/ToFour',
+    ]);
+    const countBeforeTo = requestCount;
+    const toRun = await json([...workspace, 'flow', 'run', 'Demo/ToFlow', '--to', '3']);
+    assert.equal(toRun.status, 'ok');
+    assert.equal(toRun.toStep, 3);
+    assert.deepEqual(
+      toRun.steps.map((step) => step.status),
+      ['ok', 'ok', 'ok', 'skipped'],
+    );
+    assert.equal(toRun.steps[3].skipReason, 'after-to');
+    assert.match(toRun.steps[3].error, /stopped at step 3/);
+    assert.equal(toRun.steps[3].sentRequest, null);
+    assert.equal(requestCount - countBeforeTo, 3, '--to sent steps past the cut');
+    const toText = await run([...workspace, 'flow', 'run', 'Demo/ToFlow', '--to', '3'], {
+      json: false,
+    });
+    assert.match(toText.stdout, /skip {2}/);
+    assert.match(toText.stdout, /Truncated — the run stopped at step 3/);
+
+    const countBeforeRange = requestCount;
+    const rangeRun = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/ToFlow',
+      '--from',
+      '2',
+      '--to',
+      '3',
+    ]);
+    assert.equal(rangeRun.fromStep, 2);
+    assert.equal(rangeRun.toStep, 3);
+    assert.deepEqual(
+      rangeRun.steps.map((step) => [step.status, step.skipReason]),
+      [
+        ['skipped', 'before-from'],
+        ['ok', null],
+        ['ok', null],
+        ['skipped', 'after-to'],
+      ],
+    );
+    assert.equal(requestCount - countBeforeRange, 2, '--from/--to sent outside the range');
+
+    // A failure still reports `aborted`, not either truncation reason.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/ToDead',
+      '--method',
+      'GET',
+      '--url',
+      'http://127.0.0.1:1/unreachable',
+    ]);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ToAbort',
+      '--steps',
+      'Demo/ToOne,Demo/ToDead,Demo/ToTwo',
+    ]);
+    const abortedRun = JSON.parse(
+      (await run([...workspace, 'flow', 'run', 'Demo/ToAbort'], { expectCode: 2 })).stdout,
+    );
+    assert.equal(abortedRun.steps[1].status, 'failed');
+    assert.equal(abortedRun.steps[2].skipReason, 'aborted');
+
+    // --var still validates the whole flow: a key a hook after the cut writes
+    // is known, so the preflight does not reject it.
+    const toVar = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/FromMissing',
+      '--to',
+      '1',
+      '--var',
+      'fromToken=ok',
+    ]);
+    assert.equal(toVar.status, 'ok');
+    assert.deepEqual(
+      toVar.steps.map((step) => step.status),
+      ['ok', 'skipped'],
+    );
+    assert.equal(toVar.steps[1].skipReason, 'after-to');
+
+    // Out-of-range and inverted ranges are usage errors naming the step count,
+    // and none of them sends or prints a partial result.
+    const countBeforeToErrors = requestCount;
+    for (const { flags, message } of [
+      { flags: ['--to', '0'], message: /--to 0 is out of range: the flow has 4 step\(s\)/ },
+      { flags: ['--to', '5'], message: /--to 5 is out of range: the flow has 4 step\(s\)/ },
+      {
+        flags: ['--from', '3', '--to', '2'],
+        message: /--to 2 is before --from 3: the flow has 4 step\(s\)/,
+      },
+    ]) {
+      const usage = await run([...workspace, 'flow', 'run', 'Demo/ToFlow', ...flags], {
+        expectCode: 3,
+      });
+      assert.match(usage.stderr, message);
+      assert.equal(usage.stdout, '', 'a rejected --to still printed a run result');
+    }
+    assert.equal(requestCount, countBeforeToErrors, 'a rejected --to sent a request');
+
+    for (const node of [
+      'Demo/ToFlow',
+      'Demo/ToAbort',
+      'Demo/ToDead',
+      'Demo/ToOne',
+      'Demo/ToTwo',
+      'Demo/ToThree',
+      'Demo/ToFour',
+    ]) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
     for (const node of [
       'Demo/FromFlow',
       'Demo/FromMissing',
