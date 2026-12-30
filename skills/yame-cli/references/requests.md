@@ -3,13 +3,21 @@
 Read this when you need to change a request's URL, method, params, headers,
 body, auth, docs, cookie-jar flag, hooks or assertions.
 
-## Read, pick, write
+## Read, edit, write back
 
 ```bash
 $YAME --json show "Orders/Create" > /tmp/node.json
-jq '{url: "{{baseUrl}}/v2/orders", method: "POST"}' /tmp/node.json > /tmp/patch.json
-$YAME req update "Orders/Create" --patch @/tmp/patch.json
+# change the value you want in /tmp/node.json, leaving every other field as is
+$YAME req update "Orders/Create" --patch @/tmp/node.json
 ```
+
+A patch may be the whole `show --json` node. `type`, `id`, `order`, `createdAt`
+and `relPath` are read-only: they are accepted, dropped, and named on one
+stderr line `已忽略只读字段：…`; they are never written. A patch carrying only
+read-only fields has nothing to write, so `req update` exits 4 with
+`没有可写字段` and leaves the file alone. `req create --patch` takes the same
+shape and still builds the default request when only read-only fields are
+given.
 
 `--patch` accepts inline JSON, `@file`, or `-` for stdin. `req create` takes
 the same `--patch` with the same fields and validation, so a new request with
@@ -21,7 +29,7 @@ field, and nothing is written.
 When the change is "add/remove an entry" or "change one assertion", prefer
 `--ops` (below): it sends only the change, not the whole list or the body.
 
-**Only send the fields you are changing.** The patch is not the node:
+The writable fields of the patch:
 
 | Field | Shape |
 | --- | --- |
@@ -40,8 +48,8 @@ When the change is "add/remove an entry" or "change one assertion", prefer
 | `timeoutMs` | number (ms); overrides the global timeout. `null` or `0` clears it back to inherit |
 
 Unknown fields (a typo like `urls`) are a data error: exit 4, and the message
-names the field. Sending `type`, `id`, `order`, `createdAt`, `relPath`,
-`created_at` or `rel_path` from a `show --json` dump fails the same way.
+names the field. Unlike the read-only node fields above, they are never
+dropped silently.
 
 ## Replacement semantics
 

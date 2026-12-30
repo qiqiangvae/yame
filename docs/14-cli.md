@@ -70,6 +70,8 @@ yame（唯一可执行文件）
 
 两条跨命令组的固定行为：`import` **总是新建一个根级文件夹**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
 
+`req update --patch`、`req create --patch` 与 `flow update --patch` 接受 `show --json` 原样回传：`type` / `id` / `order` / `createdAt` / `relPath` 是节点的只读字段，解析时统一丢弃（白名单只在 `src-tauri/src/cli.rs` 的 `READ_ONLY_PATCH_FIELDS` 定义一处），stderr 打一行 `已忽略只读字段：…`，永不写盘。这样读、改、写回不需要先做投影，改 body / hooks 这类整份写的字段时也不会因为漏删一个键退 4。只有只读字段、没有任何可写字段的 update patch 退 4 并报 `没有可写字段`，不写盘；`req create` 收到同一形态仍建默认请求；白名单之外的未知键（如 `urls`）照旧退 4 点名字段。
+
 `req update` 的两种写法面向两类调用：`--patch` 是 `RequestPatch` 的整份字段替换，与界面保存同一契约；`--ops` 是 CLI 专用的增量编辑，只对 `headers` / `params` 追加或按键删除条目，并按谓词替换单条断言。分开的理由是一条 300 行 body 的请求加一个请求头，不该把整条请求读出来再逐字抄回去 —— 读、改、回写三步和「抄漏一段就把别处改动改回去」的风险都随 body 长度增长，而增量写法只需要发送那一个条目。`--ops` 复用同一把写锁、同一份基线校验和同一套序列化，落盘结果与等价整份改写逐字节一致；失败（含谓词命中 0 条或多条）时什么都不写。字段形状、匹配规则与退出码 6 见 `skills/yame-cli/references/requests.md`。
 
 ### 5.1 `run` 语义
@@ -178,7 +180,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、update patch 只有只读字段（`没有可写字段`）、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |

@@ -340,6 +340,55 @@ async function main() {
     const updated = await json([...workspace, 'show', 'Demo/Inner/Ping']);
     assert.equal(updated.headers[0].key, 'X-Test');
 
+    // A whole `show --json` node can be fed back: the read-only fields are
+    // dropped and named on stderr, so only the edited field changes.
+    const roundTrip = await run([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--patch',
+      JSON.stringify({ ...updated, docs: 'round trip' }),
+    ]);
+    assert.match(roundTrip.stderr, /^已忽略只读字段：.+$/m);
+    const roundTripped = JSON.parse(roundTrip.stdout);
+    assert.equal(roundTripped.docs, 'round trip');
+    assert.equal(roundTripped.headers[0].key, 'X-Test');
+
+    // Read-only fields alone name nothing to write: exit 4, nothing written.
+    const onlyReadOnly = await run(
+      [
+        ...workspace,
+        'req',
+        'update',
+        'Demo/Inner/Ping',
+        '--patch',
+        JSON.stringify({
+          type: updated.type,
+          id: updated.id,
+          order: updated.order,
+          createdAt: updated.createdAt,
+          relPath: updated.relPath,
+        }),
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(onlyReadOnly.stderr, /没有可写字段/);
+    assert.equal((await json([...workspace, 'show', 'Demo/Inner/Ping'])).docs, 'round trip');
+
+    // `req create` accepts the same shape; read-only fields alone still make
+    // the default request.
+    const createdFromNode = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/FromNode',
+      '--patch',
+      JSON.stringify({ type: 'request', id: 'ignored', order: 9, createdAt: 'x', relPath: 'y' }),
+    ]);
+    assert.equal(createdFromNode.method, 'GET');
+    assert.equal(createdFromNode.url, '');
+
     // A mistyped patch field is a data error (4) that names the field, not a
     // silent no-op.
     const typo = await run(
@@ -631,7 +680,41 @@ async function main() {
     ]);
     assert.equal(deadFlow.type, 'flow');
     await run([...workspace, 'flow', 'run', 'Demo/DeadFlow'], { expectCode: 2 });
-    await run([...workspace, 'rm', 'Demo/DeadFlow'], { json: false });
+
+    // `flow update --patch` takes the same show-shaped node, read-only fields
+    // included; renaming through it leaves the steps alone.
+    const flowNodeForPatch = await json([...workspace, 'show', 'Demo/DeadFlow']);
+    const renamedFlow = await run([
+      ...workspace,
+      'flow',
+      'update',
+      'Demo/DeadFlow',
+      '--patch',
+      JSON.stringify({ ...flowNodeForPatch, name: 'DeadFlow RT' }),
+    ]);
+    assert.match(renamedFlow.stderr, /^已忽略只读字段：.+$/m);
+    const renamed = JSON.parse(renamedFlow.stdout);
+    assert.equal(renamed.name, 'DeadFlow RT');
+    assert.deepEqual(renamed.steps, flowNodeForPatch.steps);
+    const flowOnlyReadOnly = await run(
+      [
+        ...workspace,
+        'flow',
+        'update',
+        'Demo/DeadFlow RT',
+        '--patch',
+        JSON.stringify({
+          type: flowNodeForPatch.type,
+          id: flowNodeForPatch.id,
+          order: flowNodeForPatch.order,
+          createdAt: flowNodeForPatch.createdAt,
+          relPath: flowNodeForPatch.relPath,
+        }),
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(flowOnlyReadOnly.stderr, /没有可写字段/);
+    await run([...workspace, 'rm', 'Demo/DeadFlow RT'], { json: false });
     await run([...workspace, 'rm', 'Demo/Inner/Dead'], { json: false });
 
     await json([

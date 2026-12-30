@@ -94,10 +94,14 @@ Read the reference before using a group you have not used in this session.
 
 ## Traps
 
-1. **Do not feed a whole `show --json` node into `req update --patch`.** Only
-   fields `RequestPatch` declares are accepted; `type`, `id`, `order`,
-   `createdAt`, `relPath` make the command fail with exit 4. Pick the fields you
-   actually want to change: `jq '{url: "..."}' node.json > patch.json`.
+1. **A whole `show --json` node can go back through `req update --patch`.**
+   `type`, `id`, `order`, `createdAt` and `relPath` are read-only: they are
+   dropped and named on one stderr line (`已忽略只读字段：…`), never written.
+   Change the one field you want in the dump and feed it back unchanged. A
+   patch carrying only read-only fields has nothing to write: exit 4
+   (`没有可写字段`), nothing written. `req create --patch` takes the same shape
+   and still builds the default request. Other unknown fields (a typo like
+   `urls`) still exit 4 naming the field.
 2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
