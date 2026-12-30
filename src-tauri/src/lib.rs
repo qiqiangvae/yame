@@ -3,6 +3,7 @@ mod assertions;
 pub mod cli;
 mod commands;
 mod cookies;
+mod curl;
 #[cfg(test)]
 mod e2e;
 mod flow;

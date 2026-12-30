@@ -234,4 +234,54 @@ mod tests {
             .collect();
         assert_eq!(statuses, expected, "flow step statuses");
     }
+
+    #[test]
+    fn curl_matches_shared_cases() {
+        let cases = cases();
+        for item in cases["curl"].as_array().expect("curl cases") {
+            let name = item["name"].as_str().unwrap_or_default();
+            let input = item["input"].as_str().unwrap_or_default();
+            let actual = match crate::curl::parse_curl(input) {
+                Err(error) => {
+                    let mut map = serde_json::Map::new();
+                    map.insert("code".into(), serde_json::json!(error.code_name()));
+                    if let Some(arg) = error.arg {
+                        map.insert("arg".into(), serde_json::json!(arg));
+                    }
+                    serde_json::json!({ "error": map })
+                }
+                Ok(request) => serde_json::json!({
+                    "method": request.method,
+                    "url": request.url,
+                    "headers": request
+                        .headers
+                        .iter()
+                        .map(|header| serde_json::json!([header.key, header.value, header.enabled]))
+                        .collect::<Vec<_>>(),
+                    "body": {
+                        "type": request.body.body_type,
+                        "raw": request.body.raw,
+                        "form": request
+                            .body
+                            .form
+                            .iter()
+                            .map(|field| serde_json::json!([field.key, field.value, field.field_type]))
+                            .collect::<Vec<_>>(),
+                        "filePath": request.body.file_path,
+                    },
+                    "auth": {
+                        "type": request.auth.auth_type,
+                        "addTo": request.auth.add_to,
+                        "username": request.auth.username,
+                        "password": request.auth.password,
+                    },
+                }),
+            };
+            let expected = match item.get("error") {
+                Some(error) => serde_json::json!({ "error": error }),
+                None => item["expected"].clone(),
+            };
+            assert_eq!(actual, expected, "curl: {name}");
+        }
+    }
 }

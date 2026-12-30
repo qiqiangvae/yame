@@ -43,7 +43,7 @@ yame（唯一可执行文件）
 - `show` 接受文件夹、请求与流程；`ls` 只接受容器，即根（不带路径）或任意层级的文件夹，给请求路径报 `is a request, not a container`。
 - 容器只有一种，`--json` 的 `type` 因此只有 `folder` / `request` / `flow` 三个取值。
 - `mv <path> <parent-path|/>`：目标 `/` 表示根（`tree/`），任何层级的文件夹也可以作为目标。唯一被拒绝的移动是把文件夹移进自身或它的后代 —— 这条限制对所有容器统一生效，没有「某类节点只能待在根」的特例。
-- 建节点默认要求父级已存在：`req create` 在父级缺失时报 `Node not found`，不做隐式补建。`--parents` 是显式 opt-in：按路径逐段精确匹配（大小写敏感，无模糊匹配），只补缺失的层级，已存在的层级原样复用，每建一个文件夹在 stderr 报出。之所以不是默认，是因为拼错一段路径会静默变成新建文件夹；`--dry-run` 因此可以先预览要补的整条路径而不落盘。`req create` 的 `--patch` 与 `--method`/`--url` 复用 `req update --patch` 的同一份 `RequestPatch` 解析与字段白名单，不做第二套 schema；解析与 flag 冲突校验全部在第一次写盘之前完成，失败退 4 且磁盘上不产生任何节点或文件夹。两个来源对同一字段给出不同值时退 4 并点名字段，不静默取一个。
+- 建节点默认要求父级已存在：`req create` 在父级缺失时报 `Node not found`，不做隐式补建。`--parents` 是显式 opt-in：按路径逐段精确匹配（大小写敏感，无模糊匹配），只补缺失的层级，已存在的层级原样复用，每建一个文件夹在 stderr 报出。之所以不是默认，是因为拼错一段路径会静默变成新建文件夹；`--dry-run` 因此可以先预览要补的整条路径而不落盘。`req create` 的 `--patch` 与 `--method`/`--url` 复用 `req update --patch` 的同一份 `RequestPatch` 解析与字段白名单，不做第二套 schema；解析与 flag 冲突校验全部在第一次写盘之前完成，失败退 4 且磁盘上不产生任何节点或文件夹。两个来源对同一字段给出不同值时退 4 并点名字段，不静默取一个。`--curl` 是另一条一步建请求的路：整条 curl 命令（内联、`@file` 或 `-` 读 stdin）由 `src-tauri/src/curl.rs` 解析成 method / URL / headers / body / Basic 认证，字段与 app「从 cURL 粘贴」（`src/lib/curl.ts`）一致，两边由 `e2e/parity/cases.json` 的同一组 `curl` 用例钉住。它已经代表整条请求，与 `--patch`/`--method`/`--url` 同用退 3；命令里出现不认识的 flag 退 4、点名该 flag 并列出支持范围、提示改用 `--patch`，不静默丢弃也不建节点。`--curl --dry-run` 同样只预览不落盘。
 
 ## 5. 命令面
 
@@ -201,7 +201,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、名字或路径命中多个候选（逐个列出候选路径与 id）、selector 匹配不到、`--pick` 选择器语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）、`check` 命中静态问题（未发送任何请求）。其中 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）、`check` 命中静态问题（未发送任何请求）、`req create --curl` 的 curl 无法解析或含不支持的 flag（不写盘）。其中 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |

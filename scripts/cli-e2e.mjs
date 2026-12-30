@@ -334,6 +334,111 @@ async function main() {
     assert.equal(dryRun.method, 'POST');
     assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeBadPatch);
 
+    // --curl parses a whole command into method, URL, headers, body and basic
+    // auth, the same fields the app's paste dialog writes.
+    const curlCommand = `curl -X POST 'http://127.0.0.1:${port}/echo' \\
+  -H 'content-type: application/json' \\
+  -H 'x-trace: from-curl' \\
+  -u ada:s3cret \\
+  --data-raw '{"a":1}'`;
+    const fromCurl = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Deep/Nested/FromCurl',
+      '--curl',
+      curlCommand,
+    ]);
+    assert.equal(fromCurl.type, 'request');
+    assert.equal(fromCurl.method, 'POST');
+    assert.equal(fromCurl.url, `http://127.0.0.1:${port}/echo`);
+    assert.deepEqual(
+      fromCurl.headers.map((header) => [header.key, header.value]),
+      [
+        ['content-type', 'application/json'],
+        ['x-trace', 'from-curl'],
+      ],
+    );
+    assert.equal(fromCurl.body.type, 'json');
+    assert.equal(fromCurl.body.raw, '{"a":1}');
+    assert.equal(fromCurl.auth.type, 'basic');
+    assert.equal(fromCurl.auth.username, 'ada');
+    assert.equal(fromCurl.auth.password, 's3cret');
+
+    // --curl reads @file and stdin like --patch, and --dry-run writes nothing.
+    const curlFile = path.join(tmp, 'one.curl');
+    fs.writeFileSync(curlFile, "curl -X PUT 'http://127.0.0.1/from-file'");
+    const fromCurlFile = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Deep/Nested/FromCurlFile',
+      '--curl',
+      `@${curlFile}`,
+    ]);
+    assert.equal(fromCurlFile.method, 'PUT');
+    const beforeCurlDryRun = await json([...workspace, 'ls', '-r']);
+    const curlDryRun = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Dry/Curl/Only',
+      '--parents',
+      '--dry-run',
+      '--curl',
+      "curl -X PATCH 'https://example.com/items/1' -d 'a=1'",
+    ]);
+    assert.deepEqual(curlDryRun.folders, ['Dry', 'Dry/Curl']);
+    assert.equal(curlDryRun.method, 'PATCH');
+    assert.equal(curlDryRun.url, 'https://example.com/items/1');
+    assert.equal(curlDryRun.body, 'x-www-form-urlencoded');
+    assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeCurlDryRun);
+    const fromStdin = JSON.parse(
+      (
+        await run([...workspace, 'req', 'create', 'Deep/Nested/FromStdin', '--curl', '-'], {
+          input: "curl -b 'sid=1' http://127.0.0.1/stdin",
+        })
+      ).stdout,
+    );
+    assert.equal(
+      fromStdin.headers.find((header) => header.key === 'Cookie')?.value,
+      'sid=1',
+    );
+
+    // A curl is a whole request: mixing it with the other sources is exit 3.
+    const curlPatchClash = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Clash', '--curl', 'curl https://a.example', '--patch', '{}'],
+      { expectCode: 3 },
+    );
+    assert.match(curlPatchClash.stderr, /--curl cannot be combined with --patch/);
+    const curlMethodClash = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Clash', '--curl', 'curl https://a.example', '--method', 'GET'],
+      { expectCode: 3 },
+    );
+    assert.match(curlMethodClash.stderr, /--curl cannot be combined with --method/);
+
+    // An unsupported flag (here -F) exits 4 naming it and listing what works,
+    // and no node is created.
+    const curlFlag = await run(
+      [
+        ...workspace,
+        'req',
+        'create',
+        'Deep/Nested/BadCurl',
+        '--curl',
+        "curl -F 'file=@/tmp/a.png' https://example.com",
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(curlFlag.stderr, /Unsupported curl flag -F/);
+    assert.match(curlFlag.stderr, /--data-urlencode/);
+    assert.match(curlFlag.stderr, /--patch/);
+    assert.ok(
+      !(await json([...workspace, 'ls', '-r'])).some(
+        (node) => node.path === 'Deep/Nested/BadCurl',
+      ),
+    );
+
     // A second request with the same display name is refused (exit 4),
     // naming the existing id, and writes nothing.
     const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf'], {
