@@ -89,6 +89,11 @@ Params (count) / Headers (count) / Body (dot if body.type!=none) / Auth (dot if 
 - 支持 Tab 在单元格间移动、Enter 新增一行。
 - key/value 均为 mono 11.5；placeholder 分别 `Key` / `Value`。
 - 空状态：一行提示 “No params yet. Add one below.”（不阻止 Add）。
+- 多行粘贴：`KeyValueTable` 在可编辑（非 `readOnly`）、焦点不在单元格 input/textarea/contenteditable 内（表格容器或空白区，容器 `tabIndex=-1` 可聚焦）、且剪贴板文本含换行时接管粘贴，把解析出的行追加到已有行之后，不覆盖已有行，不解析 cURL（cURL 见 `src/lib/curl.ts`），不做续行。
+  - 解析规则（`src/lib/kvPaste.ts`）：按 `\r\n` / `\r` / `\n` 分行；跳过空白行与首个非空白字符为 `#` 的注释行；每行取最先出现的 `:`、`=` 或 `\t` 作分隔符，分隔符及其后的空白不进入 key/value，key 与 value 各自 trim，值里后续的冒号、等号、制表符原样保留；分隔符前为空或找不到分隔符的行视为无法识别，行号按粘贴文本的 1-based 原始行计（注释与空行也占行号）。
+  - 全有或全无：所有有效行都能解析才一次 `onChange` 追加全部行，并弹出 Toast 药丸「已追加 N 行」+「撤销」动作；点一次撤销把整份 rows 恢复为粘贴前的数组，药丸按 Toast 动作的 8s 超时自动消失。任一行无法识别则一行都不写，Toast 提示「第 k 行无法识别」且不 `preventDefault`，退回原生粘贴。
+  - 单元格 input/textarea 内粘贴不接管，原生粘贴逐字节不变；不含换行、或跳过注释/空行后没有有效行的粘贴不接管；只读表格（历史快照）不接管。
+  - 用例：`npm run test:kvpaste`。
 
 ### 3.5 Body
 
