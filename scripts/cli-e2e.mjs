@@ -1085,11 +1085,13 @@ async function main() {
     const plainJson = JSON.parse(plainJsonRun.stdout);
     const jsonOutPath = path.join(outDir, 'pick.json');
     const withOutJson = await run([...workspace, 'run', 'Demo/Pick', '--out', jsonOutPath]);
+    // Pretty-printed JSON has a space after the colon; keep the original
+    // spacing in the capture so the layout itself stays compared byte-for-byte.
     const normalizeJson = (text) =>
       text
-        .replace(/"requestId":"[^"]*"/g, '"requestId":"X"')
-        .replace(/"timeMs":\d+/g, '"timeMs":0')
-        .replace(/"headerTimeMs":\d+/g, '"headerTimeMs":0');
+        .replace(/("requestId":\s*)"[^"]*"/g, '$1"X"')
+        .replace(/("timeMs":\s*)\d+/g, '$10')
+        .replace(/("headerTimeMs":\s*)\d+/g, '$10');
     assert.equal(normalizeJson(withOutJson.stdout), normalizeJson(plainJsonRun.stdout));
     assert.equal(fs.readFileSync(jsonOutPath, 'utf8'), plainJson.bodyText);
     assert.match(withOutJson.stderr, /^saved \d+ bytes to /m);
