@@ -29,8 +29,35 @@ root or any folder) and exits 3 for a request.
 $YAME folder create "Billing"                   # no parent segment: created at the root
 $YAME folder create "Billing/Invoices"          # parent must exist
 $YAME req create "Billing/Invoices/List" --method GET --url "{{baseUrl}}/invoices"
+$YAME req create "Billing/Invoices/Detail" --parents          # builds Billing if missing
+$YAME req create "Billing/Invoices/Detail" --parents --dry-run
+$YAME req create "Billing/Invoices/Detail" --method GET --url "{{baseUrl}}/invoices/1" \
+  --patch '{"headers":[{"key":"X-Team","value":"billing","enabled":true}]}'
 $YAME flow create "Billing/Checkout" --steps "Billing/Invoices/List,Billing/Pay"
 ```
+
+`req create` takes the same `RequestPatch` as `req update --patch` (fields in
+[requests.md](requests.md)); the request is written once with those fields, so
+a request with headers or a body is one command instead of create + update.
+A field that `--patch` and `--method`/`--url` both set must agree — a
+disagreement is exit 4 naming the field, and nothing is written. The patch is
+parsed and validated before anything reaches the disk, so a typo field (exit 4)
+leaves no folders behind either. An existing request or folder with the target
+name is never replaced or renamed by `req create`: storage keeps the display
+name and uniquifies the new file on disk, and stderr says the new request
+shares the name.
+
+`--parents` is opt-in. It walks the path one segment at a time and creates only
+the folders that do not exist yet, matching display names exactly — there is no
+fuzzy or case-insensitive matching, so a typo becomes a new folder. Existing
+levels are reused untouched and each folder it creates is printed on stderr
+(`created folder Billing/Invoices`). Without it, a missing ancestor is still
+`Node not found: <parent>` (exit 3).
+
+`--dry-run` writes nothing and exits 0. Text output lists `dry-run: create
+folder …` per missing ancestor plus one `dry-run: create request …` line with
+method, URL, header count and body type; `--json` prints
+`{folders, path, method, url, headers, body}` instead.
 
 ## Move and delete
 

@@ -11,7 +11,12 @@ jq '{url: "{{baseUrl}}/v2/orders", method: "POST"}' /tmp/node.json > /tmp/patch.
 $YAME req update "Orders/Create" --patch @/tmp/patch.json
 ```
 
-`--patch` accepts inline JSON, `@file`, or `-` for stdin.
+`--patch` accepts inline JSON, `@file`, or `-` for stdin. `req create` takes
+the same `--patch` with the same fields and validation, so a new request with
+headers or a body is one command; see
+[addressing.md](addressing.md#create). A field that the patch and
+`--method`/`--url` both set must agree — a disagreement is exit 4 naming the
+field, and nothing is written.
 
 When the change is "add/remove an entry" or "change one assertion", prefer
 `--ops` (below): it sends only the change, not the whole list or the body.
