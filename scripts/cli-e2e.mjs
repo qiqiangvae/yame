@@ -15,6 +15,7 @@ const env = {
   PATH: `${cargoBin}${path.delimiter}${process.env.PATH ?? ''}`,
 };
 const bin = path.join(tmp, 'yame-cli');
+const outFailDir = path.join(tmp, 'out-fail');
 const secretValue = 'test-token-value';
 
 // Exit codes: 0 success, 1 assertion failed, 2 transport failed,
@@ -135,6 +136,28 @@ async function main() {
       if (req.url === '/binary') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' });
         res.end(Buffer.from('BINARYBODY-do-not-print'));
+        return;
+      }
+      if (req.url === '/bytes') {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.end(Buffer.from([0, 1, 2, 255, 254, 10, 13, 128, 0]));
+        return;
+      }
+      if (req.url === '/empty') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end();
+        return;
+      }
+      if (req.url === '/truncated') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end(Buffer.alloc(10 * 1024 * 1024 + 64, 'a'));
+        return;
+      }
+      if (req.url === '/lock-out-dir') {
+        // Make the --out directory unwritable only after preflight passed.
+        fs.chmodSync(outFailDir, 0o555);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{}');
         return;
       }
       if (req.url === '/short') {
@@ -872,6 +895,230 @@ async function main() {
     await run([...workspace, 'rm', 'Demo/Missing'], { json: false });
     await run([...workspace, 'rm', 'Demo/Dead'], { json: false });
 
+    // --out saves one response body atomically: text mode prints only the
+    // status/assertion lines on stdout, stderr gets one saved line, and every
+    // failure path leaves the old file alone with no .tmp behind.
+    const outDir = path.join(tmp, 'out');
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.mkdirSync(outFailDir, { recursive: true });
+    const tmpLeftovers = (dir) =>
+      fs.readdirSync(dir).filter((name) => name.startsWith('.yame-out-'));
+    await json([...workspace, 'folder', 'create', 'Demo/Out']);
+    for (const [name, url] of [
+      ['Hello', `http://127.0.0.1:${port}/hello`],
+      ['Bin', `http://127.0.0.1:${port}/bytes`],
+      ['Empty', `http://127.0.0.1:${port}/empty`],
+      ['Dead', 'http://127.0.0.1:1/unreachable'],
+      ['Truncated', `http://127.0.0.1:${port}/truncated`],
+      ['Lock', `http://127.0.0.1:${port}/lock-out-dir`],
+    ]) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/Out/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        url,
+      ]);
+    }
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Out/Assert',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Out/Assert',
+      '--patch',
+      JSON.stringify({
+        assertions: [
+          {
+            id: 'ast_out',
+            name: 'ok is true',
+            enabled: true,
+            expression: 'json("$.ok")',
+            operator: 'equals',
+            expected: 'true',
+          },
+        ],
+      }),
+    ]);
+
+    // Criterion 1: binary bytes match and stdout carries only the status line.
+    const binPath = path.join(outDir, 'bytes.bin');
+    const binOut = await run([...workspace, 'run', 'Demo/Out/Bin', '--out', binPath], {
+      json: false,
+    });
+    const binaryBytes = Buffer.from([0, 1, 2, 255, 254, 10, 13, 128, 0]);
+    assert.ok(fs.readFileSync(binPath).equals(binaryBytes), 'binary bytes differ');
+    assert.match(binOut.stdout, /^200 OK  \d+ms  \d+\n$/);
+    assert.equal(binOut.stderr, `saved ${binaryBytes.length} bytes to ${binPath}\n`);
+    assert.deepEqual(tmpLeftovers(outDir), []);
+
+    // Criterion 2: text body bytes verbatim (no status/assertion lines), and an
+    // empty body writes a 0-byte file. Assertions stay on stdout with --out.
+    const textPath = path.join(outDir, 'hello.json');
+    await run([...workspace, 'run', 'Demo/Out/Hello', '--out', textPath], { json: false });
+    assert.equal(fs.readFileSync(textPath, 'utf8'), '{"ok":true}');
+    const emptyPath = path.join(outDir, 'empty.txt');
+    const emptyOut = await run([...workspace, 'run', 'Demo/Out/Empty', '--out', emptyPath], {
+      json: false,
+    });
+    assert.equal(fs.statSync(emptyPath).size, 0);
+    assert.equal(emptyOut.stderr, `saved 0 bytes to ${emptyPath}\n`);
+    const assertPath = path.join(outDir, 'assert.json');
+    const assertOut = await run([...workspace, 'run', 'Demo/Out/Assert', '--out', assertPath], {
+      json: false,
+    });
+    assert.match(assertOut.stdout, /^200 OK  \d+ms  \d+\nAssertions: 1\/1 passed\n/m);
+    assert.ok(!assertOut.stdout.includes('"ok":true'), 'body leaked into stdout');
+    assert.equal(fs.readFileSync(assertPath, 'utf8'), '{"ok":true}');
+
+    // Criterion 3: overwrite + umask permissions, transport failure keeps the
+    // old file and creates none, and a symlink target is replaced not followed.
+    const overwritePath = path.join(outDir, 'overwrite.txt');
+    fs.writeFileSync(overwritePath, 'old-content');
+    fs.chmodSync(overwritePath, 0o777);
+    await run([...workspace, 'run', 'Demo/Out/Hello', '--out', overwritePath], { json: false });
+    assert.equal(fs.readFileSync(overwritePath, 'utf8'), '{"ok":true}');
+    assert.equal(fs.statSync(overwritePath).mode & 0o777, 0o666 & ~process.umask());
+
+    const preservedPath = path.join(outDir, 'preserved.txt');
+    fs.writeFileSync(preservedPath, 'keep-me');
+    const deadOut = await run(
+      [...workspace, 'run', 'Demo/Out/Dead', '--out', preservedPath],
+      { json: false, expectCode: 2 },
+    );
+    assert.equal(fs.readFileSync(preservedPath, 'utf8'), 'keep-me');
+    assert.ok(!deadOut.stderr.includes('saved '), 'transport failure claimed a save');
+    const neverPath = path.join(outDir, 'never.txt');
+    await run([...workspace, 'run', 'Demo/Out/Dead', '--out', neverPath], {
+      json: false,
+      expectCode: 2,
+    });
+    assert.equal(fs.existsSync(neverPath), false);
+    assert.deepEqual(tmpLeftovers(outDir), []);
+
+    const realTarget = path.join(outDir, 'real-target.txt');
+    fs.writeFileSync(realTarget, 'real');
+    const linkPath = path.join(outDir, 'link.txt');
+    fs.symlinkSync(realTarget, linkPath);
+    await run([...workspace, 'run', 'Demo/Out/Hello', '--out', linkPath], { json: false });
+    assert.equal(fs.readFileSync(realTarget, 'utf8'), 'real');
+    assert.ok(fs.lstatSync(linkPath).isFile(), 'symlink was followed');
+    assert.equal(fs.readFileSync(linkPath, 'utf8'), '{"ok":true}');
+
+    // Criterion 4: preflight failures exit 3 before any request and create no
+    // file; a write failure after the response exits 4 and keeps the old file.
+    const sentBeforeOutRejects = requestCount;
+    const dirTarget = await run([...workspace, 'run', 'Demo/Out/Hello', '--out', outDir], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.match(dirTarget.stderr, /directory/);
+    await run(
+      [...workspace, 'run', 'Demo/Out/Hello', '--out', path.join(outDir, 'missing', 'x.txt')],
+      { json: false, expectCode: 3 },
+    );
+    const readOnlyDir = path.join(tmp, 'out-readonly');
+    fs.mkdirSync(readOnlyDir);
+    fs.chmodSync(readOnlyDir, 0o555);
+    try {
+      await run(
+        [...workspace, 'run', 'Demo/Out/Hello', '--out', path.join(readOnlyDir, 'x.txt')],
+        { json: false, expectCode: 3 },
+      );
+    } finally {
+      fs.chmodSync(readOnlyDir, 0o755);
+    }
+    assert.deepEqual(fs.readdirSync(readOnlyDir), []);
+    assert.equal(requestCount, sentBeforeOutRejects, '--out preflight still sent a request');
+
+    const writeFailTarget = path.join(outFailDir, 'target.txt');
+    fs.writeFileSync(writeFailTarget, 'old-after-response');
+    let writeFailed;
+    try {
+      writeFailed = await run(
+        [...workspace, 'run', 'Demo/Out/Lock', '--out', writeFailTarget],
+        { json: false, expectCode: 4 },
+      );
+    } finally {
+      fs.chmodSync(outFailDir, 0o755);
+    }
+    assert.equal(fs.readFileSync(writeFailTarget, 'utf8'), 'old-after-response');
+    assert.match(writeFailed.stderr, /out-fail\/target\.txt/);
+    assert.match(writeFailed.stderr, /Permission denied|os error 13/);
+    assert.deepEqual(tmpLeftovers(outFailDir), []);
+
+    // Criterion 5: --out with --dry-run, a flow path or several paths exits 3
+    // before sending anything.
+    await json([...workspace, 'flow', 'create', 'Demo/OutFlow', '--steps', 'Demo/Out/Hello']);
+    const sentBeforeCombos = requestCount;
+    const dryOutPath = path.join(outDir, 'dry.txt');
+    await run([...workspace, 'run', 'Demo/Out/Hello', '--dry-run', '--out', dryOutPath], {
+      json: false,
+      expectCode: 3,
+    });
+    await run(
+      [...workspace, 'run', 'Demo/Out/Hello', 'Demo/Out/Hello', '--out', dryOutPath],
+      { json: false, expectCode: 3 },
+    );
+    await run([...workspace, 'run', 'Demo/OutFlow', '--out', dryOutPath], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.equal(requestCount, sentBeforeCombos, '--out combination still sent a request');
+    assert.equal(fs.existsSync(dryOutPath), false);
+
+    // Criterion 6: --json and --pick stdout match a run without --out; the
+    // file still holds the full body (only volatile fields are normalized).
+    const plainJsonRun = await run([...workspace, 'run', 'Demo/Pick']);
+    const plainJson = JSON.parse(plainJsonRun.stdout);
+    const jsonOutPath = path.join(outDir, 'pick.json');
+    const withOutJson = await run([...workspace, 'run', 'Demo/Pick', '--out', jsonOutPath]);
+    const normalizeJson = (text) =>
+      text
+        .replace(/"requestId":"[^"]*"/g, '"requestId":"X"')
+        .replace(/"timeMs":\d+/g, '"timeMs":0')
+        .replace(/"headerTimeMs":\d+/g, '"headerTimeMs":0');
+    assert.equal(normalizeJson(withOutJson.stdout), normalizeJson(plainJsonRun.stdout));
+    assert.equal(fs.readFileSync(jsonOutPath, 'utf8'), plainJson.bodyText);
+    assert.match(withOutJson.stderr, /^saved \d+ bytes to /m);
+    const pickPlain = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id'], {
+      json: false,
+    });
+    const pickOutPath = path.join(outDir, 'pick-body.json');
+    const pickOut = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--out', pickOutPath],
+      { json: false },
+    );
+    assert.equal(pickOut.stdout, pickPlain.stdout);
+    assert.equal(fs.readFileSync(pickOutPath, 'utf8'), plainJson.bodyText);
+    assert.match(pickOut.stderr, /^saved \d+ bytes to /m);
+
+    // Criterion 7: a truncated response writes the truncated body, says so on
+    // stderr and exits 4 (never a silent success).
+    const truncPath = path.join(outDir, 'truncated.txt');
+    const truncOut = await run(
+      [...workspace, 'run', 'Demo/Out/Truncated', '--out', truncPath],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(fs.statSync(truncPath).size, 10 * 1024 * 1024);
+    assert.ok(fs.readFileSync(truncPath).equals(Buffer.alloc(10 * 1024 * 1024, 'a')));
+    assert.match(truncOut.stderr, /truncated/i);
+    assert.deepEqual(tmpLeftovers(outDir), []);
+
+    await run([...workspace, 'rm', 'Demo/OutFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Out'], { json: false });
     await run([...workspace, 'rm', 'Demo/Pick'], { json: false });
 
     const flow = await json([

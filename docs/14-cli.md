@@ -87,6 +87,8 @@ yame（唯一可执行文件）
 
 `--fail-on-http[=CODES]` 让状态码本身参与成败判定，给 CI 与 agent 一个不用读文本的答案：裸开关把 `>=500` 视为失败，显式码表（逗号分隔的 `4xx` / `5xx` 类别或 `404` 这样的具体码）整体替换默认值，所以 `--fail-on-http=4xx,5xx` 才把 4xx 一起算进去。4xx 不默认算失败：401 / 404 / 429 常是断言对象或探测结果。开关关闭时输出、退出码与历史写入逐字节不变。判定的先后是传输（2）→ 断言（1）→ 状态码；只有「其他都没错、仅状态码被拒」才用**新增退出码 7**，同时有传输或断言失败时照旧报 2 / 1，并在 stderr 另起一行写明哪个请求返回了什么状态，不吞掉原有失败信息。多路径下 HTTP 失败计入 `passed`，汇总行追加 ` · http 失败 N 条` 并逐条列出命中的路径与状态码；逐条 stdout 正文、`--pick` 输出与 `--json` 文档结构都不变（状态码本来就在 `response` 里）。`run <flow>` 与 `flow run` 用同一套开关，判定接在失败步骤上（见 §5.2）。
 
+`run <单个请求> --out <file>` 把这次响应的**完整响应体字节**写到 `<file>`，口径与界面响应面板的 Save 一致：有 `bodyText` 按 UTF-8 写入，否则解码 `bodyBase64`；它是响应体字节，不是线上压缩/传输字节。落盘走同目录定长临时文件 `.yame-out-<pid>-<rand>.tmp`（不拼目标全名，避免 `NAME_MAX`）再 `rename` 覆盖目标：同一本地文件系统上 rename 原子可见，**不承诺 fsync / 掉电持久性**；进程被信号杀死可能残留 `.tmp`，成功、写盘失败与传输失败这些可捕获路径都会清理 `.tmp`。只支持 macOS / POSIX。不查目标是否存在、直接覆盖；目标是 symlink 时替换 symlink 本身而不是跟随；新文件按 umask 新建，不保留旧文件权限与属主。发送前做 preflight：`--out` 是目录、父目录不存在或不可写时**退出码 3**，不发请求、不建文件（目录不可写但目标文件可写时 `--out` 退 3，是相对 shell `>` 的有意差异）。收到响应后写盘失败（EACCES / ENOSPC / rename 失败）**退出码 4**，旧文件不变、无 `.tmp`，stderr 给出路径与原因；`truncated` 响应照写截断后的 body 并在 stderr 明示，同样以**退出码 4**结束，不提供 `--allow-truncated`——两者都意味着「请求已经发出、但产物不可信」，**不要盲目重试**（重试会再发一次带副作用的请求）。它只作用于单个请求：与 `--dry-run`、流程路径或多条路径同用都在发送前退出码 3；不带 `--out` 的命令输出逐字节不变。输出约定：文本模式下 stdout 只打状态行与断言行、不回显 body，stderr 一行 `saved N bytes to <path>`；`--json` / `--pick` 的 stdout 与不带 `--out` 时逐字节一致，文件始终是完整 body。与 `>` 重定向的分工：`>` 在发送前就截断目标文件，传输失败会留下空/半截文件，而 `--out` 传输失败时保持旧文件原样、目标不存在就不新建；`>` 跟随 symlink 且沿用旧文件权限，`--out` 都不保留；`--out` 拿走 body 不污染 stdout，脚本按退出码 3 / 4 分支即可。命令形态与示例见 `skills/yame-cli/references/requests.md`。
+
 `run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行 oauth pre-hook、不换发 token，也不向 token 端点发任何请求、不改动 token 缓存文件。未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`（多路径时是包含每条 `request` 的批次文档），受同一掩码规则；`--dry-run` 只预览请求，流程路径（包括多路径列表中的流程）与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效。参数与示例见 `skills/yame-cli/references/requests.md`。
 
 OAuth 请求的预览只读地复用缓存 token：请求用 `oauth2` auth 或带启用的 `oauth` pre-hook 时，用与真实发送同一套缓存键读取 `.secrets.yaml` 里的 token，只要它未过期（与 `ensure_token` 共用一个过期判定），就按真实发送的注入位置放进预览——`oauth2` auth 注入 `Authorization: Bearer`，`oauth` pre-hook 把 token 写进它配置的变量，因此 header 里的 `{{hook变量}}` 也会解析。未命中 `--show-secrets` 时 token 一律走既有掩码分支显示为 `********`（文本与 `--json` 相同），`--show-secrets` 才给真值。命中时 stderr 为 `dry-run: using cached token, expires at <ISO>; a real send may refresh it or get a 401`，未命中（无缓存或已过期）为 `dry-run: no usable cached token; a real send would exchange/refresh one` 并保持无 Authorization。两态都不刷新、不换发、不发请求，所以预览不等于实际发送的剩余差距只有 Cookie jar（真实发送会附加 jar 里的 Cookie）与 hook 的后续副作用。
@@ -172,8 +174,8 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 0 | 成功 | — |
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
-| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误 |
-| 4 | 数据校验失败 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中 |
+| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输与断言都没有失败 |
@@ -216,7 +218,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 侧栏 · 工作区与树 | `ws *`、`ls` / `show` / `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` / `flow duplicate` | 完整 |
 | 请求面板 | `req update --patch`（字段级）/ `--ops`（列表增量） | 完整；`--patch` 整份覆盖，`--ops` 增删 headers/params、按谓词替换断言 |
 | 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
-| 发送与响应 | `run`；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整 |
+| 发送与响应 | `run`；`run <单请求> --out <file>` 原子落盘响应体字节（口径同界面 Save：`bodyText` UTF-8 或 `bodyBase64` 解码）；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整；`--out` 仅单请求（多路径 / 流程 / `--dry-run` 退 3），仅 macOS/POSIX，同一本地文件系统 rename 原子可见（不保证掉电持久性），替换 symlink 本身、不保留旧文件权限；与 shell `>` 的分工见 §5.1 |
 | 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
 | 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
 | 历史 | `history`、`history show`、`history resend`、`history clear` | 完整；`history resend` 按快照原样重放当时解析后的 wire 请求（不重新解析变量、不跑钩子、不评断言） |
