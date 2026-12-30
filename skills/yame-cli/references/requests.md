@@ -129,7 +129,8 @@ passed 1/2
   line follows the hits. The order is `== <path>` → status line → hits →
   assertion summary. The status line makes an HTTP 4xx/5xx visible but does
   not fail the entry by itself — the exit code still comes from assertions,
-  transport and pick misses. A zero-hit entry is a
+  transport and pick misses, unless `--fail-on-http` matches the status (see
+  below). A zero-hit entry is a
   failure with code 4. If the same request also fails an assertion, the
   assertion sets that entry's code (1) and the entry is **not** counted again
   as a pick miss. When there are misses the summary line grows a
@@ -138,7 +139,8 @@ passed 1/2
   anything is sent, and `--pick` still cannot be combined with `--json` or
   `--dry-run`.
 - Exit code is the **first** failing request's code (1 assertion, 2
-  transport, 3 usage, 4 data, 5 conflict), or 0 when every path passed.
+  transport, 3 usage, 4 data, 5 conflict, 7 only the HTTP status under
+  `--fail-on-http`), or 0 when every path passed.
 - `--json` prints one document for the whole batch:
 
   ```json
@@ -157,6 +159,38 @@ passed 1/2
 - **Compatibility note:** older versions silently ignored every path after the
   first. `run A B` used to send only `A` and exit 0; it now sends both, and
   may exit non-zero. This is a fix, not a behavior option.
+
+## Failing on the HTTP status: `--fail-on-http`
+
+```bash
+$YAME run "Orders/Create" --fail-on-http             # >= 500 fails
+$YAME run "Orders/Create" --fail-on-http=4xx,5xx     # 4xx and 5xx fail
+$YAME run "Orders/Create" --fail-on-http=404,500     # only these fail
+$YAME flow run "E2E/Checkout" --fail-on-http
+```
+
+Without the flag a 500 is only printed; the exit code comes from transport and
+assertions. With it, a matching status fails the run:
+
+- The bare switch rejects `>=500`. A `=CODES` list **replaces** that default;
+  `CODES` is comma separated, each token either a class (`4xx`, `5xx`) or an
+  exact code (`404`). An invalid list exits 3 before anything is sent.
+  `--fail-on-http=` (empty) is also exit 3.
+- 4xx is not rejected by default: 401 / 404 / 429 are often what an assertion
+  or a probe is looking at.
+- Exit **7** only when the status is the sole failure. A transport error (2)
+  or a failed assertion (1) still owns the exit code, and an extra stderr
+  line names the request and status (`HTTP 500: Orders/Create (--fail-on-http)`).
+- Batch: an HTTP-failed entry counts as not passed; the summary grows
+  ` · http 失败 N 条` and a `  <path>: HTTP <status> (--fail-on-http)` line.
+  A batch that is otherwise unchanged (all 2xx) prints the same summary and
+  exits 0. `--json` keeps its shape, and the per-request output is unchanged.
+- `flow run` / `run <flow>` judge each step's status the same way: the step is
+  `failed`, stop mode skips the rest, `--continue-on-error` keeps going (like
+  a failed assertion). `flow run` exits **7** when the status is the only
+  failure.
+- The flag only adds a failure mode: without it every script sees the same
+  output and exit codes as before, including flows with deliberately 4xx steps.
 
 ## Preview before sending: `run --dry-run`
 

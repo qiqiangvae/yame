@@ -722,6 +722,92 @@ async function main() {
     );
     assert.equal(batch500.stdout, '== Demo/Boom\n"boom"\n== Demo/Boom\n"boom"\npassed 2/2\n');
     assert.equal(batch500.stderr.match(/^500 Internal Server Error  \d+ms  \d+$/gm).length, 2);
+
+    // --fail-on-http: a rejected status fails the command without changing what
+    // is printed. Bare means >=500; a 4xx needs an explicit code list.
+    const fail500 = await run([...workspace, 'run', 'Demo/Boom', '--fail-on-http'], {
+      json: false,
+      expectCode: 7,
+    });
+    assert.match(fail500.stderr, /^error: HTTP 500: Demo\/Boom \(--fail-on-http\)$/m);
+    assert.match(fail500.stdout, /^500 Internal Server Error/m);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Missing',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/nope`,
+    ]);
+    await run([...workspace, 'run', 'Demo/Missing', '--fail-on-http'], { json: false });
+    await run([...workspace, 'run', 'Demo/Missing', '--fail-on-http=4xx,5xx'], {
+      json: false,
+      expectCode: 7,
+    });
+    // An assertion failure keeps exit 1 even when the flag is on and the
+    // status is 200.
+    await run([...workspace, 'run', 'Demo/Inner/Ping', '--fail-on-http'], { expectCode: 1 });
+
+    // Batch: the summary names the http failures; all-2xx batches are unchanged.
+    const batchHttp = await run(
+      [...workspace, 'run', 'Demo/Boom', 'Demo/Pick', '--fail-on-http'],
+      { json: false, expectCode: 7 },
+    );
+    assert.match(
+      batchHttp.stdout,
+      /passed 1\/2 · http 失败 1 条\n  Demo\/Boom: HTTP 500 \(--fail-on-http\)\n$/,
+    );
+    const batchHttpOk = await run(
+      [...workspace, 'run', 'Demo/Pick', 'Demo/Pick', '--fail-on-http'],
+      { json: false },
+    );
+    assert.match(batchHttpOk.stdout, /\npassed 2\/2\n$/);
+    // A transport failure still owns the exit code; the HTTP line is added
+    // beside it instead of replacing it.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Dead',
+      '--method',
+      'GET',
+      '--url',
+      'http://127.0.0.1:1/unreachable',
+    ]);
+    const mixedFailures = await run(
+      [...workspace, 'run', 'Demo/Dead', 'Demo/Boom', '--fail-on-http'],
+      { json: false, expectCode: 2 },
+    );
+    assert.match(mixedFailures.stderr, /HTTP 500: Demo\/Boom \(--fail-on-http\)/);
+
+    // flow run: --fail-on-http fails the step itself, so stop mode skips the
+    // rest and the exit code is 7 when nothing else failed.
+    await json([...workspace, 'flow', 'create', 'Demo/BoomFlow', '--steps', 'Demo/Boom']);
+    await run([...workspace, 'flow', 'run', 'Demo/BoomFlow'], { json: false });
+    const failFlow = await run([...workspace, 'flow', 'run', 'Demo/BoomFlow', '--fail-on-http'], {
+      json: false,
+      expectCode: 7,
+    });
+    assert.match(failFlow.stderr, /HTTP 500 \(--fail-on-http\)/);
+    const failFlowJson = await run(
+      [...workspace, 'flow', 'run', 'Demo/BoomFlow', '--fail-on-http'],
+      { expectCode: 7 },
+    );
+    const parsedFailFlow = JSON.parse(failFlowJson.stdout);
+    assert.equal(parsedFailFlow.status, 'failed');
+    assert.equal(parsedFailFlow.steps[0].status, 'failed');
+    // A flow whose 404 step is expected stays a pass with and without the bare
+    // switch.
+    await json([...workspace, 'flow', 'create', 'Demo/MissingFlow', '--steps', 'Demo/Missing']);
+    await run([...workspace, 'flow', 'run', 'Demo/MissingFlow'], { json: false });
+    await run([...workspace, 'flow', 'run', 'Demo/MissingFlow', '--fail-on-http'], { json: false });
+    await run([...workspace, 'rm', 'Demo/BoomFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/MissingFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Missing'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Dead'], { json: false });
+
     await run([...workspace, 'rm', 'Demo/Pick'], { json: false });
 
     const flow = await json([

@@ -38,17 +38,66 @@ pub enum FlowRunMode {
 }
 
 impl FlowRunMode {
-    /// Whether a failure stops the run. Only a failed assertion is survivable:
-    /// a dead host or a failing hook leaves later steps without the variables
-    /// they may depend on.
-    fn halts(self, assertion_failure: bool) -> bool {
+    /// Whether a failure stops the run. Only a failed assertion or a
+    /// `--fail-on-http` status is survivable: a dead host or a failing hook
+    /// leaves later steps without the variables they may depend on.
+    fn halts(self, survivable_failure: bool) -> bool {
         match self {
             Self::Stop => true,
-            Self::Continue => !assertion_failure,
+            Self::Continue => !survivable_failure,
         }
     }
 }
 
+/// `--fail-on-http[=CODES]`: which response statuses fail their step. The bare
+/// switch means 5xx; an explicit list (`4xx,5xx`, `404`) replaces that default.
+#[derive(Clone, Debug)]
+pub struct HttpFailPolicy {
+    ranges: Vec<(u16, u16)>,
+}
+
+impl HttpFailPolicy {
+    pub fn parse(raw: Option<&str>) -> Result<Self, String> {
+        let Some(raw) = raw else {
+            return Ok(Self { ranges: vec![(500, 599)] });
+        };
+        let mut ranges = Vec::new();
+        for token in raw.split(',').map(str::trim) {
+            ranges.push(parse_status_token(token)?);
+        }
+        Ok(Self { ranges })
+    }
+
+    pub fn matches(&self, status: u16) -> bool {
+        self.ranges.iter().any(|(low, high)| (*low..=*high).contains(&status))
+    }
+}
+
+/// `4xx` / `5xx` (any digit + `xx`) or one exact code. Anything else is a usage
+/// error, so a typo cannot silently match nothing.
+fn parse_status_token(token: &str) -> Result<(u16, u16), String> {
+    let lower = token.to_ascii_lowercase();
+    if let Some(class) = lower.strip_suffix("xx").filter(|class| class.len() == 1) {
+        let digit: u16 = class
+            .parse()
+            .ok()
+            .filter(|digit: &u16| (1..=5).contains(digit))
+            .ok_or_else(|| format!("Invalid --fail-on-http code {token:?}: use 4xx, 5xx or a status code"))?;
+        let low = digit * 100;
+        return Ok((low, low + 99));
+    }
+    let code: u16 = token
+        .parse()
+        .map_err(|_| format!("Invalid --fail-on-http code {token:?}: use 4xx, 5xx or a status code"))?;
+    if !(100..=599).contains(&code) {
+        return Err(format!("Invalid --fail-on-http code {token:?}: must be 100-599"));
+    }
+    Ok((code, code))
+}
+
+/// `fail_on_http` is the CLI's `--fail-on-http`: a step whose status matches
+/// the policy fails as if an assertion had failed. `None` is off.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_flow(
     state: &AppState,
     data: &WorkspaceData,
@@ -58,6 +107,7 @@ pub async fn run_flow(
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
+    fail_on_http: Option<&HttpFailPolicy>,
 ) -> Result<FlowRunResult, String> {
     let from = from.min(flow.steps.len());
     let env = match env_name {
@@ -203,22 +253,33 @@ pub async fn run_flow(
         }
 
         let mut assertion_runs = Vec::new();
-        let mut assertion_failed = false;
+        let mut survivable_failure = false;
         if let Some(received) = response.as_ref() {
             if received.error.is_none() {
                 assertion_runs = assertions::evaluate_all(&request.assertions, received, &variables);
                 if failure.is_none() {
                     if let Some(failed) = assertion_runs.iter().find(|run| run.status == "failed") {
-                        assertion_failed = true;
+                        survivable_failure = true;
                         failure = Some(assertions::failure_summary(failed));
                     }
                 }
             }
         }
 
+        // `--fail-on-http` judges the status like a failed assertion: it fails
+        // the step, and `--continue-on-error` keeps going past it.
+        if failure.is_none() {
+            if let (Some(policy), Some(received)) = (fail_on_http, response.as_ref()) {
+                if received.error.is_none() && policy.matches(received.status) {
+                    survivable_failure = true;
+                    failure = Some(format!("HTTP {} (--fail-on-http)", received.status));
+                }
+            }
+        }
+
         if let Some(reason) = &failure {
             status = "failed";
-            if mode.halts(assertion_failed) {
+            if mode.halts(survivable_failure) {
                 stopped = Some(reason.clone());
             }
         }
@@ -1134,7 +1195,7 @@ mod run_mode_tests {
         let url = server(r#"{"code":1}"#);
         let state = state();
         let (data, flow) = workspace_data(&url, "0");
-        let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), FlowRunMode::Stop, 0)
+        let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), FlowRunMode::Stop, 0, None)
             .await
             .expect("flow run");
         assert_eq!(result.status, "failed");
@@ -1157,6 +1218,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Continue,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1184,6 +1246,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Continue,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1197,7 +1260,7 @@ mod run_mode_tests {
         let (data, mut flow) = workspace_data("http://127.0.0.1:1/run", "0");
         flow.steps.clear();
         for mode in [FlowRunMode::Stop, FlowRunMode::Continue] {
-            let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), mode, 0)
+            let result = run_flow(&state, &data, &flow, None, &BTreeMap::new(), WireOverrides::default(), mode, 0, None)
                 .await
                 .expect("flow run");
             assert_eq!(result.status, "ok");
@@ -1224,6 +1287,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             1,
+            None,
         )
         .await
         .expect("flow run");
@@ -1267,6 +1331,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             1,
+            None,
         )
         .await
         .expect("flow run");
@@ -1293,6 +1358,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Continue,
             1,
+            None,
         )
         .await
         .expect("flow run");
@@ -1360,6 +1426,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1385,6 +1452,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect_err("unknown key");
@@ -1407,6 +1475,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1430,6 +1499,7 @@ mod run_mode_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             1,
+            None,
         )
         .await
         .expect_err("token is only written by the skipped step");
@@ -1562,6 +1632,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1626,6 +1697,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1676,6 +1748,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1712,6 +1785,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1758,6 +1832,7 @@ mod script_hook_tests {
                 WireOverrides::default(),
                 FlowRunMode::Stop,
                 0,
+                None,
             )
             .await
             .expect("flow run");
@@ -1802,6 +1877,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1852,6 +1928,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1907,6 +1984,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");
@@ -1951,6 +2029,7 @@ mod script_hook_tests {
             WireOverrides::default(),
             FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");

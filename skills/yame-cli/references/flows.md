@@ -61,6 +61,7 @@ yame-cli flow run "E2E/Checkout" --continue-on-error
 yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
 yame-cli flow run "E2E/Checkout" --var id=42       # try one value, no env edit
 yame-cli flow run "E2E/Checkout" --show-response   # failed step: URL + masked body
+yame-cli flow run "E2E/Checkout" --fail-on-http    # a 5xx step fails the run
 ```
 
 Semantics:
@@ -106,19 +107,28 @@ Semantics:
 - Every hook type runs here: `oauth`, `extract`, `request` and `script`. A
   `script` hook runs in the same embedded sandbox the app uses; its console
   output lands in that hook's `logs`.
+- `--fail-on-http[=CODES]` judges each step's response status: bare means
+  `>=500`, and `=CODES` (`4xx,5xx`, `404,500`, comma separated) replaces that
+  default. A matching status fails the step exactly like a failed assertion,
+  so `stop` skips the rest and `--continue-on-error` keeps going. It adds a
+  failure mode only — without the flag a flow with deliberately 4xx steps
+  behaves as before. Syntax details are in
+  [requests.md](requests.md#failing-on-the-http-status---fail-on-http); `run
+  <flow>` accepts the same flag.
 - `flow run` does not append history entries; single `run` does.
 - A flow with 0 steps prints `Flow <name> has 0 steps` and exits 0.
 
 ### Two run modes
 
-| Flag | On a failed assertion | On a transport/hook/missing-request failure |
+| Flag | On a failed assertion or `--fail-on-http` status | On a transport/hook/missing-request failure |
 | --- | --- | --- |
 | *(none)* — `stop` | stop, later steps `skipped` | stop, later steps `skipped` |
 | `--continue-on-error` (alias `--continue`) — `continue` | **keep going**, run the rest | stop, later steps `skipped` |
 
 `--continue-on-error` is the CLI equivalent of the app's "run flows (continue
 on error)". It exists for assertion failures because that is the case a
-regression sweep wants to survey in one pass. A dead host or a failing hook is
+regression sweep wants to survey in one pass; a rejected HTTP status is
+judged the same way. A dead host or a failing hook is
 different: later steps may depend on variables it would have written, so the
 run stops either way.
 
@@ -130,6 +140,8 @@ non-zero; `steps[]` shows each step's real status (`ok` / `failed` /
 
 - assertion failed → 1
 - transport failed → 2 (wins over 1 when both happened)
+- only a `--fail-on-http` status failed → 7 (any assertion or transport
+  failure keeps 1 / 2, and stderr adds an `HTTP <status>: <step>` line)
 - the stderr line names the step:
   `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
 

@@ -216,6 +216,7 @@ mod tests {
             WireOverrides::default(),
             crate::flow::FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         .expect("flow run");

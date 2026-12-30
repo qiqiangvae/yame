@@ -64,12 +64,13 @@ argv. Everything else belongs to the command.
 
 **Exit codes** — branch on these, not on stderr text:
 
-| 0 | 1 | 2 | 3 | 4 | 5 | 6 |
-| --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written |
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
-success. When a flow has both, 2 wins.
+success. When a flow has both, 2 wins. Exit 7 exists only with
+`--fail-on-http`: without the flag the status never changes the exit code.
 
 ## Commands
 

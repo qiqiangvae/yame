@@ -40,6 +40,8 @@ Exit codes:
      nothing was written — re-read it, or pass --force to keep your change)
   6  no unique match (req update --ops named an assertion predicate that hit
      zero or several assertions; nothing was written)
+  7  HTTP status rejected by --fail-on-http, with no transport or assertion
+     failure to report instead
 
 Workspaces:
   ws list
@@ -72,7 +74,7 @@ Tree:
 
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
-             [--dry-run] [--show-secrets] [--pick <jsonpath>]
+             [--dry-run] [--show-secrets] [--pick <jsonpath>] [--fail-on-http[=CODES]]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
                                   every path runs in order even when one fails; each writes its
@@ -89,6 +91,10 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
                                   --pick prints only the values at <jsonpath> on stdout, one
                                   JSON literal per line, preceded by the run's status line on
                                   stderr (text output only); exit 4 when nothing matches
+                                  --fail-on-http makes a rejected status fail the run: bare
+                                  means >=500, or give codes such as --fail-on-http=4xx,5xx
+                                  (or 404). Exit 7 when only the status failed; transport (2)
+                                  and assertion (1) failures keep their own code
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
@@ -168,7 +174,7 @@ Flows:
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
   flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response]
+           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
@@ -186,6 +192,11 @@ Flows:
                                               be an enabled variable of the run's environment or be
                                               written by an enabled extract/oauth/set hook of a step
                                               that will run, otherwise exit 3 before anything sends
+                                              --fail-on-http fails a step whose status is rejected
+                                              (bare = >=500, or codes such as --fail-on-http=4xx,5xx);
+                                              like a failed assertion it stops the run, or keeps
+                                              going with --continue-on-error; exit 7 when it is the
+                                              run's only failure
 
 Import and Git:
   import <file>
@@ -236,6 +247,12 @@ impl CliError {
 
     fn transport(message: impl Into<String>) -> Self {
         Self { message: message.into(), code: 2, json: None }
+    }
+
+    /// Exit 7: only `--fail-on-http` made this a failure; nothing below the
+    /// HTTP layer went wrong.
+    fn http(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 7, json: None }
     }
 
     fn data(message: impl Into<String>) -> Self {
@@ -495,6 +512,22 @@ fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
         return true;
     }
     false
+}
+
+/// `--fail-on-http` (bare, 5xx) or `--fail-on-http=CODES`. The code list is
+/// validated here so a typo exits 3 before anything is sent.
+fn take_fail_on_http(args: &mut Vec<String>) -> CliResult<Option<flow::HttpFailPolicy>> {
+    const FLAG: &str = "--fail-on-http";
+    let Some(index) = args
+        .iter()
+        .position(|arg| arg == FLAG || arg.starts_with("--fail-on-http="))
+    else {
+        return Ok(None);
+    };
+    let token = args.remove(index);
+    flow::HttpFailPolicy::parse(token.strip_prefix("--fail-on-http="))
+        .map(Some)
+        .map_err(CliError::usage)
 }
 
 /// `--force` on a write command: keep my change even though another process
@@ -1777,6 +1810,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--pick prints a sent response; drop --dry-run",
         ));
     }
+    let fail_on_http = take_fail_on_http(args)?;
     let options = SendOptions::take(args)?;
     let rest = positionals(std::mem::take(args))?;
     if rest.is_empty() {
@@ -1796,6 +1830,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             dry_run,
             show_secrets,
             pick.as_deref(),
+            fail_on_http.as_ref(),
         )
         .await;
     }
@@ -1808,10 +1843,12 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         dry_run,
         show_secrets,
         pick.as_deref(),
+        fail_on_http.as_ref(),
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_one(
     globals: &Globals,
     state: &AppState,
@@ -1822,6 +1859,7 @@ async fn run_one(
     dry_run: bool,
     show_secrets: bool,
     pick: Option<&str>,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     if let TreeNode::Flow(flow) = node {
         if dry_run {
@@ -1845,6 +1883,7 @@ async fn run_one(
             FlowRunMode::Stop,
             0,
             false,
+            fail_on_http,
         )
         .await;
     }
@@ -1857,10 +1896,32 @@ async fn run_one(
     let run = send_and_record(state, data, request, options).await?;
     let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
     print_request_run(globals, &run.response, &run.assertion_runs, picked.as_deref())?;
-    match request_run_error(&run, picked.as_deref()) {
-        Some(error) => Err(error),
-        None => Ok(()),
+    let http = http_failure(path, fail_on_http, &run.response);
+    match (request_run_error(&run, picked.as_deref()), http) {
+        // A transport or assertion failure keeps its own code; the HTTP note
+        // goes on its own stderr line so no existing failure is swallowed.
+        (Some(mut error), Some(note)) => {
+            error.message = format!("{}\n{note}", error.message);
+            Err(error)
+        }
+        (Some(error), None) => Err(error),
+        (None, Some(note)) => Err(CliError::http(note)),
+        (None, None) => Ok(()),
     }
+}
+
+/// The stderr sentence for a status `--fail-on-http` rejects. A transport error
+/// never counts: it is already reported as exit 2.
+fn http_failure(
+    path: &str,
+    policy: Option<&flow::HttpFailPolicy>,
+    response: &HttpResponse,
+) -> Option<String> {
+    let policy = policy?;
+    if response.error.is_some() || !policy.matches(response.status) {
+        return None;
+    }
+    Some(format!("HTTP {}: {path} (--fail-on-http)", response.status))
 }
 
 /// Sends one resolved request, evaluates its assertions and writes its history
@@ -1930,6 +1991,7 @@ enum BatchResult {
 
 /// Runs every path, then reports one summary line. Each path gets the same
 /// treatment as a single `run` (its own history entry, its own output).
+#[allow(clippy::too_many_arguments)]
 async fn run_batch(
     globals: &Globals,
     state: &AppState,
@@ -1939,6 +2001,7 @@ async fn run_batch(
     dry_run: bool,
     show_secrets: bool,
     pick: Option<&str>,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     // Resolve every path before sending anything, so a flow or a typo cannot
     // leave half the batch already executed.
@@ -1996,15 +2059,27 @@ async fn run_batch(
     }
 
     let mut failures: Vec<(&str, CliError)> = Vec::new();
+    let mut http_failures: Vec<(&str, u16)> = Vec::new();
+    let mut failed_entries = 0;
     let mut pick_misses = 0;
     for (path, result) in &results {
         let (error, miss) = batch_entry_failure(result);
         pick_misses += usize::from(miss);
+        let http = batch_http_status(result, fail_on_http);
+        if error.is_some() || http.is_some() {
+            failed_entries += 1;
+        }
         if let Some(error) = error {
             failures.push((path, error));
         }
+        if let Some(status) = http {
+            http_failures.push((path, status));
+        }
     }
-    let passed = total - failures.len();
+    let passed = total - failed_entries;
+    let http_summary = http_failures
+        .first()
+        .map(|(path, status)| format!("HTTP {status}: {path} (--fail-on-http)"));
     if globals.json {
         print_json(&BatchRunOutput {
             passed,
@@ -2015,19 +2090,48 @@ async fn run_batch(
                 .collect(),
         })?;
     } else {
-        println!("{}", batch_summary(passed, total, pick_misses, dry_run));
+        println!(
+            "{}",
+            batch_summary(passed, total, pick_misses, http_failures.len(), dry_run)
+        );
         for (path, error) in &failures {
             println!("  {path}: {}", error.message);
         }
+        for (path, status) in &http_failures {
+            println!("  {path}: HTTP {status} (--fail-on-http)");
+        }
     }
     match failures.first() {
+        // A batch that already failed keeps its existing exit code; the HTTP
+        // line is added beside it rather than replacing it.
         Some((_, error)) => Err(CliError {
-            message: format!("{passed}/{total} passed"),
+            message: match http_summary {
+                Some(note) => format!("{passed}/{total} passed\n{note}"),
+                None => format!("{passed}/{total} passed"),
+            },
             code: error.code,
             json: None,
         }),
+        None if !http_failures.is_empty() => Err(CliError::http(format!(
+            "{passed}/{total} passed\n{}",
+            http_summary.unwrap_or_default()
+        ))),
         None => Ok(()),
     }
+}
+
+/// The status of an entry `--fail-on-http` rejects. A transport error has no
+/// status to judge and is already a failure.
+fn batch_http_status(
+    result: &BatchResult,
+    policy: Option<&flow::HttpFailPolicy>,
+) -> Option<u16> {
+    let policy = policy?;
+    let BatchResult::Sent { run, .. } = result else {
+        return None;
+    };
+    let response = &run.response;
+    (response.error.is_none() && policy.matches(response.status)).then_some(response.status)
 }
 
 #[derive(Serialize)]
@@ -2110,14 +2214,24 @@ fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
     }
 }
 
-/// The batch summary line. A pick miss is already one of the failures counted
-/// in `passed`, so it is only broken out beside it, never added again.
-fn batch_summary(passed: usize, total: usize, pick_misses: usize, dry_run: bool) -> String {
+/// The batch summary line. A pick miss or an HTTP failure is already one of the
+/// failures counted in `passed`, so each is only broken out beside it.
+fn batch_summary(
+    passed: usize,
+    total: usize,
+    pick_misses: usize,
+    http_failures: usize,
+    dry_run: bool,
+) -> String {
     let verb = if dry_run { "previewed" } else { "passed" };
-    match pick_misses {
-        0 => format!("{verb} {passed}/{total}"),
-        misses => format!("{verb} {passed}/{total} · pick 未命中 {misses} 条"),
+    let mut line = format!("{verb} {passed}/{total}");
+    if pick_misses > 0 {
+        line.push_str(&format!(" · pick 未命中 {pick_misses} 条"));
     }
+    if http_failures > 0 {
+        line.push_str(&format!(" · http 失败 {http_failures} 条"));
+    }
+    line
 }
 
 /// One JSON literal per matched value, in evaluator order. Strings keep their
@@ -2251,10 +2365,12 @@ Usage: yame-cli flow <action>
   flow step mv  <flow-path> <from-index> <to-index>
   flow duplicate <flow-path> [--name NEW]
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response]
+           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
   (flow steps are numbered from 1; --json prints the updated flow node; --var
    applies to this run only and never writes the environment file)
-  --show-response prints a failed step's response body, masked and cut to 8192 bytes";
+  --show-response prints a failed step's response body, masked and cut to 8192 bytes
+  --fail-on-http fails a step on a rejected status (bare = >=500, or 4xx,5xx /
+  404 style lists); exit 7 when only that failed";
 
 fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
     let nodes = all_nodes(data);
@@ -2479,6 +2595,7 @@ fn flow_run_mode(args: &mut Vec<String>) -> CliResult<FlowRunMode> {
 }
 
 async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let fail_on_http = take_fail_on_http(args)?;
     let options = SendOptions::take(args)?;
     let mode = flow_run_mode(args)?;
     let show_response = take_switch(args, "--show-response");
@@ -2506,6 +2623,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         mode,
         from,
         show_response,
+        fail_on_http.as_ref(),
     )
     .await
 }
@@ -2522,10 +2640,12 @@ async fn print_flow_run(
     mode: FlowRunMode,
     from: usize,
     show_response: bool,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
-    let result = flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from)
-        .await
-        .map_err(CliError::from)?;
+    let result =
+        flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from, fail_on_http)
+            .await
+            .map_err(CliError::from)?;
     if globals.json {
         print_json(&result)?;
     } else {
@@ -2595,7 +2715,15 @@ async fn print_flow_run(
         // The run result already went to stdout; stderr stays the one sentence
         // callers have always matched on.
         let mut error = CliError::data(flow_failure_summary(&result));
-        error.code = flow_failure_code(&result);
+        error.code = flow_failure_code(&result, fail_on_http);
+        if error.code != 7 {
+            if let Some((step, status)) = flow_http_hit(&result, fail_on_http) {
+                error.message = format!(
+                    "{}\nHTTP {status}: {} (--fail-on-http)",
+                    error.message, step.request_name
+                );
+            }
+        }
         return Err(error);
     }
     Ok(())
@@ -2718,12 +2846,50 @@ fn flow_failure_summary(result: &FlowRunResult) -> String {
 }
 
 /// A transport failure outranks a failed assertion: it means the assertion was
-/// never given a response to judge.
-fn flow_failure_code(result: &FlowRunResult) -> i32 {
-    let transport = result.steps.iter().any(|step| {
-        step.status == "failed" && step.response.as_ref().is_some_and(|r| r.error.is_some())
-    });
-    if transport { 2 } else { 1 }
+/// never given a response to judge. Exit 7 only appears when every failed step
+/// failed solely because `--fail-on-http` rejected its status.
+fn flow_failure_code(result: &FlowRunResult, fail_on_http: Option<&flow::HttpFailPolicy>) -> i32 {
+    let failed: Vec<&FlowStepRun> =
+        result.steps.iter().filter(|step| step.status == "failed").collect();
+    if failed.iter().any(|step| {
+        step.response.as_ref().is_some_and(|response| response.error.is_some())
+    }) {
+        return 2;
+    }
+    if failed.iter().any(|step| !http_only_step(step, fail_on_http)) {
+        return 1;
+    }
+    7
+}
+
+/// A failed step whose only defect is the status `--fail-on-http` rejects. Any
+/// failed assertion, failed hook or missing response means another cause and
+/// keeps the old exit code.
+fn http_only_step(step: &FlowStepRun, fail_on_http: Option<&flow::HttpFailPolicy>) -> bool {
+    let Some(policy) = fail_on_http else {
+        return false;
+    };
+    let Some(response) = step.response.as_ref() else {
+        return false;
+    };
+    response.error.is_none()
+        && policy.matches(response.status)
+        && !step.assertions.iter().any(|run| run.status == "failed")
+        && !step.hooks.iter().any(|hook| hook.status == "failed")
+}
+
+/// The first response `--fail-on-http` rejected, for the extra stderr line when
+/// another failure already owns the exit code.
+fn flow_http_hit<'a>(
+    result: &'a FlowRunResult,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
+) -> Option<(&'a FlowStepRun, u16)> {
+    let policy = fail_on_http?;
+    result.steps.iter().find_map(|step| {
+        let response = step.response.as_ref()?;
+        (response.error.is_none() && policy.matches(response.status))
+            .then_some((step, response.status))
+    })
 }
 
 /* ------------------------------------------------------------------ */
@@ -5748,7 +5914,7 @@ mod tests {
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
-        hook_selector_and_path, parse, parse_vars, pick_matches,
+        hook_selector_and_path, http_failure, parse, parse_vars, pick_matches,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion,
@@ -6119,8 +6285,25 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             steps: vec![step],
             variables: Default::default(),
         };
-        assert_eq!(flow_failure_code(&result(step(Some("Connection failed")))), 2);
-        assert_eq!(flow_failure_code(&result(step(None))), 1);
+        assert_eq!(flow_failure_code(&result(step(Some("Connection failed"))), None), 2);
+        assert_eq!(flow_failure_code(&result(step(None)), None), 1);
+    }
+
+    #[test]
+    fn fail_on_http_codes_parse_into_the_statuses_they_reject() {
+        let bare = crate::flow::HttpFailPolicy::parse(None).unwrap();
+        assert!(bare.matches(500) && bare.matches(503));
+        assert!(!bare.matches(404) && !bare.matches(200));
+        let listed = crate::flow::HttpFailPolicy::parse(Some("4xx, 5xx")).unwrap();
+        assert!(listed.matches(404) && listed.matches(500));
+        assert!(!listed.matches(302));
+        let exact = crate::flow::HttpFailPolicy::parse(Some("404,500")).unwrap();
+        assert!(exact.matches(404) && exact.matches(500));
+        assert!(!exact.matches(405) && !exact.matches(501));
+        for bad in ["", "4x", "700", "abc", "0xx", "6xx", "4xx,"] {
+            let error = crate::flow::HttpFailPolicy::parse(Some(bad)).unwrap_err();
+            assert!(error.contains("--fail-on-http"), "{bad}: {error}");
+        }
     }
 
     fn finding(name: &str, field: &str, code: &str) -> SensitiveFinding {
@@ -7282,6 +7465,23 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     }
 
     #[test]
+    fn fail_on_http_reports_a_status_only_the_flag_rejects() {
+        let policy = crate::flow::HttpFailPolicy::parse(None).unwrap();
+        let mut response = pick_response(None);
+        response.status = 500;
+        assert_eq!(
+            http_failure("Demo/Boom", Some(&policy), &response).as_deref(),
+            Some("HTTP 500: Demo/Boom (--fail-on-http)")
+        );
+        // 4xx is not in the bare policy; a transport error has no status to judge.
+        response.status = 404;
+        assert!(http_failure("Demo/Boom", Some(&policy), &response).is_none());
+        let transport = pick_response(Some("refused"));
+        assert!(http_failure("Demo/Dead", Some(&policy), &transport).is_none());
+        assert!(http_failure("Demo/Boom", None, &response).is_none());
+    }
+
+    #[test]
     fn a_failed_assertion_is_not_counted_again_as_a_pick_miss() {
         let result = BatchResult::Sent {
             run: SentRun {
@@ -7297,14 +7497,18 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     #[test]
     fn the_batch_summary_breaks_out_pick_misses_beside_passed() {
-        assert_eq!(batch_summary(2, 2, 0, false), "passed 2/2");
+        assert_eq!(batch_summary(2, 2, 0, 0, false), "passed 2/2");
         assert_eq!(
-            batch_summary(1, 2, 1, false),
+            batch_summary(1, 2, 1, 0, false),
             "passed 1/2 · pick 未命中 1 条"
         );
         assert_eq!(
-            batch_summary(1, 2, 1, true),
-            "previewed 1/2 · pick 未命中 1 条"
+            batch_summary(1, 2, 0, 1, false),
+            "passed 1/2 · http 失败 1 条"
+        );
+        assert_eq!(
+            batch_summary(1, 2, 1, 1, true),
+            "previewed 1/2 · pick 未命中 1 条 · http 失败 1 条"
         );
     }
 }
