@@ -39,8 +39,8 @@ Exit codes:
   3  usage error (unknown command or option, missing or invalid argument,
      ambiguous name or path)
   4  data error (invalid patch JSON, unknown patch field, bad assertion,
-     duplicate sibling name, or --out could not write / got a truncated body
-     — do not retry)
+     duplicate sibling name, `check` found a problem, or --out could not
+     write / got a truncated body — do not retry)
   5  write conflict (the file changed on disk after this command read it;
      nothing was written — re-read it, or pass --force to keep your change)
   6  no unique match (req update --ops named an assertion predicate that hit
@@ -97,6 +97,19 @@ Tree:
   rm <path>
   rename <path> <new-name>        rename a folder, request or flow; a sibling name
                                   already in use is refused (exit 4)
+
+Checks:
+  check [path] [--env NAME]       statically check a request, folder or flow (default: the whole
+                                  workspace) and send nothing. Five checks: {{variables}} no
+                                  environment or enabled hook supplies, flow steps whose
+                                  requestId matches no request, hook requestIds and write
+                                  targets that lost their request or variable name, local files
+                                  a body references that are not on this machine, and assertion
+                                  expressions that do not parse. One finding per line as
+                                  <path>:<position>: <problem>; --json prints an array. Exit 0
+                                  means none of those five hit — not that a send would succeed.
+                                  Exit 4 when something is found; no request is sent, no history
+                                  or file is written.
 
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
@@ -445,6 +458,7 @@ async fn run() -> CliResult<()> {
         "flow" => flow_command(&globals, &mut args).await,
         "assert" => assert_command(&globals, &mut args).await,
         "hook" => hook_command(&globals, &mut args),
+        "check" => check(&globals, &mut args),
         "history" => history(&globals, &mut args).await,
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
@@ -6570,6 +6584,450 @@ fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     println!("Cleared {cleared} cookie(s).");
     Ok(())
+}
+
+/* ------------------------------------------------------------------ */
+/* check                                                               */
+/* ------------------------------------------------------------------ */
+
+/// One static problem. The text form is `<path>:<position>: <message>`; the
+/// JSON form is a flat array of these.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckFinding {
+    path: String,
+    position: String,
+    /// `variable`, `flow-step`, `hook`, `file` or `assertion`.
+    kind: &'static str,
+    message: String,
+}
+
+fn check(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    const USAGE: &str = "Usage: yame-cli check [path] [--env NAME]";
+    let env_name = take_value(args, "--env")?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(USAGE));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_for(&data, env_name.as_deref())?;
+    let env_vars = wire::env_variables(env);
+    let all = all_nodes(&data);
+    let request_ids: HashSet<&str> = all
+        .iter()
+        .filter_map(|(_, node)| match node {
+            TreeNode::Request(request) => Some(request.id.as_str()),
+            _ => None,
+        })
+        .collect();
+
+    // Every enabled hook that writes a variable counts as a possible supplier,
+    // in any request and at either scope. Order is not inferred: a value a hook
+    // writes after some request ran is still a name that may resolve.
+    let mut hook_writes = HashSet::new();
+    for hook in &data.hooks {
+        flow::collect_hook_keys(hook, &mut hook_writes, false);
+    }
+    for (_, node) in &all {
+        if let TreeNode::Request(request) = node {
+            for hook in &request.hooks {
+                flow::collect_hook_keys(hook, &mut hook_writes, false);
+            }
+        }
+    }
+
+    let mut requests: Vec<(String, &RequestNode)> = Vec::new();
+    let mut flows: Vec<(String, &FlowNode)> = Vec::new();
+    match rest.first() {
+        None => {
+            for (path, node) in &all {
+                push_checked_node(path, node, &mut requests, &mut flows);
+            }
+        }
+        Some(selector) => {
+            let (resolved, node) = resolve(&data, selector)?;
+            match node {
+                TreeNode::Request(request) => requests.push((resolved, request)),
+                TreeNode::Folder(folder) => {
+                    let mut nodes = Vec::new();
+                    walk(&folder.children, &resolved, &mut nodes);
+                    for (path, node) in nodes {
+                        push_checked_node(&path, node, &mut requests, &mut flows);
+                    }
+                }
+                TreeNode::Flow(flow) => {
+                    flows.push((resolved, flow));
+                    // A flow is only as healthy as the requests it names, so
+                    // check those too even when they sit outside its folder.
+                    let mut seen = HashSet::new();
+                    for step in &flow.steps {
+                        for (path, node) in &all {
+                            let TreeNode::Request(request) = node else {
+                                continue;
+                            };
+                            if request.id == step.request_id.trim()
+                                && seen.insert(request.id.as_str())
+                            {
+                                requests.push((path.clone(), request));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut findings = Vec::new();
+    for (index, hook) in data.hooks.iter().enumerate() {
+        check_hook("workspace", index, hook, &request_ids, &mut findings);
+    }
+    for (path, request) in &requests {
+        check_request(path, request, &env_vars, &hook_writes, &request_ids, &mut findings);
+    }
+    for (path, flow) in &flows {
+        check_flow(path, flow, &request_ids, &mut findings);
+    }
+
+    if globals.json {
+        print_json(&findings)?;
+    } else {
+        for finding in &findings {
+            println!("{}:{}: {}", finding.path, finding.position, finding.message);
+        }
+    }
+    for (path, flow) in &flows {
+        for note in flow_notes(&data, path, flow, &all, &env_vars) {
+            eprintln!("{note}");
+        }
+    }
+    if !findings.is_empty() {
+        return Err(CliError::data(format!(
+            "{} check finding(s); nothing was sent",
+            findings.len()
+        )));
+    }
+    Ok(())
+}
+
+fn push_checked_node<'a>(
+    path: &str,
+    node: &'a TreeNode,
+    requests: &mut Vec<(String, &'a RequestNode)>,
+    flows: &mut Vec<(String, &'a FlowNode)>,
+) {
+    match node {
+        TreeNode::Request(request) => requests.push((path.to_string(), request)),
+        TreeNode::Flow(flow) => flows.push((path.to_string(), flow)),
+        TreeNode::Folder(_) => {}
+    }
+}
+
+/// Every `{{name}}` the wire builder would interpolate, with the field it sits
+/// in. The field list mirrors `wire::build_send_input_with_variables`; the
+/// parsing itself is that module's `interpolate`, not a second grammar.
+fn request_variable_refs(request: &RequestNode) -> Vec<(&'static str, String)> {
+    fn collect(position: &'static str, text: &str, refs: &mut Vec<(&'static str, String)>) {
+        let mut names = Vec::new();
+        wire::interpolate(text, &HashMap::new(), &mut names);
+        refs.extend(names.into_iter().map(|name| (position, name)));
+    }
+    let mut refs = Vec::new();
+    collect("url", &request.url, &mut refs);
+    for param in &request.params {
+        if param.enabled && !param.key.trim().is_empty() {
+            collect("params", &param.key, &mut refs);
+            collect("params", &param.value, &mut refs);
+        }
+    }
+    for header in &request.headers {
+        if header.enabled && !header.key.trim().is_empty() {
+            collect("headers", &header.key, &mut refs);
+            collect("headers", &header.value, &mut refs);
+        }
+    }
+    collect("body", &request.body.raw, &mut refs);
+    for field in &request.body.form {
+        collect("body", &field.key, &mut refs);
+        collect("body", &field.value, &mut refs);
+    }
+    let auth = &request.auth;
+    match auth.auth_type.as_str() {
+        "bearer" => collect("auth", &auth.token, &mut refs),
+        "basic" => {
+            collect("auth", &auth.username, &mut refs);
+            collect("auth", &auth.password, &mut refs);
+        }
+        "apiKey" => {
+            collect("auth", &auth.key, &mut refs);
+            collect("auth", &auth.value, &mut refs);
+        }
+        "oauth2" => {
+            for text in [
+                &auth.token,
+                &auth.username,
+                &auth.password,
+                &auth.key,
+                &auth.value,
+                &auth.oauth2.token_url,
+                &auth.oauth2.authorization_url,
+                &auth.oauth2.client_id,
+                &auth.oauth2.client_secret,
+                &auth.oauth2.scope,
+                &auth.oauth2.redirect_uri,
+            ] {
+                collect("auth", text, &mut refs);
+            }
+        }
+        _ => {}
+    }
+    refs
+}
+
+fn check_request(
+    path: &str,
+    request: &RequestNode,
+    env_vars: &HashMap<String, String>,
+    hook_writes: &HashSet<String>,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    let mut seen = HashSet::new();
+    for (position, name) in request_variable_refs(request) {
+        if env_vars.contains_key(&name) || hook_writes.contains(&name) {
+            continue;
+        }
+        if !seen.insert((position, name.clone())) {
+            continue;
+        }
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "variable",
+            message: format!(
+                "variable {{{{{name}}}}} is not defined in the selected environment and no \
+                 enabled hook writes it"
+            ),
+        });
+    }
+    check_body_files(path, &request.body, findings);
+    for (index, assertion) in request.assertions.iter().enumerate() {
+        if !assertion.enabled {
+            continue;
+        }
+        if let Err(error) = assertions::check_expression(&assertion.expression) {
+            let label = if assertion.name.trim().is_empty() {
+                format!("#{}", index + 1)
+            } else {
+                assertion.name.trim().to_string()
+            };
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position: format!("assertions[{index}]"),
+                kind: "assertion",
+                message: format!("assertion {label:?} expression does not parse: {error}"),
+            });
+        }
+    }
+    for (index, hook) in request.hooks.iter().enumerate() {
+        check_hook(path, index, hook, request_ids, findings);
+    }
+}
+
+fn check_hook(
+    path: &str,
+    index: usize,
+    hook: &Hook,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    if !hook.enabled {
+        return;
+    }
+    let finding = |suffix: &str, message: String, findings: &mut Vec<CheckFinding>| {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: format!("hooks[{index}].{suffix}"),
+            kind: "hook",
+            message,
+        });
+    };
+    match hook.hook_type.trim().to_ascii_lowercase().as_str() {
+        "request" => {
+            let id = hook.request_id.as_deref().unwrap_or("").trim();
+            if id.is_empty() {
+                finding(
+                    "requestId",
+                    "a request hook needs requestId: the id of a request in this workspace".into(),
+                    findings,
+                );
+            } else if !request_ids.contains(id) {
+                finding(
+                    "requestId",
+                    format!("requestId {id} is not a request in this workspace"),
+                    findings,
+                );
+            }
+        }
+        "oauth" => {
+            if hook.variable.trim().is_empty() {
+                finding(
+                    "variable",
+                    "an oauth hook must name the variable it writes".into(),
+                    findings,
+                );
+            }
+        }
+        "extract" => {
+            if hook.extractions.iter().all(|row| row.variable.trim().is_empty()) {
+                finding(
+                    "extractions",
+                    "an extract hook needs at least one extraction with a variable".into(),
+                    findings,
+                );
+            }
+        }
+        "set" => {
+            if hook.variables.iter().all(|row| row.key.trim().is_empty()) {
+                finding(
+                    "variables",
+                    "a set hook needs at least one variable with a key".into(),
+                    findings,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn check_body_files(path: &str, body: &RequestBody, findings: &mut Vec<CheckFinding>) {
+    let kind = body.body_type.trim().to_ascii_lowercase();
+    if kind == "binary" {
+        check_file_field(path, "body.filePath", body.file_path.as_deref(), findings);
+    }
+    if kind == "form-data" {
+        for (index, field) in body.form.iter().enumerate() {
+            if !field.enabled || !field.field_type.eq_ignore_ascii_case("file") {
+                continue;
+            }
+            let position = if field.key.trim().is_empty() {
+                format!("body.form[{index}].filePath")
+            } else {
+                format!("body.form[{}].filePath", field.key.trim())
+            };
+            check_file_field(path, &position, field.file_path.as_deref(), findings);
+        }
+    }
+}
+
+fn check_file_field(
+    path: &str,
+    position: &str,
+    file_path: Option<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    let raw = file_path.unwrap_or("").trim();
+    if raw.is_empty() {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "file",
+            message: "no local file selected for this field".into(),
+        });
+    } else if !Path::new(raw).is_file() {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "file",
+            message: format!(
+                "local file is missing on this machine (the path may come from another computer): \
+                 {raw}"
+            ),
+        });
+    }
+}
+
+fn check_flow(
+    path: &str,
+    flow: &FlowNode,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    for (index, step) in flow.steps.iter().enumerate() {
+        let position = format!("step {}", index + 1);
+        let id = step.request_id.trim();
+        if id.is_empty() {
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position,
+                kind: "flow-step",
+                message: "this step has no requestId".into(),
+            });
+        } else if !request_ids.contains(id) {
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position,
+                kind: "flow-step",
+                message: format!("requestId {id} is not a request in this workspace"),
+            });
+        }
+    }
+}
+
+/// Notes, not problems: a variable the environment lacks but an earlier step's
+/// hook writes is expected to resolve at run time. No ordering is enforced —
+/// only the earliest step that writes the name is named.
+fn flow_notes(
+    data: &WorkspaceData,
+    path: &str,
+    flow: &FlowNode,
+    all: &[(String, &TreeNode)],
+    env_vars: &HashMap<String, String>,
+) -> Vec<String> {
+    let request = |id: &str| {
+        all.iter().find_map(|(_, node)| match node {
+            TreeNode::Request(request) if request.id == id => Some(request),
+            _ => None,
+        })
+    };
+    let mut writers: HashMap<String, (usize, String)> = HashMap::new();
+    for (index, step) in flow.steps.iter().enumerate() {
+        let Some(request) = request(step.request_id.trim()) else {
+            continue;
+        };
+        let mut keys = HashSet::new();
+        for hook in flow::applicable_hooks(data, request) {
+            flow::collect_hook_keys(hook, &mut keys, false);
+        }
+        for key in keys {
+            writers
+                .entry(key)
+                .or_insert_with(|| (index + 1, request.name.clone()));
+        }
+    }
+    let mut notes = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, step) in flow.steps.iter().enumerate() {
+        let step_number = index + 1;
+        let Some(request) = request(step.request_id.trim()) else {
+            continue;
+        };
+        for (_, name) in request_variable_refs(request) {
+            if env_vars.contains_key(&name) {
+                continue;
+            }
+            let Some((written_at, writer)) = writers.get(&name) else {
+                continue;
+            };
+            if *written_at >= step_number || !seen.insert((step_number, name.clone())) {
+                continue;
+            }
+            notes.push(format!(
+                "note: {path}: step {step_number}: {{{{{name}}}}} is provided by step {written_at} ({writer})"
+            ));
+        }
+    }
+    notes
 }
 
 /* ------------------------------------------------------------------ */

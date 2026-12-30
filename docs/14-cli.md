@@ -57,6 +57,7 @@ yame（唯一可执行文件）
 | `req update --patch` / `--ops` / `--method` / `--url` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言，或只改方法与 URL | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 现发一次或按 `--from` 读历史快照给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
+| `check [path]` | 只读静态检查整棵子树（默认全工作区）：未定义变量、悬空流程步骤、坏钩子引用、本机缺失的 body 文件、断言表达式 | `skills/yame-cli/references/check.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程（撞名退 4）、整份改写名称与步骤、连同步骤引用复制一份（默认名自动递增） | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
@@ -146,6 +147,16 @@ selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试�
 - **敏感值拦截与界面弹窗同义**：判据是**当前工作区**的敏感值命中（`version::sensitive_findings`），因为恢复前的自动保存会把它们一起提交 —— 所以工作区干净时 `restore` 永远不会被拦。命中时以**退出码 4** 结束、stderr 写明命中位置，`--force` 对应界面弹窗的「仍然恢复」；被拒时 stdout 不输出 `RestoreOutcome`。
 - 只读动作（`changes` / `snapshots` / `show` / `diff`）不写仓库；`restore` 是唯一会改工作区文件的命令，恢复单文件（界面里的「恢复单个文件」）不在本批范围。命令形态、`--json` 字段形状与 `--force` 的措辞见 `skills/yame-cli/references/version.md`。
 
+### 5.6 `check` 静态检查
+
+`check` 回答「发出去之前，这份工作区里哪些地方一定有问题」，只读工作区文件：不建连接、不跑钩子、不换 token、不写历史、不落盘。不带路径时检查整棵树；给文件夹只检查该子树；给请求只检查那一条；给流程时连它的步骤请求一起检查（步骤请求可能不在流程所在的文件夹里）。命令形态、输出字段与每类问题的文案见 `skills/yame-cli/references/check.md`。
+
+**把五种错误一次查完，而不是逐条 `run --dry-run`。** `run --dry-run` 面向「这一条发出去长什么样」，一次只能看一条，且仍受钩子、token 缓存与网络可达性影响；过去要发现流程第 3 步悬空，只有真跑到那一步、前面步骤已经产生副作用才知道。`check` 只覆盖能静态判定的五类事实，一次覆盖整棵子树。
+
+**已知变量按保守方式收集。** 已启用环境变量之外，工作区里**任何**已启用钩子（`oauth` / `extract` / `set` / `request`）写出的变量名都算「已知」，不做执行顺序推断：一个名字即使要到后一步才写入，对较早的步骤也不报缺失，因为静态猜测顺序只会制造误报。流程内由其他步骤提供的变量在 stderr 以 `note: <flow>: step N: {{name}} is provided by step M (<request>)` 标出来源；禁用钩子既不写变量也不算已知。
+
+**「本机缺失」不是「文件不存在」。** body 引用的路径可能来自另一台机器或另一个人的工作区，所以文案写「missing on this machine」，只陈述本机能看到的文件系统事实。同理，退出码 0 只代表这五类静态检查没有命中，不代表请求一定能发成功：DNS、鉴权、运行时才写入的脚本变量都不在检查范围内。
+
 ## 6. 一致性与外部变更
 
 ### 6.1 写入
@@ -189,7 +200,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、名字或路径命中多个候选（逐个列出候选路径与 id）、selector 匹配不到、`--pick` 选择器语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）。后两者里的 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）、`check` 命中静态问题（未发送任何请求）。其中 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |
@@ -235,6 +246,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 断言 | `assert *` | 完整，含从真实响应推导候选的 `suggest` |
 | 发送与响应 | `run`；`run <单请求> --out <file>` 原子落盘响应体字节（口径同界面 Save：`bodyText` UTF-8 或 `bodyBase64` 解码）；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整；`--out` 仅单请求（多路径 / 流程 / `--dry-run` 退 3），仅 macOS/POSIX，同一本地文件系统 rename 原子可见（不保证掉电持久性），替换 symlink 本身、不保留旧文件权限；与 shell `>` 的分工见 §5.1 |
 | 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
+| 静态检查 | `check [path]` | 五类静态引用与表达式；不判断运行时条件、脚本写入的变量、远端文件是否存在与网络可达性。退出 0 只说明这五类没命中 |
 | 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
 | 历史 | `history`、`history show`、`history resend`、`history clear` | 完整；`history resend` 按快照原样重放当时解析后的 wire 请求（不重新解析变量、不跑钩子、不评断言） |
 | 环境与变量 | `env *` | 完整，含 secret 与活动环境 |
