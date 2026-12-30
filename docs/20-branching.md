@@ -65,7 +65,17 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 按改动范围追加：`npm run test:e2e`（存储 / HTTP / 历史 / Git 链路）、`npm run test:hooks`、`npm run test:parity`（TS 与 Rust 共享 golden）、`npm run test:cli`、`npm run test:headers`、`npm run test:envgroups`、`npm run test:envsync`、`npm run test:overlayscroll`、`npm run test:stale`、`npm run test:merge`。
 
 - UI 改动必须先在原型里得到用户确认，再落代码；验收标准见 [docs/15-ui-design.md](docs/15-ui-design.md)。
-- 改动了数据模型、存储格式、CLI 命令或参数时，同一分支内必须同步 `docs/`、`skills/yame-cli/` 和 README。
+
+### 文档检查（进 `release/next` 之前必须过）
+
+合并前逐条确认，缺一条就不合：
+
+1. **本次改动涉及的事实都写进了 `docs/`**，且写的是改完之后的现状（不是「这里改成了 X」的补丁段落，也不是只在修订记录里提一句）。被这次改动推翻的旧描述同时删掉或改写，不留「已废弃」的正文。
+2. **涉及 CLI 的必须三处同步**：命令、参数、退出码、输出形状的任何变化，同一个分支里要一起改 `docs/14-cli.md`、`skills/yame-cli/SKILL.md` 的命令表与 `skills/yame-cli/references/` 对应文件。CLI 能做的、做不到的边界变了（例如某个动作以前只能在 app 里做），`SKILL.md` 的能力边界与 `references/` 里的「不支持」说明必须同步——agent 装到别处读不到仓库的 `docs/`，skill 必须自足。
+3. **涉及界面行为或用户可见能力的变化**，同步 README（中英两份）与 `website/` 中对应的说法；涉及设置的，写明落在哪一页。
+4. **本轮不做的部分**要写清边界，别让文档暗示能力已经完整。
+
+检查方式：`npm run test:docs`（索引、路径引用、版本号）只覆盖机械部分，上面四条要人工逐条对照本次 diff 里的每个能力点，确认「代码里能做」和「文档里写着能做」一致。
 
 合并到 `release/next`（不要合进 `main`）：
 
