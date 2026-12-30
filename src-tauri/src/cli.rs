@@ -54,7 +54,16 @@ Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
   show <path>                     print a request, folder or flow
   folder create <path>            a bare name creates a root-level folder
-  req create <path> [--method M] [--url U]
+  req create <path> [--method M] [--url U] [--patch <json|@file|->]
+             [--parents] [--dry-run]
+                                  writes the request in one step, including any
+                                  RequestPatch fields --patch supplies; a field that
+                                  --patch and --method/--url both set must agree (exit 4)
+                                  --parents creates the missing ancestor folders and names
+                                  each on stderr; it is opt-in because a mistyped path
+                                  then becomes a new folder instead of an error
+                                  --dry-run prints the folders and request it would
+                                  create and writes nothing
   req update <path> --patch <json|@file|-> [--force]
                                   replaces the fields the patch names; use --ops to
                                   append/remove list entries instead of resending them
@@ -1028,35 +1037,218 @@ fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 }
 
 fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    const USAGE: &str =
+        "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|->] [--parents] [--dry-run]";
     let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
+    let patch_source = take_value(args, "--patch")?;
+    let with_parents = take_switch(args, "--parents");
+    let dry_run = take_switch(args, "--dry-run");
     let rest = positionals(std::mem::take(args))?;
-    let path = rest.first().ok_or("Usage: yame-cli req create <path>")?;
-    let (parent, name) = split_parent(path)?;
+    let path = rest.first().ok_or(USAGE)?;
+
+    // The whole patch is read and validated before anything touches the disk,
+    // so a bad field leaves no half-built folder tree behind.
+    let mut patch = match &patch_source {
+        Some(source) => {
+            let raw = read_patch(source)?;
+            serde_json::from_str(&raw)
+                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?
+        }
+        None => RequestPatch::default(),
+    };
+    merge_create_flag(&mut patch.method, method, "method")?;
+    merge_create_flag(&mut patch.url, url, "url")?;
+
+    let (parent, name) = match (split_parent(path), with_parents) {
+        (Ok((parent, name)), _) => (Some(parent), name),
+        // --parents puts a bare name at the root, where no ancestor is missing.
+        (Err(_), true) => (None, path.as_str()),
+        (Err(error), false) => return Err(error.into()),
+    };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, parent_node) = resolve(&data, parent)?;
+    let (parent_id, parent_path, created) = match parent {
+        Some(parent) if with_parents => resolve_parent_creating(&state, &data, parent, dry_run)?,
+        Some(parent) => {
+            let (resolved, node) = resolve(&data, parent)?;
+            (Some(node_id(node).to_string()), resolved, Vec::new())
+        }
+        None => (None, String::new(), Vec::new()),
+    };
+    let target = if parent_path.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent_path}/{name}")
+    };
+    if dry_run {
+        return print_create_dry_run(
+            globals,
+            &target,
+            &created,
+            patch.method.as_deref().unwrap_or("GET"),
+            patch.url.as_deref().unwrap_or(""),
+            patch.headers.as_ref().map_or(0, Vec::len),
+            patch
+                .body
+                .as_ref()
+                .map_or("none", |body| body.body_type.as_str()),
+        );
+    }
+    let parent_id = match parent_id {
+        Some(id) => id,
+        None => return Err(CliError::usage(format!("Invalid path: {path}"))),
+    };
+    // Storage keeps both display names and only uniquifies the file on disk,
+    // so say it rather than let a second `Foo` appear silently.
+    if all_nodes(&data)
+        .iter()
+        .any(|(candidate, _)| *candidate == target)
+    {
+        eprintln!(
+            "note: {target} already exists; the new request keeps the same display name and gets its own file"
+        );
+    }
     let node = storage::create_node(
         &state,
         CreateNodeInput {
             workspace_id: data.workspace.id.clone(),
-            parent_id: Some(node_id(parent_node).to_string()),
+            parent_id: Some(parent_id),
             node_type: "request".into(),
             name: name.to_string(),
         },
     )?;
-    if method.is_some() || url.is_some() {
+    if patch_source.is_some() || patch.method.is_some() || patch.url.is_some() {
         let (rel_path, id) = (node_rel_path(&node).to_string(), node_id(&node).to_string());
-        let patch = RequestPatch {
-            method,
-            url,
-            ..Default::default()
-        };
         let node =
             storage::update_request_with_hint(&state, &data.workspace.id, &id, Some(&rel_path), patch)?;
         return print_node(globals, &node);
     }
     print_node(globals, &node)
+}
+
+/// `--method`/`--url` and the same field inside `--patch` must not disagree;
+/// one of them silently winning would hide the other.
+fn merge_create_flag(
+    field: &mut Option<String>,
+    flag: Option<String>,
+    name: &str,
+) -> CliResult<()> {
+    match (field.take(), flag) {
+        (Some(from_patch), Some(from_flag)) if from_patch != from_flag => Err(CliError::data(
+            format!("--{name} {from_flag} conflicts with --patch {name} {from_patch}; keep one"),
+        )),
+        (from_patch, from_flag) => {
+            *field = from_patch.or(from_flag);
+            Ok(())
+        }
+    }
+}
+
+/// `--parents`: walks a parent path one segment at a time and creates each
+/// missing folder in order. Only exact display-name matches count — a typo
+/// becomes a new folder, which is why the caller must opt in. Folders created
+/// on the way are named on stderr as they happen, so a mid-way failure says
+/// what already exists. Returns the last folder's id and path (id is absent
+/// for a dry run whose whole path is new) plus the created display paths.
+fn resolve_parent_creating(
+    state: &AppState,
+    data: &WorkspaceData,
+    parent: &str,
+    dry_run: bool,
+) -> CliResult<(Option<String>, String, Vec<String>)> {
+    let mut parent_id: Option<String> = None;
+    let mut prefix = String::new();
+    let mut created = Vec::new();
+    let mut level: Option<&[TreeNode]> = Some(&data.tree);
+    for segment in parent.split('/') {
+        if segment.trim().is_empty() {
+            return Err(CliError::usage(format!("Invalid path: {parent}")));
+        }
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(segment);
+        let existing = match level {
+            Some(nodes) => sibling(nodes, segment, &prefix)?,
+            // A folder this command just created has no children yet.
+            None => None,
+        };
+        match existing {
+            Some(TreeNode::Folder(folder)) => {
+                parent_id = Some(folder.id.clone());
+                level = Some(&folder.children);
+            }
+            Some(_) => {
+                return Err(CliError::usage(format!("{prefix} is not a folder")));
+            }
+            None => {
+                created.push(prefix.clone());
+                level = None;
+                if !dry_run {
+                    let node = storage::create_node(
+                        state,
+                        CreateNodeInput {
+                            workspace_id: data.workspace.id.clone(),
+                            parent_id: parent_id.clone(),
+                            node_type: "folder".into(),
+                            name: segment.to_string(),
+                        },
+                    )?;
+                    eprintln!("created folder {prefix}");
+                    parent_id = Some(node_id(&node).to_string());
+                }
+            }
+        }
+    }
+    Ok((parent_id, prefix, created))
+}
+
+/// Exact display-name match among one container's children. Sibling display
+/// names are not unique, and two matches are as ambiguous as `resolve` treats
+/// them.
+fn sibling<'a>(nodes: &'a [TreeNode], name: &str, prefix: &str) -> CliResult<Option<&'a TreeNode>> {
+    let mut matches = nodes.iter().filter(|node| node_name(node) == name);
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(CliError::usage(format!(
+            "Ambiguous name: {prefix}. More than one node shares it; rename one of them."
+        )));
+    }
+    Ok(first)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatePreview<'a> {
+    folders: &'a [String],
+    path: &'a str,
+    method: &'a str,
+    url: &'a str,
+    headers: usize,
+    body: &'a str,
+}
+
+fn print_create_dry_run(
+    globals: &Globals,
+    path: &str,
+    folders: &[String],
+    method: &str,
+    url: &str,
+    headers: usize,
+    body: &str,
+) -> CliResult<()> {
+    if globals.json {
+        return print_json(&CreatePreview { folders, path, method, url, headers, body });
+    }
+    for folder in folders {
+        println!("dry-run: create folder {folder}");
+    }
+    let url = if url.is_empty() { "-" } else { url };
+    println!(
+        "dry-run: create request {path}: {method} {url} (headers {headers}, body {body})"
+    );
+    Ok(())
 }
 
 enum RequestEditArg {

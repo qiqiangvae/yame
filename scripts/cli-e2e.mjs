@@ -216,6 +216,70 @@ async function main() {
     assert.equal(requestNode.url, `http://127.0.0.1:${port}/hello`);
     assert.equal((await json([...workspace, 'ws', 'current'])).name, 'Sandbox');
 
+    // Without --parents a missing ancestor is still the same error.
+    const noParent = await run([...workspace, 'req', 'create', 'No/Such/Req'], { expectCode: 3 });
+    assert.match(noParent.stderr, /Node not found: No\/Such/);
+
+    // --parents builds the missing ancestors and names each on stderr.
+    const patched = await run([
+      ...workspace,
+      'req',
+      'create',
+      'Deep/Nested/Leaf',
+      '--parents',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+      '--patch',
+      JSON.stringify({ headers: [{ key: 'X-Parent', value: '1', enabled: true }] }),
+    ]);
+    assert.match(patched.stderr, /created folder Deep(\n|$)/);
+    assert.match(patched.stderr, /created folder Deep\/Nested(\n|$)/);
+    const patchedNode = JSON.parse(patched.stdout);
+    assert.equal(patchedNode.type, 'request');
+    assert.equal(patchedNode.method, 'GET');
+    assert.equal(patchedNode.headers[0].key, 'X-Parent');
+    const deep = await json([...workspace, 'ls', '-r', 'Deep']);
+    assert.ok(deep.some((node) => node.path === 'Deep/Nested/Leaf'));
+
+    // --patch and --method/--url disagreeing is a data error naming the field.
+    const createConflict = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Clash', '--method', 'GET', '--url', 'a', '--patch', '{"url":"b"}'],
+      { expectCode: 4 },
+    );
+    assert.match(createConflict.stderr, /--url a conflicts with --patch url b/);
+
+    // A rejected patch writes nothing, not even the folders --parents would add.
+    const beforeBadPatch = await json([...workspace, 'ls', '-r']);
+    await run(
+      [...workspace, 'req', 'create', 'Bad/Patch/Req', '--parents', '--patch', '{"urls":"x"}'],
+      { expectCode: 4 },
+    );
+    assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeBadPatch);
+
+    // --dry-run previews the whole path and writes nothing.
+    const dryRun = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Dry/Run/Only',
+      '--parents',
+      '--dry-run',
+      '--method',
+      'POST',
+    ]);
+    assert.deepEqual(dryRun.folders, ['Dry', 'Dry/Run']);
+    assert.equal(dryRun.path, 'Dry/Run/Only');
+    assert.equal(dryRun.method, 'POST');
+    assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeBadPatch);
+
+    // A second request with the same display name is allowed but said out loud.
+    const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf']);
+    assert.match(duplicateName.stderr, /already exists/);
+    const leaves = await json([...workspace, 'ls', 'Deep/Nested']);
+    assert.equal(leaves.filter((node) => node.path === 'Deep/Nested/Leaf').length, 2);
+
     const subtree = await json([...workspace, 'ls', '-r', 'Demo']);
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
     await run([...workspace, 'ls', '-r'], { json: false });
