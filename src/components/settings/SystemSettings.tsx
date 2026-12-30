@@ -882,6 +882,14 @@ function UpdateRow() {
         </>
       );
       break;
+    case 'installing':
+      hint = t('settings.update.installing');
+      controls = (
+        <button type="button" className="btn btn-subtle" disabled>
+          {t('settings.update.installing')}
+        </button>
+      );
+      break;
     case 'error':
       hint = (
         <span className="update-hint-danger">

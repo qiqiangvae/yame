@@ -610,6 +610,34 @@ fn install_dmg(dmg: &Path) -> InstallResult {
     }
 }
 
+/// Opens the replaced bundle once this process is gone.
+///
+/// `app.restart()` runs `open -n -g <bundle>` before exiting, and `-n` forces
+/// a second instance while this one is still alive: two Dock icons and a second
+/// window. Waiting for the pid to disappear in a detached shell lets
+/// LaunchServices open the new bundle as the only instance.
+#[cfg(target_os = "macos")]
+pub fn spawn_relaunch() -> bool {
+    const WAIT_THEN_OPEN: &str = "i=0; while [ $i -lt 60 ]; do kill -0 \"$1\" 2>/dev/null || break; sleep 0.1; i=$((i+1)); done; exec /usr/bin/open \"$2\"";
+    let Some(bundle) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| app_bundle(&exe))
+    else {
+        return false;
+    };
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(WAIT_THEN_OPEN)
+        .arg("sh")
+        .arg(std::process::id().to_string())
+        .arg(&bundle)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
 pub fn install(root: &Path, path: &str) -> Result<InstallResult, String> {
     let updates = root.join("updates");
     let root = fs::canonicalize(&updates).map_err(|e| format!("No update folder: {e}"))?;

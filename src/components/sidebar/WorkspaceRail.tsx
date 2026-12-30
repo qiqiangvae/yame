@@ -292,22 +292,25 @@ export function WorkspaceRail() {
         <div className="rail-actions">
           {update.phase === 'available' ||
           update.phase === 'downloading' ||
-          update.phase === 'downloaded' ? (
+          update.phase === 'downloaded' ||
+          update.phase === 'installing' ? (
             <IconButton
               className={`rail-btn rail-update ${update.phase === 'downloaded' ? 'ready' : ''}`}
               label={t(
-                update.phase === 'downloaded'
-                  ? 'rail.updateReady'
-                  : update.phase === 'downloading'
-                    ? 'rail.updateDownloading'
-                    : 'rail.updateAvailable',
+                update.phase === 'installing'
+                  ? 'rail.updateInstalling'
+                  : update.phase === 'downloaded'
+                    ? 'rail.updateReady'
+                    : update.phase === 'downloading'
+                      ? 'rail.updateDownloading'
+                      : 'rail.updateAvailable',
                 {
                   version: update.info?.latestVersion ?? '',
                   percent: railPercent(update),
                 },
               )}
               icon={
-                update.phase === 'downloading' ? (
+                update.phase === 'downloading' || update.phase === 'installing' ? (
                   <Loader2 className="rail-update-spin" size={16} />
                 ) : update.phase === 'downloaded' ? (
                   <Check size={16} />
@@ -315,6 +318,7 @@ export function WorkspaceRail() {
                   <ArrowDownToLine size={16} />
                 )
               }
+              disabled={update.phase === 'installing'}
               onClick={() => {
                 if (update.phase === 'downloaded') void installUpdate();
                 else if (update.phase === 'available') void downloadUpdate();
