@@ -64,6 +64,7 @@ yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
 yame-cli flow run "E2E/Checkout" --continue-on-error
 yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
 yame-cli flow run "E2E/Checkout" --var id=42       # try one value, no env edit
+yame-cli flow run "E2E/Checkout" --header "X-Debug: 1" --param page=2
 yame-cli flow run "E2E/Checkout" --show-response   # failed step: URL + masked body
 yame-cli flow run "E2E/Checkout" --fail-on-http    # a 5xx step fails the run
 ```
@@ -80,6 +81,13 @@ Semantics:
   once, before any variable is read, and the command exits 3 without sending.
   Works with `--env`, `--from` and `--continue-on-error`, and `run <flow>`
   accepts it too.
+- `--header "NAME: VALUE"` / `--param KEY=VALUE` (repeatable) override every
+  step's wire request for this run only. They use the same merge path and rules
+  as single `run` — outrank the request file and `apiKey` / `oauth` injection,
+  a later repeat wins, a matching param key is replaced rather than appended —
+  and never write the request file. Requests that a `request` hook sends on its
+  own do not inherit them. See
+  [requests.md](requests.md#overriding-headers-and-params-for-one-run).
 
 - Steps run in order and share one in-memory variable set seeded from the
   environment (`--env` or the active one). Variables written by hooks are

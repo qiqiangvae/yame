@@ -99,7 +99,8 @@ Tree:
                                   already in use is refused (exit 4)
 
 Requests:
-run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+             [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets] [--pick <selector>] [--fail-on-http[=CODES]]
              [--out <file>] [--no-hooks]
                                   runs this request's pre/post hooks like `flow run`:
@@ -115,6 +116,10 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
                                   --var overrides a variable for this send only (no env file
                                   changed); the key must exist in the selected environment or be
                                   written by an enabled hook
+                                  --header / --param override this send only (no file written) and
+                                  outrank the request file and apiKey/oauth injection; a repeat
+                                  replaces the earlier one, and a matching param key replaces
+                                  every existing value instead of adding a second one
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
@@ -216,7 +221,8 @@ Flows:
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
   flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow;
                                               without --name: \"{name} copy\", \"{name} copy 2\", ...
-  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+           [--timeout MS] [--no-cookie-jar]
            [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
@@ -235,6 +241,9 @@ Flows:
                                               be an enabled variable of the run's environment or be
                                               written by an enabled extract/oauth/set hook of a step
                                               that will run, otherwise exit 3 before anything sends
+                                              --header / --param apply to every step's request, with
+                                              the same precedence and replace rules as `run`; they
+                                              do not reach requests a hook sends on its own
                                               --fail-on-http fails a step whose status is rejected
                                               (bare = >=500, or codes such as --fail-on-http=4xx,5xx);
                                               like a failed assertion it stops the run, or keeps
@@ -1638,11 +1647,13 @@ struct SendOptions {
 }
 
 impl SendOptions {
-    /// Lifts `--env`, `--var`, `--timeout`, `--no-follow-redirects` and
-    /// `--no-cookie-jar` out of `args`.
+    /// Lifts `--env`, `--var`, `--header`, `--param`, `--timeout`,
+    /// `--no-follow-redirects` and `--no-cookie-jar` out of `args`.
     fn take(args: &mut Vec<String>) -> CliResult<Self> {
         let env_name = take_value(args, "--env")?;
         let vars = parse_vars(take_values(args, "--var")?)?;
+        let headers = parse_header_overrides(take_values(args, "--header")?)?;
+        let params = parse_param_overrides(take_values(args, "--param")?)?;
         let timeout = take_value(args, "--timeout")?
             .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
             .transpose()?;
@@ -1655,10 +1666,64 @@ impl SendOptions {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
                 use_cookie_jar: no_cookie_jar.then_some(false),
+                headers,
+                params,
                 ..Default::default()
             },
         })
     }
+}
+
+/// `--header "Name: value"`, later repeats of the same name winning. A name
+/// is case-insensitive, matching how the header is matched on the wire.
+fn parse_header_overrides(values: Vec<String>) -> CliResult<Vec<(String, String)>> {
+    let mut overrides: Vec<(String, String)> = Vec::new();
+    for raw in values {
+        let Some((name, value)) = raw.split_once(':') else {
+            return Err(CliError::usage(format!(
+                "Invalid --header {raw:?}: expected \"NAME: VALUE\""
+            )));
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CliError::usage(format!(
+                "Invalid --header {raw:?}: the name cannot be empty"
+            )));
+        }
+        let pair = (name.to_string(), value.trim().to_string());
+        match overrides
+            .iter_mut()
+            .find(|(existing, _)| existing.eq_ignore_ascii_case(name))
+        {
+            Some(existing) => *existing = pair,
+            None => overrides.push(pair),
+        }
+    }
+    Ok(overrides)
+}
+
+/// `--param KEY=VALUE`, later repeats of the same key winning.
+fn parse_param_overrides(values: Vec<String>) -> CliResult<Vec<(String, String)>> {
+    let mut overrides: Vec<(String, String)> = Vec::new();
+    for raw in values {
+        let Some((key, value)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "Invalid --param {raw:?}: expected KEY=VALUE"
+            )));
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(CliError::usage(format!(
+                "Invalid --param {raw:?}: the key cannot be empty"
+            )));
+        }
+        let pair = (key.to_string(), value.to_string());
+        match overrides.iter_mut().find(|(existing, _)| existing == key) {
+            Some(existing) => *existing = pair,
+            None => overrides.push(pair),
+        }
+    }
+    Ok(overrides)
 }
 
 fn parse_vars(values: Vec<String>) -> CliResult<BTreeMap<String, String>> {
@@ -2972,10 +3037,12 @@ Usage: yame-cli flow <action>
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
   flow duplicate <flow-path> [--name NEW]  (without --name: \"{name} copy\", \"{name} copy 2\", ...)
-  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+           [--timeout MS] [--no-cookie-jar]
            [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
   (flow steps are numbered from 1; --json prints the updated flow node; --var
-   applies to this run only and never writes the environment file)
+   applies to this run only and never writes the environment file; --header /
+   --param apply to every step and never write the request file)
   --show-response prints a failed step's response body, masked and cut to 8192 bytes
   --fail-on-http fails a step on a rejected status (bare = >=500, or 4xx,5xx /
   404 style lists); exit 7 when only that failed";

@@ -790,6 +790,10 @@ async fn execute_hook(
                 None => Err("Hook target request is missing".into()),
                 Some(target) => {
                     let mut hook_overrides = overrides;
+                    // --header/--param describe the run's own request, not a
+                    // request this hook sends on its own behalf.
+                    hook_overrides.headers.clear();
+                    hook_overrides.params.clear();
                     match crate::oauth::ensure_token_for_auth(
                         state,
                         &data.workspace.id,

@@ -19,6 +19,12 @@ pub struct WireOverrides {
     /// Resolved OAuth 2.0 access token injected as `Authorization: Bearer`.
     pub oauth_token: Option<String>,
     pub use_cookie_jar: Option<bool>,
+    /// `--header` overrides, already collapsed to one entry per name. They win
+    /// over the request file, `apiKey`/`oauth` injection and duplicate names.
+    pub headers: Vec<(String, String)>,
+    /// `--param` overrides, already collapsed to one entry per key. Every URL
+    /// and params key of the same name is replaced, never appended to.
+    pub params: Vec<(String, String)>,
 }
 
 pub fn active_environment(data: &WorkspaceData) -> Option<&Environment> {
@@ -225,6 +231,44 @@ fn normalize_url(raw: &str) -> String {
     format!("https://{url}")
 }
 
+/// Applies `--header` / `--param` last so a CLI override beats the request
+/// file, `apiKey`/`oauth` injection and any same-name duplicate.
+fn apply_wire_overrides(
+    url: &mut String,
+    headers: &mut Vec<KeyValue>,
+    overrides: &WireOverrides,
+) -> Result<(), String> {
+    for (name, value) in &overrides.headers {
+        headers.retain(|header| !header.key.eq_ignore_ascii_case(name));
+        headers.push(KeyValue {
+            key: name.clone(),
+            value: value.clone(),
+            enabled: true,
+            description: None,
+        });
+    }
+    if overrides.params.is_empty() {
+        return Ok(());
+    }
+    let mut parsed =
+        url::Url::parse(url).map_err(|error| format!("invalid URL before params: {error}"))?;
+    let mut pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(key, _)| !overrides.params.iter().any(|(name, _)| name == key.as_ref()))
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    pairs.extend(overrides.params.iter().cloned());
+    parsed.set_query(None);
+    if !pairs.is_empty() {
+        let mut query = parsed.query_pairs_mut();
+        for (key, value) in &pairs {
+            query.append_pair(key, value);
+        }
+    }
+    *url = parsed.to_string();
+    Ok(())
+}
+
 pub fn build_send_input_with_variables(
     request: &RequestNode,
     variables: &HashMap<String, String>,
@@ -328,6 +372,7 @@ pub fn build_send_input_with_variables(
         }
         url = parsed.to_string();
     }
+    apply_wire_overrides(&mut url, &mut headers, &overrides)?;
 
     let raw = interpolate(&request.body.raw, variables, &mut missing);
     let form = resolved_form(&request.body.form, variables, &mut missing);
@@ -538,5 +583,124 @@ mod tests {
         let value = interpolate("{{$uuid}}", &variables, &mut missing);
         assert!(is_uuid(&value), "{value}");
         assert!(missing.is_empty());
+    }
+
+    fn wire(request: &RequestNode, overrides: WireOverrides) -> SendRequestInput {
+        build_send_input_with_variables(
+            request,
+            &HashMap::new(),
+            &AppConfig::default(),
+            "req_test",
+            overrides,
+        )
+        .unwrap()
+        .0
+    }
+
+    fn header<'a>(input: &'a SendRequestInput, name: &str) -> Vec<&'a str> {
+        input
+            .headers
+            .iter()
+            .filter(|header| header.key.eq_ignore_ascii_case(name))
+            .map(|header| header.value.as_str())
+            .collect()
+    }
+
+    fn kv(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.into(),
+            value: value.into(),
+            enabled: true,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn header_override_beats_the_file_and_api_key_injection() {
+        let mut node = request(None);
+        node.headers = vec![
+            kv("X-Trace", "file"),
+            kv("Set-Cookie", "a=1"),
+            kv("set-cookie", "b=2"),
+        ];
+        node.auth = AuthConfig {
+            auth_type: "apiKey".into(),
+            key: "X-Trace".into(),
+            value: "auth".into(),
+            add_to: "header".into(),
+            ..Default::default()
+        };
+        let input = wire(
+            &node,
+            WireOverrides {
+                headers: vec![
+                    ("x-trace".into(), "cli".into()),
+                    ("Set-Cookie".into(), "z=9".into()),
+                ],
+                ..Default::default()
+            },
+        );
+        assert_eq!(header(&input, "X-Trace"), ["cli"]);
+        // A repeated name replaces every existing value, never appends.
+        assert_eq!(header(&input, "Set-Cookie"), ["z=9"]);
+    }
+
+    #[test]
+    fn header_override_beats_oauth_injection() {
+        let mut node = request(None);
+        node.auth = AuthConfig {
+            auth_type: "oauth2".into(),
+            ..Default::default()
+        };
+        let input = wire(
+            &node,
+            WireOverrides {
+                oauth_token: Some("oauth-token".into()),
+                headers: vec![("Authorization".into(), "Bearer cli".into())],
+                ..Default::default()
+            },
+        );
+        assert_eq!(header(&input, "Authorization"), ["Bearer cli"]);
+    }
+
+    #[test]
+    fn param_override_replaces_every_existing_value() {
+        let mut node = request(None);
+        node.url = "https://example.com/path?page=0&urlOnly=1".into();
+        node.params = vec![
+            kv("page", "1"),
+            kv("page", "old"),
+            kv("keep", "1"),
+        ];
+        let input = wire(
+            &node,
+            WireOverrides {
+                params: vec![("page".into(), "2".into())],
+                ..Default::default()
+            },
+        );
+        let pairs: Vec<(String, String)> = url::Url::parse(&input.url)
+            .unwrap()
+            .query_pairs()
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("urlOnly".into(), "1".into()),
+                ("keep".into(), "1".into()),
+                ("page".into(), "2".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn absent_overrides_leave_the_wire_untouched() {
+        let mut node = request(None);
+        node.url = "https://example.com/path?page=0".into();
+        node.headers = vec![kv("X-Trace", "file")];
+        let input = wire(&node, WireOverrides::default());
+        assert_eq!(input.url, "https://example.com/path?page=0");
+        assert_eq!(header(&input, "X-Trace"), ["file"]);
     }
 }

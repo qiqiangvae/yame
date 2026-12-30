@@ -135,8 +135,8 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 
 Every path runs in order and each one behaves like a single `run`: its own
 history entry and snapshot, its own pre/post hooks, its own `--var` /
-`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` /
-`--dry-run` / `--no-hooks`; `--pick` applies to each path. A failure does **not** stop the batch
+`--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` /
+`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path. A failure does **not** stop the batch
 (there is no `--fail-fast`); fix the failing request and run the whole list
 again.
 
@@ -188,6 +188,42 @@ passed 1/2
 - **Compatibility note:** older versions silently ignored every path after the
   first. `run A B` used to send only `A` and exit 0; it now sends both, and
   may exit non-zero. This is a fix, not a behavior option.
+
+## Overriding headers and params for one run
+
+```bash
+$YAME run "Orders/Create" --header "X-Debug: 1" --header "Accept: application/vnd.v2"
+$YAME run "Orders/Create" --param page=2 --param sort=name
+$YAME run "Orders/Create" --dry-run --header "X-Debug: 1"
+```
+
+`--header "NAME: VALUE"` and `--param KEY=VALUE` are repeatable and change only
+this execution: no environment, request file or flow is written, so a
+throwaway debug header never ends up in git. They are injected after `{{var}}`
+interpolation and auth injection, so they **win over** the request file,
+`apiKey` injection and the `oauth` `Authorization` header. A CLI value is never
+silently masked by an injected one.
+
+- A repeat of the same name wins: `--header "X-Debug: 1" --header "x-debug: 2"`
+  sends only `x-debug: 2`; header names compare case-insensitively because the
+  server does.
+- A name already present is **replaced**, not appended. Multi-value headers
+  (`Set-Cookie` style) are replaced as a whole — one CLI value, no leftovers.
+- A param key already present in the URL query or in `params` is removed from
+  every position, including duplicate keys, then the CLI value appended once.
+  `page=1&page=2` cannot happen; `--param page=2` with repeated `page` in the
+  file leaves exactly one `page=2`.
+- `--header` without a colon or `--param` without `=` (or an empty name/key)
+  exits 3 before sending. Values are literal — `{{name}}` inside a CLI value is
+  not interpolated.
+- `--dry-run` prints the overridden request; it is exactly the wire a real run
+  sends. Without these flags nothing changes.
+- `history show` stores the actual wire, so a value passed here is visible in
+  that request's history like any request-file header. Do not pass a long-lived
+  secret this way; put it in a secret environment variable and use `--var`.
+- `flow run` applies the same flags to every step (see
+  [flows.md](flows.md#run)); requests a hook sends on its own do not inherit
+  them.
 
 ## Hooks and `--no-hooks`
 
@@ -307,8 +343,9 @@ $YAME run "Orders/Create" --dry-run --show-secrets
 anything, writing history/snapshots, reading or writing the cookie jar,
 running hooks or sleeping a `delay` hook. It uses the same `{{variable}}` resolution and auth injection
 (Bearer / Basic / API key, plus a cached OAuth token) as a real send; `--env`,
-`--timeout`, `--no-follow-redirects` and `--no-cookie-jar` affect the preview
-the same way.
+`--header`, `--param`, `--timeout`, `--no-follow-redirects` and
+`--no-cookie-jar` affect the preview the same way, so the printed request is
+exactly what a real run would send.
 
 - Text output: request line `METHOD URL`, one `Key: Value` line per enabled
   header, then the body (`json`/`text`/`xml` raw, form fields, or a binary
