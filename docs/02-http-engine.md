@@ -52,6 +52,7 @@ pub struct WireBody {
 ## 4. 执行
 
 - 超时取值：构建 wire 请求时解析 `timeout_ms`——请求文件的显式 `timeoutMs` 覆盖全局 `config.request.timeoutMs`，不填 / null / 0 一律继承全局；CLI `--timeout` 最优先。显式值同样受下面的 1000–300000 ms 夹取，可放大也可收紧。前端构建在 `src/lib/wire.ts`，CLI / 流程 / e2e 构建在 `src-tauri/src/wire.rs`。
+- 两处插值共用同一套 `{{...}}` 语义：先看 `$` 生成器命名空间，再看环境 / 临时变量。生成器的语法、默认值与参数错误见 `skills/yame-cli/references/generators.md`。
 - `reqwest::Client` 按传输配置缓存复用（key 为 `follow_redirects` / `max_redirects` / `verify_tls`），保留连接池、DNS 缓存和 TLS 会话；超时按请求设置：
   - `RequestBuilder::timeout(Duration::from_millis(timeout_ms.clamp(1000, 300_000)))`
   - `danger_accept_invalid_certs(!verify_tls)`
@@ -99,7 +100,7 @@ pub struct WireBody {
 ## 6. 前端约定（供 UI 模块使用）
 
 - 发送前调用 `buildWireRequest()`（`src/lib/wire.ts`），负责：
-  1. 环境变量替换（URL / headers / params / body / auth）；缺失变量保留 `{{name}}` 并在 UI 警告，不阻止发送。
+  1. 环境变量替换（URL / headers / params / body / auth）；缺失变量保留 `{{name}}` 并在 UI 警告，不阻止发送。以 `$` 开头的占位走内置生成器，优先于同名变量；每次出现重新生成，断言里的同名生成器不保证等于请求里那次。参数错误或未知生成器与缺失变量同等处理：占位原样发出、计入警告，不影响退出码。
   2. URL 合并 enabled params。
   3. 注入 auth：Bearer → `Authorization: Bearer <token>`；Basic → base64；API Key → header 或 query；OAuth 2.0 → `Authorization: Bearer <access_token>`（token 已由后端缓存/续期，不落请求 YAML）。
 - 响应进入 store 的 `responses[requestId]`；取消按钮调用 `cancel_request(requestId)`。
