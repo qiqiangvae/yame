@@ -104,6 +104,11 @@ export function CodeSurface({
     setFindCurrent(0);
   }, [value]);
 
+  // The window listener is bound once; re-binding it on every keystroke would
+  // cost more than reading the current values out of this ref.
+  const keyStateRef = useRef({ value, findOpen, findIndex, findTotal, openFind });
+  keyStateRef.current = { value, findOpen, findIndex, findTotal, openFind };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -114,6 +119,7 @@ export function CodeSurface({
       const scope = surface.closest('[data-find-scope]') ?? surface;
       const active = document.activeElement;
       if (!active || !scope.contains(active)) return;
+      const { value, findOpen, findIndex, findTotal, openFind } = keyStateRef.current;
       const mod = event.metaKey || event.ctrlKey;
       if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
         if (event.defaultPrevented || !value) return;
@@ -143,7 +149,7 @@ export function CodeSurface({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [value, findOpen, findIndex, findTotal]);
+  }, []);
 
   // The bar closes with the text it was searching.
   useEffect(() => {

@@ -59,6 +59,23 @@ function formFields(list: RequestBody['form'] | undefined): string {
 }
 
 /**
+ * Serialisations keyed by the object they describe. An edit replaces only the
+ * part it touched (one row array, the body, the auth), so the parts left alone
+ * keep their cached string: typing in the URL never re-serialises a large body,
+ * and the staleness check does not grow with the request on every keystroke.
+ */
+const partCache = new WeakMap<object, string>();
+
+function cachedPart(key: object | null | undefined, build: () => string): string {
+  if (!key) return build();
+  const hit = partCache.get(key);
+  if (hit !== undefined) return hit;
+  const value = build();
+  partCache.set(key, value);
+  return value;
+}
+
+/**
  * Everything a user can edit on a request, in a stable string form.
  *
  * Order matters for params/headers (it is the sent order) but not for the
@@ -73,38 +90,46 @@ export function serializeRequestSignature(
   return JSON.stringify([
     request.method,
     request.url,
-    keyValues(request.params),
-    keyValues(request.headers),
-    JSON.stringify(
-      (request.hooks ?? []).map((hook) => [
-        hook.id,
-        hook.enabled !== false,
-        hook.timing,
-        hook.script ?? '',
+    cachedPart(request.params, () => keyValues(request.params)),
+    cachedPart(request.headers, () => keyValues(request.headers)),
+    cachedPart(request.hooks, () =>
+      JSON.stringify(
+        (request.hooks ?? []).map((hook) => [
+          hook.id,
+          hook.enabled !== false,
+          hook.timing,
+          hook.script ?? '',
+        ]),
+      ),
+    ),
+    cachedPart(request.assertions, () =>
+      JSON.stringify(
+        (request.assertions ?? []).map((item) => [
+          item.id,
+          item.enabled !== false,
+          item.expression,
+          item.expected ?? '',
+        ]),
+      ),
+    ),
+    cachedPart(request.disabledGlobalHookIds, () =>
+      JSON.stringify([...(request.disabledGlobalHookIds ?? [])].sort()),
+    ),
+    cachedPart(body, () =>
+      JSON.stringify([
+        body.type,
+        body.type === 'none' ? '' : (body.raw ?? ''),
+        formFields(body.form),
+        body.filePath ?? '',
+        body.fileName ?? '',
       ]),
     ),
-    JSON.stringify(
-      (request.assertions ?? []).map((item) => [
-        item.id,
-        item.enabled !== false,
-        item.expression,
-        item.expected ?? '',
-      ]),
-    ),
-    JSON.stringify([...(request.disabledGlobalHookIds ?? [])].sort()),
-    JSON.stringify([
-      body.type,
-      body.type === 'none' ? '' : (body.raw ?? ''),
-      formFields(body.form),
-      body.filePath ?? '',
-      body.fileName ?? '',
-    ]),
     // The jar switch decides whether cookies ride along, so flipping it makes a
     // visible response out of date even though no field was typed into.
     request.useCookieJar !== false,
     // Auth keeps its secrets: the value never leaves this module and is never
     // rendered, so masking here would only weaken the check.
-    JSON.stringify(request.auth ?? null),
+    cachedPart(request.auth, () => JSON.stringify(request.auth ?? null)),
   ]);
 }
 
