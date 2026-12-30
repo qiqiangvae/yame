@@ -302,11 +302,17 @@ async function main() {
     assert.equal(dryRun.method, 'POST');
     assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeBadPatch);
 
-    // A second request with the same display name is allowed but said out loud.
-    const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf']);
-    assert.match(duplicateName.stderr, /already exists/);
+    // A second request with the same display name is refused (exit 4),
+    // naming the existing id, and writes nothing.
+    const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf'], {
+      expectCode: 4,
+    });
+    assert.match(
+      duplicateName.stderr,
+      /already exists: Deep\/Nested\/Leaf \(req_[0-9a-f]+\); rename it first or use req duplicate/,
+    );
     const leaves = await json([...workspace, 'ls', 'Deep/Nested']);
-    assert.equal(leaves.filter((node) => node.path === 'Deep/Nested/Leaf').length, 2);
+    assert.equal(leaves.filter((node) => node.path === 'Deep/Nested/Leaf').length, 1);
 
     const subtree = await json([...workspace, 'ls', '-r', 'Demo']);
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
@@ -1341,10 +1347,15 @@ async function main() {
     const flowSource = await json([...workspace, 'show', 'Demo/CopySource']);
     assert.notEqual(flowCopy.id, flowSource.id);
     assert.deepEqual(flowCopy.steps, flowSource.steps);
+    const flowCopy2 = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource']);
+    assert.equal(flowCopy2.name, 'CopySource copy 2');
+    assert.notEqual(flowCopy2.id, flowCopy.id);
+    assert.equal((await json([...workspace, 'show', 'Demo/CopySource copy'])).id, flowCopy.id);
+    assert.equal((await json([...workspace, 'show', 'Demo/CopySource copy 2'])).id, flowCopy2.id);
     const namedCopy = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource', '--name', 'CopyDraft']);
     assert.equal(namedCopy.name, 'CopyDraft');
     await run([...workspace, 'flow', 'duplicate', 'Demo/Inner/Ping'], { expectCode: 3 });
-    for (const node of ['Demo/CopySource', 'Demo/CopySource copy', 'Demo/CopyDraft']) {
+    for (const node of ['Demo/CopySource', 'Demo/CopySource copy', 'Demo/CopySource copy 2', 'Demo/CopyDraft']) {
       await run([...workspace, 'rm', node], { json: false });
     }
 
@@ -3166,6 +3177,158 @@ async function main() {
     await run([...workspace, 'mv', 'Inner', 'Demo'], { json: false });
     // A folder cannot be moved into itself.
     await run([...workspace, 'mv', 'Demo/Inner', 'Demo/Inner'], { expectCode: 3 });
+
+    // Duplicate sibling names are refused on create, rename and mv (exit 4)
+    // before anything is written; --parents still reuses existing ancestors.
+    await json([...workspace, 'folder', 'create', 'Clash']);
+    const clashA = await json([...workspace, 'folder', 'create', 'Clash/A']);
+    await json([...workspace, 'folder', 'create', 'Clash/B']);
+    await json([...workspace, 'folder', 'create', 'Clash/C']);
+    const dupFolder = await run([...workspace, 'folder', 'create', 'Clash/A'], { expectCode: 4 });
+    assert.match(dupFolder.stderr, new RegExp(`already exists: Clash/A \\(${clashA.id}\\); rename it first$`, 'm'));
+    assert.doesNotMatch(dupFolder.stderr, /duplicate/);
+    const rootDup = await run([...workspace, 'folder', 'create', 'Demo'], { expectCode: 4 });
+    assert.match(rootDup.stderr, /already exists: Demo \(dir_[0-9a-f]+\); rename it first/);
+    assert.equal((await json([...workspace, 'ls'])).filter((n) => n.path === 'Demo').length, 1);
+
+    const clashReqs = {};
+    for (const name of ['Clash/A/X', 'Clash/B/X', 'Clash/C/Y', 'Clash/C/Z']) {
+      clashReqs[name] = await json([
+        ...workspace,
+        'req',
+        'create',
+        name,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+    }
+    const clashFlow = await json([...workspace, 'flow', 'create', 'Clash/F']);
+    const dupFlow = await run([...workspace, 'flow', 'create', 'Clash/F'], { expectCode: 4 });
+    assert.match(
+      dupFlow.stderr,
+      new RegExp(`already exists: Clash/F \\(${clashFlow.id}\\); rename it first or use flow duplicate`),
+    );
+    assert.equal((await json([...workspace, 'ls', 'Clash'])).filter((n) => n.path === 'Clash/F').length, 1);
+
+    const beforeClash = await json([...workspace, 'ls', '-r', 'Clash']);
+    const moveClash = await run([...workspace, 'mv', 'Clash/B/X', 'Clash/A'], { expectCode: 4 });
+    assert.match(
+      moveClash.stderr,
+      new RegExp(`already exists: Clash/A/X \\(${clashReqs['Clash/A/X'].id}\\); rename it first or use req duplicate`),
+    );
+    const renameClash = await run([...workspace, 'rename', 'Clash/C/Y', 'Z'], { expectCode: 4 });
+    assert.match(
+      renameClash.stderr,
+      new RegExp(`already exists: Clash/C/Z \\(${clashReqs['Clash/C/Z'].id}\\); rename it first or use req duplicate`),
+    );
+    assert.deepEqual(await json([...workspace, 'ls', '-r', 'Clash']), beforeClash);
+
+    // Renaming a node to its own current name is an idempotent success.
+    const folderBeforeSelf = await json([...workspace, 'show', 'Clash/A']);
+    const selfRename = await json([...workspace, 'rename', 'Clash/A', 'A']);
+    assert.equal(selfRename.id, clashA.id);
+    assert.deepEqual(await json([...workspace, 'show', 'Clash/A']), folderBeforeSelf);
+
+    // --parents reuses existing ancestors without a clash and only creates
+    // the missing levels; the final request name is still checked.
+    const reused = await run([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/A/WithParents',
+      '--parents',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    assert.equal(reused.stderr.trim(), '');
+    const dupParents = await run(
+      [...workspace, 'req', 'create', 'Clash/A/WithParents', '--parents'],
+      { expectCode: 4 },
+    );
+    assert.match(dupParents.stderr, /already exists: Clash\/A\/WithParents \(req_[0-9a-f]+\)/);
+    const createdSub = await run([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/A/Sub/Parented',
+      '--parents',
+    ]);
+    assert.match(createdSub.stderr, /created folder Clash\/A\/Sub(\n|$)/);
+    assert.doesNotMatch(createdSub.stderr, /created folder Clash\/A(\n|$)/);
+
+    // Default duplicate names increment like the app: copy, copy 2, ...
+    const copy1 = await json([...workspace, 'req', 'duplicate', 'Clash/A/X']);
+    const copy2 = await json([...workspace, 'req', 'duplicate', 'Clash/A/X']);
+    assert.equal(copy1.name, 'X copy');
+    assert.equal(copy2.name, 'X copy 2');
+    assert.notEqual(copy1.id, copy2.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/A/X copy'])).id, copy1.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/A/X copy 2'])).id, copy2.id);
+
+    // A hand-crafted workspace with two same-name siblings: the full path
+    // reports both ids (exit 3) instead of picking the first, and node ids
+    // resolve individually so the clash can be untangled.
+    await json([...workspace, 'folder', 'create', 'Clash/Dup']);
+    const dupOrig = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/Dup/R1',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    const dupId = 'req_000000000002';
+    const origFile = path.join(env.YAME_HOME, 'workspaces', 'sandbox', dupOrig.relPath);
+    const dupText = fs
+      .readFileSync(origFile, 'utf8')
+      .replace(/^id: .*$/m, `id: ${dupId}`)
+      .replace(/^order: .*$/m, 'order: 2');
+    fs.writeFileSync(path.join(path.dirname(origFile), 'r1-second.req.yaml'), dupText);
+    const ambiguous = await run([...workspace, 'show', 'Clash/Dup/R1'], { expectCode: 3 });
+    assert.match(ambiguous.stderr, /Ambiguous name: Clash\/Dup\/R1/);
+    assert.ok(ambiguous.stderr.includes(dupOrig.id));
+    assert.ok(ambiguous.stderr.includes(dupId));
+    const sentBeforeAmbiguous = requestCount;
+    const ambiguousRun = await run([...workspace, 'run', 'Clash/Dup/R1'], { expectCode: 3 });
+    assert.match(ambiguousRun.stderr, /Ambiguous name: Clash\/Dup\/R1/);
+    assert.ok(ambiguousRun.stderr.includes(dupOrig.id));
+    assert.ok(ambiguousRun.stderr.includes(dupId));
+    assert.equal(requestCount, sentBeforeAmbiguous, 'ambiguous run sent a request');
+    assert.equal((await json([...workspace, 'show', dupOrig.id])).id, dupOrig.id);
+    assert.equal((await json([...workspace, 'show', dupId])).id, dupId);
+    const runById = await json([...workspace, 'run', dupOrig.id]);
+    assert.equal(runById.status, 200);
+    const renamedById = await json([...workspace, 'rename', dupId, 'B2']);
+    assert.equal(renamedById.name, 'B2');
+    assert.equal((await json([...workspace, 'show', 'Clash/Dup/R1'])).id, dupOrig.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/Dup/B2'])).id, dupId);
+
+    // A display name that looks like an id still resolves by name, even when
+    // another node's actual id is that exact string.
+    await json([...workspace, 'folder', 'create', 'Clash/Dup/dir_looks_like_id']);
+    const otherFolder = await json([...workspace, 'folder', 'create', 'Clash/Dup/Other']);
+    const otherMeta = path.join(
+      env.YAME_HOME,
+      'workspaces',
+      'sandbox',
+      otherFolder.relPath,
+      'folder.yaml',
+    );
+    const otherText = fs
+      .readFileSync(otherMeta, 'utf8')
+      .replace(/^id: .*$/m, 'id: dir_looks_like_id');
+    fs.writeFileSync(otherMeta, otherText);
+    const byName = await json([...workspace, 'show', 'dir_looks_like_id']);
+    assert.equal(byName.name, 'dir_looks_like_id');
+    assert.notEqual(byName.id, 'dir_looks_like_id');
+    assert.equal((await json([...workspace, 'show', 'Other'])).id, 'dir_looks_like_id');
+    await run([...workspace, 'rm', 'Clash'], { json: false });
 
     // assert suggest --from reads a stored snapshot instead of sending, so a
     // write endpoint is not hit a second time just to get candidate paths.

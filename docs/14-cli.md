@@ -36,7 +36,9 @@ yame（唯一可执行文件）
 
 路径使用显示名，以 `/` 分隔：`Folder`、`Folder/Folder`、`Folder/Folder/Request`。这是设计契约 —— 磁盘上的 slug、id 与 order 都不进入寻址路径，因为调用方（脚本、agent、人）只知道显示名。
 
-- 不带 `/` 的名称在整棵树内查找：恰好一个匹配时使用，多个匹配报错并列出完整路径。名称区分大小写。
+- 不带 `/` 的名称在整棵树内查找：恰好一个匹配时使用，多个匹配报错（exit 3）并逐个列出完整路径与节点 id。带 `/` 的路径同样按完整显示路径匹配，多于一个节点共用同一显示路径时也报歧义（exit 3）并列出各自的 id，不静默取第一条。名称区分大小写。
+- 名字/路径解析不到时才把输入当作节点 id 精确匹配（`dir_…` / `req_…` / `flow_…`），覆盖所有以节点为参数的入口；名字优先，一个节点的显示名恰好长得像 id 时仍按名字命中。存量工作区里已经重名的节点靠 id 寻址解套。
+- 写操作拒绝在同一个父容器下造出第二个同名兄弟：`folder create` / `flow create` / `req create` / `rename` / `mv` 的目标显示名已被兄弟占用时退出码 4，stderr 给出 `already exists: <path> (<id>); rename it first`，请求与流程再提示 `req duplicate` / `flow duplicate`，文件夹不提；什么都不写。`rename A A` 这类改名回自身不算撞名；`req create --parents` 复用已存在祖先文件夹，只拒末端节点撞名；`req duplicate` / `flow duplicate` 不拒，但没有 `--name` 时默认显示名按 app 的规则递增（`{name} copy`、`{name} copy 2`…），不会造出同名副本。
 - `--json` 输出包含 `id`；`ls --json` 的 `NodeSummary` 只给 `type/name/path/id/method/url`，`relPath` 只有 `show --json` 才有。稳定引用要用 `id`：显示名可以被改名，id 不会。
 - `show` 接受文件夹、请求与流程；`ls` 只接受容器，即根（不带路径）或任意层级的文件夹，给请求路径报 `is a request, not a container`。
 - 容器只有一种，`--json` 的 `type` 因此只有 `folder` / `request` / `flow` 三个取值。
@@ -51,11 +53,11 @@ yame（唯一可执行文件）
 | --- | --- | --- |
 | `ws list` / `current` / `create` / `use` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、重命名、删除与排序 | `skills/yame-cli/references/io.md` |
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
-| `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求 | `skills/yame-cli/references/addressing.md` |
+| `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求；create/rename/mv 撞同父同名兄弟退 4 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` / `--ops` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言 | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 现发一次或按 `--from` 读历史快照给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
-| `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
+| `flow create` / `flow update` / `flow duplicate` | 建流程（撞名退 4）、整份改写名称与步骤、连同步骤引用复制一份（默认名自动递增） | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
 | `history` / `history show <id\|last> [--pick]` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 只取 `response.bodyText` 的一段）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
@@ -177,14 +179,14 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 0 | 成功 | — |
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
-| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、名字或路径命中多个候选（逐个列出候选路径与 id）、selector 匹配不到、`--pick` 路径语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）。后两者里的 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |
 | 8 | 钩子失败 | `run` 的 pre/post 钩子返回 `error` 或 `warn` 且未设 `continueOnError`（多路径取第一条失败路径） |
 
-`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5/6/7/8；`run` 的优先级是传输（2）＞断言（1）＞钩子（8）＞ `--fail-on-http`（7），`flow run` 里传输失败优先于断言失败，7 只在开关开启、且没有其他失败可报时出现（并存时它们按原码报告，stderr 另起一行补状态码）。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」，6 是「断言谓词没唯一命中，先 show 再收窄」，7 是「接口通了、断言也过了，但状态码是你明确拒收的」，8 是「请求/响应本身没坏，但钩子失败了」（见 §5.1）。storage 用 `OPS_INVALID` / `OPS_NO_MATCH` 两个错误前缀把后两类交给 CLI 分档，不靠匹配整句。
+`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5/6/7/8；`run` 的优先级是传输（2）＞断言（1）＞钩子（8）＞ `--fail-on-http`（7），`flow run` 里传输失败优先于断言失败，7 只在开关开启、且没有其他失败可报时出现（并存时它们按原码报告，stderr 另起一行补状态码）。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」，6 是「断言谓词没唯一命中，先 show 再收窄」，7 是「接口通了、断言也过了，但状态码是你明确拒收的」，8 是「请求/响应本身没坏，但钩子失败了」（见 §5.1）。撞名拒绝归 4（要写的数据与现有节点冲突），寻址歧义归 3（用法问题）；`env create` 同名的既有拒绝仍保持退出码 3，不随此调整。storage 用 `OPS_INVALID` / `OPS_NO_MATCH` 两个错误前缀把后两类交给 CLI 分档，不靠匹配整句。
 
 退出码 5 由 `storage::is_write_conflict` 统一识别，不靠匹配整句：storage 在写入口比对内容 hash，发现文件已不是本进程上次读到的样子就拒绝写入并返回 `write-conflict: <path> was changed by another process since it was read`；`CliError::conflict` 把它转成 5，`--json` 下 stderr 带 `{"error":"write-conflict","path":…,"hint":…}`。
 

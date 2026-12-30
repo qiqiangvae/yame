@@ -15,7 +15,9 @@ yame-cli --json show "E2E/Checkout"
 
 `--steps` takes request ids or display paths, comma separated. Steps are
 parsed **before** the node is created, so a typo leaves no empty flow behind to
-collide with your retry.
+collide with your retry. Creating a flow whose display name is already used by
+a sibling exits 4 with `already exists: <path> (<id>); rename it first or use
+flow duplicate` and writes nothing.
 
 ## Single-step edits
 
@@ -48,8 +50,10 @@ yame-cli flow duplicate "E2E/Checkout" --name "Checkout v2"
 ```
 
 The copy keeps the same step list (same `requestId` references) and gets a new
-`flow_` id; it lands in the same folder, right after the source. `--json` prints
-the new flow node.
+`flow_` id; it lands in the same folder, right after the source. Without
+`--name` it uses the app's next free copy name (`Checkout copy`, then
+`Checkout copy 2`, …), so repeating the command never creates same-name
+duplicates. `--json` prints the new flow node.
 
 ## Run
 
