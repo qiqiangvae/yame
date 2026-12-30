@@ -598,6 +598,9 @@ export const zh: Record<MessageKey, string> = {
   'kv.chooseFailed': '无法选择文件：{error}',
   'kv.clearFile': '清除文件',
   'kv.clearFileAria': '清除文件 {name}',
+  'kv.pasteFailed': '第 {line} 行无法识别',
+  'kv.pasteAdded': '已追加 {count} 行',
+  'kv.pasteUndo': '撤销',
 
   'auth.noAuth.title': '无认证',
   'auth.noAuth.desc': '请求将在不带凭据的情况下发送。在上方选择认证类型以添加凭据。',

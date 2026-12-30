@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import type { Environment, KeyValue } from '../../types';
 import { EXIT_MS, motionMs } from '../../lib/motion';
+import { pasteKvRows } from '../../lib/kvPaste';
+import { useApp } from '../../store';
 import { VariableInput } from './VarRender';
 import { useT } from '../../i18n';
 
@@ -32,6 +34,7 @@ export function KeyValueTable<T extends KeyValue>({
 }: KeyValueTableProps<T>) {
   const variableAware = env !== undefined;
   const t = useT();
+  const toast = useApp((state) => state.toast);
   const keyLabel = keyPlaceholder ?? t('kv.key');
   const valueLabel = valuePlaceholder ?? t('kv.value');
   const rootRef = useRef<HTMLDivElement>(null);
@@ -41,6 +44,8 @@ export function KeyValueTable<T extends KeyValue>({
   const idsRef = useRef<string[]>([]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const timers = useRef<number[]>([]);
   const [entering, setEntering] = useState<ReadonlySet<string>>(NO_IDS);
   const [closing, setClosing] = useState<ReadonlySet<string>>(NO_IDS);
@@ -137,8 +142,30 @@ export function KeyValueTable<T extends KeyValue>({
     addRow();
   };
 
+  const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (readOnly) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('input, textarea, [contenteditable="true"]')
+    ) {
+      return;
+    }
+    const outcome = pasteKvRows(rowsRef.current, event.clipboardData.getData('text'), makeRow);
+    if (outcome.status === 'ignored') return;
+    if (outcome.status === 'invalid') {
+      toast('error', t('kv.pasteFailed', { line: outcome.line }));
+      return;
+    }
+    event.preventDefault();
+    onChangeRef.current(outcome.rows);
+    toast('success', t('kv.pasteAdded', { count: outcome.count }), {
+      label: t('kv.pasteUndo'),
+      onClick: () => onChangeRef.current(outcome.before),
+    });
+  };
+
   return (
-    <div className="kv-table" ref={rootRef}>
+    <div className="kv-table" ref={rootRef} tabIndex={-1} onPaste={handlePaste}>
       <div className="kv-head" aria-hidden="true">
         <span className="kv-col-check" />
         <span>{keyLabel}</span>

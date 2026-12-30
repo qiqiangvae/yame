@@ -632,6 +632,9 @@ export const en = {
   'kv.chooseFailed': 'Could not choose a file: {error}',
   'kv.clearFile': 'Clear file',
   'kv.clearFileAria': 'Clear file {name}',
+  'kv.pasteFailed': 'Could not read line {line}',
+  'kv.pasteAdded': '{count, plural, one {Added # row} other {Added # rows}}',
+  'kv.pasteUndo': 'Undo',
 
   'auth.noAuth.title': 'No authentication',
   'auth.noAuth.desc': 'Requests are sent without credentials. Pick an auth type above to add one.',
