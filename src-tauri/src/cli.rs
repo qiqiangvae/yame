@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CString;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const HELP: &str = "\
@@ -229,14 +229,20 @@ Import and Git:
 
 Version centre:
   version changes                 uncommitted changes plus the sensitive-value scan
-  version snapshots [--limit N] [--path REL]
+  version snapshots [--limit N] [--path PATH]
                                   snapshots, newest first (default 30); --path is a
-                                  workspace-relative file such as requests/req_1.req.yaml
-  version show <hash>             entities the snapshot changed against its parent
-  version diff [<hash>] [--entity ID]
+                                  workspace-relative file such as tree/shop/get.req.yaml
+  version show <hash> [--path PATH]
+                                  entities the snapshot changed against its parent;
+                                  --path narrows to one file, tree address or folder
+  version diff [<hash>] [--entity ID | --path PATH]
                                   field-level diff of the uncommitted changes, or of one
-                                  snapshot against its parent; without --entity every
-                                  changed entity is diffed
+                                  snapshot against its parent; without --entity or --path
+                                  every changed entity is diffed
+                                  --path resolves as an existing workspace file, else a
+                                  node address, else a folder prefix (boundary on /); an
+                                  unknown path exits 3, a path with no changes prints
+                                  Nothing to diff and exits 0
   version restore <hash> [--force]
                                   restore the workspace to that snapshot; refuses with exit 4
                                   while the pre-restore auto-save would commit sensitive
@@ -5696,7 +5702,7 @@ fn version_changes(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let changes = version::changes(&state, &data.workspace.id)?;
+    let changes = version::changes(&state, &data.workspace.id, None)?;
     let sensitive = version::sensitive_findings(&state, &data.workspace.id)?;
     if globals.json {
         return print_json(&VersionChangesOutput { changes, sensitive });
@@ -5763,19 +5769,66 @@ fn version_snapshots(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     Ok(())
 }
 
+/// Resolve `--path` to the workspace-relative path the version queries filter
+/// by. Priority: an existing file, a tree address (its current file), then an
+/// existing directory prefix. Anything else is a typo, not an empty result.
+fn version_path(data: &WorkspaceData, path: &str) -> CliResult<String> {
+    let rel = path.trim_start_matches('/');
+    let safe = !rel.is_empty()
+        && Path::new(rel)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+    if !safe {
+        return Err(CliError::usage(format!("Not a workspace-relative path: {path}")));
+    }
+    let full = Path::new(&data.data_dir).join(rel);
+    if full.is_file() {
+        return Ok(rel.to_string());
+    }
+    if let Ok((_, node)) = resolve(data, rel) {
+        return Ok(node_rel_path(node).to_string());
+    }
+    if full.is_dir() {
+        return Ok(rel.to_string());
+    }
+    Err(CliError::usage(format!(
+        "No workspace file, node or folder at path: {path}"
+    )))
+}
+
+/// A `--path` that selects no change is not an error; the stderr note lets a
+/// `--json` caller tell "matched nothing" from "changed nothing".
+fn note_empty_path(path: &str) {
+    eprintln!("0 changes match path: {path}");
+}
+
 fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let path = take_value(args, "--path")?;
     let rest = positionals(std::mem::take(args))?;
     let [hash] = rest.as_slice() else {
-        return Err("Usage: yame-cli version show <hash>".into());
+        return Err("Usage: yame-cli version show <hash> [--path <path>]".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let entities = version::snapshot_detail(&state, &data.workspace.id, hash)?;
+    let rel = match path.as_deref() {
+        Some(path) => Some(version_path(&data, path)?),
+        None => None,
+    };
+    let entities = version::snapshot_detail(&state, &data.workspace.id, hash, rel.as_deref())?;
     if globals.json {
+        if let Some(path) = path.as_deref().filter(|_| entities.is_empty()) {
+            note_empty_path(path);
+        }
         return print_json(&entities);
     }
     if entities.is_empty() {
-        println!("{hash} changed nothing against its parent");
+        match path.as_deref() {
+            Some(path) => {
+                note_empty_path(path);
+                println!("Nothing to diff");
+            }
+            None => println!("{hash} changed nothing against its parent"),
+        }
         return Ok(());
     }
     for entity in &entities {
@@ -5786,20 +5839,35 @@ fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 fn version_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let entity_id = take_value(args, "--entity")?;
+    let path = take_value(args, "--path")?;
+    if entity_id.is_some() && path.is_some() {
+        return Err(CliError::usage("Use --entity or --path, not both"));
+    }
     let rest = positionals(std::mem::take(args))?;
     let hash = match rest.as_slice() {
         [] => None,
         [hash] => Some(hash.as_str()),
-        _ => return Err("Usage: yame-cli version diff [<hash>] [--entity <id>]".into()),
+        _ => {
+            return Err(
+                "Usage: yame-cli version diff [<hash>] [--entity <id> | --path <path>]".into(),
+            )
+        }
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
+    let rel = match path.as_deref() {
+        Some(path) => Some(version_path(&data, path)?),
+        None => None,
+    };
     let workspace_id = data.workspace.id;
     let entities = match hash {
-        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash)?,
-        None => version::changes(&state, &workspace_id)?,
+        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash, rel.as_deref())?,
+        None => version::changes(&state, &workspace_id, rel.as_deref())?,
     };
     if entities.is_empty() {
+        if let Some(path) = path.as_deref() {
+            note_empty_path(path);
+        }
         if globals.json {
             return print_json(&Vec::<EntityDiffEntry>::new());
         }

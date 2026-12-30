@@ -63,7 +63,7 @@ yame（唯一可执行文件）
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |
 | `cookies ls` / `rm` / `clear` | 工作区 Cookie jar 的读取与清理 | `skills/yame-cli/references/cookies.md` |
-| `version changes` / `snapshots` / `show` / `diff` / `restore` | 版本中心的变更、快照、字段级 diff 与恢复 | `skills/yame-cli/references/version.md` |
+| `version changes` / `snapshots` / `show` / `diff` / `restore` | 版本中心的变更、快照、字段级 diff 与恢复；`show` / `diff` 可用 `--path` 收窄到一个文件、节点或文件夹 | `skills/yame-cli/references/version.md` |
 | `import <file>` | 导入 Apifox / Postman v2.1 / OpenAPI 3 / Swagger 2.0 | `skills/yame-cli/references/io.md` |
 | `git status` / `git commit` | 当前工作区仓库的状态与提交 | `skills/yame-cli/references/io.md` |
 | `update check` / `download` / `install` | 检查、下载、安装更新 | `skills/yame-cli/references/io.md` |
@@ -133,6 +133,7 @@ selector（`id` → `name` 精确匹配 → 1-based 序号，序号最后才试�
 - **`version changes` 一次给全界面面板要的两半数据**：`changes`（`ChangeEntity[]`）与 `sensitive`（`SensitiveFinding[]`），不用分两次查。`version diff` 的两种形态都落到 `version::entity_diff`：不带 hash 用未提交变更的实体列表，带 hash 用该快照相对父提交的实体列表。
 - **恢复是两步提交**：`version::restore` 先打一个 `恢复前自动保存` 备份提交，再 `checkout` 快照内容并提交 `恢复至 <short>`；`RestoreOutcome.backupCommit` 就是撤销恢复用的那个提交。
 - **敏感值拦截与界面弹窗同义**：判据是**当前工作区**的敏感值命中（`version::sensitive_findings`），因为恢复前的自动保存会把它们一起提交 —— 所以工作区干净时 `restore` 永远不会被拦。命中时以**退出码 4** 结束、stderr 写明命中位置，`--force` 对应界面弹窗的「仍然恢复」；被拒时 stdout 不输出 `RestoreOutcome`。
+- **`--path` 只收窄选择范围，不新造比较逻辑**：`version show <hash> --path` 与 `version diff [<hash>] --path` 把路径按「存在的文件 → 树地址 → 存在的目录前缀」解析成工作区相对路径，再作为 pathspec 交给 `version::diff_changes`（与 `snapshots --path` 同一层过滤），字段展开与 `--json` 形状不变。解析不到文件、节点或目录是**路径写错**（退出码 3），解析成功但无变更是**零命中**（文本 `Nothing to diff`、`--json` 输出 `[]`、退出 0、stderr 注明命中 0 个），两者在退出码上可分。判定顺序、`/` 边界与 `--entity` 互斥见 `skills/yame-cli/references/version.md`。
 - 只读动作（`changes` / `snapshots` / `show` / `diff`）不写仓库；`restore` 是唯一会改工作区文件的命令，恢复单文件（界面里的「恢复单个文件」）不在本批范围。命令形态、`--json` 字段形状与 `--force` 的措辞见 `skills/yame-cli/references/version.md`。
 
 ## 6. 一致性与外部变更
