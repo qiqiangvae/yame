@@ -36,9 +36,11 @@ Exit codes:
   0  success
   1  assertion failed
   2  transport failed (connection, DNS, timeout, TLS)
-  3  usage error (unknown command or option, missing or invalid argument)
-  4  data error (invalid patch JSON, unknown patch field, bad assertion, or
-     --out could not write / got a truncated body — do not retry)
+  3  usage error (unknown command or option, missing or invalid argument,
+     ambiguous name or path)
+  4  data error (invalid patch JSON, unknown patch field, bad assertion,
+     duplicate sibling name, or --out could not write / got a truncated body
+     — do not retry)
   5  write conflict (the file changed on disk after this command read it;
      nothing was written — re-read it, or pass --force to keep your change)
   6  no unique match (req update --ops named an assertion predicate that hit
@@ -58,13 +60,16 @@ Workspaces:
 
 Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
-  show <path>                     print a request, folder or flow
-  folder create <path>            a bare name creates a root-level folder
+  show <path|id>                  print a request, folder or flow (name/path first,
+                                  then exact node id)
+  folder create <path>            a bare name creates a root-level folder; a sibling
+                                  with the same display name is refused (exit 4)
   req create <path> [--method M] [--url U] [--patch <json|@file|->]
              [--parents] [--dry-run]
                                   writes the request in one step, including any
                                   RequestPatch fields --patch supplies; a field that
                                   --patch and --method/--url both set must agree (exit 4)
+                                  a sibling with the same display name is refused (exit 4)
                                   --parents creates the missing ancestor folders and names
                                   each on stderr; it is opt-in because a mistyped path
                                   then becomes a new folder instead of an error
@@ -80,10 +85,11 @@ Tree:
                                   replace by predicate (a match must hit exactly one)
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
-                                  is called \"{name} copy\"
-  mv <path> <parent-path>
+                                  is called \"{name} copy\", then \"{name} copy 2\", ...
+  mv <path> <parent-path>         a name already used in the target folder is refused (exit 4)
   rm <path>
-  rename <path> <new-name>        rename a folder, request or flow
+  rename <path> <new-name>        rename a folder, request or flow; a sibling name
+                                  already in use is refused (exit 4)
 
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
@@ -195,12 +201,14 @@ Hooks:
                                   workspace is required
 
 Flows:
-  flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
+  flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths;
+                                              a sibling name already in use is exit 4
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
   flow step add <flow-path> <request> [--index N]
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
-  flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
+  flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow;
+                                              without --name: \"{name} copy\", \"{name} copy 2\", ...
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
            [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
                                               run steps in order; stops at the first failure unless
@@ -949,31 +957,94 @@ fn all_nodes(data: &WorkspaceData) -> Vec<(String, &TreeNode)> {
 fn resolve<'a>(
     data: &'a WorkspaceData,
     path: &str,
-) -> Result<(String, &'a TreeNode), String> {
+) -> Result<(String, &'a TreeNode), CliError> {
     let nodes = all_nodes(data);
-    if path.contains('/') {
-        return nodes
-            .into_iter()
-            .find(|(candidate, _)| candidate == path)
-            .ok_or_else(|| format!("Node not found: {path}"));
-    }
-    let matches: Vec<_> = nodes
-        .into_iter()
-        .filter(|(_, node)| node_name(node) == path)
+    let matches: Vec<(String, &TreeNode)> = nodes
+        .iter()
+        .filter(|(candidate, node)| {
+            if path.contains('/') {
+                candidate == path
+            } else {
+                node_name(node) == path
+            }
+        })
+        .map(|(candidate, node)| (candidate.clone(), *node))
         .collect();
     match matches.len() {
-        0 => Err(format!("Node not found: {path}")),
+        0 => nodes
+            .iter()
+            .find(|(_, node)| node_id(node) == path)
+            .map(|(candidate, node)| (candidate.clone(), *node))
+            .ok_or_else(|| CliError::usage(format!("Node not found: {path}"))),
         1 => Ok(matches.into_iter().next().expect("one match")),
         _ => {
             let candidates: Vec<_> = matches
                 .iter()
-                .map(|(candidate, _)| candidate.as_str())
+                .map(|(candidate, node)| format!("{candidate} ({})", node_id(node)))
                 .collect();
-            Err(format!(
-                "Ambiguous name: {path}. Use a full path: {}",
+            Err(CliError::usage(format!(
+                "Ambiguous name: {path}. Use a full path or id: {}",
                 candidates.join(", ")
-            ))
+            )))
         }
+    }
+}
+
+/// Refuses landing a node on a display path a sibling already uses. `ignore_id`
+/// lets a node keep or repeat its own path (`rename A A`, moving within the
+/// same parent).
+fn reject_existing_target(
+    data: &WorkspaceData,
+    target_path: &str,
+    ignore_id: Option<&str>,
+) -> CliResult<()> {
+    let Some((_, existing)) = all_nodes(data).into_iter().find(|(candidate, node)| {
+        candidate == target_path && Some(node_id(node)) != ignore_id
+    }) else {
+        return Ok(());
+    };
+    let hint = match existing {
+        TreeNode::Folder(_) => "",
+        TreeNode::Request(_) => " or use req duplicate",
+        TreeNode::Flow(_) => " or use flow duplicate",
+    };
+    Err(CliError::data(format!(
+        "already exists: {target_path} ({}); rename it first{hint}",
+        node_id(existing)
+    )))
+}
+
+/// Display names among the siblings of a node addressed by its resolved path.
+fn sibling_names(data: &WorkspaceData, resolved_path: &str) -> Vec<String> {
+    let parent = resolved_path.rsplit_once('/').map(|(parent, _)| parent);
+    all_nodes(data)
+        .into_iter()
+        .filter(|(path, _)| {
+            let rest = match parent {
+                Some(parent) => path
+                    .strip_prefix(parent)
+                    .and_then(|rest| rest.strip_prefix('/')),
+                None => Some(path.as_str()),
+            };
+            rest.is_some_and(|rest| !rest.contains('/'))
+        })
+        .map(|(_, node)| node_name(node).to_string())
+        .collect()
+}
+
+/// Matches the app's copy naming: `{name} copy`, then `{name} copy 2`, 3, ...
+fn copy_node_name(source: &str, taken: &[String]) -> String {
+    let first = format!("{source} copy");
+    if !taken.iter().any(|name| name == &first) {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{source} copy {n}");
+        if !taken.iter().any(|name| name == &candidate) {
+            return candidate;
+        }
+        n += 1;
     }
 }
 
@@ -1060,14 +1131,20 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (parent_id, name) = match split_parent(path) {
+    let (parent_id, name, parent_path) = match split_parent(path) {
         Ok((parent, name)) => {
-            let (_, parent) = resolve(&data, parent)?;
-            (Some(node_id(parent).to_string()), name.to_string())
+            let (resolved, parent) = resolve(&data, parent)?;
+            (Some(node_id(parent).to_string()), name.to_string(), resolved)
         }
         // No parent segment: the workspace root is the parent.
-        Err(_) => (None, path.clone()),
+        Err(_) => (None, path.clone(), String::new()),
     };
+    let target = if parent_path.is_empty() {
+        name.clone()
+    } else {
+        format!("{parent_path}/{name}")
+    };
+    reject_existing_target(&data, &target, None)?;
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -1138,6 +1215,7 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     } else {
         format!("{parent_path}/{name}")
     };
+    reject_existing_target(&data, &target, None)?;
     if dry_run {
         return print_create_dry_run(
             globals,
@@ -1156,16 +1234,6 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         Some(id) => id,
         None => return Err(CliError::usage(format!("Invalid path: {path}"))),
     };
-    // Storage keeps both display names and only uniquifies the file on disk,
-    // so say it rather than let a second `Foo` appear silently.
-    if all_nodes(&data)
-        .iter()
-        .any(|(candidate, _)| *candidate == target)
-    {
-        eprintln!(
-            "note: {target} already exists; the new request keeps the same display name and gets its own file"
-        );
-    }
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -1365,8 +1433,8 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 }
 
 /// Copy a request next to the original. `--name` is what the copy is called;
-/// without it storage's own default applies (`{name} copy`). A name clash only
-/// renames the file on disk, so two copies can share a display name.
+/// without it the copy gets the app's next free name (`{name} copy`, then
+/// `{name} copy 2`, 3, ...), so duplicating twice never makes duplicates.
 fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let name = take_value(args, "--name")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1375,12 +1443,15 @@ fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .ok_or("Usage: yame-cli req duplicate <path> [--name NEW]")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
+    let copy_name = name.unwrap_or_else(|| {
+        copy_node_name(node_name(node), &sibling_names(&data, &resolved))
+    });
     let copy = storage::duplicate_request(
         &state,
         &data.workspace.id,
         node_id(node),
-        name.as_deref().unwrap_or_default(),
+        &copy_name,
     )?;
     print_node(globals, &copy)
 }
@@ -1417,6 +1488,12 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         let (resolved, parent_node) = resolve(&data, parent)?;
         (resolved, Some(node_id(parent_node).to_string()))
     };
+    let target = if parent == ROOT_PATH {
+        node_name(node).to_string()
+    } else {
+        format!("{resolved_parent}/{}", node_name(node))
+    };
+    reject_existing_target(&data, &target, Some(node_id(node)))?;
     storage::move_node(
         &state,
         MoveNodeInput {
@@ -1475,8 +1552,7 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 /// Rename any node: folders, requests and flows all go through
 /// `storage::rename_node`, which also renames the file or directory behind it.
-/// Whatever storage refuses (an empty name, a sibling clash) is passed through
-/// unchanged rather than re-worded here.
+/// A name already used by a sibling is refused before anything is written.
 fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [path, name] = rest.as_slice() else {
@@ -1487,7 +1563,12 @@ fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
+    let target = match resolved.rsplit_once('/') {
+        Some((parent, _)) => format!("{parent}/{name}"),
+        None => name.clone(),
+    };
+    reject_existing_target(&data, &target, Some(node_id(node)))?;
     let old_name = node_name(node).to_string();
     let kind = node_kind(node);
     let renamed = storage::rename_node(&state, &data.workspace.id, node_id(node), name)?;
@@ -2844,7 +2925,7 @@ Usage: yame-cli flow <action>
   flow step add <flow-path> <request-path-or-id> [--index N]
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
-  flow duplicate <flow-path> [--name NEW]
+  flow duplicate <flow-path> [--name NEW]  (without --name: \"{name} copy\", \"{name} copy 2\", ...)
   flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
            [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
   (flow steps are numbered from 1; --json prints the updated flow node; --var
@@ -2853,7 +2934,7 @@ Usage: yame-cli flow <action>
   --fail-on-http fails a step on a rejected status (bare = >=500, or 4xx,5xx /
   404 style lists); exit 7 when only that failed";
 
-fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
+fn parse_steps(data: &WorkspaceData, raw: &str) -> CliResult<Vec<FlowStep>> {
     let nodes = all_nodes(data);
     let mut steps = Vec::new();
     for token in raw.split(',').map(str::trim).filter(|token| !token.is_empty()) {
@@ -2863,12 +2944,12 @@ fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String>
             .map(|(_, node)| *node);
         let id = match by_id {
             Some(TreeNode::Request(request)) => request.id.clone(),
-            Some(_) => return Err(format!("{token} is not a request")),
+            Some(_) => return Err(CliError::usage(format!("{token} is not a request"))),
             None => {
                 let (_, node) = resolve(data, token)?;
                 match node {
                     TreeNode::Request(request) => request.id.clone(),
-                    _ => return Err(format!("{token} is not a request")),
+                    _ => return Err(CliError::usage(format!("{token} is not a request"))),
                 }
             }
         };
@@ -2886,7 +2967,8 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (parent, name) = split_parent(path)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, parent_node) = resolve(&data, parent)?;
+    let (parent_path, parent_node) = resolve(&data, parent)?;
+    reject_existing_target(&data, &format!("{parent_path}/{name}"), None)?;
     // Parse the steps before touching the tree: an unknown request used to
     // leave an empty flow node behind, so a retry then failed with
     // "Ambiguous name" instead of the real error.
@@ -3052,15 +3134,18 @@ fn flow_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .ok_or("Usage: yame-cli flow duplicate <flow-path> [--name NEW]")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
     if !matches!(node, TreeNode::Flow(_)) {
         return Err(CliError::usage(format!("{path} is not a flow")));
     }
+    let copy_name = name.unwrap_or_else(|| {
+        copy_node_name(node_name(node), &sibling_names(&data, &resolved))
+    });
     let copy = storage::duplicate_flow(
         &state,
         &data.workspace.id,
         node_id(node),
-        name.as_deref().unwrap_or_default(),
+        &copy_name,
     )?;
     print_node(globals, &copy)
 }
@@ -3887,7 +3972,7 @@ async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let request_id = match request_path.as_deref() {
         None => None,
         Some(path) => {
-            let (_, node) = resolve(&data, path).map_err(CliError::usage)?;
+            let (_, node) = resolve(&data, path)?;
             if !matches!(node, TreeNode::Request(_)) {
                 return Err(CliError::usage(format!("{path} is not a request")));
             }
@@ -6125,7 +6210,7 @@ fn environment_for<'a>(
 fn oauth_request(
     globals: &Globals,
     args: &mut Vec<String>,
-) -> Result<(AppState, oauth::OAuthRequestInput), String> {
+) -> CliResult<(AppState, oauth::OAuthRequestInput)> {
     let env_name = take_value(args, "--env")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest
@@ -6135,10 +6220,10 @@ fn oauth_request(
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request"));
+        return Err(CliError::usage(format!("{path} is not a request")));
     };
     if request.auth.auth_type != "oauth2" {
-        return Err(format!("{path} does not use OAuth 2.0"));
+        return Err(CliError::usage(format!("{path} does not use OAuth 2.0")));
     }
     let env = environment_for(&data, env_name.as_deref())?;
     let input = oauth::request_input_for_auth(

@@ -48,7 +48,11 @@ the app, which is why ids, slugs and secret handling stay consistent.
 ## Addressing
 
 Paths are display names: `Collection/Folder/Request`, `/` between levels. A
-bare name works when it is unique; ambiguous names print the full candidates.
+bare name works when it is unique; ambiguous names (by name or by full path)
+exit 3 listing every candidate path and id. When neither name nor path
+resolves, the input is matched as a node id (`dir_…` / `req_…` / `flow_…`),
+which is also how duplicate names left by older versions are untangled; names
+win over ids.
 `--workspace NAME` picks a workspace (name, slug or id), default is the active
 one; `--home DIR` overrides the data root. Secret above all: `references/addressing.md`.
 
@@ -67,7 +71,7 @@ argv. Everything else belongs to the command.
 
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error (including ambiguous name/path; `env create` duplicate name is also 3) | data error (bad patch/ops JSON, unknown field, bad assertion, sibling name already exists on create/rename/mv — nothing written) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins. Exit 7 exists only with
@@ -123,9 +127,13 @@ Read the reference before using a group you have not used in this session.
 6. **Destructive commands refuse without `--yes`** (`ws rm`, `env rm`,
    `history clear`) and exit 3, naming what would go. They never prompt — pass
    the flag.
-7. **`rename` does not reject a duplicate display name.** Storage uniquifies the
-   file, so two nodes can share a name and later lookups answer `Ambiguous
-   name`. Pick distinct names.
+7. **Create, rename and mv refuse a duplicate display name.** A sibling with
+   the same name in the target folder makes `folder create`, `flow create`,
+   `req create`, `rename` and `mv` exit 4 with `already exists: <path> (<id>);
+   rename it first` and write nothing; `req duplicate` / `flow duplicate` are
+   exempt and auto-number their default names (`{name} copy`, `{name} copy 2`,
+   …). Renaming a node to its own name is a no-op that succeeds. If older data
+   already has two same-name siblings, address them by id.
 8. **A hook path means request scope; the global hooks need `--scope
    workspace`.** `hook ls` with neither is exit 3, and `hook rm`/`toggle` take
    the selector **before** the path: `hook rm pre "Orders/Create"`.
