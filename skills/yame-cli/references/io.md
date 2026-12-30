@@ -159,6 +159,11 @@ response to read).
   snapshot's `response.bodyText`, without sending anything. There, zero hits
   also exit 4, but stderr distinguishes a non-JSON body from a missing key;
   `--json` still exits 3.
+- `--pick` combines with `--out <file>`: stdout stays byte-for-byte the same
+  as without `--out`, while the file always receives the full response body
+  (see `skills/yame-cli/references/requests.md` §Saving the response body).
+  A write failure or a truncated body under `--out` exits **4** — the request
+  was sent, so do not retry blindly.
 
 ## Git
 

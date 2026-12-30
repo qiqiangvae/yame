@@ -197,6 +197,50 @@ assertions. With it, a matching status fails the run:
 - The flag only adds a failure mode: without it every script sees the same
   output and exit codes as before, including flows with deliberately 4xx steps.
 
+## Saving the response body: `run --out <file>`
+
+```bash
+$YAME run "Orders/Export" --out /tmp/report.xlsx    # binary body written as-is
+$YAME run "Orders/Create" --out /tmp/order.json     # text body, no status lines
+$YAME --json run "Orders/Create" --out /tmp/order.json
+$YAME run "Orders/Create" --pick '$.data.id' --out /tmp/order.json
+```
+
+`--out <file>` writes the full response body bytes to `<file>`: the same bytes
+the app's Save writes (`bodyText` as UTF-8 when present, otherwise the decoded
+`bodyBase64`). It is the response body, not the wire/compressed bytes.
+
+- Single request only. With `--dry-run`, a flow path, or several paths it exits
+  **3** before sending anything.
+- Preflight runs before the request is sent: if `<file>` is a directory, or its
+  parent directory is missing or not writable, the command exits **3** without
+  sending or creating anything. (A writable file inside an unwritable directory
+  is still refused — shell `>` would succeed there; that difference is
+  intentional.)
+- Output: in text mode stdout keeps only the status line (and assertion lines
+  / their summary) and never echoes the body; stderr prints one line
+  `saved N bytes to <path>`. With `--json` or `--pick`, stdout is byte-for-byte
+  the same as the same run without `--out`, and the file still holds the full
+  body (not the picked value).
+- Atomic replace: written to a same-directory fixed-length temp file
+  `.yame-out-<pid>-<rand>.tmp`, then renamed over `<file>`. On the same local
+  filesystem the rename is atomically visible; there is no `fsync` / power-loss
+  durability promise, and a killed process may leave a `.tmp` behind (success,
+  write failure and transport failure all clean it up). macOS / POSIX only.
+  Existing regular files are overwritten (no existence check); a symlink target
+  is replaced by a regular file, not followed; the new file uses the umask and
+  does not keep the old file's mode/owner.
+- Transport failure (exit 2) does not touch `<file>`: an existing file keeps its
+  content and no file is created if it was absent. This is where it differs
+  from `>`, which truncates before sending.
+- After a response is received, a write failure (EACCES / ENOSPC / rename
+  failure) exits **4**, leaves the old file unchanged, leaves no `.tmp`, and
+  stderr names the path and reason. **Do not retry blindly** — the request was
+  already sent and may have side effects.
+- A `truncated` response still writes the truncated body, says `truncated` on
+  stderr, and exits **4**: the partial file is not a successful delivery. There
+  is no `--allow-truncated` flag.
+
 ## Preview before sending: `run --dry-run`
 
 ```bash

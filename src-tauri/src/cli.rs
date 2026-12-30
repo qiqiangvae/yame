@@ -15,7 +15,9 @@ use crate::{
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
+use std::ffi::CString;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,7 +37,8 @@ Exit codes:
   1  assertion failed
   2  transport failed (connection, DNS, timeout, TLS)
   3  usage error (unknown command or option, missing or invalid argument)
-  4  data error (invalid patch JSON, unknown patch field, bad assertion)
+  4  data error (invalid patch JSON, unknown patch field, bad assertion, or
+     --out could not write / got a truncated body — do not retry)
   5  write conflict (the file changed on disk after this command read it;
      nothing was written — re-read it, or pass --force to keep your change)
   6  no unique match (req update --ops named an assertion predicate that hit
@@ -84,6 +87,7 @@ Tree:
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets] [--pick <jsonpath>] [--fail-on-http[=CODES]]
+             [--out <file>]
                                   runs oauth pre-hooks (global then request) before sending;
                                   other hook types run in `flow run` or the app
                                   every path runs in order even when one fails; each writes its
@@ -104,6 +108,13 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
                                   means >=500, or give codes such as --fail-on-http=4xx,5xx
                                   (or 404). Exit 7 when only the status failed; transport (2)
                                   and assertion (1) failures keep their own code
+                                  --out <file> writes this response's body bytes to <file>
+                                  atomically (same bytes as the app's Save); text stdout keeps
+                                  only the status/assertion lines and stderr prints
+                                  `saved N bytes to <path>`. Single request only; preflight
+                                  failure (directory target, missing/unwritable parent) exits 3
+                                  before sending; a write failure after the response or a
+                                  truncated body exits 4 (do not retry)
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
@@ -2002,11 +2013,22 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--pick prints a sent response; drop --dry-run",
         ));
     }
+    let out = take_value(args, "--out")?;
+    if out.is_some() && dry_run {
+        return Err(CliError::usage(
+            "--out writes a sent response; drop --dry-run",
+        ));
+    }
     let fail_on_http = take_fail_on_http(args)?;
     let options = SendOptions::take(args)?;
     let rest = positionals(std::mem::take(args))?;
     if rest.is_empty() {
         return Err("Usage: yame-cli run <path> [<path>...]".into());
+    }
+    if out.is_some() && rest.len() > 1 {
+        return Err(CliError::usage(
+            "--out saves one response body; run one path at a time with it",
+        ));
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -2022,6 +2044,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             dry_run,
             show_secrets,
             pick.as_deref(),
+            out.as_deref(),
             fail_on_http.as_ref(),
         )
         .await;
@@ -2051,9 +2074,15 @@ async fn run_one(
     dry_run: bool,
     show_secrets: bool,
     pick: Option<&str>,
+    out: Option<&str>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     if let TreeNode::Flow(flow) = node {
+        if out.is_some() {
+            return Err(CliError::usage(
+                "--out only applies to a single request, not a flow",
+            ));
+        }
         if dry_run {
             return Err(CliError::usage(
                 "--dry-run only previews a request, not a flow",
@@ -2085,10 +2114,39 @@ async fn run_one(
     if dry_run {
         return dry_run_request(globals, state, data, request, options, show_secrets);
     }
+    if let Some(target) = out {
+        preflight_out(target)?;
+    }
     let run = send_and_record(state, data, request, options).await?;
     let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
-    print_request_run(globals, &run.response, &run.assertion_runs, picked.as_deref())?;
+    print_request_run(
+        globals,
+        &run.response,
+        &run.assertion_runs,
+        picked.as_deref(),
+        out.is_none(),
+    )?;
+    if let Some(target) = out {
+        // A transport failure has no response body to save: the old file stays
+        // untouched and no new one is created.
+        if run.response.error.is_none() {
+            let bytes = response_body_bytes(&run.response)?;
+            write_out_file(target, &bytes).map_err(|reason| {
+                CliError::data(format!(
+                    "could not save response body to {target}: {reason} — do not retry"
+                ))
+            })?;
+            eprintln!("saved {} bytes to {target}", bytes.len());
+            if run.response.truncated {
+                eprintln!(
+                    "response truncated at 10 MB: saved only the truncated body ({} bytes) to {target}",
+                    bytes.len()
+                );
+            }
+        }
+    }
     let http = http_failure(path, fail_on_http, &run.response);
+    let truncated = out.is_some() && run.response.truncated;
     match (request_run_error(&run, picked.as_deref()), http) {
         // A transport or assertion failure keeps its own code; the HTTP note
         // goes on its own stderr line so no existing failure is swallowed.
@@ -2097,9 +2155,108 @@ async fn run_one(
             Err(error)
         }
         (Some(error), None) => Err(error),
+        // A truncated body is not a successful delivery, even though the
+        // partial bytes were written: do not retry blindly.
+        (None, http_note) if truncated => {
+            let target = out.unwrap_or_default();
+            let mut message = format!(
+                "response was truncated at 10 MB; {target} holds only the truncated body — do not retry"
+            );
+            if let Some(note) = http_note {
+                message = format!("{message}\n{note}");
+            }
+            Err(CliError::data(message))
+        }
         (None, Some(note)) => Err(CliError::http(note)),
         (None, None) => Ok(()),
     }
+}
+
+/// Preflight for `--out`: fail with exit 3 before anything is sent when the
+/// write cannot succeed, so a request with side effects is not spent.
+/// shortcut: POSIX `access` checks real-uid permissions only (no ACL nuance);
+/// macOS/POSIX only.
+fn preflight_out(path: &str) -> CliResult<()> {
+    if path.is_empty() {
+        return Err(CliError::usage("--out needs a file path"));
+    }
+    let target = Path::new(path);
+    if std::fs::symlink_metadata(target).is_ok_and(|meta| meta.is_dir()) {
+        return Err(CliError::usage(format!(
+            "--out {path}: target is a directory"
+        )));
+    }
+    let parent = out_parent(target);
+    let meta = std::fs::metadata(parent).map_err(|error| {
+        CliError::usage(format!(
+            "--out {path}: parent directory {} is unusable: {error}",
+            parent.display()
+        ))
+    })?;
+    if !meta.is_dir() {
+        return Err(CliError::usage(format!(
+            "--out {path}: parent {} is not a directory",
+            parent.display()
+        )));
+    }
+    let c_parent = CString::new(parent.as_os_str().as_bytes()).map_err(|_| {
+        CliError::usage(format!("--out {path}: parent path contains NUL"))
+    })?;
+    if unsafe { libc::access(c_parent.as_ptr(), libc::W_OK) } != 0 {
+        return Err(CliError::usage(format!(
+            "--out {path}: parent directory {} is not writable: {}",
+            parent.display(),
+            std::io::Error::last_os_error()
+        )));
+    }
+    Ok(())
+}
+
+fn out_parent(target: &Path) -> &Path {
+    target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Same bytes the app's Save writes: bodyText as UTF-8 when present, otherwise
+/// bodyBase64 decoded. Empty when the response has neither.
+fn response_body_bytes(response: &HttpResponse) -> CliResult<Vec<u8>> {
+    use base64::Engine as _;
+    if let Some(text) = &response.body_text {
+        return Ok(text.as_bytes().to_vec());
+    }
+    if let Some(encoded) = &response.body_base64 {
+        return base64::engine::general_purpose::STANDARD
+            .decode(encoded.trim())
+            .map_err(|error| {
+                CliError::data(format!("response bodyBase64 is not valid base64: {error}"))
+            });
+    }
+    Ok(Vec::new())
+}
+
+/// Writes into a same-directory fixed-length temp name and renames over the
+/// target: atomic visibility on the same local filesystem, no fsync promise,
+/// and a symlink target is replaced rather than followed.
+fn write_out_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let target = Path::new(path);
+    let parent = out_parent(target);
+    let temp = parent.join(format!(
+        ".yame-out-{}-{}.tmp",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(bytes)?;
+        drop(file);
+        std::fs::rename(&temp, target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map_err(|error| error.to_string())
 }
 
 /// The stderr sentence for a status `--fail-on-http` rejects. A transport error
@@ -2234,6 +2391,7 @@ async fn run_batch(
                             &run.response,
                             &run.assertion_runs,
                             picked.as_deref(),
+                            true,
                         )?;
                     }
                     Ok(BatchResult::Sent { run, picked })
@@ -2457,6 +2615,7 @@ fn print_request_run(
     response: &HttpResponse,
     assertion_runs: &[AssertionRun],
     picked: Option<&[String]>,
+    include_body: bool,
 ) -> CliResult<()> {
     if globals.json {
         return print_json(&RequestRunOutput {
@@ -2477,14 +2636,16 @@ fn print_request_run(
         return Ok(());
     }
     println!("{}", status_line(response));
-    if let Some(body) = &response.body_text {
-        println!("{body}");
-    } else if response.body_base64.is_some() {
-        println!(
-            "[binary {} bytes: {}]",
-            response.size,
-            response.content_type.as_deref().unwrap_or("unknown")
-        );
+    if include_body {
+        if let Some(body) = &response.body_text {
+            println!("{body}");
+        } else if response.body_base64.is_some() {
+            println!(
+                "[binary {} bytes: {}]",
+                response.size,
+                response.content_type.as_deref().unwrap_or("unknown")
+            );
+        }
     }
     if !assertion_runs.is_empty() {
         println!("{}", assertion_summary(assertion_runs));
@@ -3829,7 +3990,7 @@ async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<
             "The request was sent, but writing it to history failed: {error}"
         )));
     }
-    print_request_run(globals, &response, &[], None)?;
+    print_request_run(globals, &response, &[], None, true)?;
     if let Some(error) = &response.error {
         return Err(CliError::transport(format!(
             "{} {}: {}",
