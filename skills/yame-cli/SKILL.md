@@ -85,7 +85,7 @@ Read the reference before using a group you have not used in this session.
 | Command | Reference |
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
-| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
+| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) / `--method`, `--url` (just the verb or address) | [references/requests.md](references/requests.md) |
 | `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | built-in generators `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt:1:100}}`, `{{$pick:A\|B}}` in any request field | [references/generators.md](references/generators.md) |

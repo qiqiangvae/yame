@@ -476,6 +476,11 @@ async function main() {
       [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--ops', '{}'],
       { expectCode: 3 },
     );
+    // The shape error wins over the method value, so even a bad method is 3.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'GIT', '--ops', '{}'],
+      { expectCode: 3 },
+    );
     const updateConflict = await run(
       [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--patch', '{"method":"PUT"}'],
       { expectCode: 4 },

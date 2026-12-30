@@ -1405,7 +1405,7 @@ enum RequestEditArg {
 
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     const USAGE: &str = "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|-> | --method M | --url U [--force]";
-    let method = take_value(args, "--method")?.map(normalize_method).transpose()?;
+    let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
     let ops_source = take_value(args, "--ops")?;
@@ -1416,6 +1416,7 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             "Use either --ops or --patch/--method/--url, not both",
         ));
     }
+    let method = method.map(normalize_method).transpose()?;
     if let Some(url) = &url {
         // wire.rs appends params after the URL verbatim, so an inline query
         // string would end up doubled instead of parsed.
