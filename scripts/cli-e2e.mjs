@@ -3835,6 +3835,82 @@ async function main() {
       type: 'folder',
     });
 
+    // `version diff/show --path` narrows to one file, node address or folder.
+    await json([...workspace, 'version', 'changes']); // initialise the repo
+    const pdiff = await json([...workspace, 'folder', 'create', 'Pdiff']);
+    await json([...workspace, 'folder', 'create', 'Pdiff/Inner']);
+    await json([...workspace, 'folder', 'create', 'PdiffExtra']);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/Alpha',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/alpha',
+    ]);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/AlphaExtra',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/alpha-extra',
+    ]);
+    const extraAlpha = await json([
+      ...workspace, 'req', 'create', 'PdiffExtra/Alpha',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/extra-alpha',
+    ]);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/Quiet',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/quiet',
+    ]);
+    await json([...workspace, 'git', 'commit', '-m', 'path filter seed']);
+    for (const path of ['Pdiff/Inner/Alpha', 'Pdiff/Inner/AlphaExtra', 'PdiffExtra/Alpha']) {
+      await json([
+        ...workspace, 'req', 'update', path,
+        '--patch', '{"url":"http://127.0.0.1:1/changed"}',
+      ]);
+    }
+    const diffNames = async (...args) => {
+      const entries = await json([...workspace, 'version', 'diff', ...args]);
+      return entries.map((entry) => entry.entity.name).sort();
+    };
+    // A folder hits everything under it, with a `/` boundary: PdiffExtra stays out.
+    assert.deepEqual(await diffNames('--path', 'Pdiff'), ['Alpha', 'AlphaExtra']);
+    assert.deepEqual(await diffNames('--path', 'PdiffExtra'), ['Alpha']);
+    // A node address is that one node, not the sibling whose name extends it.
+    assert.deepEqual(await diffNames('--path', 'Pdiff/Inner/Alpha'), ['Alpha']);
+    // A workspace-relative directory is matched by prefix, same boundary.
+    assert.deepEqual(await diffNames('--path', pdiff.relPath), ['Alpha', 'AlphaExtra']);
+    // A workspace-relative YAML path is matched as a file.
+    assert.deepEqual(await diffNames('--path', extraAlpha.relPath), ['Alpha']);
+    // A valid path with no changes is an empty result, not an error.
+    const emptyDiff = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/Inner/Quiet'],
+    );
+    assert.equal(emptyDiff.stdout.trim(), '[]');
+    assert.match(emptyDiff.stderr, /Pdiff\/Inner\/Quiet/);
+    const emptyText = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/Inner/Quiet'],
+      { json: false },
+    );
+    assert.match(emptyText.stdout, /Nothing to diff/);
+    // A path that is no file, node or folder is a typo: exit 3.
+    const badPath = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/NoSuch'],
+      { expectCode: 3 },
+    );
+    assert.match(badPath.stderr, /Pdiff\/NoSuch/);
+    // Narrowing by entity and by path are alternatives, never combined.
+    await run(
+      [...workspace, 'version', 'diff', '--entity', 'x', '--path', 'Pdiff'],
+      { expectCode: 3 },
+    );
+    await json([...workspace, 'git', 'commit', '-m', 'path filter change']);
+    const [snapshot] = await json([...workspace, 'version', 'snapshots', '--limit', '1']);
+    const showNames = async (...args) => {
+      const entities = await json([...workspace, 'version', 'show', snapshot.hash, ...args]);
+      return entities.map((entity) => entity.name).sort();
+    };
+    assert.deepEqual(await showNames('--path', 'Pdiff/Inner/AlphaExtra'), ['AlphaExtra']);
+    assert.deepEqual(await showNames('--path', extraAlpha.relPath), ['Alpha']);
+    assert.deepEqual(
+      await diffNames(snapshot.hash, '--path', 'Pdiff'),
+      ['Alpha', 'AlphaExtra'],
+    );
+
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
     await json(['ws', 'create', 'EmptyHistory']);

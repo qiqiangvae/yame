@@ -18,6 +18,7 @@ $YAME --json version snapshots --limit 10    # newest first, default 30
 $YAME version show 73a5f3d                   # entities that snapshot changed
 $YAME --json version diff                    # field-level diff of the uncommitted work
 $YAME --json version diff 73a5f3d            # field-level diff of that snapshot
+$YAME --json version diff --path Shop/Get    # only what changed under one node
 $YAME version restore 73a5f3d                # put the workspace back
 ```
 
@@ -59,6 +60,30 @@ one shows up as a `del` plus an `add`.
 `sensitive` lists values the snapshot would commit in clear: a request auth
 token / password / API key, a header whose name looks like a token, or an
 environment variable whose key looks like a secret but is not marked secret.
+
+## One file or folder
+
+`version show <hash> --path <path>` and `version diff [<hash>] --path <path>`
+narrow the entity list before anything is expanded, so you do not have to read a
+whole snapshot or look up an entity id first. `--path` resolves in this order,
+first match wins:
+
+1. a workspace-relative YAML file that exists (`tree/shop/get.req.yaml`) — that
+   exact file;
+2. a tree address (`Shop/Get`) — the node's current YAML file, or a folder's
+   directory;
+3. a workspace-relative directory that exists — every file under it, matched by
+   path prefix with a `/` boundary: `Orders` matches `Orders/...` but not
+   `OrdersExtra/...`, and `Orders/Create` does not match `Orders/CreateExtra`;
+4. none of the above — exit 3, because this is a path typo, not an empty result.
+
+A path that resolves but has no change is not an error: text prints
+`Nothing to diff`, `--json` prints `[]`, exit code is 0, and stderr says which
+path matched nothing. `--path` and `--entity` are alternatives — passing both
+exits 3.
+
+Addresses are resolved against the **current** tree, so a node or folder that a
+snapshot deleted can only be reached with `--entity <id>`.
 
 ## Diff
 
