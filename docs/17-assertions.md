@@ -32,7 +32,7 @@ assertions:
 - 表达式只读响应，不写变量 —— 这是「断言是纯判断」的实现前提；能写变量就等于给断言开了副作用的后门。
 - 复合逻辑（两条断言 AND、跨字段比较）交给断言列表本身：同一条请求的多条断言按声明顺序全部评估，本身就是 AND；真正需要编程能力的场景留给 post `script` 钩子（仅应用内）。
 
-变量只允许出现在 `expected` 中，表达式不引用变量。应用内单请求使用环境变量叠加临时变量（包含 post extract 刚写入的临时变量），流程使用运行内变量集（包含 post extract 刚写入的变量），CLI 单请求使用环境变量；存在未解析变量时该条断言 `failed` 并提示变量名。
+变量只允许出现在 `expected` 中，表达式不引用变量。应用内单请求使用环境变量叠加临时变量（包含 post extract 刚写入的临时变量），流程使用运行内变量集（包含 post extract 刚写入的变量），CLI 单请求 `run` 使用与流程同源的内存变量集（环境基线 → pre/post 钩子写入 → `--var` 最高，post 钩子跑完后才评估）；存在未解析变量时该条断言 `failed` 并提示变量名。
 
 ## 3. 比较与 missing 语义
 
@@ -52,7 +52,7 @@ assertions:
 
 - 执行顺序：`pre` 钩子 → 发送请求 → `post` 钩子 → 断言。放在 post 钩子之后，断言可以使用 post `extract` 写入的变量。
 - 只有存在响应且 `response.error == null` 才评估；传输错误、取消、pre 钩子中止时不评估，结果为空数组。HTTP 4xx/5xx 仍是有效响应，正常评估。
-- post 钩子失败但已有响应时，断言仍评估并记录；流程步骤的失败原因按既有优先级取钩子错误。
+- post 钩子失败但已有响应时，断言仍评估并记录：`flow run` 步骤的失败原因按既有优先级取钩子错误；单请求 `run` 仅钩子失败退 8，若断言也失败退 1 并在 stderr 同时打出钩子失败行与断言摘要。`pre` 钩子失败时没有响应，不评估断言。
 - 流程（应用内与 CLI）：任一启用断言 `failed` → 步骤 `failed`、后续步骤 `skipped`，错误信息取第一条失败断言。断言没有 `continueOnError` 或软断言，不想生效就禁用该条；「不中断运行」只对断言失败生效（见 [模块 16 · 流程](16-flow.md)）。
 - 应用内单请求：只展示断言结果，不改变响应状态、不弹错误提示、不影响历史。
 - 历史快照不保存断言结果，查看历史快照时不重新评估。
@@ -66,7 +66,7 @@ assertions:
 | `yame-cli flow run` | `src-tauri/src/assertions.rs` + `flow.rs` | 步骤结果包含 `assertions`，失败停止流程 |
 | `yame-cli run <request>...` | `src-tauri/src/assertions.rs` + `cli.rs` | 每条响应无传输错误时评估，有失败断言退出码为 1（多路径取第一条失败）；单条 `--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组，多路径则放在 `runs[].assertions` |
 
-TS 与 Rust 保持镜像语义（与 `jsonpath` 相同）；`matches` 的 Rust `regex` 语法与 JS 正则有少量差异（不支持环视、反向引用）。单请求 `yame-cli run` 执行 `oauth` pre 钩子（先工作区全局，再请求自身），**不执行** `extract` / `request` / `script` / `set` / `delay` 钩子；因此断言可用环境变量加上 oauth 钩子写入的令牌插值，而依赖 post extract 变量的断言请用 `flow run` 或应用内发送。
+TS 与 Rust 保持镜像语义（与 `jsonpath` 相同）；`matches` 的 Rust `regex` 语法与 JS 正则有少量差异（不支持环视、反向引用）。单请求 `yame-cli run` 与 `flow run` 共用同一钩子执行器与顺序（pre 全局→请求、post 请求→全局，尊重 `disabledGlobalHookIds`），执行 `oauth` / `extract` / `set` / `delay` 的 pre/post 钩子；启用的 `script` / `request` 钩子被跳过，并在 stderr 一行 ``skipped hooks: <names> (use `flow run` or the app)`` 列出（退出码不变）。因此断言可用环境变量、本次运行 pre/post 钩子写入的变量以及优先级最高的 `--var` 插值（依赖 post extract 变量的断言直接可用）；`--no-hooks` 关闭全部钩子（含 oauth pre 与 token 交换），`--dry-run` 也不执行钩子。详细信息见 `docs/14-cli.md` §5.1 与 `skills/yame-cli/references/requests.md`。
 
 ## 6. UI
 

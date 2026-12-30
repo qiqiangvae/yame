@@ -148,8 +148,9 @@ first one. `env use` and `env create --use` change which one is active; `env
 set` does not.
 
 `--var KEY=VALUE` (repeatable) overrides a variable for that single send only,
-on top of whichever environment was chosen: it applies after oauth pre-hooks so
-its value wins, never writes environment files, and a key that is neither in
-the selected environment nor written by an enabled hook exits 3 without sending.
-Overridden secret keys are masked in the history snapshot. `flow run` takes the
-same flag for a whole flow; see `skills/yame-cli/references/flows.md`.
+on top of whichever environment was chosen: it is re-applied after every hook
+so its value outranks hook writes, never writes environment files, and a key
+that is neither in the selected environment nor written by an enabled hook
+exits 3 without sending. Overridden secret keys are masked in the history
+snapshot. `assert suggest` keeps applying it after oauth pre-hooks. `flow run`
+takes the same flag for a whole flow; see `skills/yame-cli/references/flows.md`.

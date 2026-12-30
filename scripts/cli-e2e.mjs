@@ -96,6 +96,11 @@ async function main() {
         );
         return;
       }
+      if (req.url === '/etag') {
+        res.writeHead(200, { 'content-type': 'application/json', etag: 'v1' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       if (req.url === '/boom') {
         res.writeHead(500, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ message: 'boom' }));
@@ -1793,6 +1798,708 @@ async function main() {
     }
     for (const name of ['VarEnv', 'HookVarEnv']) {
       await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
+    }
+
+    // Single-request run executes pre/post oauth/extract/set/delay hooks with
+    // the same ordering and variable set as flow run; script/request hooks are
+    // skipped and named on one stderr line.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookSet',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookSet',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{debug}}', enabled: true }],
+        hooks: [
+          {
+            id: 'hook_set_debug',
+            name: 'Set debug',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'debug', value: 'true' }],
+          },
+        ],
+      }),
+    ]);
+    const hookSetRun = await run([...workspace, 'run', 'Demo/HookSet']);
+    assert.equal(JSON.parse(JSON.parse(hookSetRun.stdout).bodyText).header, 'true');
+    assert.doesNotMatch(hookSetRun.stderr, /unresolved variables: debug/);
+    assert.equal(hookSetRun.stderr, '');
+
+    // A pre delay hook actually sleeps; --no-hooks neither sleeps nor runs set.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookDelay',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookDelay',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_delay',
+            name: 'Throttle',
+            enabled: true,
+            timing: 'pre',
+            type: 'delay',
+            delayMs: 1200,
+          },
+        ],
+      }),
+    ]);
+    const delayBaselineStart = Date.now();
+    await run([...workspace, 'run', 'Demo/HookDelay', '--no-hooks']);
+    const delayBaseline = Date.now() - delayBaselineStart;
+    const delayStart = Date.now();
+    await run([...workspace, 'run', 'Demo/HookDelay']);
+    const delayed = Date.now() - delayStart;
+    assert.ok(
+      delayed - delayBaseline >= 1000,
+      `delay hook added only ${delayed - delayBaseline}ms over the no-hooks baseline`,
+    );
+
+    // A post extract hook writes etag before assertions evaluate.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookExtract',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/etag`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookExtract',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_etag',
+            name: 'Save etag',
+            enabled: true,
+            timing: 'post',
+            type: 'extract',
+            extractions: [{ header: 'ETag', variable: 'etag' }],
+          },
+        ],
+        assertions: [
+          {
+            id: 'ast_etag',
+            name: 'etag matches hook',
+            enabled: true,
+            expression: 'header("ETag")',
+            operator: 'equals',
+            expected: '{{etag}}',
+          },
+        ],
+      }),
+    ]);
+    const extractRun = await json([...workspace, 'run', 'Demo/HookExtract']);
+    assert.equal(extractRun.assertions[0].status, 'ok');
+
+    // Enabled script/request hooks are skipped with one exact stderr line
+    // while the other hook types still run.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookTarget',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    const hookTargetId = (await json([...workspace, 'show', 'Demo/HookTarget'])).id;
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookSkip',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookSkip',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{debug}}', enabled: true }],
+        hooks: [
+          {
+            id: 'hook_script_skip',
+            name: 'Add trace',
+            enabled: true,
+            timing: 'pre',
+            type: 'script',
+            script: "throw new Error('must not run');",
+          },
+          {
+            id: 'hook_request_skip',
+            name: 'Fetch extra',
+            enabled: true,
+            timing: 'pre',
+            type: 'request',
+            requestId: hookTargetId,
+            extractions: [],
+          },
+          {
+            id: 'hook_set_skip',
+            name: 'Set debug',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'debug', value: 'true' }],
+          },
+        ],
+      }),
+    ]);
+    const echoesBeforeSkip = echoRequests;
+    const skipRun = await run([...workspace, 'run', 'Demo/HookSkip']);
+    assert.equal(JSON.parse(JSON.parse(skipRun.stdout).bodyText).header, 'true');
+    assert.equal(
+      echoRequests,
+      echoesBeforeSkip + 1,
+      'a skipped request hook still sent alongside the main request',
+    );
+    assert.equal(
+      skipRun.stderr.trim(),
+      'skipped hooks: Add trace, Fetch extra (use `flow run` or the app)',
+    );
+
+    // --no-hooks skips every hook and oauth token exchange.
+    const noHooksSet = await run([...workspace, 'run', 'Demo/HookSet', '--no-hooks'], {
+      json: false,
+    });
+    assert.match(noHooksSet.stdout, /"header":"\{\{debug\}\}"/);
+    assert.equal(noHooksSet.stderr.trim(), 'unresolved variables: debug');
+    const noHooksSkip = await run([...workspace, 'run', 'Demo/HookSkip', '--no-hooks']);
+    assert.doesNotMatch(noHooksSkip.stderr, /skipped hooks:/);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookNoOAuth',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-auth`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookNoOAuth',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'Authorization', value: 'Bearer {{accessToken}}', enabled: true }],
+        hooks: [
+          {
+            id: 'hook_no_hooks_oauth',
+            name: 'No hooks OAuth',
+            enabled: true,
+            timing: 'pre',
+            type: 'oauth',
+            variable: 'accessToken',
+            oauth2: { ...hookOAuth, clientId: 'no-hooks-client' },
+          },
+        ],
+      }),
+    ]);
+    const tokenBeforeNoHooks = tokenRequests;
+    const noHooksOAuth = await run([...workspace, 'run', 'Demo/HookNoOAuth', '--no-hooks']);
+    assert.equal(tokenRequests, tokenBeforeNoHooks, '--no-hooks exchanged an oauth token');
+    assert.match(
+      JSON.parse(noHooksOAuth.stdout).bodyText,
+      /Bearer \{\{accessToken\}\}/,
+    );
+    assert.match(noHooksOAuth.stderr, /unresolved variables: accessToken/);
+
+    // Hook failure is exit 8. A pre hook failure sends nothing, writes no
+    // history and leaves stdout empty.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookFailPre',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookFailPre',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_fail_pre',
+            name: 'Break pre',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'x', value: '{{missingVar}}' }],
+          },
+        ],
+      }),
+    ]);
+    const requestsBeforePreFail = requestCount;
+    const historyBeforePreFail = (await json([...workspace, 'history', '--limit', '1000']))
+      .length;
+    const failPre = await run([...workspace, 'run', 'Demo/HookFailPre'], {
+      json: false,
+      expectCode: 8,
+    });
+    assert.equal(failPre.stdout, '');
+    assert.equal(
+      failPre.stderr.trim(),
+      'error: hook "Break pre" failed: Unresolved variables: missingVar',
+    );
+    assert.equal(requestCount, requestsBeforePreFail, 'a failed pre hook still sent');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforePreFail,
+      'a failed pre hook wrote history',
+    );
+
+    // A post hook failure keeps the response and history; assertions still run.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookFailPost',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookFailPost',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_fail_post',
+            name: 'Miss etag',
+            enabled: true,
+            timing: 'post',
+            type: 'extract',
+            extractions: [{ jsonPath: '$.nope', variable: 'x' }],
+          },
+        ],
+      }),
+    ]);
+    const historyBeforePostFail = (await json([...workspace, 'history', '--limit', '1000']))
+      .length;
+    const failPost = await run([...workspace, 'run', 'Demo/HookFailPost'], {
+      json: false,
+      expectCode: 8,
+    });
+    assert.match(failPost.stdout, /^200 OK/m);
+    assert.equal(
+      failPost.stderr.trim(),
+      'error: hook "Miss etag" failed: Path missing: $.nope',
+    );
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforePostFail + 1,
+      'a failed post hook did not write history',
+    );
+
+    // A post hook and an assertion failing together exit 1 and print both lines.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookFailBoth',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookFailBoth',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_fail_both',
+            name: 'Miss etag',
+            enabled: true,
+            timing: 'post',
+            type: 'extract',
+            extractions: [{ jsonPath: '$.nope', variable: 'x' }],
+          },
+        ],
+        assertions: [
+          {
+            id: 'ast_fail_both',
+            name: 'always fails',
+            enabled: true,
+            expression: 'json("$.ok")',
+            operator: 'equals',
+            expected: 'false',
+          },
+        ],
+      }),
+    ]);
+    const failBoth = await run([...workspace, 'run', 'Demo/HookFailBoth'], {
+      json: false,
+      expectCode: 1,
+    });
+    assert.match(failBoth.stdout, /Assertions: 0\/1 passed/);
+    const failBothLines = failBoth.stderr.trim().split('\n');
+    assert.equal(failBothLines.length, 2);
+    assert.equal(
+      failBothLines[0],
+      'error: hook "Miss etag" failed: Path missing: $.nope',
+    );
+    assert.match(failBothLines[1], /^Assertion "always fails" failed/);
+
+    // Hook failure outranks --fail-on-http (8, not 7).
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookHttpFail',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/boom`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookHttpFail',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_http_fail',
+            name: 'Miss etag',
+            enabled: true,
+            timing: 'post',
+            type: 'extract',
+            extractions: [{ jsonPath: '$.nope', variable: 'x' }],
+          },
+        ],
+      }),
+    ]);
+    const hookHttp = await run([...workspace, 'run', 'Demo/HookHttpFail', '--fail-on-http'], {
+      json: false,
+      expectCode: 8,
+    });
+    assert.match(hookHttp.stderr, /hook "Miss etag" failed: Path missing: \$\.nope/);
+    assert.match(hookHttp.stderr, /HTTP 500: Demo\/HookHttpFail \(--fail-on-http\)/);
+
+    // continueOnError keeps a failing hook from failing the run.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookContinue',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookContinue',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_continue',
+            name: 'Miss etag',
+            enabled: true,
+            timing: 'post',
+            type: 'extract',
+            continueOnError: true,
+            extractions: [{ jsonPath: '$.nope', variable: 'x' }],
+          },
+        ],
+      }),
+    ]);
+    await run([...workspace, 'run', 'Demo/HookContinue'], { json: false });
+
+    // --var outranks a set hook writing the same key, and environment files
+    // stay untouched.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookVarSet',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookVarSet',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{debug}}', enabled: true }],
+        hooks: [
+          {
+            id: 'hook_var_set',
+            name: 'Set debug',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'debug', value: 'from-hook' }],
+          },
+        ],
+      }),
+    ]);
+    const envBeforeHookVar = envSnapshot();
+    const varSetRun = await json([
+      ...workspace,
+      'run',
+      'Demo/HookVarSet',
+      '--var',
+      'debug=from-var',
+    ]);
+    assert.equal(JSON.parse(varSetRun.bodyText).header, 'from-var');
+    assert.deepEqual(envSnapshot(), envBeforeHookVar, 'a set hook wrote the environment files');
+
+    // Multi-path run runs each path's own hooks; the exit code is the first
+    // failing path's.
+    for (const [name, value] of [
+      ['MultiA', 'one'],
+      ['MultiB', 'two'],
+    ]) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/echo-request`,
+      ]);
+      await json([
+        ...workspace,
+        'req',
+        'update',
+        `Demo/${name}`,
+        '--patch',
+        JSON.stringify({
+          headers: [{ key: 'X-Resend', value: '{{multi}}', enabled: true }],
+          hooks: [
+            {
+              id: `hook_${name}`,
+              name: `Set ${name}`,
+              enabled: true,
+              timing: 'pre',
+              type: 'set',
+              variables: [{ key: 'multi', value }],
+            },
+          ],
+        }),
+      ]);
+    }
+    const multiHooks = await json([...workspace, 'run', 'Demo/MultiA', 'Demo/MultiB']);
+    assert.equal(JSON.parse(multiHooks.runs[0].response.bodyText).header, 'one');
+    assert.equal(JSON.parse(multiHooks.runs[1].response.bodyText).header, 'two');
+
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/MultiFailHook',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/MultiFailHook',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_multi_fail',
+            name: 'Break pre',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'x', value: '{{missingVar}}' }],
+          },
+        ],
+      }),
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/MultiFailAssert',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/MultiFailAssert',
+      '--patch',
+      JSON.stringify({
+        assertions: [
+          {
+            id: 'ast_multi_fail',
+            name: 'always fails',
+            enabled: true,
+            expression: 'json("$.ok")',
+            operator: 'equals',
+            expected: 'false',
+          },
+        ],
+      }),
+    ]);
+    await run([...workspace, 'run', 'Demo/MultiFailHook', 'Demo/MultiFailAssert'], {
+      expectCode: 8,
+    });
+    await run([...workspace, 'run', 'Demo/MultiFailAssert', 'Demo/MultiFailHook'], {
+      expectCode: 1,
+    });
+
+    // Global hooks apply to single-request run, respect disabledGlobalHookIds,
+    // and --no-hooks turns them off again.
+    await json([
+      ...workspace,
+      'hook',
+      'add',
+      '--scope',
+      'workspace',
+      '--json',
+      JSON.stringify({
+        name: 'Global debug',
+        type: 'set',
+        timing: 'pre',
+        variables: [{ key: 'gdebug', value: 'global-on' }],
+      }),
+    ]);
+    const globalHookId = (await json([...workspace, 'hook', 'ls', '--scope', 'workspace']))[0]
+      .id;
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/GlobalSet',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/GlobalSet',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{gdebug}}', enabled: true }],
+      }),
+    ]);
+    const globalRun = await json([...workspace, 'run', 'Demo/GlobalSet']);
+    assert.equal(JSON.parse(globalRun.bodyText).header, 'global-on');
+    const globalNoHooks = await json([...workspace, 'run', 'Demo/GlobalSet', '--no-hooks']);
+    assert.equal(JSON.parse(globalNoHooks.bodyText).header, '{{gdebug}}');
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/GlobalDisabled',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-request`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/GlobalDisabled',
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Resend', value: '{{gdebug}}', enabled: true }],
+        disabledGlobalHookIds: [globalHookId],
+      }),
+    ]);
+    const globalDisabled = await json([...workspace, 'run', 'Demo/GlobalDisabled']);
+    assert.equal(JSON.parse(globalDisabled.bodyText).header, '{{gdebug}}');
+    await json([...workspace, 'hook', 'rm', 'Global debug', '--scope', 'workspace']);
+
+    for (const name of [
+      'HookSet',
+      'HookDelay',
+      'HookExtract',
+      'HookTarget',
+      'HookSkip',
+      'HookNoOAuth',
+      'HookFailPre',
+      'HookFailPost',
+      'HookFailBoth',
+      'HookContinue',
+      'HookHttpFail',
+      'HookVarSet',
+      'MultiA',
+      'MultiB',
+      'MultiFailHook',
+      'MultiFailAssert',
+      'GlobalSet',
+      'GlobalDisabled',
+    ]) {
+      await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }
 
     // run with several paths: every path runs (no short-circuit), each writes

@@ -126,7 +126,8 @@ Only `name` and `type` are required. Everything else falls back:
 than rejecting them: an unknown `type` becomes `script`, a non-`post` timing
 becomes `pre`, `extract` is forced to `post`, `oauth` to `pre`, `delayMs` is
 clamped to 0–600000, and `set` rows with a blank `key` are dropped. A typo
-would therefore only surface much later, at `flow run` time.
+would therefore only surface much later, at `run` / `flow run` time (single
+`run` skips `script` and `request`).
 
 **`hook add` refuses instead, with exit 4:**
 
@@ -147,17 +148,34 @@ writes, so `show --json` after a write is how you see what was actually stored.
 | Type | `run` | `flow run` | app |
 | --- | --- | --- | --- |
 | `oauth` (`pre`) | yes | yes | yes |
-| `extract` | no | yes | yes |
-| `request` | no | yes | yes |
-| `script` | no | yes | yes |
-| `delay` | no | yes | yes |
-| `set` | no | yes | yes |
+| `extract` | yes | yes | yes |
+| `request` | skipped | yes | yes |
+| `script` | skipped | yes | yes |
+| `delay` | yes | yes | yes |
+| `set` | yes | yes | yes |
 
 Order: `pre` = globals then request hooks; `post` = request hooks then globals.
-Hook writes are run-scoped in the CLI (never persisted to the environment). In the
-app a single request writes to an in-memory temp-variable layer (kept across
-sends until the environment changes or the app closes) and only touches the
-environment when the user saves a row to it.
+Both runners respect the request's `disabledGlobalHookIds`. Hook writes are
+run-scoped in the CLI (never persisted to the environment or `.secrets.yaml`):
+environment baseline → hook writes → `--var` highest (re-applied after every
+hook). Post hooks run before assertions, so assertions read post extracts.
+
+Single `run` and `flow run` share the same executor (`src-tauri/src/flow.rs`).
+Enabled `script` and `request` hooks are skipped by single `run` and named on
+one stderr line, exit code unchanged:
+``skipped hooks: <name>[, <name>...] (use `flow run` or the app)``. Global hooks
+apply to single `run` unless disabled. `--no-hooks` runs no hooks at all,
+including `oauth` pre and oauth token exchange; `--dry-run` runs no hooks and
+sleeps no `delay`.
+
+A failing hook (`error`/`warn` without `continueOnError`) in single `run` exits
+**8** with stderr `hook "<name>" failed: <error>`. A pre-hook failure sends
+nothing, writes no history and leaves stdout empty; a post-hook failure still
+prints the response, writes history and evaluates assertions (exit **1** if an
+assertion also fails, with both stderr lines). In the app a single request
+writes to an in-memory temp-variable layer (kept across sends until the
+environment changes or the app closes) and only touches the environment when
+the user saves a row to it.
 
 A `script` runs in an embedded QuickJS sandbox shared by the app and the CLI:
 5 s timeout, 64 MiB heap, a fresh runtime per execution, and no timers,
