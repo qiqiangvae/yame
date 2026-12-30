@@ -48,7 +48,7 @@ createdAt: 2025-12-24T08:00:00Z
 
 两个执行器共享同一套语义：变量作用域、钩子顺序、断言评估、`warn`/`error` 与断言失败使步骤失败。单请求发送（`store.ts` 的 `sendRequest`）与流程步骤共用 `runRequestWithHooks`，避免两边行为漂移。
 
-两者之间唯一的语义差异是运行模式：应用内可以选“不中断运行”，CLI 用 `--continue-on-error` 表达同一件事 —— 断言失败后继续跑完剩余步骤，但传输失败、钩子失败、请求缺失仍然中断（后续步骤可能依赖它们本该写入的变量）。任何一种模式下只要有步骤失败，整体状态就是 `failed`、退出码非零，`steps` 里各步状态如实反映。
+两者之间唯一的语义差异是运行模式：应用内可以选“不中断运行”，CLI 用 `--continue-on-error` 表达同一件事 —— 断言失败后继续跑完剩余步骤，但传输失败、钩子失败、请求缺失仍然中断（后续步骤可能依赖它们本该写入的变量）。任何一种模式下只要有步骤失败，整体状态就是 `failed`、退出码非零，`steps` 里各步状态如实反映。CLI 的 `--fail-on-http` 在此基础上把命中的响应状态也判为步骤失败，与断言失败同级（`--continue-on-error` 同样越过它继续）；这是 CLI 开关，应用内不启用，命令语法见 `skills/yame-cli/references/flows.md`。
 
 CLI 侧的完整命令形态（`flow create` / `flow update` / `flow step add|rm|mv` / `flow run` 的参数、输出字段、退出码、失败摘要行）见 `skills/yame-cli/references/flows.md`。
 

@@ -246,6 +246,7 @@ async fn run_flows(
             WireOverrides::default(),
             crate::flow::FlowRunMode::Stop,
             0,
+            None,
         )
         .await
         {
