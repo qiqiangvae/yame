@@ -73,6 +73,8 @@ yame（唯一可执行文件）
 
 两条跨命令组的固定行为：`import` **总是新建一个根级文件夹**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
 
+`req update --patch`、`req create --patch` 与 `flow update --patch` 接受 `show --json` 原样回传：`type` / `id` / `order` / `createdAt` / `relPath` 是节点的只读字段，解析时统一丢弃（白名单只在 `src-tauri/src/cli.rs` 的 `READ_ONLY_PATCH_FIELDS` 定义一处），stderr 打一行 `已忽略只读字段：…`，永不写盘。这样读、改、写回不需要先做投影，改 body / hooks 这类整份写的字段时也不会因为漏删一个键退 4。只有只读字段、也没有 `--method`/`--url` 的 update patch 退 4 并报 `没有可写字段`，不写盘；`req create` 收到同一形态仍建默认请求；白名单之外的未知键（如 `urls`）照旧退 4 点名字段。
+
 `req update` 的三种写法面向三类调用：`--patch` 是 `RequestPatch` 的整份字段替换，与界面保存同一契约；`--method`/`--url` 是只改这两个字段的快捷形态，内部同样构造一个只带这两个字段的 `RequestPatch`，走同一把写锁、同一份基线校验、同一套序列化和 `--force`，不新开写入口 —— 其余字段由 patch 的 `Option` 语义保证原样不动。它存在的理由是「改一下重发」是最日常的动作，而 patch 形态要求调用方先 `show` 再把字段塞进 JSON，穿过 shell 时 `{{变量}}`、引号与 `$` 都要手工转义，拼错一次就把请求改坏；flag 直接由 argv 传入，不经过第二层解析。方法名只接受界面可选的七种（`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`），大小写不敏感，其余退 4 且不写盘：storage 会把拼错的方法原样存下、发送时静默退回 GET，这种「存下来但行为变了」比当场报错更难发现。`--url` 原样写入，不补协议、不去尾斜杠、不解析变量；含 `?` 时退 3 并要求改用 `params`，因为 `wire` 把 params 逐字追加在原样 URL 之后，内联查询串会和 params 叠成两段。`--ops` 是 CLI 专用的增量编辑，只对 `headers` / `params` 追加或按键删除条目，并按谓词替换单条断言，它与 `--patch`（含同时给出的 `--method`/`--url`）及单独的 `--method`/`--url` 互斥（同用退 3）；`--method`/`--url` 可以并入 `--patch`，但同一字段两边给出不同值时退 4 点名字段。分开的理由是一条 300 行 body 的请求加一个请求头，不该把整条请求读出来再逐字抄回去 —— 读、改、回写三步和「抄漏一段就把别处改动改回去」的风险都随 body 长度增长，而增量写法只需要发送那一个条目。`--ops` 复用同一把写锁、同一份基线校验和同一套序列化，落盘结果与等价整份改写逐字节一致；失败（含谓词命中 0 条或多条）时什么都不写。字段形状、匹配规则与退出码 6 见 `skills/yame-cli/references/requests.md`。
 
 ### 5.1 `run` 语义
@@ -201,7 +203,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
 | 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、名字或路径命中多个候选（逐个列出候选路径与 id）、selector 匹配不到、`--pick` 选择器语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）、`check` 命中静态问题（未发送任何请求）、`req create --curl` 的 curl 无法解析或含不支持的 flag（不写盘）。其中 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、update patch 只有只读字段（`没有可写字段`）、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated、同父同名兄弟已存在（`folder create` / `flow create` / `req create` / `rename` / `mv`，不写盘）、`check` 命中静态问题（未发送任何请求）、`req create --curl` 的 curl 无法解析或含不支持的 flag（不写盘）。其中 `--out` 表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |

@@ -39,7 +39,10 @@ yame-cli flow step rm  "E2E/Checkout" 2                        # drop the 2nd
 - `--json` prints the updated flow node, same shape as `flow update`.
 
 The whole-list escape hatch still exists: `flow update --patch`, whose
-`FlowPatch` has exactly `name` and `steps`; unknown fields fail with exit 4.
+`FlowPatch` has the writable `name` and `steps`. A `show --json` node can be
+fed back unchanged: its `type`, `id`, `order`, `createdAt` and `relPath` are
+dropped and named on one stderr line (`已忽略只读字段：…`); a patch carrying
+only those exits 4 with `没有可写字段`. Other unknown fields fail with exit 4.
 Keep it for bulk rewrites only.
 
 ## Duplicate

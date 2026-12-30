@@ -1244,11 +1244,10 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
     // The whole patch is read and validated before anything touches the disk,
     // so a bad field leaves no half-built folder tree behind.
-    let mut patch = match &patch_source {
+    let mut patch: RequestPatch = match &patch_source {
         Some(source) => {
             let raw = read_patch(source)?;
-            serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?
+            parse_patch(&raw, false)?
         }
         None => RequestPatch::default(),
     };
@@ -1504,6 +1503,9 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         ));
     }
     let method = method.map(normalize_method).transpose()?;
+    // A named flag is itself a writable field, so a patch carrying only the
+    // read-only node fields still has something to change.
+    let flag_writes = method.is_some() || url.is_some();
     if let Some(url) = &url {
         // wire.rs appends params after the URL verbatim, so an inline query
         // string would end up doubled instead of parsed.
@@ -1516,8 +1518,7 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let edit = match patch_source {
         Some(source) => {
             let raw = read_patch(&source)?;
-            let mut patch: RequestPatch = serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+let mut patch: RequestPatch = parse_patch(&raw, !flag_writes)?;
             merge_patch_flag(&mut patch.method, method, "method")?;
             merge_patch_flag(&mut patch.url, url, "url")?;
             RequestEditArg::Patch(patch)
@@ -1587,6 +1588,42 @@ fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         &copy_name,
     )?;
     print_node(globals, &copy)
+}
+
+/// Fields `show --json` emits that name a node rather than its content. A
+/// patch may carry them unchanged: they are dropped instead of written, so a
+/// node can be read, edited and fed back without projecting it first.
+const READ_ONLY_PATCH_FIELDS: &[&str] = &["type", "id", "order", "createdAt", "relPath"];
+
+/// Parses a patch after dropping the read-only node fields, naming them on
+/// stderr so a field that never reaches disk is not silently lost. Anything
+/// else unknown still fails by name in serde. An update must name a writable
+/// field, so a patch carrying only read-only fields is exit 4, not a no-op.
+fn parse_patch<T: serde::de::DeserializeOwned>(raw: &str, must_write: bool) -> CliResult<T> {
+    let mut value: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+    let ignored: Vec<&str> = match value.as_object_mut() {
+        Some(object) => READ_ONLY_PATCH_FIELDS
+            .iter()
+            .copied()
+            .filter(|field| object.remove(*field).is_some())
+            .collect(),
+        None => Vec::new(),
+    };
+    if !ignored.is_empty() {
+        eprintln!("已忽略只读字段：{}", ignored.join(", "));
+    }
+    if must_write
+        && !ignored.is_empty()
+        && value.as_object().is_some_and(|object| object.is_empty())
+    {
+        return Err(CliError::data(format!(
+            "patch 只有只读字段（{}），没有可写字段；未写盘",
+            ignored.join(", ")
+        )));
+    }
+    serde_json::from_value(value)
+        .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))
 }
 
 fn read_patch(source: &str) -> Result<String, String> {
@@ -3199,8 +3236,7 @@ fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .first()
         .ok_or("Usage: yame-cli flow update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
-    let patch: FlowPatch =
-        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+    let patch: FlowPatch = parse_patch(&raw, true)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
@@ -7192,8 +7228,8 @@ mod tests {
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
-        hook_selector_and_path, http_failure, normalize_method, parse, parse_pick_selector,
-        parse_vars, pick_values,
+hook_selector_and_path, http_failure, normalize_method, parse, parse_patch,
+        parse_pick_selector, parse_vars, pick_values,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion,
@@ -7204,7 +7240,8 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
         EnvironmentVariable, FormField, HistoryEntry, Hook, HookVariable, HttpError, HttpResponse,
-        KeyValue, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody,
+        FlowPatch, KeyValue, OAuth2Config, RequestNode, RequestPatch, RestoreOutcome,
+        SensitiveFinding, TreeNode, WireBody,
         WorkspaceData,
     };
 
@@ -7529,6 +7566,48 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let error = serde_json::from_str::<crate::models::FlowPatch>(r#"{"stepz":[]}"#)
             .expect_err("unknown field must not parse");
         assert!(error.to_string().contains("unknown field `stepz`"), "{error}");
+    }
+
+    #[test]
+    fn a_show_json_node_round_trips_through_a_patch() {
+        let patch: RequestPatch = parse_patch(
+            r#"{"type":"request","id":"req_1","order":2,"createdAt":"2026-01-01T00:00:00Z","relPath":"a/b.yaml","url":"https://example.com"}"#,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch.url.as_deref(), Some("https://example.com"));
+        assert_eq!(patch.method, None);
+        let patch: FlowPatch = parse_patch(
+            r#"{"type":"flow","id":"flow_1","relPath":"a/f.yaml","name":"x"}"#,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch.name.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_patch_of_only_read_only_fields_has_nothing_to_write() {
+        let error = parse_patch::<RequestPatch>(
+            r#"{"type":"request","id":"req_1","order":0,"createdAt":"x","relPath":"y"}"#,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("没有可写字段"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_create_patch_of_only_read_only_fields_stays_default() {
+        let patch: RequestPatch =
+            parse_patch(r#"{"type":"request","id":"req_1"}"#, false).unwrap();
+        assert_eq!(patch.name, None);
+        assert_eq!(patch.url, None);
+    }
+
+    #[test]
+    fn a_read_only_field_does_not_hide_a_real_typo() {
+        let error = parse_patch::<RequestPatch>(r#"{"id":"req_1","urls":"x"}"#, true).unwrap_err();
+        assert!(error.message.contains("unknown field `urls`"), "{}", error.message);
     }
 
     #[test]
