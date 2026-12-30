@@ -192,6 +192,31 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// A bare assertion left side (no operator), reused by CLI `--pick` so a
+/// selector and an assertion evaluate identically.
+#[derive(Debug)]
+pub struct LeafExpr(Expr);
+
+impl LeafExpr {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        parse_expression(raw).map(Self)
+    }
+
+    pub fn needs_json(&self) -> bool {
+        matches!(
+            &self.0,
+            Expr::Value(ValueExpr::Json(_)) | Expr::Length(ValueExpr::Json(_))
+        )
+    }
+
+    pub fn eval(&self, response: &HttpResponse) -> Result<Option<Value>, String> {
+        match eval_expr(&self.0, response)? {
+            Actual::Missing => Ok(None),
+            Actual::Value(value) => Ok(Some(value)),
+        }
+    }
+}
+
 fn eval_expr(expr: &Expr, response: &HttpResponse) -> Result<Actual, String> {
     match expr {
         Expr::Value(value) => eval_value(value, response),

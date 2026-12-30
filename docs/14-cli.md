@@ -58,7 +58,7 @@ yame（唯一可执行文件）
 | `flow create` / `flow update` / `flow duplicate` | 建流程、整份改写名称与步骤、连同步骤引用复制一份 | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
-| `history` / `history show <id\|last> [--pick]` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 只取 `response.bodyText` 的一段）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
+| `history` / `history show <id\|last> [--pick]` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 按选择器取响应的一段，见 §5.1）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
 | `env list` / `show` / `set` / `unset` / `create` / `rename` / `duplicate` / `import` / `rm` / `use` | 环境与变量（含 secret 标记与掩码、重命名、复制、.env 导入） | `skills/yame-cli/references/environments.md` |
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |
@@ -80,7 +80,16 @@ yame（唯一可执行文件）
 4. 响应无传输错误时按与 `flow run` 相同的顺序执行 `post` 钩子（请求自身→工作区全局），同样只执行 `oauth` / `extract` / `set` / `delay`，跳过 `script` / `request`（与 pre 合并为同一行跳过提示）；post 钩子写入的变量进入同一份内存变量集，`--var` 仍在每次钩子后重放。
 5. 发送后无论成功或失败都写一条历史与 `snapshots/<hist-id>.json` 快照（URL 用最终 URL）—— 历史回答「我发出去的是什么」，所以失败也要留；但 `pre` 钩子失败不发送、不写历史，`post` 钩子失败时响应与历史照写。该次实际用于解析的环境名一并写入条目（显式无环境记 `null`，早于该字段的旧记录保持缺失），`history show` 的文本输出因此能把环境名与当时的 URL 并排显示。`--var` 覆盖的 secret 键在快照中按 `********` 掩码。
 6. 响应无传输错误时评估请求的 `assertions`（见 [模块 17 · 断言](17-assertions.md)），是在 post 钩子跑完之后，`expected` 使用本次运行内存变量集（环境基线 → 钩子写入 → `--var` 最高）插值。输出默认是状态行 + 文本 body（二进制响应打印大小与 content-type），`--json` 输出完整 `HttpResponse` 外加 `assertions` 数组。
-7. `--pick <jsonpath>` 把 stdout 的文本输出换成命中值：复用断言同一个求值器对 `body_text` 求值，每个命中打印一个 JSON 字面量（字符串带引号、对象/数组紧凑单行、`null` 打印 `null`），stdout 不打状态行与 body。状态行改走 stderr，字段与顺序和不带 `--pick` 的文本状态行一致（状态码 + 状态文本 + 耗时ms + 响应大小），有断言时 `Assertions: <passed>/<enabled> passed` 也在 stderr；单条输出顺序为状态行 → 命中值 → 断言汇总，多路径每条顺序为 `== <path>` → 状态行 → 值 → 断言汇总。这行只做可见性：不加开关时 HTTP 4xx/5xx 不改变退出码，成败仍由断言判定；要让状态码本身决定成败，用 `--fail-on-http`（见本节末尾）。它只作用于文本输出（与 `--json` 或 `--dry-run` 同用退出码 3），断言照常求值、历史照常写完整快照；断言失败以 1 结束并优先于零命中，零命中（键不存在、通配符遇到空数组、body 不是 JSON）以 4 结束，路径语法错误在发送前按 3 拒绝。多路径 `run` 下同一 `--pick` 逐条应用到各自的响应：零命中的条目按 4 计 fail，汇总行在 `passed x/y` 后单列 ` · pick 未命中 N 条`（这些条目已是不通过的一部分，不重复累计），断言失败仍优先并按 1 结束；路径语法错误仍在校验阶段按 3 整体拒绝，一条都不发送。这样设计是因为 agent 读响应通常只要一个字段，整段 body 进上下文既贵又会因截断丢掉关键值；命中值保持 JSON 字面量而不是裸字符串，调用方才能直接按类型解析；状态行留在 stderr，是为了只读值的调用方仍能看出这条是 500 而不是 200。命令形态与逐项输出约定见 `skills/yame-cli/references/io.md`。
+7. `--pick <selector>` 把 stdout 的文本输出换成选中值：每个命中打印一个 JSON 字面量（字符串带引号、对象/数组紧凑单行、`null` 打印 `null`），stdout 不打状态行与 body。状态行改走 stderr，字段与顺序和不带 `--pick` 的文本状态行一致（状态码 + 状态文本 + 耗时ms + 响应大小），有断言时 `Assertions: <passed>/<enabled> passed` 也在 stderr；单条输出顺序为状态行 → 命中值 → 断言汇总，多路径每条顺序为 `== <path>` → 状态行 → 值 → 断言汇总。这行只做可见性：不加开关时 HTTP 4xx/5xx 不改变退出码，成败仍由断言判定；要让状态码本身决定成败，用 `--fail-on-http`（见本节末尾）。它只作用于文本输出（与 `--json` 或 `--dry-run` 同用退出码 3），断言照常求值、历史照常写完整快照；断言失败以 1 结束并优先于零命中，合法但零命中以 4 结束，选择器语法错误在发送前按 3 拒绝。多路径 `run` 下同一 `--pick` 逐条应用到各自的响应：零命中的条目按 4 计 fail，汇总行在 `passed x/y` 后单列 ` · pick 未命中 N 条`（这些条目已是不通过的一部分，不重复累计），断言失败仍优先并按 1 结束；选择器语法错误仍在校验阶段按 3 整体拒绝，一条都不发送。选择器解析与求值由 `print_request_run` 的调用路径与 `history_show_pick` 共用同一个「选择器 → `Vec<String>`」函数（`src-tauri/src/cli.rs` 的 `pick_values`），`history show --pick` 作用于快照的完整 `response`（无需存储迁移），不发送、不写历史。
+
+`--pick` 的新旧语法归属固定如下，两套求值器互不混用：
+
+| 选择器形态 | 归属 | 求值对象与语义 |
+| --- | --- | --- |
+| `$` 开头：`$`、`$.a`、`$['a']`、`$[0]`、`$[*]` | 既有 JSONPath | 只读 `response.body_text`，输出逐字节不变；旧语法错误（如 `$..a`）发送前退出码 3 |
+| 断言左值：`status`、`duration`、`size`、`contentType`、`text`、`header("Name")`、`json("$.path")`、`length(...)` | 断言表达式解析与求值器（`src-tauri/src/assertions.rs`） | 对整个 `HttpResponse` 求值，与断言 `eval_expr` 同一处理：`duration` 取 `time_ms`、`size` 取响应 `size` 字节数、`text` 取截断后的 `body_text`、`json(...)` 零命中为 missing。完整语法见 `skills/yame-cli/references/assertions.md` |
+
+只接受单个叶子选择器（一个左值或包住它的 `length(...)`）；出现运算符或组合表达式（`==`、`&&`、`||`、比较）以及无法解析的非左值都在发送前退出码 3。`header("Name")` 大小写不敏感、按响应到达顺序；单值打印一行 JSON 字面量，同名多值打印一行 JSON 数组——这是有意约定，类型不随响应内容静默变化，调用方可以稳定解析。合法选择器没有命中（缺失的头、不存在的键、通配符遇到空数组、无文本 body）退出 4 且 stdout 为空；`json(...)` 遇到非 JSON body 也退出 4，并在 stderr 标明不是 JSON；`text` / `contentType` / `header(...)` 在非 JSON 响应上照常命中。这样设计是因为 agent 读响应通常只要一个字段，整段 body 进上下文既贵又会因截断丢掉关键值，而响应头在文本输出里根本不出现；命中值保持 JSON 字面量而不是裸字符串，调用方才能直接按类型解析；状态行留在 stderr，是为了只读值的调用方仍能看出这条是 500 而不是 200；选择器复用断言左值语法，agent 不必为取值再学第二套写法。命令形态与逐项输出约定见 `skills/yame-cli/references/io.md`。
 
 传输错误（连接失败、DNS、超时、TLS）**退出码 2**，断言失败 **退出码 1**，钩子失败（`error` / `warn` 且 `continueOnError=false`，复用 `fails_step` 判定）**退出码 8**；传输错误时断言根本不会被评估，所以两者不会混淆。`pre` 钩子失败不发送、不写历史、stdout 为空，stderr 一行 `hook "<name>" failed: <error>`；`post` 钩子失败时响应照常输出、历史照写、断言照常评估，仅钩子失败退 8，断言也失败时按 1 退并在 stderr 同时打出钩子失败行与断言摘要。优先级是传输（2）＞断言（1）＞钩子（8）＞ `--fail-on-http`（7）。
 
@@ -177,8 +186,8 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 0 | 成功 | — |
 | 1 | 断言失败 | `run` 有多条 `failed` 断言；`flow run` 某步断言失败 |
 | 2 | 传输失败 | 连接失败、DNS 失败、超时、TLS；`run` 与 `flow run` |
-| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 路径语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
-| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 路径合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
+| 3 | 用法错误 | 未知命令、未知 flag、缺参数、非法参数值、路径找不到、selector 匹配不到、`--pick` 选择器语法错误、`run --out` preflight 失败（目标是目录 / 父目录不存在或不可写）或与 `--dry-run` / 流程 / 多路径同用 |
+| 4 | 数据校验失败 / 产物不可交付 | 非法 patch JSON、patch 里的未知字段、断言表达式/operator 非法、`hook add` 的字段不合法、恢复被敏感值拦截、`--pick` 选择器合法但零命中、`run --out` 收到响应后写盘失败或响应 truncated。后两者表示请求已经发出但文件不完整 / 未写入，**不要盲目重试**（会再发一次带副作用的请求） |
 | 5 | 写入冲突 | 本命令读过文件之后，另一个进程（app、另一个 CLI、编辑器）改了它；**什么都没写** |
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |

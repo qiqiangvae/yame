@@ -87,7 +87,7 @@ Tree:
 
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
-             [--dry-run] [--show-secrets] [--pick <jsonpath>] [--fail-on-http[=CODES]]
+             [--dry-run] [--show-secrets] [--pick <selector>] [--fail-on-http[=CODES]]
              [--out <file>] [--no-hooks]
                                   runs this request's pre/post hooks like `flow run`:
                                   oauth, extract, set and delay (global + request, respecting
@@ -105,9 +105,12 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
-                                  --pick prints only the values at <jsonpath> on stdout, one
+                                  --pick prints only the selected value(s) on stdout, one
                                   JSON literal per line, preceded by the run's status line on
-                                  stderr (text output only); exit 4 when nothing matches
+                                  stderr (text output only); selector is `$...` JSONPath over
+                                  the body or an assertion left side such as status, duration,
+                                  size, contentType, text, header(\"Name\"), json(\"$.path\")
+                                  or length(...); exit 4 when nothing matches
                                   --fail-on-http makes a rejected status fail the run: bare
                                   means >=500, or give codes such as --fail-on-http=4xx,5xx
                                   (or 404). Exit 7 when only the status failed; transport (2)
@@ -122,11 +125,12 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
-  history show <id|last> [--pick <jsonpath>]
+  history show <id|last> [--pick <selector>]
                                   the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
-                                  --pick reads response.bodyText only, one JSON literal per
-                                  line (text output only); exit 4 when nothing matches
+                                  --pick reads the snapshot's response with the same selector
+                                  rules as run --pick, one JSON literal per line (text output
+                                  only); exit 4 when nothing matches
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
                                   requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
@@ -2059,13 +2063,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--pick only applies to text output; drop --json",
         ));
     }
-    if let Some(path) = &pick {
-        if !jsonpath::is_valid(path) {
-            return Err(CliError::usage(format!(
-                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
-            )));
-        }
-    }
+    let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
     if dry_run && pick.is_some() {
         return Err(CliError::usage(
             "--pick prints a sent response; drop --dry-run",
@@ -2102,7 +2100,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             dry_run,
             no_hooks,
             show_secrets,
-            pick.as_deref(),
+            pick.as_ref(),
             out.as_deref(),
             fail_on_http.as_ref(),
         )
@@ -2117,7 +2115,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         dry_run,
         no_hooks,
         show_secrets,
-        pick.as_deref(),
+        pick.as_ref(),
         fail_on_http.as_ref(),
     )
     .await
@@ -2134,7 +2132,7 @@ async fn run_one(
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&str>,
+    pick: Option<&PickSelector>,
     out: Option<&str>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
@@ -2184,7 +2182,7 @@ async fn run_one(
         preflight_out(target)?;
     }
     let run = send_and_record(state, data, request, options, no_hooks).await?;
-    let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
+    let picked = pick.map(|selector| pick_values(&run.response, selector));
     print_request_run(
         globals,
         &run.response,
@@ -2213,7 +2211,7 @@ async fn run_one(
     }
     let http = http_failure(path, fail_on_http, &run.response);
     let truncated = out.is_some() && run.response.truncated;
-    match (request_run_error(&run, picked.as_deref()), http) {
+    match (request_run_error(&run, picked.as_deref(), pick), http) {
         // A transport or assertion failure keeps its own code; the HTTP note
         // goes on its own stderr line so no existing failure is swallowed.
         (Some(mut error), Some(note)) => {
@@ -2433,7 +2431,7 @@ async fn run_batch(
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&str>,
+    pick: Option<&PickSelector>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     // Resolve every path before sending anything, so a flow or a typo cannot
@@ -2468,7 +2466,7 @@ async fn run_batch(
             match send_and_record(state, data, request, options.clone(), no_hooks).await {
                 Ok(run) => {
                     let picked = pick
-                        .map(|path| pick_matches(run.response.body_text.as_deref(), path));
+                        .map(|selector| pick_values(&run.response, selector));
                     if !globals.json {
                         print_request_run(
                             globals,
@@ -2497,7 +2495,7 @@ async fn run_batch(
     let mut failed_entries = 0;
     let mut pick_misses = 0;
     for (path, result) in &results {
-        let (error, miss) = batch_entry_failure(result);
+        let (error, miss) = batch_entry_failure(result, pick);
         pick_misses += usize::from(miss);
         let http = batch_http_status(result, fail_on_http);
         if error.is_some() || http.is_some() {
@@ -2629,13 +2627,16 @@ impl<'a> BatchRunItem<'a> {
 /// A batch entry's failure and whether an empty pick is its only reason. The
 /// precedence is a single run's: transport, assertion, then pick. A failed
 /// assertion therefore makes the entry a failure without counting as a miss.
-fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
+fn batch_entry_failure(
+    result: &BatchResult,
+    pick: Option<&PickSelector>,
+) -> (Option<CliError>, bool) {
     match result {
         BatchResult::Preview(_) => (None, false),
         BatchResult::Sent { run, picked } => {
             let failure = run.failure();
             let miss = failure.is_none() && picked.as_deref().is_some_and(<[String]>::is_empty);
-            (request_run_error(run, picked.as_deref()), miss)
+            (request_run_error(run, picked.as_deref(), pick), miss)
         }
         BatchResult::Failed(error) => (
             Some(CliError {
@@ -2668,17 +2669,50 @@ fn batch_summary(
     line
 }
 
+/// How `--pick` reads a response: `$...` is the legacy JSONPath over
+/// body_text; anything else is an assertion left side over the whole response.
+#[derive(Debug)]
+enum PickSelector {
+    Path(String),
+    Leaf(assertions::LeafExpr),
+}
+
+fn parse_pick_selector(raw: &str) -> CliResult<PickSelector> {
+    if raw.trim_start().starts_with('$') {
+        if jsonpath::is_valid(raw) {
+            return Ok(PickSelector::Path(raw.to_string()));
+        }
+        return Err(CliError::usage(format!(
+            "Invalid --pick path {raw:?}: supported syntax is $, .key, [0] and [*]"
+        )));
+    }
+    assertions::LeafExpr::parse(raw)
+        .map(PickSelector::Leaf)
+        .map_err(|error| CliError::usage(format!("Invalid --pick selector {raw:?}: {error}")))
+}
+
 /// One JSON literal per matched value, in evaluator order. Strings keep their
 /// quotes: `--pick` is output for a parser, not for a person.
-fn pick_matches(body: Option<&str>, path: &str) -> Vec<String> {
-    let Some(root) = body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
-    else {
-        return Vec::new();
-    };
-    jsonpath::query(&root, path)
-        .into_iter()
-        .map(ToString::to_string)
-        .collect()
+fn pick_values(response: &HttpResponse, selector: &PickSelector) -> Vec<String> {
+    match selector {
+        PickSelector::Path(path) => {
+            let Some(root) = response
+                .body_text
+                .as_deref()
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+            else {
+                return Vec::new();
+            };
+            jsonpath::query(&root, path)
+                .into_iter()
+                .map(ToString::to_string)
+                .collect()
+        }
+        PickSelector::Leaf(leaf) => match leaf.eval(response) {
+            Ok(Some(value)) => vec![value.to_string()],
+            _ => Vec::new(),
+        },
+    }
 }
 
 const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为空";
@@ -2686,11 +2720,21 @@ const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为
 /// The failure a single-request run ends with, in order: transport, assertion,
 /// then an empty pick. Assertion before pick because an agent that reads only
 /// the picked value must not mistake a failed assertion for a success.
-fn request_run_error(run: &SentRun, picked: Option<&[String]>) -> Option<CliError> {
+fn request_run_error(
+    run: &SentRun,
+    picked: Option<&[String]>,
+    pick: Option<&PickSelector>,
+) -> Option<CliError> {
     run.failure().or_else(|| {
-        picked
-            .is_some_and(<[String]>::is_empty)
-            .then(|| CliError::data(PICK_EMPTY))
+        picked.is_some_and(<[String]>::is_empty).then(|| {
+            let message = match pick {
+                Some(selector) => {
+                    run_pick_empty_reason(run.response.body_text.as_deref(), selector)
+                }
+                None => PICK_EMPTY,
+            };
+            CliError::data(message)
+        })
     })
 }
 
@@ -3912,16 +3956,10 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             "--pick only applies to text output; drop --json",
         ));
     }
-    if let Some(path) = &pick {
-        if !jsonpath::is_valid(path) {
-            return Err(CliError::usage(format!(
-                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
-            )));
-        }
-    }
+    let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
     let rest = positionals(std::mem::take(args))?;
     let [id] = rest.as_slice() else {
-        return Err("Usage: yame-cli history show <id> [--pick <jsonpath>]".into());
+        return Err("Usage: yame-cli history show <id> [--pick <selector>]".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -3936,8 +3974,8 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if globals.json {
         return print_json(&snapshot);
     }
-    if let Some(path) = &pick {
-        for value in history_show_pick(snapshot.response.body_text.as_deref(), path)? {
+    if let Some(selector) = &pick {
+        for value in history_show_pick(&snapshot.response, selector)? {
             println!("{value}");
         }
         return Ok(());
@@ -3949,10 +3987,13 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
-fn history_show_pick(body: Option<&str>, path: &str) -> CliResult<Vec<String>> {
-    let picked = pick_matches(body, path);
+fn history_show_pick(response: &HttpResponse, selector: &PickSelector) -> CliResult<Vec<String>> {
+    let picked = pick_values(response, selector);
     if picked.is_empty() {
-        return Err(CliError::data(pick_empty_reason(body)));
+        return Err(CliError::data(pick_empty_reason(
+            response.body_text.as_deref(),
+            selector,
+        )));
     }
     Ok(picked)
 }
@@ -3960,10 +4001,27 @@ fn history_show_pick(body: Option<&str>, path: &str) -> CliResult<Vec<String>> {
 /// `run --pick` folds every zero-hit cause into one sentence; a snapshot read
 /// later has no status line to explain itself, so the unparseable-body case is
 /// named separately for a script that tells "no such key" from "not JSON".
-fn pick_empty_reason(body: Option<&str>) -> &'static str {
-    match body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok()) {
-        Some(_) => PICK_EMPTY,
-        None => "响应体不是 JSON，无法按 --pick 路径取值",
+fn pick_empty_reason(body: Option<&str>, selector: &PickSelector) -> &'static str {
+    let needs_json = match selector {
+        PickSelector::Path(_) => true,
+        PickSelector::Leaf(leaf) => leaf.needs_json(),
+    };
+    let is_json = body
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+        .is_some();
+    if needs_json && !is_json {
+        "响应体不是 JSON，无法按 --pick 路径取值"
+    } else {
+        PICK_EMPTY
+    }
+}
+
+/// Legacy JSONPath keeps its run-time zero-hit message on an unparseable body;
+/// only an assertion `json(...)` selector names the body as non-JSON.
+fn run_pick_empty_reason(body: Option<&str>, selector: &PickSelector) -> &'static str {
+    match selector {
+        PickSelector::Path(_) => PICK_EMPTY,
+        PickSelector::Leaf(_) => pick_empty_reason(body, selector),
     }
 }
 
@@ -6352,13 +6410,14 @@ mod tests {
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
-        hook_selector_and_path, http_failure, parse, parse_vars, pick_matches,
+        hook_selector_and_path, http_failure, parse, parse_pick_selector, parse_vars,
+        pick_values,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
-        CliError, Globals, HookScope, Parsed, SentRun, PICK_EMPTY,
+        CliError, Globals, HookScope, Parsed, PickSelector, SentRun, PICK_EMPTY,
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
@@ -7639,25 +7698,28 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     #[test]
     fn history_show_pick_prints_one_json_literal_per_hit() {
         let body = Some(r#"{"id":42,"name":"x","nil":null,"obj":{"a":1},"items":[1,2]}"#);
-        assert_eq!(history_show_pick(body, "$.id").unwrap(), ["42"]);
-        assert_eq!(history_show_pick(body, "$.name").unwrap(), [r#""x""#]);
-        assert_eq!(history_show_pick(body, "$.nil").unwrap(), ["null"]);
-        assert_eq!(history_show_pick(body, "$.obj").unwrap(), [r#"{"a":1}"#]);
-        assert_eq!(history_show_pick(body, "$.items").unwrap(), ["[1,2]"]);
-        assert_eq!(history_show_pick(body, "$.items[1]").unwrap(), ["2"]);
+        let response = body_response(body);
+        let pick = |raw: &str| history_show_pick(&response, &selector(raw));
+        assert_eq!(pick("$.id").unwrap(), ["42"]);
+        assert_eq!(pick("$.name").unwrap(), [r#""x""#]);
+        assert_eq!(pick("$.nil").unwrap(), ["null"]);
+        assert_eq!(pick("$.obj").unwrap(), [r#"{"a":1}"#]);
+        assert_eq!(pick("$.items").unwrap(), ["[1,2]"]);
+        assert_eq!(pick("$.items[1]").unwrap(), ["2"]);
     }
 
     #[test]
     fn history_show_pick_names_a_non_json_body_apart_from_a_miss() {
-        let body = Some(r#"{"items":[]}"#);
-        let error = history_show_pick(body, "$.nope").unwrap_err();
+        let response = body_response(Some(r#"{"items":[]}"#));
+        let error = history_show_pick(&response, &selector("$.nope")).unwrap_err();
         assert_eq!(error.code, 4);
         assert_eq!(error.message, PICK_EMPTY);
-        let error = history_show_pick(body, "$.items[*]").unwrap_err();
+        let error = history_show_pick(&response, &selector("$.items[*]")).unwrap_err();
         assert_eq!(error.code, 4);
         assert_eq!(error.message, PICK_EMPTY);
         for body in [Some("not json"), Some(""), None] {
-            let error = history_show_pick(body, "$.a").unwrap_err();
+            let response = body_response(body);
+            let error = history_show_pick(&response, &selector("$.a")).unwrap_err();
             assert_eq!(error.code, 4);
             assert!(error.message.contains("不是 JSON"), "{}", error.message);
         }
@@ -7673,6 +7735,11 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let error = history_show(&text, &mut args).unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.starts_with("Invalid --pick path"), "{}", error.message);
+        let text = Globals { home: None, workspace: None, json: false };
+        let mut args = vec!["last".into(), "--pick".into(), "status == 200".into()];
+        let error = history_show(&text, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.starts_with("Invalid --pick selector"), "{}", error.message);
     }
 
     #[test]
@@ -7788,26 +7855,129 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     /* --pick                                                         */
 
+    fn selector(raw: &str) -> PickSelector {
+        parse_pick_selector(raw).unwrap()
+    }
+
+    fn body_response(body: Option<&str>) -> HttpResponse {
+        let mut response = pick_response(None);
+        response.body_text = body.map(str::to_string);
+        response
+    }
+
+    fn picked(body: Option<&str>, raw: &str) -> Vec<String> {
+        pick_values(&body_response(body), &selector(raw))
+    }
+
     #[test]
     fn pick_prints_json_literals_in_evaluator_order() {
         let body = Some(r#"{"data":{"id":42,"name":"x","nil":null,"tags":["a","b"]}}"#);
-        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
-        assert_eq!(pick_matches(body, "$.data.name"), [r#""x""#]);
-        assert_eq!(pick_matches(body, "$.data.nil"), ["null"]);
-        assert_eq!(pick_matches(body, "$.data.tags[*]"), [r#""a""#, r#""b""#]);
-        assert_eq!(pick_matches(body, "$.data.tags"), [r#"["a","b"]"#]);
+        assert_eq!(picked(body, "$.data.id"), ["42"]);
+        assert_eq!(picked(body, "$.data.name"), [r#""x""#]);
+        assert_eq!(picked(body, "$.data.nil"), ["null"]);
+        assert_eq!(picked(body, "$.data.tags[*]"), [r#""a""#, r#""b""#]);
+        assert_eq!(picked(body, "$.data.tags"), [r#"["a","b"]"#]);
     }
 
     #[test]
     fn pick_treats_a_missing_key_an_empty_array_and_a_non_json_body_as_no_match() {
         let body = Some(r#"{"items":[]}"#);
-        assert!(pick_matches(body, "$.nope").is_empty());
-        assert!(pick_matches(body, "$.items[*]").is_empty());
-        assert!(pick_matches(Some("not json"), "$.a").is_empty());
-        assert!(pick_matches(None, "$.a").is_empty());
+        assert!(picked(body, "$.nope").is_empty());
+        assert!(picked(body, "$.items[*]").is_empty());
+        assert!(picked(Some("not json"), "$.a").is_empty());
+        assert!(picked(None, "$.a").is_empty());
         assert!(crate::jsonpath::is_valid("$.items[0]"));
         assert!(!crate::jsonpath::is_valid("$..nope"));
         assert!(!crate::jsonpath::is_valid(""));
+    }
+
+    #[test]
+    fn pick_accepts_assertion_leaves_over_the_whole_response() {
+        let mut response = pick_response(None);
+        response.headers = vec![
+            ("content-type".into(), "application/json".into()),
+            ("X-Tag".into(), "one".into()),
+            ("x-multi".into(), "a".into()),
+            ("X-Multi".into(), "b".into()),
+        ];
+        response.body_text =
+            Some(r#"{"data":{"id":42,"tags":["a","b"]}}"#.into());
+        response.size = 77;
+        response.time_ms = 12;
+        let value = |raw: &str| pick_values(&response, &selector(raw));
+        assert_eq!(value("status"), ["200"]);
+        assert_eq!(value("duration"), ["12"]);
+        assert_eq!(value("size"), ["77"]);
+        assert_eq!(value("contentType"), [r#""application/json""#]);
+        assert_eq!(
+            value("text"),
+            [serde_json::to_string(response.body_text.as_ref().unwrap()).unwrap()]
+        );
+        assert_eq!(value(r#"header("x-tag")"#), [r#""one""#]);
+        assert_eq!(value(r#"header("X-MULTI")"#), [r#"["a","b"]"#]);
+        assert!(value(r#"header("x-missing")"#).is_empty());
+        assert_eq!(value(r#"json("$.data.id")"#), ["42"]);
+        assert_eq!(value(r#"json("$.data.tags[*]")"#), [r#"["a","b"]"#]);
+        assert!(value(r#"json("$.nope")"#).is_empty());
+        assert_eq!(value(r#"length(json("$.data.tags"))"#), ["2"]);
+    }
+
+    #[test]
+    fn pick_leaves_work_on_a_non_json_body() {
+        let mut response = pick_response(None);
+        response.headers = vec![("X-Tag".into(), "plain".into())];
+        response.content_type = Some("text/plain".into());
+        response.body_text = Some("hello".into());
+        let value = |raw: &str| pick_values(&response, &selector(raw));
+        assert_eq!(value(r#"header("x-tag")"#), [r#""plain""#]);
+        assert_eq!(value("contentType"), [r#""text/plain""#]);
+        assert_eq!(value("text"), [r#""hello""#]);
+        assert!(value(r#"json("$.a")"#).is_empty());
+        let error = history_show_pick(&response, &selector(r#"json("$.a")"#)).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("不是 JSON"), "{}", error.message);
+        let error = history_show_pick(&response, &selector(r#"header("x-nope")"#)).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert_eq!(error.message, PICK_EMPTY);
+    }
+
+    #[test]
+    fn pick_rejects_bad_paths_and_combinations_before_sending() {
+        for raw in ["$..nope", "$[", "$."] {
+            let error = parse_pick_selector(raw).unwrap_err();
+            assert_eq!(error.code, 3, "{raw}");
+            assert!(error.message.starts_with("Invalid --pick path"), "{raw}: {}", error.message);
+        }
+        for raw in [
+            "status == 200",
+            "status && size",
+            "duration > 1",
+            "bogus",
+            "bogus()",
+            "length(status)",
+            "",
+        ] {
+            let error = parse_pick_selector(raw).unwrap_err();
+            assert_eq!(error.code, 3, "{raw}");
+            assert!(
+                error.message.starts_with("Invalid --pick selector"),
+                "{raw}: {}",
+                error.message
+            );
+        }
+        for raw in [
+            "$",
+            "$.a",
+            "$['a']",
+            "$[0]",
+            "$[*]",
+            "status",
+            r#"header("Location")"#,
+            r#"json("$.a")"#,
+            "length(text)",
+        ] {
+            assert!(parse_pick_selector(raw).is_ok(), "{raw}");
+        }
     }
 
     fn pick_response(error: Option<&str>) -> HttpResponse {
@@ -7856,10 +8026,10 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             hook_failure: None,
         };
         assert_eq!(
-            request_run_error(&run("failed"), Some(&empty)).unwrap().code,
+            request_run_error(&run("failed"), Some(&empty), None).unwrap().code,
             1
         );
-        let none = request_run_error(&run("ok"), Some(&empty)).unwrap();
+        let none = request_run_error(&run("ok"), Some(&empty), None).unwrap();
         assert_eq!(none.code, 4);
         assert!(none.message.contains("没有命中"), "{}", none.message);
         let transport = SentRun {
@@ -7868,11 +8038,27 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             hook_failure: None,
         };
         assert_eq!(
-            request_run_error(&transport, Some(&empty)).unwrap().code,
+            request_run_error(&transport, Some(&empty), None).unwrap().code,
             2
         );
-        assert!(request_run_error(&run("ok"), Some(&["42".into()])).is_none());
-        assert!(request_run_error(&run("ok"), None).is_none());
+        assert!(request_run_error(&run("ok"), Some(&["42".into()]), None).is_none());
+        assert!(request_run_error(&run("ok"), None, None).is_none());
+        // A json() leaf names a non-JSON body; a legacy path keeps its message.
+        let text = SentRun {
+            response: body_response(Some("not json")),
+            assertion_runs: Vec::new(),
+            hook_failure: None,
+        };
+        let error = request_run_error(
+            &text,
+            Some(&empty),
+            Some(&selector(r#"json("$.a")"#)),
+        )
+        .unwrap();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("不是 JSON"), "{}", error.message);
+        let error = request_run_error(&text, Some(&empty), Some(&selector("$.a"))).unwrap();
+        assert_eq!(error.message, PICK_EMPTY);
     }
 
     fn batch_sent(picked: Option<Vec<String>>) -> BatchResult {
@@ -7889,19 +8075,24 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     #[test]
     fn a_batch_pick_hit_passes_and_a_miss_fails_with_code_4() {
         let body = Some(r#"{"data":{"id":42},"items":[]}"#);
-        let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, "$.data.id"))));
+        let id = selector("$.data.id");
+        let (error, miss) = batch_entry_failure(&batch_sent(Some(picked(body, "$.data.id"))), Some(&id));
         assert!(error.is_none() && !miss);
-        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
+        assert_eq!(picked(body, "$.data.id"), ["42"]);
 
         // An empty wildcard and a missing key are both "path does not exist".
         for path in ["$.items[*]", "$.nope"] {
-            let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, path))));
+            let path_selector = selector(path);
+            let (error, miss) = batch_entry_failure(
+                &batch_sent(Some(picked(body, path))),
+                Some(&path_selector),
+            );
             assert_eq!(error.as_ref().map(|error| error.code), Some(4), "{path}");
             assert!(miss, "{path}");
         }
 
         // No --pick at all keeps the old semantics.
-        let (error, miss) = batch_entry_failure(&batch_sent(None));
+        let (error, miss) = batch_entry_failure(&batch_sent(None), None);
         assert!(error.is_none() && !miss);
     }
 
@@ -7932,7 +8123,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             },
             picked: Some(Vec::new()),
         };
-        let (error, miss) = batch_entry_failure(&result);
+        let (error, miss) = batch_entry_failure(&result, None);
         assert_eq!(error.unwrap().code, 1);
         assert!(!miss);
     }

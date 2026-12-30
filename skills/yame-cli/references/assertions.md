@@ -154,6 +154,11 @@ expr  := value | length(value)
 Strings accept single or double quotes with `\\ \" \' \n \t \r` escapes.
 `length()` of a missing value is `failed`, not 0.
 
+The same single value forms are `--pick` selectors (`--pick 'header("Location")'`,
+`--pick 'status'`, `--pick 'length(json("$.items"))'`), evaluated by the same
+parser and evaluator against the whole response; see
+`skills/yame-cli/references/io.md` for output and exit-code rules.
+
 ## Operators
 
 | Operator | Meaning |
