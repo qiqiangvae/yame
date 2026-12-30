@@ -1,6 +1,6 @@
 ---
 name: yame-cli
-description: Operate Yame's local REST workspace (requests, folders, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
+description: Operate Yame's local REST workspace (requests, folders, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, statically check a workspace for broken variables/flows/hooks before sending, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
 ---
 
 # Yame CLI
@@ -67,7 +67,7 @@ argv. Everything else belongs to the command.
 
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion), `check` found a problem (nothing sent), or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins. Exit 7 exists only with
@@ -83,6 +83,7 @@ Read the reference before using a group you have not used in this session.
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
 | `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
+| `check [path] [--env NAME]` (read-only static check for undefined variables, dangling flow steps and hooks, missing local body files, broken assertions; sends nothing) | [references/check.md](references/check.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |

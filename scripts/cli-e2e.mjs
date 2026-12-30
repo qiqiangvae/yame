@@ -3278,7 +3278,113 @@ async function main() {
     );
     assert.match(emptyLast.stderr, /snapshot/);
 
-    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove.');
+    // check: everything below is decided from the YAML alone. No request may
+    // reach the server, and nothing may be written to history or disk.
+    await json(['ws', 'create', 'CheckLab']);
+    const checkWs = ['--workspace', 'CheckLab'];
+    const checkUrl = `http://127.0.0.1:${port}`;
+    await json([...checkWs, 'folder', 'create', 'Api']);
+    await json([...checkWs, 'env', 'set', 'Default', `baseUrl=${checkUrl}`, 'token=abc']);
+    await json([...checkWs, 'req', 'create', 'Api/Ok', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    // A clean workspace: exit 0, nothing on stdout in text mode, [] in JSON.
+    assert.deepEqual(await json([...checkWs, 'check']), []);
+    const cleanCheck = await run([...checkWs, 'check'], { json: false });
+    assert.equal(cleanCheck.stdout.trim(), '');
+    const requestsBeforeCheck = requestCount;
+
+    // A typo in the URL is one finding: path, field, kind and message in a
+    // fixed shape.
+    await json([...checkWs, 'req', 'update', 'Api/Ok', '--patch', JSON.stringify({
+      url: '{{baseUrl}}/{{toke}}',
+    })]);
+    const typoCheck = await run([...checkWs, 'check'], { expectCode: 4 });
+    const typoFindings = JSON.parse(typoCheck.stdout);
+    assert.equal(typoFindings.length, 1);
+    assert.deepEqual(Object.keys(typoFindings[0]).sort(), ['kind', 'message', 'path', 'position']);
+    assert.equal(typoFindings[0].path, 'Api/Ok');
+    assert.equal(typoFindings[0].position, 'url');
+    assert.equal(typoFindings[0].kind, 'variable');
+    assert.match(typoFindings[0].message, /\{\{toke\}\}/);
+    assert.match(typoCheck.stderr, /1 check finding\(s\); nothing was sent/);
+    // --env picks the environment whose variables count.
+    await json([...checkWs, 'env', 'create', 'Alt']);
+    await json([...checkWs, 'env', 'set', 'Alt', `baseUrl=${checkUrl}`, 'toke=def']);
+    assert.deepEqual(await json([...checkWs, 'check', 'Api/Ok', '--env', 'Alt']), []);
+    await run([...checkWs, 'check', '--env', 'NoSuchEnv'], { expectCode: 3 });
+
+    // A body file recorded on another machine is "missing on this machine".
+    await json([...checkWs, 'req', 'create', 'Api/Upload', '--method', 'POST', '--url', '{{baseUrl}}/upload', '--patch', JSON.stringify({
+      body: { type: 'binary', filePath: '/definitely/not/here/yame-check.bin' },
+    })]);
+    const fileCheck = await run([...checkWs, 'check', 'Api/Upload'], { expectCode: 4 });
+    const fileFinding = JSON.parse(fileCheck.stdout)[0];
+    assert.equal(fileFinding.kind, 'file');
+    assert.equal(fileFinding.position, 'body.filePath');
+    assert.match(fileFinding.message, /missing on this machine/);
+
+    // An assertion that only `run` would reject is caught before sending.
+    await json([...checkWs, 'req', 'create', 'Api/BadAssert', '--method', 'GET', '--url', '{{baseUrl}}/hello', '--patch', JSON.stringify({
+      assertions: [{ id: 'a1', name: 'broken', enabled: true, expression: 'json(', operator: 'exists', expected: '' }],
+    })]);
+    const assertionFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/BadAssert'], { expectCode: 4 })).stdout,
+    )[0];
+    assert.equal(assertionFinding.kind, 'assertion');
+    assert.match(assertionFinding.position, /^assertions\[/);
+
+    // A hook whose target request was deleted is reported, not discovered
+    // when the hook first runs.
+    const doomed = await json([...checkWs, 'req', 'create', 'Api/Doomed', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'req', 'create', 'Api/HookHost', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'hook', 'add', 'Api/HookHost', '--json', JSON.stringify({
+      name: 'target gone', type: 'request', requestId: doomed.id,
+    })]);
+    await run([...checkWs, 'rm', 'Api/Doomed'], { json: false });
+    const hookFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/HookHost'], { expectCode: 4 })).stdout,
+    ).find((item) => item.kind === 'hook');
+    assert.equal(hookFinding.path, 'Api/HookHost');
+    assert.equal(hookFinding.position, 'hooks[0].requestId');
+    assert.match(hookFinding.message, new RegExp(doomed.id));
+
+    // A flow step pointing at a deleted request is a finding at its 1-based
+    // step, and still sends nothing.
+    const gone = await json([...checkWs, 'req', 'create', 'Api/Gone', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'flow', 'create', 'Api/BrokenFlow', '--steps', 'Api/Ok,Api/Gone']);
+    await run([...checkWs, 'rm', 'Api/Gone'], { json: false });
+    const stepFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/BrokenFlow'], { expectCode: 4 })).stdout,
+    ).find((item) => item.kind === 'flow-step');
+    assert.equal(stepFinding.path, 'Api/BrokenFlow');
+    assert.equal(stepFinding.position, 'step 2');
+    assert.match(stepFinding.message, new RegExp(gone.id));
+
+    // A variable an earlier step extracts is known (no missing-variable
+    // finding) and the provenance is noted on stderr, outside the JSON array.
+    await json([...checkWs, 'req', 'create', 'Api/Login', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'hook', 'add', 'Api/Login', '--json', JSON.stringify({
+      name: 'save session',
+      type: 'extract',
+      timing: 'post',
+      extractions: [{ jsonPath: '$.token', variable: 'sessionToken' }],
+    })]);
+    await json([...checkWs, 'req', 'create', 'Api/Profile', '--method', 'GET', '--url', '{{baseUrl}}/hello', '--patch', JSON.stringify({
+      headers: [{ key: 'X-Session', value: '{{sessionToken}}', enabled: true }],
+    })]);
+    await json([...checkWs, 'flow', 'create', 'Api/SessionFlow', '--steps', 'Api/Login,Api/Profile']);
+    const providerCheck = await run([...checkWs, 'check', 'Api/SessionFlow'], { json: false });
+    assert.equal(providerCheck.stdout.trim(), '');
+    assert.match(
+      providerCheck.stderr,
+      /note: Api\/SessionFlow: step 2: \{\{sessionToken\}\} is provided by step 1 \(Login\)/,
+    );
+    assert.deepEqual(await json([...checkWs, 'check', 'Api/SessionFlow']), []);
+
+    // Nothing above sent a request or wrote history.
+    assert.equal(requestCount, requestsBeforeCheck, 'check reached the network');
+    assert.deepEqual(await json([...checkWs, 'history']), []);
+
+    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove, check.');
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
