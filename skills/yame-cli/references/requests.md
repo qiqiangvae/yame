@@ -3,11 +3,35 @@
 Read this when you need to change a request's URL, method, params, headers,
 body, auth, docs, cookie-jar flag, hooks or assertions.
 
+## Change the method or URL
+
+```bash
+$YAME req update "Orders/Create" --method POST --url "{{baseUrl}}/v2/orders"
+```
+
+`--method` and `--url` set only those fields; every other field is left
+byte-for-byte alone. Use them for "same request, different address or verb"
+instead of a patch document, so `{{variables}}`, quotes and `$` never have to
+survive a shell round-trip through JSON.
+
+- `--method post` is uppercased. Anything outside `GET`, `POST`, `PUT`,
+  `PATCH`, `DELETE`, `HEAD` and `OPTIONS` is exit 4 and nothing is written.
+- `--url` is stored verbatim: no protocol added, no trailing slash removed,
+  `{{variables}}` not resolved. It must not contain `?` (exit 3) — wire appends
+  `params` after the URL verbatim, so an inline query string would be doubled;
+  put the query string in `params` instead.
+- They may be combined with `--patch`, but a field both set must agree (exit 4
+  naming the field). They cannot be combined with `--ops` (exit 3).
+
 ## Read, pick, write
+
+For the other fields (params, headers, body, auth, docs, hooks, assertions),
+send just the ones you change as a patch:
 
 ```bash
 $YAME --json show "Orders/Create" > /tmp/node.json
-jq '{url: "{{baseUrl}}/v2/orders", method: "POST"}' /tmp/node.json > /tmp/patch.json
+# keep only the fields you are changing in the patch
+jq '{headers: .headers}' /tmp/node.json > /tmp/patch.json
 $YAME req update "Orders/Create" --patch @/tmp/patch.json
 ```
 
@@ -55,9 +79,9 @@ to keep the list you built.
 
 ## Incremental edits: `--ops`
 
-`--ops` and `--patch` are exclusive (`req update` takes one of them). Ops
-JSON accepts only `params`, `headers` and `assertions`; anything else is a
-data error (exit 4).
+`--ops` is exclusive with `--patch` and with `--method`/`--url` (exit 3): it
+is an edit shape of its own. Ops JSON accepts only `params`, `headers` and
+`assertions`; anything else is a data error (exit 4).
 
 ### headers / params
 

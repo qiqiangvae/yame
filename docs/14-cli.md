@@ -54,7 +54,7 @@ yame（唯一可执行文件）
 | `ws list` / `current` / `create` / `use` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、重命名、删除与排序 | `skills/yame-cli/references/io.md` |
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求；create/rename/mv 撞同父同名兄弟退 4 | `skills/yame-cli/references/addressing.md` |
-| `req update --patch` / `--ops` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言 | `skills/yame-cli/references/requests.md` |
+| `req update --patch` / `--ops` / `--method` / `--url` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言，或只改方法与 URL | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 现发一次或按 `--from` 读历史快照给候选 | `skills/yame-cli/references/assertions.md` |
 | `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程（撞名退 4）、整份改写名称与步骤、连同步骤引用复制一份（默认名自动递增） | `skills/yame-cli/references/flows.md` |
@@ -72,7 +72,7 @@ yame（唯一可执行文件）
 
 两条跨命令组的固定行为：`import` **总是新建一个根级文件夹**，没有合并模式（导入是「把一份外部 spec 变成一棵新子树」，合并语义会让重名与来源归属不可判定）；按条操作（`assert *`、`hook *`、`flow step *`）对外是单条语义，内部读全量 → 改一条 → 整份写回，而整份覆盖的后门（`req update --patch`、`flow update --patch`）写入前不校验，错了要等 `run` 才暴露。
 
-`req update` 的两种写法面向两类调用：`--patch` 是 `RequestPatch` 的整份字段替换，与界面保存同一契约；`--ops` 是 CLI 专用的增量编辑，只对 `headers` / `params` 追加或按键删除条目，并按谓词替换单条断言。分开的理由是一条 300 行 body 的请求加一个请求头，不该把整条请求读出来再逐字抄回去 —— 读、改、回写三步和「抄漏一段就把别处改动改回去」的风险都随 body 长度增长，而增量写法只需要发送那一个条目。`--ops` 复用同一把写锁、同一份基线校验和同一套序列化，落盘结果与等价整份改写逐字节一致；失败（含谓词命中 0 条或多条）时什么都不写。字段形状、匹配规则与退出码 6 见 `skills/yame-cli/references/requests.md`。
+`req update` 的三种写法面向三类调用：`--patch` 是 `RequestPatch` 的整份字段替换，与界面保存同一契约；`--method`/`--url` 是只改这两个字段的快捷形态，内部同样构造一个只带这两个字段的 `RequestPatch`，走同一把写锁、同一份基线校验、同一套序列化和 `--force`，不新开写入口 —— 其余字段由 patch 的 `Option` 语义保证原样不动。它存在的理由是「改一下重发」是最日常的动作，而 patch 形态要求调用方先 `show` 再把字段塞进 JSON，穿过 shell 时 `{{变量}}`、引号与 `$` 都要手工转义，拼错一次就把请求改坏；flag 直接由 argv 传入，不经过第二层解析。方法名只接受界面可选的七种（`GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`），大小写不敏感，其余退 4 且不写盘：storage 会把拼错的方法原样存下、发送时静默退回 GET，这种「存下来但行为变了」比当场报错更难发现。`--url` 原样写入，不补协议、不去尾斜杠、不解析变量；含 `?` 时退 3 并要求改用 `params`，因为 `wire` 把 params 逐字追加在原样 URL 之后，内联查询串会和 params 叠成两段。`--ops` 是 CLI 专用的增量编辑，只对 `headers` / `params` 追加或按键删除条目，并按谓词替换单条断言，它与 `--patch`（含同时给出的 `--method`/`--url`）及单独的 `--method`/`--url` 互斥（同用退 3）；`--method`/`--url` 可以并入 `--patch`，但同一字段两边给出不同值时退 4 点名字段。分开的理由是一条 300 行 body 的请求加一个请求头，不该把整条请求读出来再逐字抄回去 —— 读、改、回写三步和「抄漏一段就把别处改动改回去」的风险都随 body 长度增长，而增量写法只需要发送那一个条目。`--ops` 复用同一把写锁、同一份基线校验和同一套序列化，落盘结果与等价整份改写逐字节一致；失败（含谓词命中 0 条或多条）时什么都不写。字段形状、匹配规则与退出码 6 见 `skills/yame-cli/references/requests.md`。
 
 ### 5.1 `run` 语义
 

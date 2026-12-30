@@ -78,11 +78,18 @@ Tree:
   req update <path> --patch <json|@file|-> [--force]
                                   replaces the fields the patch names; use --ops to
                                   append/remove list entries instead of resending them
-                                  --force writes over a change another process (the app) made
-                                  to the same file instead of exiting 5
+  req update <path> [--method M] [--url U] [--force]
+                                  changes just the method and/or URL, leaving every
+                                  other field byte-for-byte alone; a method outside
+                                  GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS is exit 4,
+                                  and a URL containing `?` is exit 3 (put the query
+                                  string in params)
   req update <path> --ops <json|@file|-> [--force]
                                   incremental: headers/params append|remove, assertions
                                   replace by predicate (a match must hit exactly one)
+                                  --method/--url can join --patch (agreeing values only)
+                                  but not --ops; --force writes over a change another
+                                  process (the app) made to the same file instead of exiting 5
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
                                   is called \"{name} copy\", then \"{name} copy 2\", ...
@@ -1173,7 +1180,7 @@ fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     const USAGE: &str =
         "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|->] [--parents] [--dry-run]";
-    let method = take_value(args, "--method")?;
+    let method = take_value(args, "--method")?.map(normalize_method).transpose()?;
     let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
     let with_parents = take_switch(args, "--parents");
@@ -1191,8 +1198,8 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         }
         None => RequestPatch::default(),
     };
-    merge_create_flag(&mut patch.method, method, "method")?;
-    merge_create_flag(&mut patch.url, url, "url")?;
+    merge_patch_flag(&mut patch.method, method, "method")?;
+    merge_patch_flag(&mut patch.url, url, "url")?;
 
     let (parent, name) = match (split_parent(path), with_parents) {
         (Ok((parent, name)), _) => (Some(parent), name),
@@ -1254,7 +1261,7 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 /// `--method`/`--url` and the same field inside `--patch` must not disagree;
 /// one of them silently winning would hide the other.
-fn merge_create_flag(
+fn merge_patch_flag(
     field: &mut Option<String>,
     flag: Option<String>,
     name: &str,
@@ -1268,6 +1275,21 @@ fn merge_create_flag(
             Ok(())
         }
     }
+}
+
+/// The methods the app can pick. Anything else would be stored but sent as GET,
+/// so a typo is a data error rather than a request that quietly changes shape.
+fn normalize_method(method: String) -> CliResult<String> {
+    let normalized = method.trim().to_ascii_uppercase();
+    if matches!(
+        normalized.as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+    ) {
+        return Ok(normalized);
+    }
+    Err(CliError::data(format!(
+        "Unknown method {method}; use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS"
+    )))
 }
 
 /// `--parents`: walks a parent path one segment at a time and creates each
@@ -1382,27 +1404,50 @@ enum RequestEditArg {
 }
 
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    const USAGE: &str =
-        "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|->";
+    const USAGE: &str = "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|-> | --method M | --url U [--force]";
+    let method = take_value(args, "--method")?.map(normalize_method).transpose()?;
+    let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
     let ops_source = take_value(args, "--ops")?;
-    let edit = match (patch_source, ops_source) {
-        (Some(_), Some(_)) => {
-            return Err(CliError::usage("Use either --patch or --ops, not both"))
+    // `--ops` edits one list at a time; a patch or a single named field is a
+    // different edit shape, so mixing them is a usage error rather than a merge.
+    if ops_source.is_some() && (patch_source.is_some() || method.is_some() || url.is_some()) {
+        return Err(CliError::usage(
+            "Use either --ops or --patch/--method/--url, not both",
+        ));
+    }
+    if let Some(url) = &url {
+        // wire.rs appends params after the URL verbatim, so an inline query
+        // string would end up doubled instead of parsed.
+        if url.contains('?') {
+            return Err(CliError::usage(
+                "--url must not contain '?'; put the query string in params instead",
+            ));
         }
-        (Some(source), None) => {
+    }
+    let edit = match patch_source {
+        Some(source) => {
             let raw = read_patch(&source)?;
-            let patch: RequestPatch = serde_json::from_str(&raw)
+            let mut patch: RequestPatch = serde_json::from_str(&raw)
                 .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+            merge_patch_flag(&mut patch.method, method, "method")?;
+            merge_patch_flag(&mut patch.url, url, "url")?;
             RequestEditArg::Patch(patch)
         }
-        (None, Some(source)) => {
-            let raw = read_patch(&source)?;
-            let ops: RequestOps = serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
-            RequestEditArg::Ops(ops)
-        }
-        (None, None) => return Err(USAGE.into()),
+        None if method.is_some() || url.is_some() => RequestEditArg::Patch(RequestPatch {
+            method,
+            url,
+            ..Default::default()
+        }),
+        None => match ops_source {
+            Some(source) => {
+                let raw = read_patch(&source)?;
+                let ops: RequestOps = serde_json::from_str(&raw)
+                    .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
+                RequestEditArg::Ops(ops)
+            }
+            None => return Err(USAGE.into()),
+        },
     };
     let force = take_force(args);
     let rest = positionals(std::mem::take(args))?;
@@ -6495,8 +6540,8 @@ mod tests {
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
-        hook_selector_and_path, http_failure, parse, parse_pick_selector, parse_vars,
-        pick_values,
+        hook_selector_and_path, http_failure, normalize_method, parse, parse_pick_selector,
+        parse_vars, pick_values,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion,
@@ -6586,6 +6631,17 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         assert_eq!(take_value(&mut args, "--method").unwrap().as_deref(), Some("POST"));
         assert!(!take_switch(&mut args, "--secret"));
         assert_eq!(args, ["Demo/Req"]);
+    }
+
+    #[test]
+    fn methods_are_uppercased_and_limited_to_the_app_list() {
+        assert_eq!(normalize_method(" post ".into()).unwrap(), "POST");
+        assert_eq!(normalize_method("GET".into()).unwrap(), "GET");
+        for bad in ["", "git", "not a method"] {
+            let error = normalize_method(bad.into()).unwrap_err();
+            assert_eq!(error.code, 4);
+            assert!(error.message.contains("Unknown method"), "{}", error.message);
+        }
     }
 
     #[test]
