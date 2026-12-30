@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 钩子拖动排序原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --radius-lg: 16px; --radius-md: 12px; --radius-sm: 8px; --radius-xs: 6px; --radius-2xs: 4px;
+    --text: #f5f5fb; --text-2: rgba(238,238,250,.74); --text-3: rgba(238,238,250,.52); --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085); --line-strong: rgba(255,255,255,.14); --line-faint: rgba(255,255,255,.045);
+    --accent-1: #8b7bff; --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16); --accent-faint: rgba(139,123,255,.09); --accent-glow: rgba(139,123,255,.45);
+    --field: rgba(4,4,10,.3);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11);
+    --warning: #f2c879; --warning-bg: rgba(240,190,100,.12);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+    --tag-script: #b7abff; --tag-extract: #7ee7a8; --tag-set: #f0b6d8; --tag-set-bg: rgba(230,120,190,.14);
+  }
+  [data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --field: rgba(255,255,255,.62);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11);
+    --warning: #8a5a06; --warning-bg: rgba(180,120,10,.12);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+    --tag-script: #5b4bd6; --tag-extract: #0c7f4e; --tag-set: #9a2b6b; --tag-set-bg: rgba(200,60,140,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07070d; color: var(--text); font-family: var(--font-ui); overflow: hidden; }
+  [data-theme="light"] body { background: #eef0f6; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: default; }
+  svg { flex: none; }
+
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 14px;
+    background: rgba(18,18,30,.78); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.45);
+  }
+  .proto-bar button { height: 28px; padding: 0 12px; border-radius: 9px; font-size: 12px; color: var(--text-3); cursor: pointer; }
+  .proto-bar button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  [data-theme="light"] .proto-bar { background: rgba(255,255,255,.82); box-shadow: inset 0 0 0 1px rgba(20,18,40,.1), 0 16px 40px rgba(20,18,40,.14); }
+  [data-theme="light"] .proto-bar button.on { background: rgba(20,18,40,.08); box-shadow: inset 0 0 0 1px rgba(20,18,40,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: var(--text-4); padding: 4px 10px; border-radius: 8px;
+    background: rgba(10,10,18,.6); white-space: nowrap;
+  }
+
+  .wrap { height: 100%; padding: 62px 14px 44px; display: flex; justify-content: center; }
+  .panel {
+    width: 720px; height: 100%; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
+    background: linear-gradient(180deg, rgba(25,25,43,.72), rgba(11,11,21,.77));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px rgba(0,0,0,.38);
+  }
+  [data-theme="light"] .panel { background: linear-gradient(180deg, rgba(255,255,255,.86), rgba(244,244,252,.9)); }
+  .panel.wide { width: 620px; }
+
+  .head { height: 45px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line-faint); }
+  .head-title { font-size: 14px; font-weight: 600; }
+  .head-sub { font-size: 11px; color: var(--text-3); }
+
+  .pane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 236px; overflow: hidden; }
+  .pane.single { grid-template-columns: minmax(0, 1fr); }
+  .main { min-width: 0; overflow: auto; padding: 12px 14px 16px; }
+
+  .group + .group { margin-top: 12px; }
+  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .phase {
+    flex: none; padding: 3px 7px; border-radius: var(--radius-2xs);
+    font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .phase.pre { color: var(--warning); background: var(--warning-bg); }
+  .phase.post { color: var(--success); background: var(--success-bg); }
+  .group-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--text-4); }
+  .add-btn {
+    margin-left: auto; flex: none; height: 26px; padding: 0 9px; border-radius: var(--radius-sm);
+    display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2);
+    background: var(--field); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+  }
+
+  .list { display: flex; flex-direction: column; gap: 5px; position: relative; }
+  .row {
+    position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 6px 9px;
+    border-radius: var(--radius-md); background: rgba(255,255,255,.028);
+    box-shadow: inset 0 0 0 1px var(--line-faint); cursor: pointer;
+  }
+  [data-theme="light"] .row { background: rgba(20,20,50,.03); box-shadow: inset 0 0 0 1px rgba(20,18,40,.06); }
+  .row:hover { background: rgba(255,255,255,.045); }
+  [data-theme="light"] .row:hover { background: rgba(20,20,50,.055); }
+  .row.off { opacity: .5; }
+  .row.global {
+    background: linear-gradient(90deg, rgba(139,123,255,.065), rgba(255,255,255,.02));
+    box-shadow: inset 0 0 0 1px rgba(139,123,255,.14); cursor: default;
+  }
+  [data-theme="light"] .row.global { background: linear-gradient(90deg, rgba(139,123,255,.09), rgba(255,255,255,.35)); box-shadow: inset 0 0 0 1px rgba(139,123,255,.18); }
+  .row.draggable { cursor: grab; }
+  .row.selected { box-shadow: inset 0 0 0 1px rgba(139,123,255,.32); background: var(--accent-faint); }
+  .row.is-dragging { opacity: .4; }
+  .row.is-drop-before::after,
+  .row.is-drop-after::after {
+    content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px;
+    background: var(--accent-1); box-shadow: 0 0 8px var(--accent-glow); pointer-events: none;
+  }
+  .row.is-drop-before::after { top: -3px; }
+  .row.is-drop-after::after { bottom: -3px; }
+
+  .grip {
+    flex: none; align-self: center; width: 12px; height: 20px; display: grid; place-items: center;
+    color: var(--text-4); opacity: 0; transition: opacity .12s;
+  }
+  .row:hover .grip, .row.is-dragging .grip { opacity: .8; }
+  .row.global .grip { display: none; }
+
+  .icon {
+    flex: none; width: 26px; height: 26px; border-radius: var(--radius-sm);
+    display: grid; place-items: center; font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: .02em;
+    margin-top: 1px;
+  }
+  .icon.script { color: var(--tag-script); background: rgba(139,123,255,.15); }
+  .icon.request { color: var(--info); background: var(--info-bg); }
+  .icon.extract { color: var(--tag-extract); background: rgba(80,230,150,.11); }
+  .icon.delay { color: var(--warning); background: var(--warning-bg); }
+  .icon.set { color: var(--tag-set); background: var(--tag-set-bg); }
+  .icon.oauth { color: var(--info); background: var(--info-bg); }
+
+  .body { flex: 1; min-width: 0; }
+  .title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; }
+  .tag {
+    flex: none; padding: 2px 5px; border-radius: var(--radius-2xs);
+    font-size: 8px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  }
+  .tag.script { color: var(--tag-script); background: rgba(139,123,255,.15); }
+  .tag.request { color: var(--info); background: var(--info-bg); }
+  .tag.extract { color: var(--tag-extract); background: rgba(80,230,150,.11); }
+  .tag.delay { color: var(--warning); background: var(--warning-bg); }
+  .tag.set { color: var(--tag-set); background: var(--tag-set-bg); }
+  .tag.oauth { color: var(--info); background: var(--info-bg); }
+  .tag.global-tag { color: var(--tag-script); background: rgba(139,123,255,.13); }
+  .summary { margin-top: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+
+  .actions { flex: none; display: flex; align-items: center; gap: 5px; padding-top: 2px; }
+  .switch {
+    width: 26px; height: 15px; border-radius: 999px; background: rgba(255,255,255,.12);
+    position: relative; flex: none; cursor: pointer;
+  }
+  .switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%;
+    background: rgba(255,255,255,.6); transition: transform .12s;
+  }
+  .switch.on { background: rgba(139,123,255,.5); }
+  .switch.on::after { transform: translateX(11px); background: #fff; }
+  .icon-btn {
+    width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--radius-xs);
+    color: var(--text-3); cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  .pill { display: flex; align-items: center; gap: 4px; padding-top: 5px; font-size: 9px; color: var(--text-4); white-space: nowrap; }
+  .edit-btn {
+    display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: var(--radius-xs);
+    font-size: 10px; color: var(--text-3); cursor: pointer;
+  }
+  .edit-btn:hover { color: var(--text); background: rgba(255,255,255,.08); }
+
+  .aside {
+    min-width: 0; min-height: 0; overflow: auto; padding: 12px 12px 10px;
+    border-left: 1px solid var(--line-faint); background: rgba(5,5,12,.14);
+    display: flex; flex-direction: column;
+  }
+  [data-theme="light"] .aside { background: rgba(20,20,50,.02); }
+  .aside-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; }
+  .aside-head .count {
+    padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 600;
+    color: var(--text-3); background: rgba(255,255,255,.07);
+  }
+  .aside-scope { margin-left: auto; font-size: 9px; color: var(--text-4); }
+  .aside-hint { margin: 5px 0 8px; font-size: 10px; line-height: 1.5; color: var(--text-4); }
+  .inherit-row { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px; border-radius: var(--radius-sm); }
+  .inherit-row + .inherit-row { margin-top: 2px; }
+  .check {
+    flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 4px; display: grid; place-items: center;
+    font-size: 9px; color: #fff; background: var(--accent-1);
+  }
+  .check.off { background: rgba(255,255,255,.1); color: transparent; }
+  .inherit-body b { display: block; font-size: 11.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inherit-body small { display: block; font-size: 9.5px; color: var(--text-4); margin-top: 1px; }
+  .aside-foot { margin-top: auto; padding-top: 10px; font-size: 10px; color: var(--text-4); }
+  .aside-foot button { color: var(--accent-2); cursor: pointer; }
+
+  .note {
+    display: flex; align-items: flex-start; gap: 7px; margin-bottom: 12px; padding: 8px 10px;
+    border-radius: var(--radius-sm); font-size: 10.5px; line-height: 1.55; color: var(--text-2);
+    background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.16);
+  }
+  .note svg { margin-top: 1px; color: var(--tag-script); }
+
+  .toast {
+    position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%) translateY(8px); z-index: 60;
+    padding: 6px 12px; border-radius: 10px; font-size: 11px; color: var(--text);
+    background: rgba(18,18,30,.9); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 10px 24px rgba(0,0,0,.4);
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  [data-theme="light"] .toast { background: rgba(255,255,255,.94); color: #14131e; box-shadow: inset 0 0 0 1px rgba(20,18,40,.1), 0 10px 24px rgba(20,18,40,.14); }
+
+  .empty-hint { padding: 6px 2px 0; font-size: 10.5px; color: var(--text-4); }
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <button data-scene="request" class="on">场景：请求钩子</button>
+  <button data-scene="workspace">场景：工作区钩子</button>
+  <span class="sep"></span>
+  <button id="theme-btn">浅色</button>
+</div>
+<div class="proto-note" id="note"></div>
+<div class="toast" id="toast"></div>
+
+<div class="wrap">
+  <div class="panel" id="panel"></div>
+</div>
+
+<script>
+  const ICON = {
+    grip: '<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/></svg>',
+    plus: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    link: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 15 15 9"/><path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1"/></svg>',
+    edit: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>',
+    pencil: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+    info: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>',
+  };
+
+  const TYPE = {
+    script:  { code: 'JS',   label: '脚本' },
+    request: { code: 'RUN',  label: '请求' },
+    extract: { code: 'PATH', label: '提取' },
+    oauth:   { code: 'OA',   label: 'OAuth' },
+    delay:   { code: 'WAIT', label: '等待' },
+    set:     { code: 'SET',  label: '写变量' },
+  };
+
+  // 数据：请求场景下，globals 就是工作区那组钩子（全局共用一份顺序）；locals 是请求自己的
+  const DATA = {
+    request: {
+      globals: [
+        { id: 'g1', timing: 'pre', name: '环境前置变量', type: 'set', global: true, enabled: true, summary: 'sessionId = {{sessionId}}  ·  tenant = acme' },
+        { id: 'g2', timing: 'pre', name: '注入公共头', type: 'script', global: true, enabled: true, summary: 'pm.vars.set("traceId", crypto.randomUUID())' },
+        { id: 'g3', timing: 'post', name: '全局收尾', type: 'delay', global: true, enabled: true, summary: '等待 300 ms' },
+        { id: 'g4', timing: 'post', name: '清理 trace', type: 'set', global: true, enabled: true, summary: 'traceId = ' },
+      ],
+      locals: {
+        pre: [
+          { id: 'r1', name: '签个名', type: 'script', global: false, enabled: true, summary: 'const ts = Date.now(); pm.vars.set("sign", ...)' },
+          { id: 'r2', name: '等一等我', type: 'delay', global: false, enabled: true, summary: '等待 800 ms' },
+          { id: 'r3', name: '取前置 token', type: 'oauth', global: false, enabled: true, summary: '写入 {{token}}' },
+        ],
+        post: [
+          { id: 'r4', name: '提取业务码', type: 'extract', global: false, enabled: true, summary: '$.data.code → code' },
+          { id: 'r5', name: '写完就提醒', type: 'script', global: false, enabled: true, summary: 'console.log("done")' },
+        ],
+      },
+    },
+    workspace: {
+      pre: [
+        { id: 'w1', timing: 'pre', name: '公共基础地址', type: 'set', global: false, enabled: true, summary: 'baseUrl = https://api.acme.test' },
+        { id: 'w2', timing: 'pre', name: '公共签名', type: 'script', global: false, enabled: true, summary: 'pm.vars.set("ts", Date.now())' },
+        { id: 'w3', timing: 'pre', name: '登录拿 token', type: 'request', global: false, enabled: true, summary: 'Login  ·  $.token → token' },
+        { id: 'w4', timing: 'pre', name: '请求前等待', type: 'delay', global: false, enabled: true, summary: '等待 500 ms' },
+      ],
+      post: [
+        { id: 'w5', timing: 'post', name: '清理临时变量', type: 'set', global: false, enabled: true, summary: 'tmp = ' },
+        { id: 'w6', timing: 'post', name: '记录响应', type: 'extract', global: false, enabled: true, summary: '$.traceId → traceId' },
+      ],
+    },
+  };
+
+  let scene = 'request';
+
+  /** 一组渲染用的钩子：请求场景下继承的与自己的各自成块，继承块固定在头/尾 */
+  function blocksFor(timing) {
+    if (scene === 'workspace') {
+      return [{ kind: 'local', hooks: DATA.workspace[timing] }];
+    }
+    const globals = DATA.request.globals.filter((h) => h.timing === timing);
+    const locals = DATA.request.locals[timing];
+    return timing === 'pre'
+      ? [{ kind: 'global', hooks: globals }, { kind: 'local', hooks: locals }]
+      : [{ kind: 'local', hooks: locals }, { kind: 'global', hooks: globals }];
+  }
+
+  function rowHtml(hook, kind, kindex) {
+    const type = TYPE[hook.type];
+    const isGlobal = kind === 'global';
+    const cls = `row ${isGlobal ? 'global' : 'local draggable'} ${hook.enabled ? '' : 'off'} ${hook.id === selectedId ? 'selected' : ''}`;
+    const right = isGlobal
+      ? `<span class="pill">${ICON.link}继承</span>`
+      : `<div class="actions">
+           <span class="switch ${hook.enabled ? 'on' : ''}" data-act="toggle"></span>
+           ${scene === 'request'
+             ? `<span class="icon-btn" data-act="edit" title="编辑">${ICON.edit}</span>`
+             : `<span class="edit-btn" data-act="edit">${ICON.pencil}编辑</span>`}
+         </div>`;
+    const grip = isGlobal ? '' : `<span class="grip" title="拖动排序">${ICON.grip}</span>`;
+    return `<article class="${cls}" data-id="${hook.id}" data-kind="${kind}" data-kindex="${kindex}" ${isGlobal ? '' : 'draggable="true"'}>
+      ${grip}
+      <span class="icon ${hook.type}">${type.code}</span>
+      <div class="body">
+        <div class="title">
+          <span class="name">${hook.name}</span>
+          <span class="tag ${hook.type}">${type.label}</span>
+          ${isGlobal ? '<span class="tag global-tag">工作区</span>' : ''}
+        </div>
+        <div class="summary">${hook.summary}</div>
+      </div>
+      ${right}
+    </article>`;
+  }
+
+  function groupHtml(timing) {
+    const hint = timing === 'pre'
+      ? (scene === 'request' ? '按顺序执行，先继承工作区钩子' : '按顺序执行，全部请求先跑这些')
+      : (scene === 'request' ? '按顺序执行，最后跑继承的' : '按顺序执行，请求跑完再跑这些');
+    const rows = blocksFor(timing)
+      .map(({ kind, hooks }) => hooks.map((h, i) => rowHtml(h, kind, i)).join(''))
+      .join('');
+    return `<section class="group">
+      <div class="group-head">
+        <span class="phase ${timing}">${timing === 'pre' ? '前置 PRE' : '后置 POST'}</span>
+        <span class="group-hint">${hint}</span>
+        <button class="add-btn">${ICON.plus}添加</button>
+      </div>
+      <div class="list" data-timing="${timing}">${rows}</div>
+    </section>`;
+  }
+
+  function asideHtml() {
+    if (scene !== 'request') return '';
+    const globals = DATA.request.globals;
+    const rows = globals.map((h) => {
+      const off = !h.enabled;
+      return `<div class="inherit-row ${off ? 'off' : ''}">
+        <span class="check ${off ? 'off' : ''}">✓</span>
+        <div class="inherit-body"><b>${h.name}</b><small>${TYPE[h.type].label} · ${h.timing === 'pre' ? '前置' : '后置'}</small></div>
+      </div>`;
+    }).join('');
+    return `<aside class="aside">
+      <div class="aside-head">工作区钩子 <span class="count">${globals.length}</span><span class="aside-scope">Acme Pay API</span></div>
+      <p class="aside-hint">这里的顺序在「工作区设置 → 钩子」里拖动调整</p>
+      <div class="inherit-list">${rows}</div>
+      <div class="aside-foot">— 到 <button>工作区设置</button> 管理</div>
+    </aside>`;
+  }
+
+  function render() {
+    const panel = document.getElementById('panel');
+    const isReq = scene === 'request';
+    panel.className = `panel ${isReq ? '' : 'wide'}`;
+    const head = isReq
+      ? `<header class="head"><span class="head-title">Create payment intent</span><span class="head-sub">POST {{baseUrl}}/v1/payment_intents · 钩子</span></header>`
+      : `<header class="head"><span class="head-title">工作区钩子</span><span class="head-sub">Acme Pay API · 设置</span></header>`;
+
+    const note = `<div class="note">${ICON.info}<span>同一个时机组里可拖动改顺序；前置与后置互不跨越。${isReq ? '继承的工作区钩子位置固定——前置永远排在本地前面，后置永远排在本地后面。' : ''}</span></div>`;
+
+    const main = `<div class="main">
+      ${note}
+      ${groupHtml('pre')}
+      ${groupHtml('post')}
+      <div class="empty-hint">按住一行上下拖动 · 松手即换位置 · 键盘 Alt + ↑ / ↓ 也能调整</div>
+    </div>`;
+
+    panel.innerHTML = isReq
+      ? `${head}<div class="pane">${main}${asideHtml()}</div>`
+      : `${head}<div class="pane single">${main}</div>`;
+
+    document.getElementById('note').textContent = isReq
+      ? '请求钩子场景 · 只有自己的钩子能拖，继承的灰紫行固定在上/下'
+      : '工作区钩子场景 · 两组都能拖，改的是全局执行顺序';
+  }
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  // ---- 拖动：与流程步骤同一套手势 ----
+  let drag = null; // { id, kind, timing, from }
+
+  function clearMarks() {
+    document.querySelectorAll('.row').forEach((el) => el.classList.remove('is-drop-before', 'is-drop-after'));
+  }
+
+  /** 把同 kind 的钩子序列取出（继承块是 globals 里同一 timing 的子序列） */
+  function sequenceOf(kind, timing) {
+    if (scene === 'workspace') return DATA.workspace[timing];
+    if (kind === 'global') return DATA.request.globals.filter((h) => h.timing === timing);
+    return DATA.request.locals[timing];
+  }
+
+  function moveHook(fromId, kind, timing, toKindex) {
+    if (scene === 'workspace') {
+      const arr = DATA.workspace[timing];
+      const from = arr.findIndex((h) => h.id === fromId);
+      if (from === -1) return false;
+      let target = toKindex;
+      if (from < toKindex) target -= 1;
+      if (target === from) return false;
+      const [moved] = arr.splice(from, 1);
+      arr.splice(target, 0, moved);
+      return true;
+    }
+    if (kind === 'local') {
+      const arr = DATA.request.locals[timing];
+      const from = arr.findIndex((h) => h.id === fromId);
+      if (from === -1) return false;
+      let target = toKindex;
+      if (from < toKindex) target -= 1;
+      if (target === from) return false;
+      const [moved] = arr.splice(from, 1);
+      arr.splice(target, 0, moved);
+      return true;
+    }
+    // 继承块：在 globals 里同一 timing 的位置上挪动，保持 pre/post 各自的相对顺序
+    const globals = DATA.request.globals;
+    const slots = [];
+    globals.forEach((h, i) => { if (h.timing === timing) slots.push(i); });
+    const fromSlot = slots.findIndex((i) => globals[i].id === fromId);
+    if (fromSlot === -1) return false;
+    let targetSlot = toKindex;
+    if (fromSlot < toKindex) targetSlot -= 1;
+    if (targetSlot === fromSlot || targetSlot < 0 || targetSlot >= slots.length) return false;
+    const [moved] = globals.splice(slots[fromSlot], 1);
+    // 移除后后面同组的位置前移一格
+    const anchor = slots[targetSlot] - (targetSlot > fromSlot ? 1 : 0);
+    globals.splice(anchor, 0, moved);
+    return true;
+  }
+
+  document.addEventListener('dragstart', (event) => {
+    const row = event.target.closest('.row');
+    if (!row || !row.classList.contains('draggable')) { event.preventDefault(); return; }
+    drag = {
+      id: row.dataset.id,
+      kind: row.dataset.kind,
+      timing: row.closest('.list').dataset.timing,
+      from: Number(row.dataset.kindex),
+    };
+    row.classList.add('is-dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', row.dataset.id);
+  });
+
+  document.addEventListener('dragover', (event) => {
+    if (!drag) return;
+    const row = event.target.closest('.row');
+    if (!row) return;
+    const list = row.closest('.list');
+    clearMarks();
+    if (list.dataset.timing !== drag.timing || row.dataset.kind !== drag.kind) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    const rect = row.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    if (Number(row.dataset.kindex) === drag.from) return;
+    row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    drag.slot = Number(row.dataset.kindex) + (after ? 1 : 0);
+  });
+
+  document.addEventListener('drop', (event) => {
+    if (!drag) return;
+    const row = event.target.closest('.row');
+    if (!row) return;
+    event.preventDefault();
+    if (drag.slot !== undefined && moveHook(drag.id, drag.kind, drag.timing, drag.slot)) {
+      toast(drag.kind === 'global' && scene === 'request'
+        ? '已调整工作区钩子顺序（所有请求共用）'
+        : '已调整顺序');
+    }
+    drag = null;
+    clearMarks();
+    render();
+  });
+
+  document.addEventListener('dragend', () => {
+    drag = null;
+    clearMarks();
+    document.querySelectorAll('.row.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
+  });
+
+  // 键盘：选中一行后 Alt + ↑ / ↓ 挪一格（只在同块内移动）
+  let selectedId = null;
+
+  function findSelected() {
+    if (scene === 'workspace') {
+      for (const timing of ['pre', 'post']) {
+        const arr = DATA.workspace[timing];
+        const i = arr.findIndex((h) => h.id === selectedId);
+        if (i !== -1) return { arr, i, kind: 'local', timing };
+      }
+      return null;
+    }
+    for (const timing of ['pre', 'post']) {
+      const arr = DATA.request.locals[timing];
+      const i = arr.findIndex((h) => h.id === selectedId);
+      if (i !== -1) return { arr, i, kind: 'local', timing };
+    }
+    return null;
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key) || !selectedId) return;
+    const found = findSelected();
+    if (!found) return;
+    const { i, timing } = found;
+    const delta = event.key === 'ArrowUp' ? -1 : 1;
+    const to = i + delta;
+    const arr = found.arr;
+    if (to < 0 || to >= arr.length) return;
+    event.preventDefault();
+    const [moved] = arr.splice(i, 1);
+    arr.splice(to, 0, moved);
+    toast('已调整顺序');
+    render();
+  });
+
+  // 点击：选中 / 开关 / 编辑提示
+  document.addEventListener('click', (event) => {
+    const row = event.target.closest('.row');
+    if (!row) return;
+    const hook = scene === 'request'
+      ? [...DATA.request.globals, ...DATA.request.locals.pre, ...DATA.request.locals.post].find((h) => h.id === row.dataset.id)
+      : [...DATA.workspace.pre, ...DATA.workspace.post].find((h) => h.id === row.dataset.id);
+    if (!hook) return;
+    selectedId = hook.id;
+    const act = event.target.closest('[data-act]')?.dataset.act;
+    if (act === 'toggle') { hook.enabled = !hook.enabled; render(); return; }
+    if (hook.global) return;
+    if (act === 'edit') { toast('打开钩子编辑（原型不展开）'); return; }
+    render();
+  });
+
+  // 场景切换（页面内按钮）
+  document.querySelectorAll('.proto-bar [data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      scene = btn.dataset.scene;
+      document.querySelectorAll('.proto-bar [data-scene]').forEach((b) => b.classList.toggle('on', b === btn));
+      render();
+    });
+  });
+
+  document.getElementById('theme-btn').addEventListener('click', (event) => {
+    const root = document.documentElement;
+    const light = root.getAttribute('data-theme') !== 'light';
+    root.setAttribute('data-theme', light ? 'light' : 'dark');
+    event.currentTarget.textContent = light ? '深色' : '浅色';
+  });
+
+  render();
+</script>
+</body>
+</html>

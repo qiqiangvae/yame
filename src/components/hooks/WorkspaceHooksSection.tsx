@@ -3,6 +3,7 @@ import { Info, Pencil, Plus } from 'lucide-react';
 import type { Hook, HookTiming, WorkspaceData } from '../../types';
 import { useApp } from '../../store';
 import { walkRequests } from '../../lib/tree';
+import { reorderTimingHooks } from '../../lib/hooks';
 import { Switch } from '../ui';
 import { useT, type MessageKey } from '../../i18n';
 import { HookEditor, newHook } from './HookEditor';
@@ -68,6 +69,8 @@ export function WorkspaceHooksSection({ data }: { data: WorkspaceData }) {
   const saveWorkspaceHooks = useApp((state) => state.saveWorkspaceHooks);
   const askConfirm = useApp((state) => state.askConfirm);
   const [editor, setEditor] = useState<{ hook: Hook; isNew: boolean } | null>(null);
+  const [dragHook, setDragHook] = useState<{ id: string; timing: HookTiming } | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
 
   const hooks = data.hooks ?? [];
   const requests = useMemo(
@@ -108,6 +111,42 @@ export function WorkspaceHooksSection({ data }: { data: WorkspaceData }) {
     void persist(hooks.map((item) => (item.id === hook.id ? { ...item, enabled } : item)));
   };
 
+  const endHookDrag = () => {
+    setDragHook(null);
+    setDropAt(null);
+  };
+
+  const dropHook = () => {
+    const from = dragHook;
+    const at = dropAt;
+    endHookDrag();
+    if (!from || !at || at.id === from.id) return;
+    const group = hooks.filter((hook) => hook.timing === from.timing);
+    const index = group.findIndex((hook) => hook.id === at.id);
+    if (index === -1) return;
+    const next = reorderTimingHooks(
+      hooks,
+      from.timing,
+      from.id,
+      at.after ? index + 1 : index,
+    );
+    if (next) void persist(next);
+  };
+
+  const moveHook = (hook: Hook, delta: number) => {
+    const group = hooks.filter((item) => item.timing === hook.timing);
+    const index = group.findIndex((item) => item.id === hook.id);
+    const target = index + delta;
+    if (index === -1 || target < 0 || target >= group.length) return;
+    const next = reorderTimingHooks(
+      hooks,
+      hook.timing,
+      hook.id,
+      delta < 0 ? index - 1 : index + 2,
+    );
+    if (next) void persist(next);
+  };
+
   const renderGroup = (timing: HookTiming) => {
     const group = hooks.filter((hook) => hook.timing === timing);
     return (
@@ -124,7 +163,50 @@ export function WorkspaceHooksSection({ data }: { data: WorkspaceData }) {
           group.map((hook) => (
             <article
               key={hook.id}
-              className={`hook-row whooks-row ${hook.enabled ? '' : 'off'}`}
+              className={`hook-row whooks-row ${hook.enabled ? '' : 'off'} ${
+                dragHook?.id === hook.id ? 'is-dragging' : ''
+              } ${
+                dropAt?.id === hook.id
+                  ? dropAt.after
+                    ? 'is-drop-after'
+                    : 'is-drop-before'
+                  : ''
+              }`}
+              draggable
+              tabIndex={0}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', hook.id);
+                setDragHook({ id: hook.id, timing });
+                setDropAt(null);
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                if (!dragHook || dragHook.timing !== timing) return;
+                if (dragHook.id === hook.id) {
+                  setDropAt(null);
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                const after = rect.height ? (event.clientY - rect.top) / rect.height > 0.5 : false;
+                setDropAt((current) =>
+                  current?.id === hook.id && current.after === after
+                    ? current
+                    : { id: hook.id, after },
+                );
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                dropHook();
+              }}
+              onDragEnd={endHookDrag}
+              onKeyDown={(event) => {
+                if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+                event.preventDefault();
+                moveHook(hook, event.key === 'ArrowUp' ? -1 : 1);
+              }}
             >
               <span className={`hook-icon ${hook.type}`} aria-hidden="true">
                 {TYPE_CODE[hook.type]}
