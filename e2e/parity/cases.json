@@ -755,6 +755,173 @@
         "bodyRaw": "",
         "missing": []
       }
+    },
+    {
+      "name": "unknown generator keeps the placeholder and reports it",
+      "env": null,
+      "request": {
+        "type": "request",
+        "id": "req_gen_unknown",
+        "name": "gen-unknown",
+        "method": "GET",
+        "url": "https://api.test/{{$foo}}",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "none",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "gen-unknown.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/{{$foo}}",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": [
+          "$foo"
+        ]
+      }
+    },
+    {
+      "name": "generator parameter error keeps the placeholder and reports it",
+      "env": null,
+      "request": {
+        "type": "request",
+        "id": "req_gen_badargs",
+        "name": "gen-badargs",
+        "method": "GET",
+        "url": "https://api.test/{{$randomInt:5}}",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "none",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "gen-badargs.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/{{$randomInt:5}}",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": [
+          "$randomInt:5"
+        ]
+      }
+    },
+    {
+      "name": "generator namespace wins over a same-named variable",
+      "env": {
+        "id": "env_gen",
+        "name": "Gen",
+        "order": 0,
+        "variables": [
+          {
+            "key": "$randomInt:7:7",
+            "value": "from-table",
+            "enabled": true,
+            "secret": false
+          }
+        ],
+        "relPath": "environments/gen.yaml"
+      },
+      "request": {
+        "type": "request",
+        "id": "req_gen_priority",
+        "name": "gen-priority",
+        "method": "GET",
+        "url": "https://api.test/{{$randomInt:7:7}}",
+        "params": [],
+        "headers": [],
+        "body": {
+          "type": "none",
+          "raw": "",
+          "form": [],
+          "filePath": null,
+          "fileName": null
+        },
+        "auth": {
+          "type": "none",
+          "token": "",
+          "username": "",
+          "password": "",
+          "key": "",
+          "value": "",
+          "addTo": "header"
+        },
+        "docs": "",
+        "hooks": [],
+        "assertions": [],
+        "disabledGlobalHookIds": [],
+        "order": 0,
+        "createdAt": "",
+        "relPath": "gen-priority.req.yaml"
+      },
+      "defaults": {
+        "timeoutMs": 30000,
+        "followRedirects": true,
+        "maxRedirects": 10,
+        "verifyTls": true
+      },
+      "expected": {
+        "method": "GET",
+        "url": "https://api.test/7",
+        "headers": [],
+        "bodyKind": "none",
+        "bodyRaw": "",
+        "missing": []
+      }
     }
   ],
   "flow": {
