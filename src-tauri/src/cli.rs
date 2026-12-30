@@ -11,7 +11,7 @@ use crate::state::AppState;
 use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
 use crate::{
-    assertions, cookies, flow, git, http, importer, jsonpath, oauth, storage, update, version,
+    assertions, cookies, curl, flow, git, http, importer, jsonpath, oauth, storage, update, version,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -65,10 +65,14 @@ Tree:
   folder create <path>            a bare name creates a root-level folder; a sibling
                                   with the same display name is refused (exit 4)
   req create <path> [--method M] [--url U] [--patch <json|@file|->]
-             [--parents] [--dry-run]
+             [--curl <curl|@file|->] [--parents] [--dry-run]
                                   writes the request in one step, including any
                                   RequestPatch fields --patch supplies; a field that
                                   --patch and --method/--url both set must agree (exit 4)
+                                  --curl parses a whole curl command into method, URL,
+                                  headers, body and basic auth; it cannot be mixed with
+                                  --patch/--method/--url (exit 3), and an unsupported
+                                  curl flag is refused with exit 4 rather than dropped
                                   a sibling with the same display name is refused (exit 4)
                                   --parents creates the missing ancestor folders and names
                                   each on stderr; it is opt-in because a mistyped path
@@ -1188,14 +1192,35 @@ fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     const USAGE: &str =
-        "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|->] [--parents] [--dry-run]";
-    let method = take_value(args, "--method")?.map(normalize_method).transpose()?;
+        "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|-> | --curl <curl|@file|->] [--parents] [--dry-run]";
+    let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
+    let curl_source = take_value(args, "--curl")?;
     let with_parents = take_switch(args, "--parents");
     let dry_run = take_switch(args, "--dry-run");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or(USAGE)?;
+
+    // A curl command is a whole request, so it cannot be mixed with the other
+    // ways of shaping one.
+    if curl_source.is_some() {
+        let clash = if patch_source.is_some() {
+            Some("--patch")
+        } else if method.is_some() {
+            Some("--method")
+        } else if url.is_some() {
+            Some("--url")
+        } else {
+            None
+        };
+        if let Some(clash) = clash {
+            return Err(CliError::usage(format!(
+                "--curl cannot be combined with {clash}; the curl command already sets the whole request"
+            )));
+        }
+    }
+    let method = method.map(normalize_method).transpose()?;
 
     // The whole patch is read and validated before anything touches the disk,
     // so a bad field leaves no half-built folder tree behind.
@@ -1207,6 +1232,15 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         }
         None => RequestPatch::default(),
     };
+    if let Some(source) = &curl_source {
+        let raw = read_patch(source)?;
+        let parsed = curl::parse_curl(&raw).map_err(curl_cli_error)?;
+        patch.method = Some(normalize_method(parsed.method)?);
+        patch.url = Some(parsed.url);
+        patch.headers = Some(parsed.headers);
+        patch.body = Some(parsed.body);
+        patch.auth = Some(parsed.auth);
+    }
     merge_patch_flag(&mut patch.method, method, "method")?;
     merge_patch_flag(&mut patch.url, url, "url")?;
 
@@ -1259,7 +1293,11 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             name: name.to_string(),
         },
     )?;
-    if patch_source.is_some() || patch.method.is_some() || patch.url.is_some() {
+    if patch_source.is_some()
+        || curl_source.is_some()
+        || patch.method.is_some()
+        || patch.url.is_some()
+    {
         let (rel_path, id) = (node_rel_path(&node).to_string(), node_id(&node).to_string());
         let node =
             storage::update_request_with_hint(&state, &data.workspace.id, &id, Some(&rel_path), patch)?;
@@ -1299,6 +1337,26 @@ fn normalize_method(method: String) -> CliResult<String> {
     Err(CliError::data(format!(
         "Unknown method {method}; use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS"
     )))
+}
+
+/// A curl the parser refuses is bad input, not a usage slip: exit 4 names the
+/// flag and lists what is understood, because dropping an unknown flag would
+/// quietly build a different request.
+fn curl_cli_error(error: curl::CurlError) -> CliError {
+    let arg = error.arg.unwrap_or_default();
+    let message = match error.code {
+        curl::CurlErrorCode::Empty => "Nothing to parse: pass a curl command".to_string(),
+        curl::CurlErrorCode::UnterminatedQuote => "A quote is not closed".to_string(),
+        curl::CurlErrorCode::UnknownFlag => format!(
+            "Unsupported curl flag {arg}; supported: -X/--request, -H/--header, -d/--data, --data-raw, --data-binary, --data-urlencode, -u/--user, -b/--cookie, --compressed, --. Build the request yourself with --patch instead"
+        ),
+        curl::CurlErrorCode::MissingValue => format!("{arg} has no value"),
+        curl::CurlErrorCode::MissingUrl => "No URL in the curl command".to_string(),
+        curl::CurlErrorCode::MultipleUrls => {
+            format!("Paste one URL at a time (extra: {arg})")
+        }
+    };
+    CliError::data(format!("Invalid curl command: {message}"))
 }
 
 /// `--parents`: walks a parent path one segment at a time and creates each

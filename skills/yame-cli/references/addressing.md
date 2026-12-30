@@ -41,6 +41,9 @@ $YAME req create "Billing/Invoices/Detail" --parents          # builds Billing i
 $YAME req create "Billing/Invoices/Detail" --parents --dry-run
 $YAME req create "Billing/Invoices/Detail" --method GET --url "{{baseUrl}}/invoices/1" \
   --patch '{"headers":[{"key":"X-Team","value":"billing","enabled":true}]}'
+$YAME req create "Billing/Invoices/Token" \
+  --curl "curl -X POST '{{baseUrl}}/token' -H 'content-type: application/json' -d '{\"grant_type\":\"client_credentials\"}'"
+$YAME req create "Billing/Invoices/Token" --curl @/tmp/command.curl --dry-run
 $YAME flow create "Billing/Checkout" --steps "Billing/Invoices/List,Billing/Pay"
 ```
 
@@ -55,6 +58,18 @@ used by a sibling (folder, request or flow) is refused with exit 4 and nothing
 is written: stderr says `already exists: <path> (<id>); rename it first`, plus
 `or use req duplicate` for a request or `or use flow duplicate` for a flow.
 Rename or reuse the existing node instead.
+
+`--curl` builds the request from one pasted command instead of hand-splitting
+the flags: the value is inline, `@file`, or `-` for stdin, and the resulting
+`--json` node carries the same fields the app's "Paste cURL" writes (method,
+URL, headers, body, Basic auth). Supported flags: `-X`/`--request`,
+`-H`/`--header`, `-d`/`--data`/`--data-raw`/`--data-binary`/`--data-urlencode`,
+`-u`/`--user`, `-b`/`--cookie`, plus `--compressed` and `--`. Quotes, `$'…'`
+and backslash line continuations are understood. A curl command is a whole
+request, so combining `--curl` with `--patch`, `--method` or `--url` is exit 3.
+An unsupported flag (for example `-F`) or a malformed command is exit 4, names
+the flag and lists what is supported, and writes nothing — drop the flag and
+build the request with `--patch` if you need something outside that list.
 
 `--parents` is opt-in. It walks the path one segment at a time and creates only
 the folders that do not exist yet, matching display names exactly — there is no

@@ -16,7 +16,7 @@
 | OpenAPI 3.x | `.json` / `.yaml` / `.yml` |
 | Swagger 2.0 | `.json` / `.yaml` / `.yml` |
 
-单条 cURL 不走导入流程：侧栏文件夹菜单或请求空态提供「从 cURL 粘贴」，由 `src/lib/curl.ts` 解析成一条普通请求（method、URL、headers、body、Basic 认证）；不认识的参数直接报错，不静默丢弃。同一个 `src/lib/curl.ts` 也提供反向的 `buildCurlCommand`（把已解析的 wire 请求拼成 curl 命令），响应栏与请求面板的「复制为 cURL」都用它。
+单条 cURL 不走导入流程：侧栏文件夹菜单或请求空态提供「从 cURL 粘贴」，由 `src/lib/curl.ts` 解析成一条普通请求（method、URL、headers、body、Basic 认证）；不认识的参数直接报错，不静默丢弃。CLI 的同一条流程是 `req create <path> --curl <命令|@file|->`（`src-tauri/src/curl.rs` 逐字段复刻 `parseCurl`，两份实现由 `e2e/parity/cases.json` 的 `curl` 用例同时钉住，未知 flag 同样退 4 且不建节点）；命令用法见 `skills/yame-cli/references/addressing.md`。同一个 `src/lib/curl.ts` 也提供反向的 `buildCurlCommand`（把已解析的 wire 请求拼成 curl 命令），响应栏与请求面板的「复制为 cURL」都用它。
 
 ## 2. 流程
 

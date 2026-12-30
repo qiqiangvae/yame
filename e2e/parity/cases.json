@@ -1327,5 +1327,270 @@
         "error": "invalid"
       }
     ]
-  }
+  },
+  "curl": [
+    {
+      "name": "chrome copy as curl for a GET",
+      "input": "curl 'https://api.example.com/users?page=2' \\\n  -H 'accept: application/json' \\\n  -H 'accept-language: zh-CN,zh;q=0.9' \\\n  -H 'cookie: session=abc123' \\\n  --compressed",
+      "expected": {
+        "method": "GET",
+        "url": "https://api.example.com/users?page=2",
+        "headers": [
+          ["accept", "application/json", true],
+          ["accept-language", "zh-CN,zh;q=0.9", true],
+          ["cookie", "session=abc123", true]
+        ],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "chrome copy as curl for a JSON POST",
+      "input": "curl 'https://api.example.com/login' \\\n  -H 'content-type: application/json' \\\n  --data-raw '{\"user\":\"ada\",\"password\":\"s3cret\"}' \\\n  --compressed",
+      "expected": {
+        "method": "POST",
+        "url": "https://api.example.com/login",
+        "headers": [["content-type", "application/json", true]],
+        "body": {
+          "type": "json",
+          "raw": "{\"user\":\"ada\",\"password\":\"s3cret\"}",
+          "form": [],
+          "filePath": null
+        },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "form fields through --data-urlencode",
+      "input": "curl -X POST https://auth.example.com/token -H 'content-type: application/x-www-form-urlencoded' --data-urlencode 'grant_type=client_credentials' --data-urlencode 'scope=read users&write'",
+      "expected": {
+        "method": "POST",
+        "url": "https://auth.example.com/token",
+        "headers": [["content-type", "application/x-www-form-urlencoded", true]],
+        "body": {
+          "type": "x-www-form-urlencoded",
+          "raw": "",
+          "form": [
+            ["grant_type", "client_credentials", "text"],
+            ["scope", "read users&write", "text"]
+          ],
+          "filePath": null
+        },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "basic auth from -u",
+      "input": "curl -u alice:p@ss https://api.example.com/me",
+      "expected": {
+        "method": "GET",
+        "url": "https://api.example.com/me",
+        "headers": [],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "basic", "addTo": "header", "username": "alice", "password": "p@ss" }
+      }
+    },
+    {
+      "name": "cookies from -b become a Cookie header",
+      "input": "curl -b 'sid=1; theme=dark' https://example.com/",
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com/",
+        "headers": [["Cookie", "sid=1; theme=dark", true]],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "-b appends to an existing Cookie header",
+      "input": "curl https://example.com/ -H 'Cookie: a=1' -b 'b=2'",
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com/",
+        "headers": [["Cookie", "a=1; b=2", true]],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "backslash line continuations across headers and body",
+      "input": "curl -X PATCH 'https://example.com/items/1' \\\n  -H 'accept: application/json' \\\n  -H 'content-type: application/json' \\\n  -d '{\"title\":\"多行续行\"}'",
+      "expected": {
+        "method": "PATCH",
+        "url": "https://example.com/items/1",
+        "headers": [
+          ["accept", "application/json", true],
+          ["content-type", "application/json", true]
+        ],
+        "body": { "type": "json", "raw": "{\"title\":\"多行续行\"}", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "a bare URL is a GET",
+      "input": "curl https://example.com",
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com",
+        "headers": [],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "a Chinese JSON body survives quoting",
+      "input": "curl 'https://example.com/api' -H 'content-type: application/json' --data-binary '{\"name\":\"张三\",\"city\":\"北京\"}'",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com/api",
+        "headers": [["content-type", "application/json", true]],
+        "body": {
+          "type": "json",
+          "raw": "{\"name\":\"张三\",\"city\":\"北京\"}",
+          "form": [],
+          "filePath": null
+        },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "ANSI-C quoting for URL and header values",
+      "input": "curl $'https://example.com/search?q=a&b=1' -H $'x-trace: line\\tone'",
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com/search?q=a&b=1",
+        "headers": [["x-trace", "line\tone", true]],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "attached short-option values",
+      "input": "curl -XPUT -H'content-type: text/plain' -d'hello' https://example.com/x",
+      "expected": {
+        "method": "PUT",
+        "url": "https://example.com/x",
+        "headers": [["content-type", "text/plain", true]],
+        "body": { "type": "text", "raw": "hello", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "multiple -d flags are joined with &",
+      "input": "curl https://example.com -H 'content-type: application/x-www-form-urlencoded' -d 'a=1' -d 'b=2'",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com",
+        "headers": [["content-type", "application/x-www-form-urlencoded", true]],
+        "body": {
+          "type": "x-www-form-urlencoded",
+          "raw": "",
+          "form": [
+            ["a", "1", "text"],
+            ["b", "2", "text"]
+          ],
+          "filePath": null
+        },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "JSON body without a content type",
+      "input": "curl https://example.com -d '{\"a\":1}'",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com",
+        "headers": [],
+        "body": { "type": "json", "raw": "{\"a\":1}", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "key=value body without a content type is form encoded",
+      "input": "curl https://example.com -d 'a=1'",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com",
+        "headers": [],
+        "body": {
+          "type": "x-www-form-urlencoded",
+          "raw": "",
+          "form": [["a", "1", "text"]],
+          "filePath": null
+        },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "--data-binary @file becomes a binary body",
+      "input": "curl https://example.com/upload --data-binary @/tmp/avatar.png",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com/upload",
+        "headers": [],
+        "body": { "type": "binary", "raw": "", "form": [], "filePath": "/tmp/avatar.png" },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "-- ends flag parsing",
+      "input": "curl -X POST -- https://example.com/x",
+      "expected": {
+        "method": "POST",
+        "url": "https://example.com/x",
+        "headers": [],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "double-quoted values with escapes stay one token",
+      "input": "curl \"https://example.com\" -H \"x-note: say \\\"hi\\\"\" -H \"x-path: C:\\\\tmp\"",
+      "expected": {
+        "method": "GET",
+        "url": "https://example.com",
+        "headers": [
+          ["x-note", "say \"hi\"", true],
+          ["x-path", "C:\\tmp", true]
+        ],
+        "body": { "type": "none", "raw": "", "form": [], "filePath": null },
+        "auth": { "type": "none", "addTo": "header", "username": "", "password": "" }
+      }
+    },
+    {
+      "name": "unknown short flag",
+      "input": "curl -F 'file=@/tmp/a.png' https://example.com",
+      "error": { "code": "unknown-flag", "arg": "-F" }
+    },
+    {
+      "name": "unknown long flag",
+      "input": "curl --form file=@/tmp/a.png https://example.com",
+      "error": { "code": "unknown-flag", "arg": "--form" }
+    },
+    {
+      "name": "flags without values",
+      "input": "curl -H",
+      "error": { "code": "missing-value", "arg": "-H" }
+    },
+    {
+      "name": "a command with no URL",
+      "input": "curl",
+      "error": { "code": "missing-url" }
+    },
+    {
+      "name": "an empty command",
+      "input": "",
+      "error": { "code": "empty" }
+    },
+    {
+      "name": "an unterminated quote",
+      "input": "curl 'https://example.com",
+      "error": { "code": "unterminated-quote" }
+    },
+    {
+      "name": "more than one URL",
+      "input": "curl https://a.example https://b.example",
+      "error": { "code": "multiple-urls", "arg": "https://b.example" }
+    }
+  ]
 }
