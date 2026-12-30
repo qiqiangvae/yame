@@ -79,6 +79,11 @@ async function main() {
       { mode: 0o755 },
     );
 
+    const pickBody = {
+      data: { id: 42, name: 'yame', nil: null },
+      items: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
+      empty: [],
+    };
     server = http.createServer((req, res) => {
       requestCount += 1;
       if (req.url === '/hello') {
@@ -87,14 +92,23 @@ async function main() {
         return;
       }
       if (req.url === '/pick') {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            data: { id: 42, name: 'yame', nil: null },
-            items: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
-            empty: [],
-          }),
-        );
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'x-tag': 'b',
+          'x-multi': ['a', 'b'],
+          location: '/next',
+          etag: 'v1',
+        });
+        res.end(JSON.stringify(pickBody));
+        return;
+      }
+      if (req.url === '/plain') {
+        res.writeHead(200, {
+          'content-type': 'text/plain',
+          'x-tag': 'plain',
+          'x-multi': ['m1', 'm2'],
+        });
+        res.end('plain body');
         return;
       }
       if (req.url === '/etag') {
@@ -744,6 +758,27 @@ async function main() {
     );
     assert.match(showPickSyntax.stderr, /Invalid --pick path/);
     await run([...workspace, 'history', 'show', 'last', '--pick', '$.data.id'], { expectCode: 3 });
+    // history show accepts the same assertion-shaped selectors, reads the full
+    // stored HttpResponse, and neither sends nor writes history.
+    const sendsBeforeShow = requestCount;
+    const historyBeforeShow = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const showPickHeader = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', 'header("ETag")'],
+      { json: false },
+    );
+    assert.equal(showPickHeader.stdout, '"v1"\n');
+    assert.equal(showPickHeader.stderr, '');
+    const showPickStatus = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', 'status'],
+      { json: false },
+    );
+    assert.equal(showPickStatus.stdout, '200\n');
+    assert.equal(requestCount, sendsBeforeShow, 'history show --pick sent a request');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeShow,
+      'history show --pick wrote history',
+    );
     const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
       json: false,
     });
@@ -777,6 +812,147 @@ async function main() {
       json: false,
       expectCode: 3,
     });
+    // Legacy JSONPath forms stay byte-for-byte; the selector root prints the
+    // whole response compact on one line.
+    const pickRoot = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$'], { json: false });
+    assert.equal(pickRoot.stdout.trimEnd().split('\n').length, 1);
+    assert.deepEqual(JSON.parse(pickRoot.stdout), pickBody);
+    const pickBracket = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', "$['data']['id']"],
+      { json: false },
+    );
+    assert.equal(pickBracket.stdout, '42\n');
+    // Assertion-shaped selectors evaluate over the whole response: header names
+    // are case-insensitive in arrival order, one value is one literal and
+    // several values are one JSON array; units match assertion eval_expr.
+    const pickHeader = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(pickHeader.stdout, '"b"\n');
+    assert.match(pickHeader.stderr, /^200 OK  \d+ms  \d+$/m);
+    const pickHeaderCase = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("X-TAG")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderCase.stdout, '"b"\n');
+    const pickHeaderMulti = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-multi")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderMulti.stdout, '["a","b"]\n');
+    const pickHeaderLocation = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("Location")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderLocation.stdout, '"/next"\n');
+    const pickMissingHeader = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(pickMissingHeader.stdout, '');
+    assert.match(pickMissingHeader.stderr, /没有命中/);
+    const pickStatus = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'status'], {
+      json: false,
+    });
+    assert.equal(pickStatus.stdout, '200\n');
+    const pickDuration = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'duration'], {
+      json: false,
+    });
+    assert.match(pickDuration.stdout, /^\d+\n$/);
+    const pickSize = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'size'], {
+      json: false,
+    });
+    assert.match(pickSize.stdout, /^\d+\n$/);
+    const pickContentType = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'contentType'],
+      { json: false },
+    );
+    assert.match(pickContentType.stdout, /^"application\/json/);
+    const pickText = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'text'], {
+      json: false,
+    });
+    assert.equal(pickText.stdout, `${JSON.stringify(JSON.stringify(pickBody))}\n`);
+    const pickJson = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'json("$.data.id")'],
+      { json: false },
+    );
+    assert.equal(pickJson.stdout, '42\n');
+    const pickJsonMulti = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'json("$.items[*].name")'],
+      { json: false },
+    );
+    assert.equal(pickJsonMulti.stdout, '["a","b","c"]\n');
+    const pickLength = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'length(json("$.items"))'],
+      { json: false },
+    );
+    assert.equal(pickLength.stdout, '3\n');
+    // Combined expressions and non-left values are rejected before sending.
+    const sendsBeforeBadSelectors = requestCount;
+    for (const bad of [
+      'status == 200',
+      'status && size',
+      'duration > 1',
+      'bogus',
+      'bogus()',
+      'length(status)',
+    ]) {
+      const badSelector = await run(
+        [...workspace, 'run', 'Demo/Pick', '--pick', bad],
+        { json: false, expectCode: 3 },
+      );
+      assert.equal(badSelector.stdout, '');
+      assert.match(badSelector.stderr, /Invalid --pick selector/);
+    }
+    assert.equal(
+      requestCount,
+      sendsBeforeBadSelectors,
+      'an invalid selector sent a request',
+    );
+    // text/plain bodies cannot use json(), but headers, contentType and text work.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Plain',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/plain`,
+    ]);
+    const plainPickHeader = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(plainPickHeader.stdout, '"plain"\n');
+    const plainPickMulti = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-multi")'],
+      { json: false },
+    );
+    assert.equal(plainPickMulti.stdout, '["m1","m2"]\n');
+    const plainPickContentType = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'contentType'],
+      { json: false },
+    );
+    assert.match(plainPickContentType.stdout, /^"text\/plain/);
+    const plainPickText = await run([...workspace, 'run', 'Demo/Plain', '--pick', 'text'], {
+      json: false,
+    });
+    assert.equal(plainPickText.stdout, '"plain body"\n');
+    const plainPickJson = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'json("$.a")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(plainPickJson.stdout, '');
+    assert.match(plainPickJson.stderr, /不是 JSON/);
+    const plainPickMissing = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(plainPickMissing.stdout, '');
+    assert.match(plainPickMissing.stderr, /没有命中/);
+    await run([...workspace, 'rm', 'Demo/Plain'], { json: false });
     // A failed assertion outranks an empty pick (1, not 4), and the verdict
     // reaches stderr even though stdout carries only picked values.
     const pickFailedAssertion = await run(
@@ -791,6 +967,12 @@ async function main() {
     );
     assert.equal(pickFailedAndEmpty.stdout, '');
     assert.match(pickFailedAndEmpty.stderr, /Assertions: 0\/1 passed/);
+    const pickFailedHeader = await run(
+      [...workspace, 'run', 'Demo/Inner/Ping', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(pickFailedHeader.stdout, '');
+    assert.match(pickFailedHeader.stderr, /Assertions: 0\/1 passed/);
     // A 500 is visible on stderr but is not a verdict: without assertions it
     // still exits 0, and a batch of 500s still says passed 2/2.
     await json([
@@ -2818,6 +3000,14 @@ async function main() {
     );
     assert.equal(batchPick.stdout, '== Demo/BatchPick\n42\n== Demo/BatchPick2\n42\npassed 2/2\n');
     assert.equal(batchPick.stderr.match(/^200 OK  \d+ms  \d+$/gm).length, 2);
+    const batchPickHeader = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(
+      batchPickHeader.stdout,
+      '== Demo/BatchPick\n"b"\n== Demo/BatchPick2\n"b"\npassed 2/2\n',
+    );
     const batchPickMiss = await run(
       [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$.data.id'],
       { json: false, expectCode: 4 },
@@ -2849,6 +3039,12 @@ async function main() {
     );
     assert.match(badPick.stderr, /Invalid --pick path/);
     assert.equal(requestCount, countBeforeBadPick, 'an invalid batch pick still sent a request');
+    const badSelector = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', 'status == 200'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(badSelector.stderr, /Invalid --pick selector/);
+    assert.equal(requestCount, countBeforeBadPick, 'a combined batch selector sent a request');
 
     // A single path keeps the plain single-run output (no summary, no heading).
     const singleAgain = await run([...workspace, 'run', 'Demo/Batch1'], { json: false });
