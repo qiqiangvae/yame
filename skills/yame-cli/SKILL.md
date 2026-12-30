@@ -31,7 +31,8 @@ Three concepts decide most mistakes:
   `json("$.path")`, …). They never write variables.
 - **Hooks run the side effects**: `oauth` mints a token into a variable,
   `extract` copies a response field into one, `request` reuses another request.
-  `script` runs in an embedded QuickJS sandbox, the same engine in the app and in `flow run`.
+  `script` runs in an embedded QuickJS sandbox, the same engine in the app and in `flow run`;
+  single `run` skips `script` and `request` hooks and names them on stderr.
 - **Nothing syncs by itself.** Snapshots are local Git commits in the workspace;
   pushing to a remote is always an explicit action.
 
@@ -64,13 +65,14 @@ argv. Everything else belongs to the command.
 
 **Exit codes** — branch on these, not on stderr text:
 
-| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed |
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins. Exit 7 exists only with
 `--fail-on-http`: without the flag the status never changes the exit code.
+Single `run` precedence is transport (2) > assertion (1) > hook (8) > HTTP (7).
 
 ## Commands
 
@@ -80,7 +82,7 @@ Read the reference before using a group you have not used in this session.
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
-| `run <path>...` (send one or several requests; `--dry-run` previews with no side effects) | [references/requests.md](references/requests.md) |
+| `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |
@@ -99,11 +101,20 @@ Read the reference before using a group you have not used in this session.
 2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
-3. **Single `run` executes oauth pre-hooks only.** `extract`, `request` and
-   `script` hooks need `flow run` or the app; `flow run` executes every hook type.
-   `run --dry-run` skips oauth pre-hooks and token exchange, but reuses a
-   cached, unexpired token (shown as `Authorization: Bearer ********` unless
-   `--show-secrets`); when none is usable it says so on stderr.
+3. **Single `run` executes oauth/extract/set/delay hooks pre and post, with the
+   same order and variable set as `flow run`** (pre globals→request, post
+   request→globals, respecting `disabledGlobalHookIds`). Global hooks apply to
+   single `run` too. Enabled `script` and `request` hooks are skipped and named
+   on one stderr line: ``skipped hooks: <names> (use `flow run` or the app)``;
+   exit code is unchanged. Hook failure (error/warn, `continueOnError` false)
+   exits **8**: a pre-hook failure sends nothing, writes no history and leaves
+   stdout empty; a post-hook failure still prints the response and writes
+   history, and assertions still run. `--var` outranks hook writes. `--no-hooks`
+   runs no hooks and no oauth token exchange (the 0.8.17 fallback). `--dry-run`
+   skips all hooks, token exchange and delay, but reuses a cached, unexpired
+   token (shown as `Authorization: Bearer ********` unless `--show-secrets`);
+   when none is usable it says so on stderr. `assert suggest` still runs oauth
+   pre-hooks only.
 4. **Flow variables are run-scoped.** `flow run` never writes hook-written
    variables back to the environment, so the next run starts from the
    environment again.

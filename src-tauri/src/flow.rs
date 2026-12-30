@@ -193,16 +193,24 @@ pub async fn run_flow(
         // Hooks mutate this draft, never the stored request.
         let mut draft = request.clone();
 
-        for (hook, global) in ordered_hooks(data, request, "pre") {
-            let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "pre", None, overrides.clone()).await;
-            pin_var_overrides(&mut variables, vars);
-            let stop = fails_step(&run, hook);
-            let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
-            hooks.push(run);
-            if let Some(reason) = reason {
-                failure = Some(reason);
-                break;
-            }
+        let phase = run_hook_phase(
+            state,
+            &scope,
+            data,
+            request,
+            "pre",
+            &mut variables,
+            &mut secret_keys,
+            &mut draft,
+            None,
+            overrides.clone(),
+            vars,
+            None,
+        )
+        .await;
+        hooks.extend(phase.runs);
+        if let Some(reason) = phase.failure {
+            failure = Some(reason.flow_message());
         }
 
         let mut response = None;
@@ -239,16 +247,24 @@ pub async fn run_flow(
 
         if failure.is_none() {
             let main_response = response.as_ref().expect("response set above");
-            for (hook, global) in ordered_hooks(data, request, "post") {
-                let run = execute_hook(state, &scope, data, &mut variables, &mut secret_keys, &mut draft, hook, global, "post", Some(main_response), overrides.clone()).await;
-                pin_var_overrides(&mut variables, vars);
-                let stop = fails_step(&run, hook);
-                let reason = if stop { Some(hook_failure(hook, &run)) } else { None };
-                hooks.push(run);
-                if let Some(reason) = reason {
-                    failure = Some(reason);
-                    break;
-                }
+            let phase = run_hook_phase(
+                state,
+                &scope,
+                data,
+                request,
+                "post",
+                &mut variables,
+                &mut secret_keys,
+                &mut draft,
+                Some(main_response),
+                overrides.clone(),
+                vars,
+                None,
+            )
+            .await;
+            hooks.extend(phase.runs);
+            if let Some(reason) = phase.failure {
+                failure = Some(reason.flow_message());
             }
         }
 
@@ -403,16 +419,127 @@ fn fails_step(run: &FlowHookRun, hook: &Hook) -> bool {
     matches!(run.status.as_str(), "error" | "warn") && !hook.continue_on_error
 }
 
-fn hook_failure(hook: &Hook, run: &FlowHookRun) -> String {
-    match &run.error {
-        Some(error) => format!("Hook \"{}\" failed: {error}", hook.name),
-        None => format!(
-            "Hook \"{}\" {}: {}",
-            hook.name,
-            run.status,
-            run.message.clone().unwrap_or_default()
-        ),
+/// Hook types single-request `run` runs. `script` and `request` need the flow
+/// runtime and are reported as skipped instead.
+pub(crate) const RUN_HOOK_TYPES: &[&str] = &["oauth", "extract", "set", "delay"];
+
+/// `assert suggest` keeps its historical pre-request oauth-only behavior.
+pub(crate) const SUGGEST_HOOK_TYPES: &[&str] = &["oauth"];
+
+/// A failing hook plus the details each runner phrases its own way.
+pub(crate) struct HookFailure {
+    name: String,
+    status: String,
+    error: Option<String>,
+    message: Option<String>,
+}
+
+impl HookFailure {
+    fn from_run(hook: &Hook, run: &FlowHookRun) -> Self {
+        Self {
+            name: hook.name.clone(),
+            status: run.status.clone(),
+            error: run.error.clone(),
+            message: run.message.clone(),
+        }
     }
+
+    fn detail(&self) -> &str {
+        self.error
+            .as_deref()
+            .or(self.message.as_deref())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn flow_message(&self) -> String {
+        match &self.error {
+            Some(error) => format!("Hook \"{}\" failed: {error}", self.name),
+            None => format!(
+                "Hook \"{}\" {}: {}",
+                self.name,
+                self.status,
+                self.message.clone().unwrap_or_default()
+            ),
+        }
+    }
+
+    pub(crate) fn run_message(&self) -> String {
+        format!("hook \"{}\" failed: {}", self.name, self.detail())
+    }
+
+    pub(crate) fn raw_message(&self) -> String {
+        self.detail().to_string()
+    }
+}
+
+pub(crate) struct HookPhase {
+    pub runs: Vec<FlowHookRun>,
+    pub failure: Option<HookFailure>,
+}
+
+/// Runs one timing's applicable hooks in their canonical order; `allowed`
+/// narrows the types a caller executes, and `vars` is replayed after every
+/// hook so `--var` stays on top. Shared by `flow run`, `run` and `assert suggest`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_hook_phase(
+    state: &AppState,
+    scope: &crate::cookies::CookieScope,
+    data: &WorkspaceData,
+    request: &RequestNode,
+    timing: &str,
+    variables: &mut HashMap<String, String>,
+    secret_keys: &mut HashSet<String>,
+    draft: &mut RequestNode,
+    main_response: Option<&HttpResponse>,
+    overrides: WireOverrides,
+    vars: &BTreeMap<String, String>,
+    allowed: Option<&[&str]>,
+) -> HookPhase {
+    let mut phase = HookPhase {
+        runs: Vec::new(),
+        failure: None,
+    };
+    for (hook, global) in ordered_hooks(data, request, timing) {
+        if allowed.is_some_and(|types| !types.contains(&hook.hook_type.as_str())) {
+            continue;
+        }
+        let run = execute_hook(
+            state,
+            scope,
+            data,
+            variables,
+            secret_keys,
+            draft,
+            hook,
+            global,
+            timing,
+            main_response,
+            overrides.clone(),
+        )
+        .await;
+        pin_var_overrides(variables, vars);
+        let failure = fails_step(&run, hook).then(|| HookFailure::from_run(hook, &run));
+        phase.runs.push(run);
+        if let Some(failure) = failure {
+            phase.failure = Some(failure);
+            break;
+        }
+    }
+    phase
+}
+
+/// Enabled hooks neither `run` nor its caller executes, in hook order.
+pub(crate) fn skipped_hook_names(
+    data: &WorkspaceData,
+    request: &RequestNode,
+    allowed: &[&str],
+) -> Vec<String> {
+    ["pre", "post"]
+        .into_iter()
+        .flat_map(|timing| ordered_hooks(data, request, timing))
+        .filter(|(hook, _)| hook.enabled && !allowed.contains(&hook.hook_type.as_str()))
+        .map(|(hook, _)| hook.name.clone())
+        .collect()
 }
 
 fn find_request<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a RequestNode> {

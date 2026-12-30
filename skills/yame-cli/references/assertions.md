@@ -169,9 +169,14 @@ assertion and name the missing key.
 
 ## Where assertions run
 
-Single `run` executes oauth pre-hooks only, so assertions there can only
-interpolate environment variables plus what those hooks wrote. Use `flow run`
-(or the app) for assertions that depend on `post` extract variables.
+Single `run` and `flow run` share the same hook order and memory variable set
+(environment baseline → pre/post hook writes → `--var` highest), and post hooks
+run before assertions, so an assertion in single `run` can interpolate what a
+`post` `extract` wrote. Single `run` skips enabled `script` / `request` hooks
+(they are named on one stderr line); `--no-hooks` runs no hooks, `--dry-run`
+runs no hooks. A failed assertion exits **1**; a post-hook failure with no
+assertion failure exits **8**; when both fail, exit **1** and stderr carries
+both lines.
 
 In `flow run` a failed assertion fails its step. With
 `--continue-on-error` the remaining steps still run (the run is still

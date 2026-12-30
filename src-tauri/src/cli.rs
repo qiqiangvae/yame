@@ -45,6 +45,7 @@ Exit codes:
      zero or several assertions; nothing was written)
   7  HTTP status rejected by --fail-on-http, with no transport or assertion
      failure to report instead
+  8  hook failed (error/warn without continueOnError)
 
 Workspaces:
   ws list
@@ -87,9 +88,12 @@ Tree:
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets] [--pick <jsonpath>] [--fail-on-http[=CODES]]
-             [--out <file>]
-                                  runs oauth pre-hooks (global then request) before sending;
-                                  other hook types run in `flow run` or the app
+             [--out <file>] [--no-hooks]
+                                  runs this request's pre/post hooks like `flow run`:
+                                  oauth, extract, set and delay (global + request, respecting
+                                  disabledGlobalHookIds); enabled script/request hooks are
+                                  skipped and named on one stderr line
+                                  --no-hooks runs no hooks and no oauth token exchange
                                   every path runs in order even when one fails; each writes its
                                   own history entry, then a `passed N/M` line lists the failing
                                   paths. Exit code is the first failure's. Several paths must be
@@ -277,6 +281,11 @@ impl CliError {
 
     fn data(message: impl Into<String>) -> Self {
         Self { message: message.into(), code: 4, json: None }
+    }
+
+    /// Exit 8: a hook reported `error` or `warn` without `continueOnError`.
+    fn hook(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: 8, json: None }
     }
 
     /// Exit 6: an `--ops` assertion predicate hit zero or several assertions,
@@ -1489,63 +1498,6 @@ fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
-/// Single `run` executes OAuth hooks only: they mint the token a request's
-/// headers reference. Other hook types stay a `flow run` / app concern.
-async fn apply_oauth_hooks(
-    state: &AppState,
-    data: &WorkspaceData,
-    request: &RequestNode,
-    variables: &mut std::collections::HashMap<String, String>,
-) -> Result<(), String> {
-    let disabled = &request.disabled_global_hook_ids;
-    let globals = data
-        .hooks
-        .iter()
-        .filter(|hook| {
-            hook.hook_type == "oauth" && hook.timing == "pre" && !disabled.contains(&hook.id)
-        });
-    let locals = request
-        .hooks
-        .iter()
-        .filter(|hook| hook.hook_type == "oauth" && hook.timing == "pre");
-    for hook in globals.chain(locals) {
-        if !hook.enabled {
-            continue;
-        }
-        let variable = hook.variable.trim();
-        let input = crate::oauth::request_input_for_hook(
-            &data.workspace.id,
-            &hook.oauth2,
-            variables,
-        );
-        let grant = input.config.grant_type.clone();
-        let outcome = if variable.is_empty() {
-            Err("OAuth hook has no variable to write the token to".to_string())
-        } else {
-            crate::oauth::ensure_token(state, input)
-                .await
-                .map(|token| (variable.to_string(), token.access_token))
-        };
-        match outcome {
-            Ok((variable, token)) => {
-                variables.insert(variable, token);
-            }
-            Err(error) => {
-                if hook.continue_on_error {
-                    continue;
-                }
-                if grant == "authorization_code" {
-                    return Err(format!(
-                        "{error} Fetch a token in the Yame app first; OAuth hooks cannot open a browser."
-                    ));
-                }
-                return Err(error);
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Options every sending command shares: `run`, `flow run` and `assert suggest`.
 #[derive(Clone)]
 struct SendOptions {
@@ -1659,11 +1611,35 @@ fn mask_secret_values(input: &mut SendRequestInput, values: &[String]) {
     }
 }
 
+/// Which hook behavior this send uses.
+#[derive(Clone, Copy)]
+enum SendHooks {
+    /// `assert suggest` keeps its historical oauth-pre-only behavior.
+    Suggest,
+    /// `run`: pre/post extract/oauth/set/delay; `--no-hooks` skips all hooks
+    /// and oauth token exchange.
+    Run { no_hooks: bool },
+}
+
 /// What a single send produced. `snapshot` is the request as it actually went
 /// out (variables resolved, oauth token applied) and is only kept for history.
+/// `variables` is the final in-memory set (hook writes and `--var` overrides)
+/// that assertions read after post hooks.
 struct SentResponse {
     response: HttpResponse,
     snapshot: SendRequestInput,
+    variables: HashMap<String, String>,
+    hook_failure: Option<flow::HookFailure>,
+}
+
+fn report_skipped_run_hooks(data: &WorkspaceData, request: &RequestNode) {
+    let skipped = flow::skipped_hook_names(data, request, flow::RUN_HOOK_TYPES);
+    if !skipped.is_empty() {
+        eprintln!(
+            "skipped hooks: {} (use `flow run` or the app)",
+            skipped.join(", ")
+        );
+    }
 }
 
 /// Interpolates `{{variables}}`, merges params and injects static auth
@@ -1689,13 +1665,15 @@ fn resolve_send_input(
 }
 
 /// Sends one request the way `run` does — the active or `--env` environment,
-/// oauth pre-hooks, then `Request`, including its `disabledGlobalHookIds`.
-/// History is the caller's business: `assert suggest` must not append one.
+/// pre hooks, then `Request`, including its `disabledGlobalHookIds`, and post
+/// hooks after the response. History is the caller's business: `assert suggest`
+/// must not append one.
 async fn send_request(
     state: &AppState,
     data: &WorkspaceData,
     request: &RequestNode,
     options: SendOptions,
+    hooks: SendHooks,
 ) -> CliResult<SentResponse> {
     let SendOptions {
         env_name,
@@ -1705,11 +1683,71 @@ async fn send_request(
     let env = environment_for(data, env_name.as_deref())?;
     validate_var_keys(data, env, request, &vars)?;
     let mut variables = wire::env_variables(env);
-    apply_oauth_hooks(state, data, request, &mut variables).await?;
-    for (key, value) in &vars {
-        variables.insert(key.clone(), value.clone());
+    let scope = crate::cookies::CookieScope::Workspace(data.workspace.id.clone());
+    let mut draft = request.clone();
+    let mut hook_failure = None;
+
+    match hooks {
+        SendHooks::Suggest => {
+            let mut secret_keys = HashSet::new();
+            let phase = flow::run_hook_phase(
+                state,
+                &scope,
+                data,
+                request,
+                "pre",
+                &mut variables,
+                &mut secret_keys,
+                &mut draft,
+                None,
+                overrides.clone(),
+                &BTreeMap::new(),
+                Some(flow::SUGGEST_HOOK_TYPES),
+            )
+            .await;
+            if let Some(failure) = phase.failure {
+                return Err(failure.raw_message().into());
+            }
+            for (key, value) in &vars {
+                variables.insert(key.clone(), value.clone());
+            }
+        }
+        SendHooks::Run { no_hooks } => {
+            if no_hooks {
+                for (key, value) in &vars {
+                    variables.insert(key.clone(), value.clone());
+                }
+            } else {
+                report_skipped_run_hooks(data, request);
+                for (key, value) in &vars {
+                    variables.insert(key.clone(), value.clone());
+                }
+                let mut secret_keys = HashSet::new();
+                let phase = flow::run_hook_phase(
+                    state,
+                    &scope,
+                    data,
+                    request,
+                    "pre",
+                    &mut variables,
+                    &mut secret_keys,
+                    &mut draft,
+                    None,
+                    overrides.clone(),
+                    &vars,
+                    Some(flow::RUN_HOOK_TYPES),
+                )
+                .await;
+                if let Some(failure) = phase.failure {
+                    return Err(CliError::hook(failure.run_message()));
+                }
+            }
+        }
     }
-    if request.auth.auth_type == "oauth2" {
+
+    if !matches!(hooks, SendHooks::Run { no_hooks: true })
+        && request.auth.auth_type == "oauth2"
+    {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
             state,
             &data.workspace.id,
@@ -1748,7 +1786,7 @@ async fn send_request(
             &masked_variables,
             &state.config(),
             &request.id,
-            overrides,
+            overrides.clone(),
         ) {
             Ok((masked, _)) => masked,
             Err(_) => {
@@ -1758,13 +1796,32 @@ async fn send_request(
             }
         }
     };
-    let response = http::execute(
-        state,
-        crate::cookies::CookieScope::Workspace(data.workspace.id.clone()),
-        input,
-    )
-    .await;
-    Ok(SentResponse { response, snapshot })
+    let response = http::execute(state, scope.clone(), input).await;
+    if matches!(hooks, SendHooks::Run { no_hooks: false }) && response.error.is_none() {
+        let mut secret_keys = HashSet::new();
+        let phase = flow::run_hook_phase(
+            state,
+            &scope,
+            data,
+            request,
+            "post",
+            &mut variables,
+            &mut secret_keys,
+            &mut draft,
+            Some(&response),
+            overrides,
+            &vars,
+            Some(flow::RUN_HOOK_TYPES),
+        )
+        .await;
+        hook_failure = phase.failure;
+    }
+    Ok(SentResponse {
+        response,
+        snapshot,
+        variables,
+        hook_failure,
+    })
 }
 
 /// Variables for a dry-run preview. Secret variables resolve to the mask at
@@ -1989,6 +2046,7 @@ fn print_dry_run(input: &SendRequestInput) {
 
 async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let dry_run = take_switch(args, "--dry-run");
+    let no_hooks = take_switch(args, "--no-hooks");
     let show_secrets = take_switch(args, "--show-secrets");
     if show_secrets && !dry_run {
         return Err(CliError::usage(
@@ -2042,6 +2100,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             node,
             options,
             dry_run,
+            no_hooks,
             show_secrets,
             pick.as_deref(),
             out.as_deref(),
@@ -2056,6 +2115,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         &rest,
         options,
         dry_run,
+        no_hooks,
         show_secrets,
         pick.as_deref(),
         fail_on_http.as_ref(),
@@ -2072,6 +2132,7 @@ async fn run_one(
     node: &TreeNode,
     options: SendOptions,
     dry_run: bool,
+    no_hooks: bool,
     show_secrets: bool,
     pick: Option<&str>,
     out: Option<&str>,
@@ -2086,6 +2147,11 @@ async fn run_one(
         if dry_run {
             return Err(CliError::usage(
                 "--dry-run only previews a request, not a flow",
+            ));
+        }
+        if no_hooks {
+            return Err(CliError::usage(
+                "--no-hooks only applies to a request, not a flow",
             ));
         }
         if pick.is_some() {
@@ -2117,7 +2183,7 @@ async fn run_one(
     if let Some(target) = out {
         preflight_out(target)?;
     }
-    let run = send_and_record(state, data, request, options).await?;
+    let run = send_and_record(state, data, request, options, no_hooks).await?;
     let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
     print_request_run(
         globals,
@@ -2280,16 +2346,18 @@ async fn send_and_record(
     data: &WorkspaceData,
     request: &RequestNode,
     options: SendOptions,
+    no_hooks: bool,
 ) -> CliResult<SentRun> {
     let env = environment_for(data, options.env_name.as_deref())?;
     let environment_name = Some(env.map(|environment| environment.name.clone()));
-    let mut assertion_variables = wire::env_variables(env);
-    for (key, value) in &options.vars {
-        assertion_variables.insert(key.clone(), value.clone());
-    }
-    let SentResponse { response, snapshot } = send_request(state, data, request, options).await?;
+    let SentResponse {
+        response,
+        snapshot,
+        variables,
+        hook_failure,
+    } = send_request(state, data, request, options, SendHooks::Run { no_hooks }).await?;
     let assertion_runs = if response.error.is_none() {
-        assertions::evaluate_all(&request.assertions, &response, &assertion_variables)
+        assertions::evaluate_all(&request.assertions, &response, &variables)
     } else {
         Vec::new()
     };
@@ -2301,20 +2369,24 @@ async fn send_and_record(
         Some(request.name.clone()),
         environment_name,
     )?;
-Ok(SentRun {
+    Ok(SentRun {
         response,
         assertion_runs,
+        hook_failure,
     })
 }
 
 struct SentRun {
     response: HttpResponse,
     assertion_runs: Vec<AssertionRun>,
+    hook_failure: Option<flow::HookFailure>,
 }
 
 impl SentRun {
     /// A transport error means assertions were never evaluated; report it as
     /// such instead of pretending the request succeeded against a dead host.
+    /// Precedence: transport (2), assertion (1), hook (8). When a post hook and
+    /// an assertion both fail, both lines reach stderr.
     fn failure(&self) -> Option<CliError> {
         if let Some(error) = &self.response.error {
             return Some(CliError::transport(format!(
@@ -2322,10 +2394,21 @@ impl SentRun {
                 self.response.status, self.response.status_text, error.message
             )));
         }
-        self.assertion_runs
+        if let Some(failed) = self
+            .assertion_runs
             .iter()
             .find(|run| run.status == "failed")
-            .map(|failed| CliError::assertion(assertions::failure_summary(failed)))
+        {
+            let summary = assertions::failure_summary(failed);
+            let message = match &self.hook_failure {
+                Some(hook) => format!("{}\n{summary}", hook.run_message()),
+                None => summary,
+            };
+            return Some(CliError::assertion(message));
+        }
+        self.hook_failure
+            .as_ref()
+            .map(|hook| CliError::hook(hook.run_message()))
     }
 }
 
@@ -2348,6 +2431,7 @@ async fn run_batch(
     paths: &[String],
     options: SendOptions,
     dry_run: bool,
+    no_hooks: bool,
     show_secrets: bool,
     pick: Option<&str>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
@@ -2381,7 +2465,7 @@ async fn run_batch(
                 BatchResult::Preview(input)
             })
         } else {
-            match send_and_record(state, data, request, options.clone()).await {
+            match send_and_record(state, data, request, options.clone(), no_hooks).await {
                 Ok(run) => {
                     let picked = pick
                         .map(|path| pick_matches(run.response.body_text.as_deref(), path));
@@ -3672,7 +3756,8 @@ async fn live_suggest_body(
 ) -> CliResult<(u16, String)> {
     let (state, data, request) =
         request_for(globals, path, "assert suggest <request-path> [--env NAME]")?;
-    let SentResponse { response, .. } = send_request(&state, &data, &request, options).await?;
+    let SentResponse { response, .. } =
+        send_request(&state, &data, &request, options, SendHooks::Suggest).await?;
     // Sending is the point of the command, but a dead host is not: exit 2 with
     // no candidates rather than an empty list that looks like a parse failure.
     if let Some(error) = &response.error {
@@ -7768,6 +7853,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let run = |status: &str| SentRun {
             response: pick_response(None),
             assertion_runs: vec![assertion_run(status)],
+            hook_failure: None,
         };
         assert_eq!(
             request_run_error(&run("failed"), Some(&empty)).unwrap().code,
@@ -7779,6 +7865,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let transport = SentRun {
             response: pick_response(Some("refused")),
             assertion_runs: Vec::new(),
+            hook_failure: None,
         };
         assert_eq!(
             request_run_error(&transport, Some(&empty)).unwrap().code,
@@ -7793,6 +7880,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             run: SentRun {
                 response: pick_response(None),
                 assertion_runs: Vec::new(),
+                hook_failure: None,
             },
             picked,
         }
@@ -7840,6 +7928,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             run: SentRun {
                 response: pick_response(None),
                 assertion_runs: vec![assertion_run("failed")],
+                hook_failure: None,
             },
             picked: Some(Vec::new()),
         };

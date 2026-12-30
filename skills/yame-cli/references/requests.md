@@ -110,9 +110,9 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 ```
 
 Every path runs in order and each one behaves like a single `run`: its own
-history entry and snapshot, its own oauth pre-hooks, its own `--var` /
+history entry and snapshot, its own pre/post hooks, its own `--var` /
 `--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` /
-`--dry-run`; `--pick` applies to each path. A failure does **not** stop the batch
+`--dry-run` / `--no-hooks`; `--pick` applies to each path. A failure does **not** stop the batch
 (there is no `--fail-fast`); fix the failing request and run the whole list
 again.
 
@@ -145,7 +145,7 @@ passed 1/2
   `--dry-run`.
 - Exit code is the **first** failing request's code (1 assertion, 2
   transport, 3 usage, 4 data, 5 conflict, 7 only the HTTP status under
-  `--fail-on-http`), or 0 when every path passed.
+  `--fail-on-http`, 8 hook failure), or 0 when every path passed.
 - `--json` prints one document for the whole batch:
 
   ```json
@@ -165,6 +165,35 @@ passed 1/2
   first. `run A B` used to send only `A` and exit 0; it now sends both, and
   may exit non-zero. This is a fix, not a behavior option.
 
+## Hooks and `--no-hooks`
+
+Single `run` runs pre/post hooks like `flow run`: `oauth`, `extract`, `set` and
+`delay`, in order pre globals→request and post request→globals, respecting
+`disabledGlobalHookIds`. **Global hooks apply to single `run` too** (this is a
+behavior change from 0.8.17, where only `oauth` pre-hooks ran). Variables stay
+in this run's memory set: environment baseline → hook writes → `--var` highest
+(re-applied after every hook), never written back to the environment or
+`.secrets.yaml`. Post hooks run before assertions, so an assertion can read a
+variable an `extract` wrote.
+
+- Enabled `script` and `request` hooks are **skipped**; the other hook types
+  still run. stderr gets exactly one line naming them:
+  ``skipped hooks: <name>[, <name>...] (use `flow run` or the app)``.
+  Exit code is unchanged. Use `flow run` or the app for `script` / `request`.
+- `--no-hooks` runs no hooks at all, including `oauth` pre and oauth token
+  exchange (the 0.8.17 fallback). `--dry-run` also runs no hooks and sleeps no
+  `delay`.
+- A hook failure (`error`/`warn` without `continueOnError`) exits **8** with
+  stderr `hook "<name>" failed: <error>`. A pre-hook failure sends nothing,
+  writes no history and leaves stdout empty. A post-hook failure still prints
+  the response, writes history and evaluates assertions; if an assertion also
+  fails, the exit code is **1** and stderr prints both the hook line and the
+  assertion summary. `--fail-on-http` exits 7 only when nothing else failed
+  (transport 2 > assertion 1 > hook 8 > HTTP 7).
+- `--var` outranks a `set` hook writing the same key. Multi-path runs execute
+  each path's own hooks; the exit code is the first failing path's.
+- `assert suggest` is unchanged: live sends execute only `oauth` pre-hooks.
+
 ## Failing on the HTTP status: `--fail-on-http`
 
 ```bash
@@ -183,9 +212,10 @@ assertions. With it, a matching status fails the run:
   `--fail-on-http=` (empty) is also exit 3.
 - 4xx is not rejected by default: 401 / 404 / 429 are often what an assertion
   or a probe is looking at.
-- Exit **7** only when the status is the sole failure. A transport error (2)
-  or a failed assertion (1) still owns the exit code, and an extra stderr
-  line names the request and status (`HTTP 500: Orders/Create (--fail-on-http)`).
+- Exit **7** only when the status is the sole failure. A transport error (2),
+  a failed assertion (1) or a failed hook (8) still owns the exit code, and an
+  extra stderr line names the request and status (`HTTP 500: Orders/Create
+  (--fail-on-http)`).
 - Batch: an HTTP-failed entry counts as not passed; the summary grows
   ` · http 失败 N 条` and a `  <path>: HTTP <status> (--fail-on-http)` line.
   A batch that is otherwise unchanged (all 2xx) prints the same summary and
@@ -250,8 +280,8 @@ $YAME run "Orders/Create" --dry-run --show-secrets
 ```
 
 `--dry-run` prints the request `run` would send and exits 0 without sending
-anything, writing history/snapshots, reading or writing the cookie jar, or
-running hooks. It uses the same `{{variable}}` resolution and auth injection
+anything, writing history/snapshots, reading or writing the cookie jar,
+running hooks or sleeping a `delay` hook. It uses the same `{{variable}}` resolution and auth injection
 (Bearer / Basic / API key, plus a cached OAuth token) as a real send; `--env`,
 `--timeout`, `--no-follow-redirects` and `--no-cookie-jar` affect the preview
 the same way.
