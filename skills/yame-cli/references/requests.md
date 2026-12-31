@@ -20,8 +20,50 @@ survive a shell round-trip through JSON.
   `{{variables}}` not resolved. It must not contain `?` (exit 3) — wire appends
   `params` after the URL verbatim, so an inline query string would be doubled;
   put the query string in `params` instead.
-- They may be combined with `--patch`, but a field both set must agree (exit 4
-  naming the field). They cannot be combined with `--ops` (exit 3).
+- They may be combined with `--patch` or `--body`, but a field both set must
+  agree (exit 4 naming the field). They cannot be combined with `--ops`
+  (exit 3).
+
+## Replace the body: `--body`
+
+```bash
+$YAME req update "Orders/Create" --body @payload.json
+cat payload.json | $YAME req update "Orders/Create" --body -
+$YAME req update "Orders/Create" --body '{"a":1}' --body-type json
+$YAME req update "Orders/Create" --body '@@-'
+```
+
+`--body` replaces `body.raw` with the bytes read from its value: a literal, an
+`@file`, or `-` for stdin. The bytes are stored verbatim — no JSON validation,
+no trimming, no line-ending conversion; a trailing newline in the file is
+kept. Every other field stays byte-for-byte as it was.
+
+Three edit shapes, by how much they replace: `--body` replaces the whole raw
+body, `--ops` changes one entry in headers/params/assertions, and `--patch`
+replaces any set of fields.
+
+- `--body-type` accepts exactly the types the app offers: `none`, `json`,
+  `text`, `xml`, `x-www-form-urlencoded`, `form-data`, `binary`. Anything else
+  is exit 4 and nothing is written; the value is matched case-insensitively.
+- Without `--body-type` the request keeps its current type; a request with no
+  body gets `json`. The type is never inferred from the content: piping plain
+  text into a `json` request still stores it as `json`.
+- `--body-type` without `--body` switches the type and keeps `raw`.
+- Only `type` and `raw` change; `form` and the binary file stay.
+- A request whose body type is `form-data`, `x-www-form-urlencoded` or
+  `binary` refuses `--body` (exit 4) and points at `--patch`: those bodies
+  store form fields or a file, not raw text.
+- Input that is not valid UTF-8 is exit 4 (`body.raw holds text only`); bytes
+  are never lossily replaced.
+- `@-` reads a file literally named `-`, not stdin. Use a single `-` for stdin.
+- `@@text` writes the literal `text` after the two `@`, so a body that itself
+  starts with `@`, or is exactly `-`, still has a way in: `@@-` writes `-`,
+  `@@@x` writes `@x`, `@@` writes an empty body. Any literal can be written
+  this way by prefixing it with `@@`.
+- `--body` cannot be combined with `--patch` or `--ops` (exit 3). It can be
+  combined with `--method`/`--url`, like `--patch`.
+- The write goes through the same lock, baseline check (`--force`) and
+  serialization as `--patch`.
 
 ## Read, edit, write back
 
@@ -78,16 +120,16 @@ dropped silently.
 
 In a `--patch`, `params`, `headers`, `hooks`, `assertions` and `body` are
 **whole-list replacements**. For params, headers and assertions use `--ops`
-instead of reading and resending the list. Hooks and body still need
-`--patch`, so read the current value, change it, write it back: if another
-process writes the same file between your `show` and your `req update`, the
-update exits 5 and nothing is written. Re-read and retry, or pass `--force`
-to keep the list you built.
+instead of reading and resending the list. Hooks still need `--patch`, so read
+the current value, change it, write it back; a body can use `--body` above or
+the same whole-body replacement in `--patch`. A concurrent write between your
+`show` and your `req update` is exit 5 and nothing is written. Re-read and
+retry, or pass `--force` to keep the list you built.
 
 ## Incremental edits: `--ops`
 
-`--ops` is exclusive with `--patch` and with `--method`/`--url` (exit 3): it
-is an edit shape of its own. Ops JSON accepts only `params`, `headers` and
+`--ops` is exclusive with `--patch`, `--body` and `--method`/`--url` (exit 3):
+it is an edit shape of its own. Ops JSON accepts only `params`, `headers` and
 `assertions`; anything else is a data error (exit 4).
 
 ### headers / params

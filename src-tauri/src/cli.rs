@@ -96,12 +96,25 @@ Tree:
                                   GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS is exit 4,
                                   and a URL containing `?` is exit 3 (put the query
                                   string in params)
+  req update <path> --body <text|@file|-> [--body-type T] [--force]
+                                  replaces body.raw with the text read verbatim (no
+                                  JSON validation, no trimming); - reads stdin,
+                                  @file reads a file, @@text is the literal text
+                                  after the two @ (so @@- writes a literal -); T is one
+                                  of none, json, text, xml, x-www-form-urlencoded,
+                                  form-data, binary and defaults to the request's
+                                  current type (json when it has none). --body-type
+                                  alone switches the type and keeps raw. A form or
+                                  binary request refuses --body (exit 4); use
+                                  --patch. Not UTF-8 is exit 4: body.raw is text
   req update <path> --ops <json|@file|-> [--force]
                                   incremental: headers/params append|remove, assertions
                                   replace by predicate (a match must hit exactly one)
-                                  --method/--url can join --patch (agreeing values only)
-                                  but not --ops; --force writes over a change another
-                                  process (the app) made to the same file instead of exiting 5
+                                  --method/--url can join --patch or --body (agreeing
+                                  values only) but not --ops; --patch, --body and --ops
+                                  are mutually exclusive (exit 3); --force writes over
+                                  a change another process (the app) made to the same
+                                  file instead of exiting 5
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
                                   is called \"{name} copy\", then \"{name} copy 2\", ...
@@ -1578,18 +1591,31 @@ enum RequestEditArg {
 }
 
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    const USAGE: &str = "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|-> | --method M | --url U [--force]";
+    const USAGE: &str = "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|-> | --body <text|@file|-> [--body-type T] | --method M | --url U [--force]";
     let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
     let ops_source = take_value(args, "--ops")?;
+    let body_source = take_value(args, "--body")?;
+    let body_type = take_value(args, "--body-type")?;
+    let body_edit = body_source.is_some() || body_type.is_some();
     // `--ops` edits one list at a time; a patch or a single named field is a
     // different edit shape, so mixing them is a usage error rather than a merge.
-    if ops_source.is_some() && (patch_source.is_some() || method.is_some() || url.is_some()) {
+    if ops_source.is_some()
+        && (patch_source.is_some() || method.is_some() || url.is_some() || body_edit)
+    {
         return Err(CliError::usage(
-            "Use either --ops or --patch/--method/--url, not both",
+            "Use either --ops or --patch/--method/--url/--body, not both",
         ));
     }
+    // `--body` is itself a patch of one field; a patch document that also
+    // carries a body would make "which one wins" a question.
+    if patch_source.is_some() && body_edit {
+        return Err(CliError::usage(
+            "Use either --patch or --body/--body-type, not both",
+        ));
+    }
+    let body_type = body_type.map(|value| body_type_arg(&value)).transpose()?;
     let method = method.map(normalize_method).transpose()?;
     // A named flag is itself a writable field, so a patch carrying only the
     // read-only node fields still has something to change.
@@ -1607,21 +1633,22 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         Some(source) => {
             let raw = read_patch(&source)?;
 let mut patch: RequestPatch = parse_patch(&raw, !flag_writes)?;
-            merge_patch_flag(&mut patch.method, method, "method")?;
-            merge_patch_flag(&mut patch.url, url, "url")?;
-            RequestEditArg::Patch(patch)
+            merge_patch_flag(&mut patch.method, method.clone(), "method")?;
+            merge_patch_flag(&mut patch.url, url.clone(), "url")?;
+            Some(RequestEditArg::Patch(patch))
         }
-        None if method.is_some() || url.is_some() => RequestEditArg::Patch(RequestPatch {
-            method,
-            url,
+        None if body_edit => None,
+        None if method.is_some() || url.is_some() => Some(RequestEditArg::Patch(RequestPatch {
+            method: method.clone(),
+            url: url.clone(),
             ..Default::default()
-        }),
+        })),
         None => match ops_source {
             Some(source) => {
                 let raw = read_patch(&source)?;
                 let ops: RequestOps = serde_json::from_str(&raw)
                     .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
-                RequestEditArg::Ops(ops)
+                Some(RequestEditArg::Ops(ops))
             }
             None => return Err(USAGE.into()),
         },
@@ -1634,6 +1661,21 @@ let mut patch: RequestPatch = parse_patch(&raw, !flag_writes)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
         return Err(CliError::usage(format!("{path} is not a request")));
+    };
+    // A body edit patches the body field against the request's current body,
+    // so it is built after the request is resolved.
+    let edit = match edit {
+        Some(edit) => edit,
+        None => RequestEditArg::Patch(RequestPatch {
+            method,
+            url,
+            body: Some(body_patch(
+                &request.body,
+                body_source.as_deref(),
+                body_type.as_deref(),
+            )?),
+            ..Default::default()
+        }),
     };
     let updated = with_scope(&state, force, || match &edit {
         RequestEditArg::Patch(patch) => storage::update_request_with_hint(
@@ -1727,6 +1769,88 @@ fn read_patch(source: &str) -> Result<String, String> {
             .map_err(|e| format!("Could not read {}: {e}", &value[1..])),
         value => Ok(value.to_string()),
     }
+}
+
+/// `--body-type` takes exactly the types the app's body tab offers.
+fn body_type_arg(value: &str) -> CliResult<String> {
+    let normalized = value.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "none" | "json" | "text" | "xml" | "x-www-form-urlencoded" | "form-data"
+        | "binary" => Ok(normalized),
+        _ => Err(CliError::data(format!(
+            "Unknown body type {value}; use none, json, text, xml, x-www-form-urlencoded, form-data or binary"
+        ))),
+    }
+}
+
+/// The body a `--body` / `--body-type` edit writes. Only `type` and `raw`
+/// change: form fields and the binary file path stay as they are. The content
+/// is stored verbatim and is never checked against the type.
+fn body_patch(
+    current: &RequestBody,
+    source: Option<&str>,
+    body_type: Option<&str>,
+) -> CliResult<RequestBody> {
+    let current_type = current.body_type.trim().to_ascii_lowercase();
+    if source.is_some()
+        && matches!(
+            current_type.as_str(),
+            "x-www-form-urlencoded" | "form-data" | "binary"
+        )
+    {
+        return Err(CliError::data(format!(
+            "The request body type {current_type} stores form fields or a file, not raw text; use --patch"
+        )));
+    }
+    let raw = match source {
+        Some(source) => read_body_text(source)?,
+        None => current.raw.clone(),
+    };
+    let body_type = match body_type {
+        Some(body_type) => body_type.to_string(),
+        // A request with no body gets json; any type that cannot hold raw text
+        // was refused above, so the rest keep their own type.
+        None if matches!(current_type.as_str(), "json" | "text" | "xml") => {
+            current.body_type.clone()
+        }
+        None => "json".into(),
+    };
+    Ok(RequestBody {
+        body_type,
+        raw,
+        ..current.clone()
+    })
+}
+
+/// Reads `--body` content as text: literal, `@file`, or `-` for stdin. `@@text`
+/// is the literal `text` after the two `@`, which is how a body that itself
+/// starts with `@` (or is exactly `-`) gets written: `@@-` is `-`, `@@@x` is
+/// `@x`, `@@` is empty. `@-` still names a file called `-`. Bytes are kept
+/// verbatim; input that is not UTF-8 is refused instead of replacing characters.
+fn read_body_text(source: &str) -> CliResult<String> {
+    let bytes = if source == "-" {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut bytes)
+            .map_err(|e| CliError::data(format!("Could not read stdin: {e}")))?;
+        bytes
+    } else if let Some(literal) = source.strip_prefix("@@") {
+        literal.as_bytes().to_vec()
+    } else if let Some(file) = source.strip_prefix('@') {
+        std::fs::read(file).map_err(|e| {
+            if file == "-" {
+                CliError::data(format!(
+                    "Could not read @- as the file -: {e}; use a single - for stdin or @@- for the literal text"
+                ))
+            } else {
+                CliError::data(format!("Could not read {file}: {e}"))
+            }
+        })?
+    } else {
+        source.as_bytes().to_vec()
+    };
+    String::from_utf8(bytes)
+        .map_err(|_| CliError::data("body.raw holds text only; the input is not valid UTF-8"))
 }
 
 /// Pseudo-path for the workspace root in `mv`; every other path names a folder.
