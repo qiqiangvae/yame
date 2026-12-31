@@ -1327,6 +1327,84 @@ async function main() {
       { json: false },
     );
     assert.equal(pickBracket.stdout, '42\n');
+    // --pick repeats: one send reads several fields, in argument order, one line
+    // per hit. Several selectors name themselves so equal literals stay
+    // attributable; a single --pick keeps its bare-value output.
+    const sendsBeforeMulti = requestCount;
+    const historyBeforeMulti = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const pickMulti = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--pick', '$.data.name'],
+      { json: false },
+    );
+    assert.equal(pickMulti.stdout, '$.data.id = 42\n$.data.name = "yame"\n');
+    assert.equal(requestCount, sendsBeforeMulti + 1, 'a repeated --pick sent more than once');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeMulti + 1,
+      'a repeated --pick wrote more than one history entry',
+    );
+    // Every hit of one selector stays grouped under its own prefix.
+    const pickMultiWildcard = await run(
+      [
+        ...workspace,
+        'run',
+        'Demo/Pick',
+        '--pick',
+        '$.items[*].name',
+        '--pick',
+        'header("x-tag")',
+      ],
+      { json: false },
+    );
+    assert.equal(
+      pickMultiWildcard.stdout,
+      '$.items[*].name = "a"\n$.items[*].name = "b"\n$.items[*].name = "c"\nheader("x-tag") = "b"\n',
+    );
+    // Any zero hit exits 4 as a whole; the lines that did hit are still printed
+    // and stderr names each selector that missed.
+    const pickMultiMiss = await run(
+      [
+        ...workspace,
+        'run',
+        'Demo/Pick',
+        '--pick',
+        '$.data.id',
+        '--pick',
+        '$.nope',
+        '--pick',
+        '$.empty[*]',
+      ],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(pickMultiMiss.stdout, '$.data.id = 42\n');
+    assert.match(pickMultiMiss.stderr, /--pick \$\.nope 没有命中/);
+    assert.match(pickMultiMiss.stderr, /--pick \$\.empty\[\*\] 没有命中/);
+    const pickMultiAllMiss = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.nope', '--pick', '$.na'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(pickMultiAllMiss.stdout, '');
+    // The old refusals are unchanged with a repeated --pick: --json and
+    // --dry-run exit 3, and a bad selector refuses before anything is sent.
+    await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--pick', '$.items'],
+      { expectCode: 3 },
+    );
+    await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--pick', '$.items', '--dry-run'],
+      { json: false, expectCode: 3 },
+    );
+    const sendsBeforeRepeatSyntax = requestCount;
+    const pickRepeatSyntax = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', '$.data.id', '--pick', '$..nope'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(pickRepeatSyntax.stderr, /Invalid --pick path/);
+    assert.equal(
+      requestCount,
+      sendsBeforeRepeatSyntax,
+      'an invalid repeated selector sent a request',
+    );
     // Assertion-shaped selectors evaluate over the whole response: header names
     // are case-insensitive in arrival order, one value is one literal and
     // several values are one JSON array; units match assertion eval_expr.
