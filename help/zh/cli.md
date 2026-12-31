@@ -1,0 +1,41 @@
+# 命令行
+
+`yame-cli` 是应用二进制自带的命令行，读写同一份 `~/.yame` 工作区，给脚本和 agent 用。在 **设置 → Agent** 里安装，会写入启动器 `~/.local/bin/yame-cli` 和 agent skill。
+
+## 常用命令
+
+```bash
+yame-cli ls
+yame-cli show "Orders/Create"
+yame-cli run "Orders/Create"
+yame-cli run "Orders/Create" --dry-run
+yame-cli flow run "E2E/Checkout" --json
+yame-cli check
+```
+
+- `run <路径>` 发一条请求；可以一次写多条，末尾汇总 `passed N/M`。
+- `flow run <流程>` 跑整条流程，`--from N` / `--to N` 只跑一部分。
+- `check` 在发请求前做一次静态检查：未定义变量、悬空的流程步骤、坏掉的钩子引用、本机缺失的正文文件、解析不了的断言。
+- `--var KEY=VALUE` 本次运行临时覆盖变量，不改环境文件；`--header "K: V"` / `--param K=V` 临时覆盖请求头或参数。
+- `--dry-run` 只显示解析后的请求，不发出去。
+- `--json` 输出结构化结果，可以放在命令前后任意位置。
+
+## 钩子
+
+单条 `run` 执行 `oauth`、`extract`、`set`、`delay`；`script` 和 `request` 会被跳过并在 stderr 点名，要用它们就跑 `flow run`。`--no-hooks` 关掉全部钩子。
+
+## 退出码
+
+| 码 | 含义 |
+| --- | --- |
+| 0 | 成功 |
+| 1 | 断言失败 |
+| 2 | 传输失败（DNS、连接、超时、TLS） |
+| 3 | 用法错误（包括名字有歧义） |
+| 4 | 数据错误（JSON 写错、未知字段、静态检查发现问题等），不要重试 |
+| 5 | 写入冲突，什么都没写 |
+| 6 | `--ops` 命中的断言为零条或多条 |
+| 7 | `--fail-on-http` 拒绝了状态码，且没有别的问题 |
+| 8 | 钩子失败 |
+
+传输失败是 2，不是 0 也不是 1。

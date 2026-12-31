@@ -509,6 +509,30 @@
   word-break: break-word;
 }
 
+.hook-api-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hook-api-row .hook-api-hint {
+  flex: 1;
+  min-width: 0;
+}
+
+.hook-api-link {
+  flex: none;
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--accent-2);
+  white-space: nowrap;
+}
+
+.hook-api-link:hover {
+  text-decoration: underline;
+}
+
 .hook-extract-head {
   display: flex;
   align-items: center;

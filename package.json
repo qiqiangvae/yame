@@ -22,6 +22,7 @@
     "test:envsync": "node scripts/environment-sync-test.mjs",
     "test:tempvars": "node scripts/temp-variables-test.mjs",
     "test:generators": "node scripts/generators-test.mjs",
+    "test:help": "node scripts/help-test.mjs",
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs",
     "test:merge": "node scripts/workspace-merge-test.mjs",

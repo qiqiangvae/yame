@@ -676,6 +676,22 @@
   color: var(--accent-1);
 }
 
+.assertion-purity-note > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.assertion-docs-link {
+  flex: none;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--accent-2);
+}
+
+.assertion-docs-link:hover {
+  text-decoration: underline;
+}
+
 /* ---------------- response assertions ---------------- */
 
 .response-assertions-pane {

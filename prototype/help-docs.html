@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 内置使用文档原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .5);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .15);
+    --line-faint: rgba(255, 255, 255, .045);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139, 123, 255, .16);
+    --field-bg: rgba(3, 3, 10, .3);
+    --warning: #ffd47e;
+    --warning-bg: rgba(255, 200, 80, .1);
+    --warning-line: rgba(255, 200, 80, .22);
+    --info: #7fe6ff;
+    --code-bg: rgba(0, 0, 0, .28);
+    --dur-fast: 150ms;
+    --dur-base: 220ms;
+    --dur-slow: 300ms;
+    --ease-out: cubic-bezier(.2, .8, .2, 1);
+  }
+  [data-theme='light'] {
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .84);
+    --text-3: rgba(20, 19, 29, .68);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --line-faint: rgba(20, 18, 40, .055);
+    --accent-soft: rgba(139, 123, 255, .14);
+    --field-bg: rgba(255, 255, 255, .62);
+    --warning: #9a6300;
+    --warning-bg: rgba(200, 140, 0, .12);
+    --warning-line: rgba(200, 140, 0, .24);
+    --info: #067b9c;
+    --code-bg: rgba(20, 20, 50, .055);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: var(--font-ui); color: var(--text); -webkit-font-smoothing: antialiased;
+    background: #08080f; padding-bottom: 40px;
+  }
+  [data-theme='light'] body { background: #f3f3f9; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .ico { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- outer prototype chrome ---------- */
+  .pv-top {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 14px; padding: 14px 24px;
+    background: rgba(10, 10, 18, .82); backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--line-faint);
+  }
+  [data-theme='light'] .pv-top { background: rgba(248, 248, 253, .86); }
+  .pv-brand { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .pv-scenes { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .pv-scenes button { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 11px; color: var(--text-2); transition: background var(--dur-fast), color var(--dur-fast); }
+  .pv-scenes button:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .pv-scenes button.on { background: rgba(139, 123, 255, .26); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+  .pv-theme { margin-left: auto; height: 26px; padding: 0 10px; border-radius: 7px; font-size: 11px; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
+
+  .pv-stage { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; padding: 22px 24px 0; }
+  .pv-col { flex: 1 1 900px; min-width: 0; max-width: 1080px; }
+
+  .pv-screen {
+    position: relative; width: 100%; height: 640px; overflow: hidden; border-radius: 20px;
+    border: 1px solid var(--line-strong);
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(120, 88, 255, .34), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, .18), transparent 62%),
+      linear-gradient(158deg, #0c0c19 0%, #080810 46%, #0a0914 100%);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .45);
+  }
+  [data-theme='light'] .pv-screen {
+    border-color: rgba(255, 255, 255, .9);
+    background:
+      radial-gradient(1000px 700px at 8% 0%, rgba(139, 123, 255, .2), transparent 62%),
+      radial-gradient(900px 640px at 96% 10%, rgba(45, 205, 255, .12), transparent 62%),
+      linear-gradient(158deg, #fbfbfe 0%, #f3f3f9 52%, #eef1f7 100%);
+  }
+
+  /* ---------- backdrop app ---------- */
+  .app { position: absolute; inset: 0; display: grid; grid-template-columns: 60px 232px minmax(0, 1fr); }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 0 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .02)); border-right: 1px solid var(--line); }
+  .ws { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 13px; font-weight: 650;
+    background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  .ws.violet { background: linear-gradient(145deg, rgba(139, 123, 255, .9), rgba(99, 72, 220, .75)); }
+  [data-theme='light'] .ws { background: rgba(20, 20, 60, .06); }
+  .rail .spacer { flex: 1; }
+  .sidebar { display: flex; flex-direction: column; gap: 7px; padding: 40px 12px 12px; border-right: 1px solid var(--line); background: rgba(10, 10, 18, .4); }
+  [data-theme='light'] .sidebar { background: rgba(255, 255, 255, .5); }
+  .side-search { height: 28px; border-radius: 8px; display: flex; align-items: center; gap: 7px; padding: 0 9px; font-size: 11px;
+    background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); }
+  .side-group { margin-top: 6px; padding: 0 8px; font-size: 9.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+  .side-row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--text-2); }
+  .side-row.on { background: var(--accent-soft); color: var(--text); }
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .titlebar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text-3); }
+  .titlebar b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- help sheet ---------- */
+  .overlay { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 18px;
+    background: rgba(4, 4, 10, .28); backdrop-filter: blur(8px) saturate(.95); }
+  [data-theme='light'] .overlay { background: rgba(235, 235, 248, .28); }
+  .sheet { width: 100%; max-width: 1020px; height: 100%; max-height: 680px; overflow: hidden; display: grid;
+    grid-template-columns: 212px minmax(0, 1fr); grid-template-rows: 42px minmax(0, 1fr);
+    border-radius: 20px; color: var(--text);
+    background: linear-gradient(180deg, rgba(34, 34, 54, .95), rgba(16, 16, 28, .97));
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 40px 100px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .16); }
+  [data-theme='light'] .sheet { background: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(245, 245, 252, .99)); }
+  .sheet-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); }
+  .sheet-bar b { font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .sheet-bar .bar-tail { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .ghost-btn { height: 24px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; font-size: 11px; color: var(--text-3);
+    transition: background var(--dur-fast), color var(--dur-fast); }
+  .ghost-btn:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+  [data-theme='light'] .ghost-btn:hover { background: rgba(20, 20, 50, .06); }
+  .xbtn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
+  .xbtn:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+
+  .sheet-nav { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: rgba(255, 255, 255, .014); }
+  .nav-search { margin: 12px 10px 8px; height: 28px; padding: 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 8px;
+    background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; color: var(--text-3); }
+  .nav-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; display: grid; align-content: start; gap: 1px; }
+  .nav-item { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 9px; border-radius: 8px; font-size: 12px; color: var(--text-2); text-align: left; }
+  .nav-item:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+  .nav-item.on { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .nav-item .ico { color: var(--text-3); width: 14px; height: 14px; }
+  .nav-item.on .ico { color: var(--accent-2); }
+  .nav-foot { padding: 10px 12px 12px; border-top: 1px solid var(--line); font-size: 10.5px; line-height: 1.6; color: var(--text-3); }
+
+  .sheet-body { min-width: 0; min-height: 0; overflow-y: auto; padding: 22px 30px 34px; }
+  .doc { max-width: 600px; }
+  .doc h2 { margin: 0 0 6px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .doc .lead { margin: 0 0 20px; font-size: 12.5px; line-height: 1.65; color: var(--text-2); }
+  .doc h3 { margin: 24px 0 8px; font-size: 13px; font-weight: 600; }
+  .doc p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
+  .doc ol, .doc ul { margin: 0 0 12px; padding-left: 18px; font-size: 12.5px; line-height: 1.75; color: var(--text-2); }
+  .doc li { margin: 2px 0; }
+  .doc code { font-family: var(--font-mono); font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--code-bg); color: var(--text); }
+  .code-block { position: relative; margin: 10px 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--line); overflow-x: auto; }
+  .code-block pre { margin: 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: var(--text); white-space: pre; }
+  .code-block .copy { position: absolute; top: 7px; right: 7px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 10px; color: var(--text-3);
+    background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--line); }
+  .code-block .copy:hover { color: var(--text); }
+  [data-theme='light'] .code-block .copy { background: rgba(255, 255, 255, .7); }
+  .callout { display: flex; gap: 10px; margin: 14px 0 16px; padding: 11px 13px; border-radius: 10px; font-size: 12px; line-height: 1.65;
+    background: var(--warning-bg); box-shadow: inset 0 0 0 1px var(--warning-line); color: var(--text-2); }
+  .callout .ico { color: var(--warning); margin-top: 2px; }
+  .callout b { color: var(--text); font-weight: 600; }
+  .callout code { background: rgba(0, 0, 0, .16); }
+
+  .api-table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 12px; }
+  .api-table th { text-align: left; font-weight: 600; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3);
+    padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
+  .api-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line-faint); vertical-align: top; line-height: 1.55; color: var(--text-2); }
+  .api-table td:first-child { width: 46%; white-space: nowrap; }
+  .api-table code { font-family: var(--font-mono); font-size: 11px; color: var(--text); background: none; padding: 0; }
+
+  /* ---------- command palette ---------- */
+  .palette-layer { position: absolute; inset: 0; z-index: 40; display: flex; align-items: flex-start; justify-content: center; padding: 52px 16px 16px;
+    background: radial-gradient(640px 420px at 50% 26%, rgba(139, 123, 255, .1), transparent 70%), rgba(5, 5, 11, .3);
+    backdrop-filter: blur(10px) saturate(.92) brightness(.86); }
+  [data-theme='light'] .palette-layer { background: rgba(235, 235, 248, .3); backdrop-filter: blur(10px); }
+  .palette { width: 600px; max-width: 100%; overflow: hidden; border-radius: 18px;
+    background: linear-gradient(180deg, rgba(30, 30, 46, .92), rgba(18, 18, 30, .95));
+    border: 1px solid var(--line-strong); box-shadow: 0 50px 120px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .18); }
+  [data-theme='light'] .palette { background: linear-gradient(180deg, rgba(255, 255, 255, .97), rgba(244, 244, 252, .98)); }
+  .palette-search { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid var(--line); }
+  .palette-search .ico { color: var(--text-3); }
+  .palette-input { flex: 1; font-size: 14px; }
+  .palette-esc { padding: 4px 6px; border-radius: 5px; font-family: var(--font-mono); font-size: 9px; color: var(--text-3);
+    background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--line); }
+  .palette-tabs { display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 11px; border-bottom: 1px solid var(--line); }
+  .palette-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 8px; font-size: 11.5px; font-weight: 550; color: var(--text-3); }
+  .palette-tab:hover { color: var(--text-2); background: rgba(255, 255, 255, .05); }
+  .palette-tab[aria-selected='true'] { color: var(--text); background: linear-gradient(90deg, rgba(139, 123, 255, .26), rgba(95, 216, 255, .1));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  .palette-tab .count { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .palette-tab[data-empty='true'] { opacity: .4; }
+  .palette-tab-hint { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--text-3); }
+  .kbd { display: inline-flex; align-items: center; justify-content: center; height: 16px; min-width: 16px; padding: 0 4px; border-radius: 4px;
+    font-family: var(--font-mono); font-size: 9px; line-height: 1; color: var(--text-2); background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line); }
+  .palette-body { padding: 6px 8px 8px; min-height: 168px; }
+  .palette-group { padding: 8px 10px 5px; font-size: 9.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .palette-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 10px; border-radius: 8px; color: var(--text-2); font-size: 12.5px; text-align: left; }
+  .palette-row[aria-selected='true'] { color: var(--text); background: linear-gradient(90deg, rgba(139, 123, 255, .24), rgba(95, 216, 255, .09)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+  .palette-row .row-icon { width: 15px; height: 15px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+  .palette-row[aria-selected='true'] .row-icon { color: #c8c0ff; }
+  .palette-row .row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .palette-row .row-needed { color: var(--text); font-weight: 550; }
+  .palette-row .row-sub { min-width: 0; flex: 0 1 auto; font-size: 10.5px; color: var(--text-3); }
+  .palette-row .row-tail { margin-left: auto; flex: none; padding: 2px 5px; border-radius: 5px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3);
+    background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--line); }
+  .palette-row[aria-selected='true'] .row-tail { color: #d8d2ff; background: rgba(139, 123, 255, .18); }
+  .palette-foot { height: 36px; display: flex; align-items: center; gap: 14px; padding: 0 15px; border-top: 1px solid var(--line); background: rgba(0, 0, 0, .12); font-size: 10px; color: var(--text-3); }
+  .palette-foot .hint { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .palette-foot .brand { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .06em; }
+
+  /* ---------- hook editor entry ---------- */
+  .editor-shell { position: absolute; inset: 0; padding: 12px 18px 18px; display: flex; flex-direction: column; }
+  .hook-card { border-radius: 14px; border: 1px solid var(--line); background: rgba(14, 14, 24, .66); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  [data-theme='light'] .hook-card { background: rgba(255, 255, 255, .78); }
+  .hook-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .hook-head b { font-weight: 600; }
+  .tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 600; color: #c8c0ff; background: var(--accent-soft); }
+  .hook-code { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--font-mono); font-size: 11.5px; line-height: 1.7; color: var(--text); white-space: pre; overflow-x: auto; }
+  .hook-foot { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line-faint); font-size: 11px; color: var(--text-3); }
+  .hook-foot .api-list { font-family: var(--font-mono); font-size: 10.5px; }
+  .doc-link { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 11px; color: var(--accent-2);
+    transition: background var(--dur-fast); }
+  .doc-link:hover { background: var(--accent-soft); }
+  [data-theme='light'] .doc-link { color: #4a3fd0; }
+
+  /* ---------- side notes ---------- */
+  .pv-side { flex: 0 0 268px; display: grid; gap: 12px; }
+  .pv-card { padding: 14px 15px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); }
+  [data-theme='light'] .pv-card { background: rgba(255, 255, 255, .72); }
+  .pv-card h3 { margin: 0 0 8px; font-size: 11.5px; font-weight: 600; }
+  .pv-card ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; font-size: 11px; line-height: 1.62; color: var(--text-2); }
+  .pv-card code { font-family: var(--font-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px; background: var(--code-bg); }
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+  <div class="pv-brand">Yame · 使用文档</div>
+  <div class="pv-scenes" id="scenes">
+    <button type="button" data-scene="quickstart" class="on">帮助面板 · 快速上手</button>
+    <button type="button" data-scene="script">帮助面板 · 钩子脚本</button>
+    <button type="button" data-scene="palette">命令面板 · 帮助 Tab</button>
+    <button type="button" data-scene="editor">脚本编辑器入口</button>
+  </div>
+  <button type="button" class="pv-theme" id="themeBtn">亮色</button>
+</header>
+
+<div class="pv-stage">
+  <div class="pv-col">
+    <div class="pv-screen" id="screen">
+      <div class="app" aria-hidden="true">
+        <div class="rail">
+          <div class="ws violet">A</div>
+          <div class="ws">B</div>
+          <div class="spacer"></div>
+        </div>
+        <div class="sidebar">
+          <div class="side-search">
+            <svg class="ico" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            搜索请求…
+          </div>
+          <div class="side-group">集合</div>
+          <div class="side-row on">用户服务</div>
+          <div class="side-row">订单服务</div>
+          <div class="side-row">支付回调</div>
+        </div>
+        <div class="main">
+          <div class="titlebar"><b>用户服务</b> / 获取用户资料</div>
+          <div id="mainBody" style="flex:1;min-height:0;position:relative"></div>
+        </div>
+      </div>
+
+      <!-- scene 1 & 2: help sheet -->
+      <div class="overlay" id="helpOverlay" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-label="使用文档">
+          <div class="sheet-bar">
+            <b>使用文档</b>
+            <div class="bar-tail">
+              <button type="button" class="ghost-btn">
+                <svg class="ico" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>
+                官网文档
+              </button>
+              <button type="button" class="xbtn" aria-label="关闭">
+                <svg class="ico" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <aside class="sheet-nav">
+            <div class="nav-search">
+              <svg class="ico" viewBox="0 0 24 24" style="width:12px;height:12px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              搜索文档…
+            </div>
+            <nav class="nav-list" id="docNav" aria-label="文档目录"></nav>
+            <div class="nav-foot">文档随应用版本内置，和手上的 Yame 一致。</div>
+          </aside>
+
+          <div class="sheet-body" id="docBody"></div>
+        </div>
+      </div>
+
+      <!-- scene 3: palette with 帮助 tab -->
+      <div class="palette-layer" id="paletteLayer" hidden>
+        <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+          <div class="palette-search">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <div class="palette-input">uuid</div>
+            <span class="palette-esc">esc</span>
+          </div>
+          <div class="palette-tabs" role="tablist">
+            <button type="button" class="palette-tab" data-empty="true">请求<span class="count">0</span></button>
+            <button type="button" class="palette-tab" data-empty="true">流程<span class="count">0</span></button>
+            <button type="button" class="palette-tab" data-empty="true">操作<span class="count">0</span></button>
+            <button type="button" class="palette-tab" data-empty="true">环境<span class="count">0</span></button>
+            <button type="button" class="palette-tab" aria-selected="true">帮助<span class="count">2</span></button>
+            <span class="palette-tab-hint"><span class="kbd">⇧</span><span class="kbd">Tab</span>切换</span>
+          </div>
+          <div class="palette-body">
+            <div class="palette-group">帮助</div>
+            <button type="button" class="palette-row" aria-selected="true">
+              <span class="row-icon">
+                <svg class="ico" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2Z"/><path d="M8 7h7M8 11h5"/></svg>
+              </span>
+              <span class="row-label">用内置生成器生成 <span class="row-needed">uuid</span></span>
+              <span class="row-sub">变量与生成器 › {{$uuid}}</span>
+              <span class="row-tail">↵</span>
+            </button>
+            <button type="button" class="palette-row" aria-selected="false">
+              <span class="row-icon">
+                <svg class="ico" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+              </span>
+              <span class="row-label">在脚本里生成 <span class="row-needed">uuid</span> 并加到请求头</span>
+              <span class="row-sub">钩子脚本 › 示例</span>
+            </button>
+          </div>
+          <footer class="palette-foot">
+            <span class="hint"><span class="kbd">↑</span><span class="kbd">↓</span>导航</span>
+            <span class="hint"><span class="kbd">↵</span>打开文档</span>
+            <span class="hint"><span class="kbd">⇧</span><span class="kbd">Tab</span>切换分类</span>
+            <span class="hint"><span class="kbd">esc</span>关闭</span>
+            <span class="brand">✦ YAME</span>
+          </footer>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="pv-side" id="notes">
+    <div class="pv-card">
+      <h3>独立入口</h3>
+      <ul>
+        <li>Yame 菜单 → <b>帮助 → 使用文档</b></li>
+        <li>命令面板 <code>⌘K</code> 输入关键词 → 「帮助」分类</li>
+        <li>设置 → 关于页同一条链接</li>
+        <li>脚本编辑器底部 <b>查看可用接口</b> 直接落到「钩子脚本」</li>
+      </ul>
+    </div>
+    <div class="pv-card" id="note-scene">
+      <h3>帮助面板</h3>
+      <ul>
+        <li>和设置同一个窗口壳：左侧目录、右侧正文，内容滚动只在右侧。</li>
+        <li>文档随应用打包，离线可读，版本和手上的 app 一致。</li>
+        <li>右上角留一个出口到官网文档，用于分享给没装的人。</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const DOCS = {
+    sections: [
+      { id: 'quickstart', label: '快速上手', icon: 'compass' },
+      { id: 'variables', label: '变量与生成器', icon: 'braces' },
+      { id: 'script', label: '钩子脚本', icon: 'code' },
+      { id: 'assertions', label: '断言', icon: 'check' },
+      { id: 'flow', label: '流程', icon: 'flow' },
+      { id: 'cli', label: '命令行', icon: 'terminal' },
+      { id: 'shortcuts', label: '快捷键', icon: 'keyboard' },
+    ],
+    quickstart: `
+      <h2>快速上手</h2>
+      <p class="lead">三步发出一条请求：新建、填地址、发送。改一下再按一次就是重发。</p>
+      <h3>1. 新建请求</h3>
+      <p>在左侧文件夹上右键 → <b>新建请求</b>，或直接按 <code>⌘T</code>。请求就是文件夹里一个 <code>*.req.yaml</code> 文件。</p>
+      <h3>2. 填地址与请求头</h3>
+      <p>头里可以直接写内置生成器，比如 <code>X-Request-Id: {{$uuid}}</code>，每次发送都会重新生成一个新值。</p>
+      <h3>3. 发送与重发</h3>
+      <p>按 <code>⌘↵</code> 发送。改完参数、头或正文再按一次，旧的响应会标记为过期，但不会被清掉，方便对比。</p>
+      <div class="callout">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+        <div>工作区都在 <code>~/.yame</code> 下，是纯 YAML，可以直接用 Git 管理，也可以手写。</div>
+      </div>
+      <h3>接下来</h3>
+      <p>想在发送前算签名或补 header，看 <b>钩子脚本</b>；想让接口断言失败时标红，看 <b>断言</b>。</p>
+    `,
+    variables: `
+      <h2>变量与内置生成器</h2>
+      <p class="lead">用 <code>{{name}}</code> 引用环境变量；以 <code>$</code> 开头的名字是内置生成器。</p>
+      <p>生成器每次出现都重新生成，不做快照：</p>
+      <ul>
+        <li><code>{{$uuid}}</code> 随机 UUID v4</li>
+        <li><code>{{$timestamp}}</code>、<code>{{$timestampMs}}</code>、<code>{{$isoTimestamp}}</code></li>
+        <li><code>{{$randomInt:1:100}}</code>、<code>{{$randomString:12}}</code>、<code>{{$pick:A|B}}</code></li>
+      </ul>
+      <p>要复用同一个值，先 <code>ym.env.set</code> 或 <code>set</code> 钩子写成变量再引用。</p>
+    `,
+    script: `
+      <h2>钩子脚本</h2>
+      <p class="lead">前置 / 后置钩子里跑 JavaScript，能用的接口只有 <code>ym</code> 一个对象。抛错即钩子失败。</p>
+      <h3>示例：加一个 UUID 请求头</h3>
+      <div class="code-block">
+        <button type="button" class="copy">复制</button>
+<pre>const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+  const r = (Math.random() * 16) | 0;
+  return (c === 'x' ? r : (r &amp; 0x3) | 0x8).toString(16);
+});
+
+ym.env.set('traceId', id);
+ym.request.headers.set('X-Request-Id', id);</pre>
+      </div>
+      <p>如果值不需要存进变量，头里写生成器更省事：<code>ym.request.headers.set('X-Request-Id', '{{$uuid}}')</code>，发送时会展开。</p>
+
+      <h3>ym 接口</h3>
+      <table class="api-table">
+        <thead><tr><th>调用</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>ym.env.get(name)</code></td><td>读一个变量，没有返回 undefined</td></tr>
+          <tr><td><code>ym.env.set(name, value, { secret })</code></td><td>写变量，本次运行内生效；不传 secret 时沿用原标记</td></tr>
+          <tr><td><code>ym.env.unset(name)</code></td><td>删除变量</td></tr>
+          <tr><td><code>ym.request.method / url / body</code></td><td>读写将要发出的请求</td></tr>
+          <tr><td><code>ym.request.headers.set / get / delete / entries</code></td><td>头名大小写不敏感</td></tr>
+          <tr><td><code>ym.response.status / headers / bodyText / json() / timeMs</code></td><td>仅后置钩子有值</td></tr>
+          <tr><td><code>ym.variables</code></td><td>执行开始时的变量快照，只读</td></tr>
+          <tr><td><code>ym.console.log / warn / error</code></td><td>写进响应面板的 Hooks 时间线</td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 17a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        <div>
+          <b>沙箱里没有这些全局：</b><code>crypto</code>、<code>fetch</code>、<code>setTimeout</code>、<code>window</code>、<code>document</code>。
+          写 <code>crypto.randomUUID()</code> 会报 <code>crypto is not defined</code>。UUID 用上面的纯 JS 写法，或在头的值里写 <code>{{$uuid}}</code>。
+        </div>
+      </div>
+
+      <h3>限制</h3>
+      <p>单次执行 5 秒超时、堆内存 64 MiB；每次执行新建上下文，两个钩子之间不共享全局状态。</p>
+    `,
+    assertions: `<h2>断言</h2><p class="lead">断言挂在请求上，只判断响应，不写变量、不发请求。</p>`,
+    flow: `<h2>流程</h2><p class="lead">把多条请求按顺序串成一条链路，变量只在本次运行内生效。</p>`,
+    cli: `<h2>命令行</h2><p class="lead"><code>yame-cli</code> 读写同一份工作区，设置 → Agent 里安装。</p>`,
+    shortcuts: `<h2>快捷键</h2><p class="lead">常用快捷键见设置 → 快捷键。</p>`,
+  };
+
+  const ICONS = {
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
+    braces: '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/>',
+    code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    flow: '<rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v3a3 3 0 0 0 3 3H14"/>',
+    terminal: '<path d="m4 17 6-6-6-6M12 19h8"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  };
+
+  const state = { scene: 'quickstart', doc: 'quickstart', theme: 'dark' };
+  const $ = (id) => document.getElementById(id);
+  const icon = (name, size = 14) =>
+    `<svg class="ico" viewBox="0 0 24 24" style="width:${size}px;height:${size}px">${ICONS[name] || ''}</svg>`;
+
+  function renderDocNav() {
+    $('docNav').innerHTML = DOCS.sections.map((item) =>
+      `<button type="button" class="nav-item ${item.id === state.doc ? 'on' : ''}" data-doc="${item.id}">
+        ${icon(item.icon)}<span>${item.label}</span>
+      </button>`).join('');
+  }
+
+  const EDITOR_HTML = `
+    <div class="editor-shell">
+      <div class="hook-card">
+        <div class="hook-head">
+          <b>全局追踪头</b><span class="tag">script</span><span style="color:var(--text-3);font-size:11px">发送前</span>
+        </div>
+        <pre class="hook-code">ym.request.headers.set('X-Request-Id', '{{$uuid}}');</pre>
+        <div class="hook-foot">
+          <span class="api-list">ym.env · ym.request · ym.response</span>
+          <button type="button" class="doc-link" id="openScriptDoc">
+            查看可用接口
+            <svg class="ico" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>`;
+
+  const PALETTE_NOTE = `
+    <div class="pv-card">
+      <h3>命令面板的「帮助」分类</h3>
+      <ul>
+        <li>只在输入了关键词时出现，避免每次 <code>⌘K</code> 都塞一堆文档。</li>
+        <li>命中按标题 + 正文关键词，最多 3 条，带「章节 › 小节」的位置。</li>
+        <li><code>↵</code> 直接打开帮助面板并跳到那一节，原文高亮。</li>
+      </ul>
+    </div>`;
+
+  const NOTES = {
+    quickstart: `
+      <div class="pv-card">
+        <h3>帮助面板</h3>
+        <ul>
+          <li>和设置同一个窗口壳：左侧目录、右侧正文，内容滚动只在右侧。</li>
+          <li>文档随应用打包，离线可读，版本和手上的 app 一致。</li>
+          <li>右上角留一个出口到官网文档，用于分享给没装的人。</li>
+        </ul>
+      </div>`,
+    script: `
+      <div class="pv-card">
+        <h3>为什么这节例子最长</h3>
+        <ul>
+          <li>脚本是最常被问的部分：接口少、限制多，得把「没有 crypto」这类坑写进正文。</li>
+          <li>接口表只列签名和一句话，详细字段仍以 <code>skills/yame-cli/references/hooks.md</code> 为准。</li>
+          <li>示例都短到可以直接贴进钩子编辑器。</li>
+        </ul>
+      </div>`,
+    palette: PALETTE_NOTE,
+    editor: `
+      <div class="pv-card">
+        <h3>编辑器底部入口</h3>
+        <ul>
+          <li>卡片底部左边列 <code>ym</code> 的三个命名空间，右边一键跳到「钩子脚本」。</li>
+          <li>点击跳转后，帮助面板叠在编辑器上，关掉回到原地。</li>
+          <li>断言编辑器同样处理，落到「断言」一节。</li>
+        </ul>
+      </div>`,
+  };
+
+  function render() {
+    const { scene } = state;
+    document.querySelectorAll('#scenes [data-scene]').forEach((b) =>
+      b.classList.toggle('on', b.dataset.scene === scene));
+
+    $('helpOverlay').hidden = scene === 'palette' || scene === 'editor';
+    $('paletteLayer').hidden = scene !== 'palette';
+    $('mainBody').innerHTML = scene === 'editor' ? EDITOR_HTML : '';
+
+    if (scene === 'quickstart' || scene === 'script') {
+      state.doc = scene;
+      renderDocNav();
+      $('docBody').innerHTML = DOCS[state.doc];
+      $('docBody').scrollTop = 0;
+    }
+
+    $('notes').innerHTML = NOTES[scene] || '';
+
+    const link = $('openScriptDoc');
+    if (link) link.addEventListener('click', () => setScene('script'));
+  }
+
+  function setScene(scene) {
+    state.scene = scene;
+    render();
+  }
+
+  document.querySelectorAll('#scenes [data-scene]').forEach((b) =>
+    b.addEventListener('click', () => setScene(b.dataset.scene)));
+
+  $('docNav').addEventListener('click', (event) => {
+    const item = event.target.closest('[data-doc]');
+    if (!item) return;
+    state.doc = item.dataset.doc;
+    renderDocNav();
+    $('docBody').innerHTML = DOCS[state.doc];
+    $('docBody').scrollTop = 0;
+  });
+
+  $('themeBtn').addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = state.theme;
+    $('themeBtn').textContent = state.theme === 'dark' ? '亮色' : '暗色';
+  });
+
+  render();
+</script>
+</body>
+</html>

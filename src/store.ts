@@ -36,6 +36,7 @@ import {
   signatureOfWireInput,
 } from './lib/responseStaleness';
 import { applyTheme, nextThemeMode } from './lib/theme';
+import type { HelpSectionId } from './lib/helpDocs';
 import { isWriteConflict } from './lib/writeConflict';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -272,6 +273,9 @@ interface Overlays {
   curlPaste: { open: boolean; parentId: string | null };
   /** Release notes overlay; null means closed. */
   changelog: ChangelogState | null;
+  /** Built-in help sheet. */
+  help: boolean;
+  helpSection: HelpSectionId;
 }
 
 export interface SnapshotCompare {
@@ -489,6 +493,9 @@ export interface AppStoreActions {
   closeWorkspaceSettings: () => void;
   setWorkspaceSettingsSection: (section: WorkspaceSettingsSection) => void;
   setNewWorkspaceOpen: (open: boolean) => void;
+  openHelp: (section?: HelpSectionId) => void;
+  closeHelp: () => void;
+  setHelpSection: (section: HelpSectionId) => void;
   openCurlPaste: (parentId?: string | null) => void;
   closeCurlPaste: () => void;
 }
@@ -923,6 +930,8 @@ export const useApp = create<AppStore>((set, get) => ({
     newWorkspace: false,
     curlPaste: { open: false, parentId: null },
     changelog: null,
+    help: false,
+    helpSection: 'quickstart',
   },
   cursor: null,
   dragNodeId: null,
@@ -3157,6 +3166,7 @@ export const useApp = create<AppStore>((set, get) => ({
         palette: true,
         settings: false,
         workspaceSettings: false,
+        help: false,
       },
     }));
   },
@@ -3171,6 +3181,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...state.overlays,
         palette: false,
         workspaceSettings: false,
+        help: false,
         settings: true,
         settingsSection: section,
       },
@@ -3192,6 +3203,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...state.overlays,
         palette: false,
         settings: false,
+        help: false,
         workspaceSettings: true,
         workspaceSettingsSection: section,
       },
@@ -3211,6 +3223,22 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setNewWorkspaceOpen(open) {
     set((state) => ({ overlays: { ...state.overlays, newWorkspace: open } }));
+  },
+  openHelp(section = 'quickstart') {
+    set((state) => ({
+      overlays: {
+        ...state.overlays,
+        palette: false,
+        help: true,
+        helpSection: section,
+      },
+    }));
+  },
+  closeHelp() {
+    set((state) => ({ overlays: { ...state.overlays, help: false } }));
+  },
+  setHelpSection(section) {
+    set((state) => ({ overlays: { ...state.overlays, helpSection: section } }));
   },
   openCurlPaste(parentId = null) {
     set((state) => ({

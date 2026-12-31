@@ -132,6 +132,11 @@ export function getLocale(): Locale {
   return locale;
 }
 
+/** React hook for the effective locale; re-renders when the language changes. */
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribe, getLocale, getLocale);
+}
+
 export function getLanguageTag(): string {
   return LANGUAGES[locale].tag;
 }

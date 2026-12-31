@@ -43,6 +43,7 @@ fn dev_flags() -> serde_json::Value {
         "sidebar": std::env::var("YAME_SIDEBAR").ok(),
         "settingsSection": std::env::var("YAME_SETTINGS_SECTION").ok(),
         "workspaceSection": std::env::var("YAME_WORKSPACE_SECTION").ok(),
+        "helpSection": std::env::var("YAME_HELP_SECTION").ok(),
     })
 }
 
@@ -183,10 +184,11 @@ fn install_menu(app: &mut tauri::App) -> tauri::Result<()> {
     let check_update_item = MenuItemBuilder::with_id("check-update", "检查更新…").build(app)?;
     let view_changelog_item =
         MenuItemBuilder::with_id("view-changelog", "查看更新日志").build(app)?;
+    let help_item = MenuItemBuilder::with_id("help", "使用文档").build(app)?;
     let app_menu = SubmenuBuilder::new(app, "Yame")
         .about(None)
         .separator()
-        .items(&[&settings_item, &check_update_item, &view_changelog_item])
+        .items(&[&settings_item, &check_update_item, &view_changelog_item, &help_item])
         .separator()
         .services()
         .separator()
@@ -220,6 +222,7 @@ fn forward_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
         "settings" => "yame://menu/settings",
         "check-update" => "yame://menu/check-update",
         "view-changelog" => "yame://menu/view-changelog",
+        "help" => "yame://menu/help",
         _ => return,
     };
     if let Some(window) = app.get_webview_window("main") {

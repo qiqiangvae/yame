@@ -476,6 +476,7 @@ export const en = {
   'palette.requests': 'Requests',
   'palette.flows': 'Flows',
   'palette.environments': 'Environments',
+  'palette.help': 'Help',
   'palette.current': 'current',
   'palette.active': 'active',
   'palette.empty': 'No matches for “{query}”',
@@ -1239,7 +1240,7 @@ export const en = {
   'hooks.variableHint': 'Written to the current environment before sending; reference it as {name} in headers.',
   'hooks.oauthWrite': 'Ensure token (cache / refresh) → write {name}',
   'hooks.script': 'Script',
-  'hooks.scriptHint': 'JavaScript in an isolated worker. 5 s timeout.',
+  'hooks.scriptHint': 'JavaScript in an embedded QuickJS sandbox. 5 s timeout.',
   'hooks.extract': 'Extract from response',
   'hooks.delayDuration': 'Wait duration',
   'hooks.delayMax': 'Up to 10 min',
@@ -1809,6 +1810,15 @@ export const en = {
   'tempVars.savedToEnvironment': 'Saved {name} to the environment',
   'tempVars.saveFailed': 'Could not save to the environment: {error}',
   'tempVars.menuCount': '{count}',
+  'help.title': 'Help',
+  'help.close': 'Close',
+  'help.search': 'Search help…',
+  'help.topics': 'Topics',
+  'help.noMatch': 'No matching topics',
+  'help.entry.api': 'API reference',
+  'help.entry.assertions': 'Expressions & operators',
+  'help.open': 'Open',
+  'settings.help.heading': 'Help',
 
 } as const;
 
