@@ -1055,6 +1055,17 @@ async function main() {
       expectCode: 2,
     });
     assert.match(deadRun.stderr, /error: /);
+    // A failed send still records a snapshot, and history show --request reads
+    // it like any other.
+    const deadSnapshot = await json([
+      ...workspace,
+      'history',
+      'show',
+      '--request',
+      'Demo/Inner/Dead',
+    ]);
+    assert.match(deadSnapshot.request.url, /\/unreachable$/);
+    assert.ok(deadSnapshot.response.error);
     const deadFlow = await json([
       ...workspace,
       'flow',
@@ -1233,6 +1244,46 @@ async function main() {
       historyBeforeShow,
       'history show --pick wrote history',
     );
+    // history show --request reaches that request's newest snapshot in one
+    // command, with the list's --request path rules. A failed send that still
+    // recorded a snapshot counts; a request with none and a mixed id are 3.
+    const showByRequest = await run(
+      [...workspace, 'history', 'show', '--request', 'Demo/Pick', '--pick', '$.data.id'],
+      { json: false },
+    );
+    assert.equal(showByRequest.stdout, '42\n');
+    assert.equal(showByRequest.stderr, '');
+    const showByRequestJson = await json([
+      ...workspace,
+      'history',
+      'show',
+      '--request',
+      'Demo/Pick',
+    ]);
+    assert.match(showByRequestJson.request.url, /\/pick$/);
+    assert.equal(showByRequestJson.response.status, 200);
+    const notARequest = await run([...workspace, 'history', 'show', '--request', 'Demo'], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.match(notARequest.stderr, /Demo is not a request/);
+    const unknownRequest = await run(
+      [...workspace, 'history', 'show', '--request', 'Demo/Nope'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(unknownRequest.stderr, /Demo\/Nope/);
+    const mixedId = await run(
+      [...workspace, 'history', 'show', 'last', '--request', 'Demo/Pick'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(mixedId.stderr, /--request/);
+    await json([...workspace, 'req', 'create', 'Demo/Unrun', '--url', `http://127.0.0.1:${port}/pick`]);
+    const unrunSnapshot = await run([...workspace, 'history', 'show', '--request', 'Demo/Unrun'], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.match(unrunSnapshot.stderr, /error: no snapshot for request: Demo\/Unrun/);
+    await run([...workspace, 'rm', 'Demo/Unrun'], { json: false });
     // history diff compares two snapshots' response bodies. `last` and explicit
     // ids mix; one body against itself exits 0, a different body exits 9 with
     // the change rows, and an unreadable snapshot names its side and exits 4.
