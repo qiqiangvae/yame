@@ -153,7 +153,9 @@ Read the reference before using a group you have not used in this session.
    call (`if $YAME history diff "$a" last; then ...; fi` or `|| [ $? -eq 9 ]`)
    instead of letting the new exit code end the run. Exit 0 means the bodies
    are the same; exit 4 (named `a` or `b` on stderr) means that snapshot is
-   missing, unreadable or binary.
+   missing, unreadable or binary. `history diff --request <path>` runs that
+   loop in one command (that request's last two snapshots, `a` = older,
+   `b` = newer) — no `history list` and id cutting first.
 10. **`hook add` validates instead of normalising.** A wrong `type`, a `request`
    hook without a real `requestId`, an `extract` hook without a `variable` or a
    `timing` the type cannot use is exit 4 — storage would have silently rewritten

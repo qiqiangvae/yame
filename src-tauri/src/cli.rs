@@ -202,11 +202,18 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param 
                                   --pick reads the snapshot's response with the same selector
                                   rules as run --pick, one JSON literal per line (text output
                                   only); exit 4 when nothing matches
-  history diff <a> <b> [--only-changed]
+  history diff <a> <b>|--request <path> [--only-changed]
                                   what changed between two response bodies; a and b are
                                   ids or `last`; JSON bodies are compared after sorted-key
                                   normalisation; exit 9 when they differ (0 when they are
-                                  the same), 4 when a snapshot is missing or binary
+                                  the same), 4 when a snapshot is missing or binary.
+                                  --request compares that request's two newest snapshots
+                                  (newest entries that have one), older as a, newer as b,
+                                  and replaces the two ids; exit 3 when it has fewer than
+                                  two, with `no snapshot for request:` for none and
+                                  `need two snapshots for request:` for one. Filters by
+                                  request path only, so sends from different environments
+                                  or variables are compared too
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
                                   requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
@@ -4882,9 +4889,32 @@ fn latest_snapshot<'a>(
         .find(|entry| entry.has_snapshot)
 }
 
+/// `history diff --request`: the older snapshot is a and the newer is b, so
+/// `added` rows belong to b. The newest-first scan skips entries without a
+/// snapshot instead of counting them, so a failed send cannot push the pair
+/// apart; a failed send that kept a snapshot counts, as it does for
+/// `history show --request`.
+fn history_diff_pair<'a>(
+    history: &'a [HistoryEntry],
+    request_id: &str,
+    path: &str,
+) -> CliResult<(&'a str, &'a str)> {
+    let mut snapshots = history
+        .iter()
+        .filter(|entry| entry.request_id.as_deref() == Some(request_id) && entry.has_snapshot);
+    match (snapshots.next(), snapshots.next()) {
+        (None, _) => Err(CliError::usage(format!("no snapshot for request: {path}"))),
+        (Some(_), None) => Err(CliError::usage(format!(
+            "need two snapshots for request: {path}"
+        ))),
+        (Some(newer), Some(older)) => Ok((&older.id, &newer.id)),
+    }
+}
+
 /// `history diff <a> <b>` prints what changed between two response bodies.
 /// Both arguments take an id or `last`, mixable; only `response.bodyText` is
-/// compared, so the ids may belong to different requests.
+/// compared, so the ids may belong to different requests. With `--request
+/// <path>` the two newest snapshots of that request are compared instead.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HistoryDiffOutput {
@@ -4896,14 +4926,29 @@ struct HistoryDiffOutput {
 
 fn history_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let only_changed = take_switch(args, "--only-changed");
+    let request_path = take_value(args, "--request")?;
     let rest = positionals(std::mem::take(args))?;
-    let [a, b] = rest.as_slice() else {
-        return Err("Usage: yame-cli history diff <a> <b> [--only-changed]".into());
-    };
+    if request_path.is_some() && !rest.is_empty() {
+        return Err(CliError::usage(
+            "--request already picks that request's two newest snapshots; drop the <a> <b> arguments",
+        ));
+    }
+    if request_path.is_none() && rest.len() != 2 {
+        return Err("Usage: yame-cli history diff <a> <b>|--request <path> [--only-changed]".into());
+    }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let a = resolve_history_show_id(&data.history, a)?.to_string();
-    let b = resolve_history_show_id(&data.history, b)?.to_string();
+    let (a, b) = match request_path.as_deref() {
+        None => (
+            resolve_history_show_id(&data.history, &rest[0])?.to_string(),
+            resolve_history_show_id(&data.history, &rest[1])?.to_string(),
+        ),
+        Some(path) => {
+            let request_id = history_request_id(&data, path)?;
+            let (older, newer) = history_diff_pair(&data.history, &request_id, path)?;
+            (older.to_string(), newer.to_string())
+        }
+    };
     let left = history_diff_body(&state, &data.workspace.id, &a, "a")?;
     let right = history_diff_body(&state, &data.workspace.id, &b, "b")?;
     let mut output = HistoryDiffOutput {
@@ -7865,7 +7910,8 @@ mod tests {
         batch_entry_failure, batch_summary, body_byte_len, build_assertion, build_hook,
         change_line, confirm_destructive,
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
-flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
+flow_failure_code, has_oauth_work, history_clear_refusal, history_diff, history_diff_pair,
+        history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
 hook_selector_and_path, http_failure, normalize_method, parse, parse_patch,
         parse_pick_selector, parse_vars, pick_values,
@@ -9216,6 +9262,54 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         );
         assert!(latest_snapshot(&history, Some("req_missing")).is_none());
         assert_eq!(latest_snapshot(&history, None).unwrap().id, "hist_other");
+    }
+
+    #[test]
+    fn history_diff_request_takes_the_older_snapshot_as_a_and_skips_snapshotless_entries() {
+        let mine = |id: &str, has_snapshot| {
+            let mut entry = history_entry(id, None, has_snapshot);
+            entry.request_id = Some("req_mine".into());
+            entry
+        };
+        let mut other = history_entry("hist_other", None, true);
+        other.request_id = Some("req_other".into());
+        // Newest first, with a snapshot-less send between the pair.
+        let history = vec![
+            mine("hist_new", true),
+            mine("hist_no_snapshot", false),
+            mine("hist_old", true),
+            other.clone(),
+        ];
+        let (a, b) = history_diff_pair(&history, "req_mine", "Demo/Req").unwrap();
+        assert_eq!((a, b), ("hist_old", "hist_new"), "a must be the older snapshot of b");
+
+        let none = history_diff_pair(&[other.clone()], "req_missing", "Demo/Req").unwrap_err();
+        assert_eq!(none.code, 3);
+        assert!(none.message.starts_with("no snapshot for request:"), "{}", none.message);
+
+        let one = history_diff_pair(&[mine("hist_only", true)], "req_mine", "Demo/Req").unwrap_err();
+        assert_eq!(one.code, 3);
+        assert!(
+            one.message.starts_with("need two snapshots for request:"),
+            "{}",
+            one.message
+        );
+    }
+
+    #[test]
+    fn history_diff_refuses_request_together_with_ids() {
+        let home = std::env::temp_dir().join(format!("yame-diff-{}", std::process::id()));
+        let globals = Globals { home: Some(home.to_string_lossy().into_owned()), workspace: None, json: false };
+        let mut args = vec![
+            "hist_a".into(),
+            "hist_b".into(),
+            "--request".into(),
+            "Demo/Req".into(),
+        ];
+        let error = history_diff(&globals, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("--request"), "{}", error.message);
+        std::fs::remove_dir_all(&home).ok();
     }
 
     #[test]

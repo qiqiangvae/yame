@@ -73,6 +73,8 @@ $YAME history show last --pick 'header("ETag")'  # same selectors as run --pick
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
 $YAME history diff hist_a hist_b          # what changed between two response bodies
 $YAME history diff hist_a last            # ids and `last` mix freely
+$YAME history diff --request "Folders/Get user list"   # that request's last two snapshots
+$YAME --json history diff --request "Folders/Get user list"   # a = older, b = newer
 $YAME --json history diff last last       # same, counts, rows; exit 9 when they differ
 $YAME history diff hist_a last --only-changed   # no summary line (--json: no equal rows)
 $YAME history resend hist_0ec99dba       # GET/HEAD only: replay the snapshot as-is
@@ -137,7 +139,16 @@ the normal no-hit message. `--json` with `--pick` exits 3.
 `history diff <a> <b>` prints what changed between two response bodies — the
 CLI half of the app's snapshot compare. `a` and `b` are history ids or `last`
 (mixable; they may belong to different requests, so comparing two environments
-or two versions of one request both work). Only `response.bodyText` is
+or two versions of one request both work). `--request <path>` replaces the two
+ids with that request's **two newest snapshots**: newest first, skipping
+entries without a snapshot, so a failed send that kept one still counts. `a` is
+always the older and `b` the newer, so `add` rows are what the latest send
+introduced. `--request` with ids is exit 3; no snapshot for the request is
+exit 3 with `no snapshot for request: <path>`, only one is exit 3 with
+`need two snapshots for request: <path>`; a path that is not a request is
+exit 3 like `history --request`. It filters by request path only — not by
+environment or variables — so two sends of the same path against different
+`base_url` values are compared too. Only `response.bodyText` is
 compared. Two JSON bodies are compared after normalisation — object keys
 sorted, 2-space indent, numbers by value (`1.0` is `1`, `1e2` is `100`) — so
 reindenting or reordering keys is not a change. Anything else (a body that is

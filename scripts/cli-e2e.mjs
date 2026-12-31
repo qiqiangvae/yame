@@ -1334,6 +1334,70 @@ async function main() {
     });
     assert.match(missingSnapshot.stderr, /a: no history snapshot for hist_nope/);
     await run([...workspace, 'history', 'diff', 'last'], { json: false, expectCode: 3 });
+    // history diff --request compares one request's two newest snapshots: the
+    // older is a and the newer is b, so the output is byte-for-byte the pair a
+    // caller would have cut out of the list by hand.
+    const wireUrl = (n) => `http://127.0.0.1:${port}/echo-wire?n=${n}`;
+    // echo-wire echoes the headers, so a second send with an extra header gets
+    // a different body under the same request id.
+    await run([...workspace, 'run', 'Demo/Wire', '--header', 'X-Diff: 2'], { json: false });
+    const wireIds = (await json([...workspace, 'history', '--request', 'Demo/Wire'])).map(
+      (entry) => entry.id,
+    );
+    assert.equal(wireIds.length, 2, 'expected exactly two Demo/Wire snapshots');
+    const [wireNew, wireOld] = wireIds;
+    const byRequestDiff = await run(
+      [...workspace, 'history', 'diff', '--request', 'Demo/Wire'],
+      { json: false, expectCode: 9 },
+    );
+    const byIdsDiff = await run([...workspace, 'history', 'diff', wireOld, wireNew], {
+      json: false,
+      expectCode: 9,
+    });
+    assert.equal(byRequestDiff.stdout, byIdsDiff.stdout);
+    assert.equal(byRequestDiff.stderr, byIdsDiff.stderr);
+    const byRequestJson = JSON.parse(
+      (
+        await run([...workspace, 'history', 'diff', '--request', 'Demo/Wire'], {
+          expectCode: 9,
+        })
+      ).stdout,
+    );
+    const byIdsJson = JSON.parse(
+      (
+        await run([...workspace, 'history', 'diff', wireOld, wireNew], { expectCode: 9 })
+      ).stdout,
+    );
+    assert.deepEqual(byRequestJson, byIdsJson);
+    assert.equal(byRequestJson.a, wireOld);
+    assert.equal(byRequestJson.b, wireNew);
+    assert.ok(byRequestJson.rows.some((row) => row.kind !== 'equal'));
+    // Zero snapshots and one snapshot are both 3, told apart by the sentence.
+    await json([...workspace, 'req', 'create', 'Demo/OnceOnly', '--url', wireUrl(1)]);
+    await run([...workspace, 'run', 'Demo/OnceOnly'], { json: false });
+    const needTwo = await run(
+      [...workspace, 'history', 'diff', '--request', 'Demo/OnceOnly'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(needTwo.stderr, /error: need two snapshots for request: Demo\/OnceOnly/);
+    await json([...workspace, 'req', 'create', 'Demo/Never', '--url', wireUrl(1)]);
+    const noPair = await run([...workspace, 'history', 'diff', '--request', 'Demo/Never'], {
+      json: false,
+      expectCode: 3,
+    });
+    assert.match(noPair.stderr, /error: no snapshot for request: Demo\/Never/);
+    const notARequestDiff = await run(
+      [...workspace, 'history', 'diff', '--request', 'Demo'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(notARequestDiff.stderr, /Demo is not a request/);
+    const mixedDiff = await run(
+      [...workspace, 'history', 'diff', 'last', '--request', 'Demo/Wire'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(mixedDiff.stderr, /--request/);
+    await run([...workspace, 'rm', 'Demo/OnceOnly'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Never'], { json: false });
 
     const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
       json: false,
