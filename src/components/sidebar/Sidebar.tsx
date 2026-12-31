@@ -30,7 +30,8 @@ import {
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { TempVariablesModal } from '../temp/TempVariables';
-import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { workspaceColor } from './workspacePalette';
+import { WorkspaceMark } from './WorkspaceMark';
 import {
   ENV_GROUP_ALL,
   groupEnvironments,
@@ -360,6 +361,7 @@ export function Sidebar() {
 
   const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
   const color = workspaceColor(Math.max(0, activeIndex));
+  const workspaceMark = useApp((state) => state.data?.workspace.mark ?? '');
   const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
   const showNewFolder =
     sidebarMode === 'requests' && searchQuery.trim().length === 0;
@@ -427,7 +429,7 @@ export function Sidebar() {
                     data-color={color}
                     aria-hidden="true"
                   >
-                    {workspaceInitial(workspaceName, 'Y')}
+                    <WorkspaceMark mark={workspaceMark} name={workspaceName} />
                   </span>
                   <span className="sidebar-ws-name">
                     <b>{workspaceName}</b>

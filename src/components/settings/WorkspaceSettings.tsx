@@ -68,6 +68,11 @@ import {
 } from './shared';
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
+import {
+  WorkspaceColorField,
+  WorkspaceMarkField,
+} from '../sidebar/WorkspaceAppearance';
+import { clampMark } from '../sidebar/WorkspaceMark';
 import { ImportSection } from './ImportSection';
 import { CookieJarSection } from './CookieJarSection';
 import { useExitPresence } from '../../hooks/useExitPresence';
@@ -225,12 +230,25 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
   const workspace = data.workspace;
   const root = useApp((state) => state.root);
   const renameWorkspace = useApp((state) => state.renameWorkspace);
+  const updateWorkspaceAppearance = useApp((state) => state.updateWorkspaceAppearance);
   const setActiveEnvironment = useApp((state) => state.setActiveEnvironment);
   const [name, setName] = useState(workspace.name);
+  const [mark, setMark] = useState(clampMark(workspace.mark));
 
   useEffect(() => {
     setName(workspace.name);
   }, [workspace.id, workspace.name]);
+
+  useEffect(() => {
+    setMark(clampMark(workspace.mark));
+  }, [workspace.id, workspace.mark]);
+
+  const commitMark = (next: string) => {
+    const clamped = clampMark(next);
+    setMark(clamped);
+    if (clamped === clampMark(workspace.mark)) return;
+    void updateWorkspaceAppearance(workspace.id, { mark: clamped });
+  };
 
   const dataPath = data.dataDir || (root ? `${root}/workspaces/${workspace.slug}` : '~/.yame');
   const requestCount = walkRequests(data.tree).length;
@@ -322,6 +340,24 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
           {t('wsettings.general.activeEnvHintPre')} <code>{'{{variable}}'}</code>{' '}
           {t('wsettings.general.activeEnvHintPost')}
         </span>
+      </div>
+
+      <div className="project-field">
+        <label htmlFor="workspace-appearance-mark">{t('appearance.mark')}</label>
+        <WorkspaceMarkField
+          inputId="workspace-appearance-mark"
+          value={mark}
+          onChange={setMark}
+          onSubmit={commitMark}
+        />
+      </div>
+
+      <div className="project-field">
+        <label>{t('appearance.color')}</label>
+        <WorkspaceColorField
+          value={workspace.color}
+          onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
+        />
       </div>
 
       <div className="project-field">

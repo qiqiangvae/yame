@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   Check,
   Loader2,
+  Paintbrush,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,7 +17,8 @@ import { useApp } from '../../store';
 import type { UpdateStatus, WorkspaceMeta } from '../../types';
 import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
-import { workspaceInitial } from './workspacePalette';
+import { WorkspaceMark } from './WorkspaceMark';
+import { WorkspaceAppearance } from './WorkspaceAppearance';
 import { useT } from '../../i18n';
 
 /** Downloaded share for the rail label; 0 until the first progress event. */
@@ -52,6 +54,10 @@ export function WorkspaceRail() {
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
 
   const [renaming, setRenaming] = useState<WorkspaceMeta | null>(null);
+  const [appearance, setAppearance] = useState<{
+    workspace: WorkspaceMeta;
+    anchor: DOMRect;
+  } | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -76,7 +82,12 @@ export function WorkspaceRail() {
 
   const isDark = mode === 'dark' || (mode === 'system' && systemDark);
 
-  const openWorkspaceMenu = (workspace: WorkspaceMeta, x: number, y: number) => {
+  const openWorkspaceMenu = (
+    workspace: WorkspaceMeta,
+    x: number,
+    y: number,
+    anchor?: DOMRect,
+  ) => {
     const items: ContextMenuItem[] = [];
     if (workspace.id !== activeId) {
       items.push({
@@ -91,6 +102,17 @@ export function WorkspaceRail() {
       label: t('rail.rename'),
       icon: <Pencil size={14} />,
       onSelect: () => setRenaming(workspace),
+    });
+    items.push({
+      id: 'appearance',
+      label: t('rail.appearance'),
+      icon: <Paintbrush size={14} />,
+      onSelect: () => {
+        // The menu closes before this runs, so the tile rect is still the one
+        // the pointer came from.
+        const rect = anchor ?? DOMRect.fromRect({ x, y, width: 0, height: 0 });
+        setAppearance({ workspace, anchor: rect });
+      },
     });
     setMenu({ x, y, items });
   };
@@ -262,7 +284,12 @@ export function WorkspaceRail() {
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  openWorkspaceMenu(workspace, event.clientX, event.clientY);
+                  openWorkspaceMenu(
+                    workspace,
+                    event.clientX,
+                    event.clientY,
+                    event.currentTarget.getBoundingClientRect(),
+                  );
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
@@ -270,10 +297,10 @@ export function WorkspaceRail() {
                   }
                   event.preventDefault();
                   const rect = event.currentTarget.getBoundingClientRect();
-                  openWorkspaceMenu(workspace, rect.right - 4, rect.bottom + 4);
+                  openWorkspaceMenu(workspace, rect.right - 4, rect.bottom + 4, rect);
                 }}
               >
-                {workspaceInitial(workspace.name)}
+                <WorkspaceMark mark={workspace.mark} name={workspace.name} />
               </button>
             );
           })}
@@ -357,6 +384,14 @@ export function WorkspaceRail() {
       </aside>
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+
+      {appearance ? (
+        <WorkspaceAppearance
+          workspace={appearance.workspace}
+          anchor={appearance.anchor}
+          onClose={() => setAppearance(null)}
+        />
+      ) : null}
 
       <NameDialog
         open={newWorkspaceOpen}
