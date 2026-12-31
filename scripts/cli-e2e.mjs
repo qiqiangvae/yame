@@ -1233,6 +1233,57 @@ async function main() {
       historyBeforeShow,
       'history show --pick wrote history',
     );
+    // history diff compares two snapshots' response bodies. `last` and explicit
+    // ids mix; one body against itself exits 0, a different body exits 9 with
+    // the change rows, and an unreadable snapshot names its side and exits 4.
+    const sameSnapshot = await run([...workspace, 'history', 'diff', 'last', 'last'], {
+      json: false,
+    });
+    assert.equal(sameSnapshot.stdout, 'same\n');
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Wire',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-wire?n=1`,
+    ]);
+    await run([...workspace, 'run', 'Demo/Wire'], { json: false });
+    const [newestEntry, olderEntry] = await json([...workspace, 'history', '--limit', '2']);
+    const changedSnapshot = await run(
+      [...workspace, 'history', 'diff', olderEntry.id, 'last'],
+      { json: false, expectCode: 9 },
+    );
+    assert.match(changedSnapshot.stdout, /^\d+ added, \d+ removed, \d+ unchanged\n/);
+    assert.match(changedSnapshot.stdout, /^- \d+ \| /m);
+    const changedDiff = JSON.parse(
+      (
+        await run([...workspace, 'history', 'diff', olderEntry.id, newestEntry.id], {
+          expectCode: 9,
+        })
+      ).stdout,
+    );
+    assert.equal(changedDiff.same, false);
+    assert.equal(changedDiff.a, olderEntry.id);
+    assert.ok(changedDiff.rows.some((row) => row.kind === 'equal'));
+    const changedOnly = JSON.parse(
+      (
+        await run(
+          [...workspace, 'history', 'diff', olderEntry.id, 'last', '--only-changed'],
+          { expectCode: 9 },
+        )
+      ).stdout,
+    );
+    assert.ok(changedOnly.rows.every((row) => row.kind !== 'equal'));
+    const missingSnapshot = await run([...workspace, 'history', 'diff', 'hist_nope', 'last'], {
+      json: false,
+      expectCode: 4,
+    });
+    assert.match(missingSnapshot.stderr, /a: no history snapshot for hist_nope/);
+    await run([...workspace, 'history', 'diff', 'last'], { json: false, expectCode: 3 });
+
     const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
       json: false,
     });

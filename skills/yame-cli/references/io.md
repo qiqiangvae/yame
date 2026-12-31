@@ -69,6 +69,10 @@ $YAME history show last                  # newest entry that still has a snapsho
 $YAME history show last --pick '$.message'   # one field of that response
 $YAME history show last --pick 'header("ETag")'  # same selectors as run --pick
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
+$YAME history diff hist_a hist_b          # what changed between two response bodies
+$YAME history diff hist_a last            # ids and `last` mix freely
+$YAME --json history diff last last       # same, counts, rows; exit 9 when they differ
+$YAME history diff hist_a last --only-changed   # no summary line (--json: no equal rows)
 $YAME history resend hist_0ec99dba       # GET/HEAD only: replay the snapshot as-is
 $YAME history resend hist_0ec99dba --yes # non-GET/HEAD: confirm and replay
 $YAME history clear --yes                # empty the history of this workspace
@@ -119,6 +123,32 @@ zero hits exits 4 with empty stdout; `json(...)` on a body that is not JSON is
 named as such on stderr, separately from a missing key or an empty array, while
 other selectors (for example `header(...)` on a `text/plain` response) report
 the normal no-hit message. `--json` with `--pick` exits 3.
+
+`history diff <a> <b>` prints what changed between two response bodies — the
+CLI half of the app's snapshot compare. `a` and `b` are history ids or `last`
+(mixable; they may belong to different requests, so comparing two environments
+or two versions of one request both work). Only `response.bodyText` is
+compared. Two JSON bodies are compared after normalisation — object keys
+sorted, 2-space indent, numbers by value (`1.0` is `1`, `1e2` is `100`) — so
+reindenting or reordering keys is not a change. Anything else (a body that is
+not JSON, or one over 1 MB) is compared line by line as raw text and stderr
+says so; nothing is truncated silently.
+
+Text output is a `N added, M removed, K unchanged` line, then change blocks of
+`- <left line no> | <text>` / `+ <right line no> | <text>` separated by a blank
+line; unchanged lines are not printed, and two identical bodies print `same`.
+`--json` returns `a`, `b`, `same`, `added`, `removed`, `equal`, `canonical`,
+`raw`, `coarse` and `rows` (`kind` is `equal` / `add` / `del` / `change`, with
+`left` / `right` line numbers and text). `--only-changed` drops the `equal`
+rows (`--json`) and the summary line (text).
+
+**Exit 9 when the bodies differ, 0 when they are the same.** 9 is the answer,
+not a failure: stdout holds the difference and stderr is empty, so a `set -e`
+script has to wrap the call instead of letting it end the run. A snapshot that
+is missing, unreadable or binary exits 4 and names which side (`a` or `b`);
+a bad argument exits 3. Two `last` arguments compare one snapshot to itself and
+exit 0. The compared text is the resolved body stored in the snapshot, so do
+not paste the output into a public log.
 
 `history resend <id>` sends the snapshot's wire request again **as it was sent
 then**: the stored resolved variables and Authorization header are replayed,

@@ -18,6 +18,7 @@ yame-cli check
 - `check` is a read-only static check before sending: undefined variables, dangling flow steps, broken hook references, missing local body files and unparsable assertions.
 - `--var KEY=VALUE` overrides variables for one run without editing the environment; `--header "K: V"` / `--param K=V` override headers or params for one run.
 - `--dry-run` prints the resolved request and sends nothing.
+- `history diff <a> <b>` shows what changed between two stored responses (ids or `last`), with JSON compared by sorted keys so reindenting is not a change.
 - `--json` gives structured output and works before or after the command.
 
 ## Hooks
@@ -37,5 +38,6 @@ A single `run` executes `oauth`, `extract`, `set` and `delay`; `script` and `req
 | 6 | `--ops` matched zero or several assertions |
 | 7 | `--fail-on-http` rejected the status and nothing else failed |
 | 8 | A hook failed |
+| 9 | `history diff` found a difference — not an error |
 
 A transport failure is 2 — not 0 and not 1.
