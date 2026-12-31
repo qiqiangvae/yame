@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — Rail 选中指示与自定义标记</title>
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  body {
+    margin: 0; padding: 22px 24px 28px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    background: #f2f2f7; color: #17171d;
+    -webkit-font-smoothing: antialiased;
+  }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; max-width: 1020px; margin: 0 auto 14px; }
+  .head h1 { margin: 0 0 4px; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+  .head p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #7b7b88; }
+  .segs { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(20, 20, 50, .06); }
+  .seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: #6d6d7a; white-space: nowrap; }
+  .seg button.on { background: #fff; color: #17171d; box-shadow: 0 1px 3px rgba(20, 20, 50, .14); }
+
+  .window {
+    position: relative; width: 1020px; height: 600px; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: 56px 244px minmax(0, 1fr);
+    border-radius: 16px; color: #f5f5fb;
+    background: linear-gradient(158deg, #3b3183 0%, #2b2464 48%, #1d1948 100%);
+    box-shadow: 0 30px 70px rgba(20, 18, 60, .3), 0 0 0 1px rgba(255, 255, 255, .1);
+    font-size: 12px;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238, 238, 250, .74);
+    --text-3: rgba(238, 238, 250, .52);
+    --text-4: rgba(238, 238, 250, .36);
+    --line: rgba(255, 255, 255, .085);
+    --line-strong: rgba(255, 255, 255, .14);
+    --line-faint: rgba(255, 255, 255, .045);
+    --accent-2: #5fd8ff;
+    --accent-1: #8b7bff;
+    --accent-glow: rgba(139, 123, 255, .55);
+  }
+  .window[data-theme="light"] {
+    color: #14131e;
+    background: linear-gradient(158deg, #f7f6ff 0%, #eeedfc 48%, #e6e4f8 100%);
+    box-shadow: 0 30px 70px rgba(40, 40, 90, .18), 0 0 0 1px rgba(20, 18, 40, .06);
+    --text: #14131e;
+    --text-2: rgba(20, 19, 29, .72);
+    --text-3: rgba(20, 19, 29, .54);
+    --text-4: rgba(20, 19, 29, .38);
+    --line: rgba(20, 18, 40, .1);
+    --line-strong: rgba(20, 18, 40, .16);
+    --line-faint: rgba(20, 18, 40, .055);
+    --accent-2: #067b9c;
+    --accent-1: #6b57e0;
+    --accent-glow: rgba(107, 87, 224, .4);
+  }
+  .bg { position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(160, 140, 255, .55), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(92, 74, 220, .42), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(120, 92, 255, .3), transparent 68%);
+  }
+  .window[data-theme="light"] .bg {
+    background:
+      radial-gradient(340px 260px at 8% -4%, rgba(176, 158, 255, .5), transparent 62%),
+      radial-gradient(460px 380px at 92% 8%, rgba(150, 190, 255, .45), transparent 66%),
+      radial-gradient(520px 420px at 62% 112%, rgba(255, 190, 230, .34), transparent 68%);
+  }
+  .tl { position: absolute; top: 15px; left: 17px; z-index: 6; display: flex; gap: 8px; }
+  .tl i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .22); }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; } .tl .g { background: #28c840; }
+
+  .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center;
+    padding: 52px 0 14px; background: linear-gradient(180deg, rgba(22, 22, 38, .44), rgba(12, 12, 22, .26));
+    box-shadow: inset 1px 0 0 var(--line-faint);
+  }
+  .window[data-theme="light"] .rail { background: linear-gradient(180deg, rgba(252, 252, 255, .62), rgba(248, 248, 254, .42)); }
+  .rail::after {
+    content: ''; position: absolute; top: 64px; right: 0; width: 1px; height: calc(100% - 64px);
+    background: linear-gradient(180deg, transparent 0, var(--line-strong) 6px, var(--line-strong) 100%);
+    pointer-events: none;
+  }
+  .ws-list { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; margin-top: 12px; }
+
+  .ava {
+    position: relative; display: grid; place-items: center; flex: none;
+    width: 36px; height: 36px; border-radius: 50%;
+    font-size: 15px; font-weight: 650; letter-spacing: .01em; line-height: 1;
+    color: rgba(255, 255, 255, .94); text-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+    opacity: .72; filter: saturate(.85);
+    transition: width .16s ease, height .16s ease, border-radius .16s ease,
+      opacity .16s ease, filter .16s ease, box-shadow .16s ease, transform .16s ease;
+  }
+  .ava .mark { pointer-events: none; }
+  .ava .mark.two { font-size: 12.5px; letter-spacing: -.01em; }
+  .ava .mark.emoji { font-size: 19px; text-shadow: none; }
+  .ava:hover { width: 40px; height: 40px; opacity: 1; filter: none; }
+
+  /* 选中：形状 + 尺寸 + 亮度三步同时到位 */
+  .ava[data-active="1"] {
+    width: 44px; height: 44px; border-radius: 13px;
+    opacity: 1; filter: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .44),
+      0 10px 24px var(--accent-glow),
+      0 0 0 1.5px rgba(255, 255, 255, .34);
+  }
+  .window[data-theme="light"] .ava[data-active="1"] {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .5),
+      0 10px 24px var(--accent-glow),
+      0 0 0 1.5px rgba(255, 255, 255, .9),
+      0 0 0 3px rgba(107, 87, 224, .16);
+  }
+  /* 连接杠：贴着 rail 内侧的一道灯，读作「这条接上了」 */
+  .ava[data-active="1"]::before {
+    content: ''; position: absolute; left: -6px; top: 50%; transform: translateY(-50%);
+    width: 8px; height: 18px; border-radius: 4px; z-index: 1;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent-1));
+    box-shadow: 0 0 8px var(--accent-glow);
+  }
+
+  /* 变体：现方案 —— 40 方块 + 细竖条，仅靠亮度区分 */
+  .window[data-variant="now"] .ava {
+    width: 40px; height: 40px; border-radius: 11px; opacity: 1; filter: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 6px 16px rgba(0, 0, 0, .18);
+  }
+  .window[data-variant="now"] .ava:hover { width: 40px; height: 40px; transform: scale(1.04); }
+  .window[data-variant="now"] .ava[data-active="1"] {
+    width: 40px; height: 40px; border-radius: 11px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .44), 0 10px 24px var(--accent-glow),
+      0 0 0 1.5px rgba(255, 255, 255, .34);
+  }
+  .window[data-variant="now"] .ava[data-active="1"]::before {
+    width: 3px; height: 20px; border-radius: 2px; left: -14px;
+  }
+
+  /* 变体 B —— 只放大，不改形状 */
+  .window[data-variant="b"] .ava { border-radius: 11px; }
+  .window[data-variant="b"] .ava:hover { width: 38px; height: 38px; border-radius: 11px; }
+  .window[data-variant="b"] .ava[data-active="1"] { border-radius: 13px; }
+
+  .addsq {
+    width: 36px; height: 36px; margin-top: 2px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; color: var(--text-3);
+    background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px var(--line);
+    transition: width .16s ease, height .16s ease;
+  }
+  .window[data-variant="now"] .addsq { width: 40px; height: 40px; border-radius: 11px; }
+  .addsq:hover { color: var(--accent-2); background: rgba(95, 216, 255, .1); box-shadow: inset 0 0 0 1px var(--accent-2); }
+
+  .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--text-3); }
+  .rail-foot .btn-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+  .rail-avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 700; background: linear-gradient(140deg, #f5c7a0, #d9834f); color: #3a2100; }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 52px 12px 16px;
+    background: rgba(18, 18, 32, .18); box-shadow: inset 1px 0 0 var(--line-faint); }
+  .window[data-theme="light"] .sidebar { background: rgba(255, 255, 255, .34); }
+  .ws-head { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+  .window[data-theme="light"] .ws-head { background: rgba(20, 20, 50, .045); }
+  .ws-mark { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    font-size: 13px; font-weight: 650; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
+  .ws-mark .mark.emoji { font-size: 16px; text-shadow: none; }
+  .ws-mark .mark.two { font-size: 11px; }
+  .ws-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-sub { font-size: 10px; color: var(--text-4); }
+  .search { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border-radius: 8px;
+    color: var(--text-4); background: rgba(255, 255, 255, .05); font-size: 11.5px; }
+  .window[data-theme="light"] .search { background: rgba(20, 20, 50, .045); }
+  .group { font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-4); padding: 6px 8px 0; }
+  .row { display: flex; align-items: center; gap: 7px; height: 27px; padding: 0 8px; border-radius: 7px; color: var(--text-2); font-size: 11.5px; }
+  .row.on { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .row.indent { padding-left: 27px; color: var(--text-3); }
+
+  /* ---------------- main ---------------- */
+  .main { position: relative; z-index: 1; padding: 52px 26px 26px; overflow: auto; }
+  /* 场景二里外观面板压在 main 左侧，说明文字让到右半边 */
+  #view-panel .col { margin-left: auto; width: 384px; }
+  .main h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+  .main .lede { margin: 0 0 16px; font-size: 11.5px; line-height: 1.6; color: var(--text-3); max-width: 620px; }
+  .card { padding: 16px 18px; border-radius: 14px; background: rgba(255, 255, 255, .05);
+    box-shadow: inset 0 0 0 1px var(--line); }
+  .window[data-theme="light"] .card { background: rgba(255, 255, 255, .58); box-shadow: inset 0 0 0 1px var(--line); }
+  .card + .card { margin-top: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--text-2); }
+  .card ul { margin: 0; padding-left: 15px; font-size: 11.5px; line-height: 1.75; color: var(--text-2); }
+  .card code { font-family: var(--font-mono); font-size: 10.5px; padding: 1px 4px; border-radius: 4px;
+    background: rgba(255, 255, 255, .08); }
+  .window[data-theme="light"] .card code { background: rgba(20, 20, 50, .07); }
+  .variant-note { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px;
+    font-size: 10.5px; color: var(--accent-2); background: rgba(95, 216, 255, .12); }
+
+  /* ---------------- context menu ---------------- */
+  .menu { position: absolute; z-index: 40; min-width: 172px; padding: 5px; border-radius: 11px;
+    background: rgba(28, 28, 46, .92); box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .1);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); display: none; }
+  .window[data-theme="light"] .menu { background: rgba(255, 255, 255, .95); box-shadow: 0 18px 40px rgba(30, 30, 70, .18), inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .menu.open { display: block; }
+  .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 27px; padding: 0 8px; border-radius: 7px;
+    font-size: 11.5px; color: var(--text-2); text-align: left; }
+  .menu button:hover { background: var(--accent-faint, rgba(139, 123, 255, .18)); color: var(--text); }
+  .window[data-theme="light"] .menu button:hover { background: rgba(107, 87, 224, .1); }
+  .menu .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+  .menu .hint { margin-left: auto; font-size: 9.5px; color: var(--text-4); }
+
+  /* ---------------- 外观面板 ---------------- */
+  .panel { position: absolute; z-index: 45; top: 88px; left: 296px; width: 306px; padding: 14px 16px 16px;
+    border-radius: 14px; display: none;
+    background: rgba(30, 30, 50, .94); box-shadow: 0 24px 60px rgba(0, 0, 0, .48), inset 0 0 0 1px rgba(255, 255, 255, .1);
+    -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+  .window[data-theme="light"] .panel { background: rgba(255, 255, 255, .96); box-shadow: 0 24px 60px rgba(30, 30, 70, .2), inset 0 0 0 1px rgba(20, 18, 40, .08); }
+  .panel.open { display: block; }
+  .panel h4 { margin: 0 0 3px; font-size: 12px; font-weight: 600; }
+  .panel .sub { margin: 0 0 13px; font-size: 10.5px; line-height: 1.5; color: var(--text-4); }
+  .field { margin-bottom: 12px; }
+  .field > label { display: block; margin-bottom: 5px; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-4); }
+  .field input { width: 100%; height: 30px; padding: 0 9px; border-radius: 8px; font-size: 11.5px; color: var(--text);
+    background: rgba(255, 255, 255, .07); border: 0; box-shadow: inset 0 0 0 1px var(--line); outline: none; }
+  .window[data-theme="light"] .field input { background: rgba(20, 20, 50, .045); }
+  .field input:focus { box-shadow: inset 0 0 0 1px var(--accent-2); }
+  .field input.mark-input { width: 78px; text-align: center; font-size: 15px; }
+  .mark-row { display: flex; align-items: center; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips button { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 8px; font-size: 13px;
+    display: grid; place-items: center; color: var(--text-2);
+    background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line); }
+  .window[data-theme="light"] .chips button { background: rgba(20, 20, 50, .04); }
+  .chips button:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-2); }
+  .swatches { display: flex; gap: 8px; }
+  .sw { width: 24px; height: 24px; border-radius: 8px; position: relative; }
+  .sw[data-on="1"] { box-shadow: 0 0 0 2px var(--window, #1d1948), 0 0 0 3.5px var(--accent-2); }
+  .preview { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, .18); }
+  .window[data-theme="light"] .preview { background: rgba(20, 20, 50, .05); }
+  .preview .cap { font-size: 10px; color: var(--text-4); line-height: 1.5; }
+  .panel-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .panel-foot .note { font-size: 10px; color: var(--text-4); }
+  .panel-foot .primary { height: 27px; padding: 0 13px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: #14131e;
+    background: linear-gradient(140deg, #8ee7ff, #6f8bff); }
+
+  /* ---------------- 标记规则场景 ---------------- */
+  .spec { display: flex; flex-direction: column; gap: 1px; border-radius: 12px; overflow: hidden; }
+  .spec-row { display: grid; grid-template-columns: 60px 60px 1fr; align-items: center; gap: 10px;
+    padding: 6px 12px; background: rgba(255, 255, 255, .04); }
+  .window[data-theme="light"] .spec-row { background: rgba(20, 20, 50, .035); }
+  .spec-row .tile-cell { display: flex; align-items: center; gap: 8px; justify-content: center; }
+  .spec-row .tip { font-size: 11px; line-height: 1.55; color: var(--text-2); }
+  .spec-row .tip b { color: var(--text); font-weight: 600; }
+  .spec-row .tip span { color: var(--text-4); }
+  .s36 { width: 36px; height: 36px; font-size: 15px; }
+  .s44 { width: 44px; height: 44px; font-size: 15px; border-radius: 13px; }
+  /* 规则表里的图标只演示标记渲染，不带选中态装饰 */
+  .spec-row .ava::before { display: none; }
+
+  .foot { max-width: 1020px; margin: 12px auto 0; font-size: 11px; line-height: 1.65; color: #85858f; }
+  .foot b { color: #56565f; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Yame — Rail 选中指示与自定义标记</h1>
+      <p>点 rail 上的图标切换当前工作区，观察选中指示；右键第二个图标看菜单；第三个场景是标记的渲染规则。</p>
+    </div>
+    <div class="segs">
+      <div class="seg" id="scenes">
+        <button type="button" data-scene="indicator" class="on">选中态</button>
+        <button type="button" data-scene="panel">外观面板</button>
+        <button type="button" data-scene="spec">标记规则</button>
+      </div>
+      <div class="seg" id="variants">
+        <button type="button" data-variant-btn="now">现方案</button>
+        <button type="button" data-variant-btn="a" class="on">方案 A</button>
+        <button type="button" data-variant-btn="b">方案 B</button>
+      </div>
+      <div class="seg" id="theme">
+        <button type="button" data-theme-btn="dark" class="on">深色</button>
+        <button type="button" data-theme-btn="light">浅色</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="window" data-theme="dark" data-variant="a" id="window">
+    <div class="bg"></div>
+    <div class="tl"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+
+    <aside class="rail">
+      <div class="ws-list" id="ws-list"></div>
+      <div class="addsq">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+      <div class="rail-foot">
+        <div class="btn-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/></svg></div>
+        <div class="rail-avatar">Y</div>
+      </div>
+    </aside>
+
+    <aside class="sidebar">
+      <div class="ws-head">
+        <span class="ws-mark" id="ws-mark"></span>
+        <div style="flex:1;min-width:0">
+          <div class="ws-name" id="ws-name">Playground</div>
+          <div class="ws-sub">本地 · main</div>
+        </div>
+        <svg class="ico" viewBox="0 0 24 24" style="color:var(--text-4)"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+      <div class="search">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        搜索请求
+      </div>
+      <div class="group">集合</div>
+      <div class="row on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>用户</div>
+      <div class="row indent">列出用户</div>
+      <div class="row indent">创建用户</div>
+      <div class="row"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h5l2 2h9v12H4z"/></svg>订单</div>
+      <div class="row"><svg class="ico" viewBox="0 0 24 24"><path d="M6 4h9l4 4v12H6z"/></svg>E2E 回归</div>
+    </aside>
+
+    <main class="main">
+      <!-- 场景 1 -->
+      <section id="view-indicator">
+        <h2>哪个是当前工作区</h2>
+        <p class="lede">现在的做法只有三样很轻的信号：左边 3px 竖条、一圈白环、一层 accent 光晕。可图标本身是渐变 + 内高光 + 彩色投影，白环和光晕都被吃掉，竖条又贴在 rail 最外缘，找起来费眼。</p>
+        <div class="card">
+          <h3>新方案的三步</h3>
+          <ul>
+            <li><b>形状</b>：未选中是 36px 圆形，选中是 44px 圆角方。圆和方在余光里就能分出来，不靠配色明暗。</li>
+            <li><b>亮度</b>：未选中 op.72 + 降饱和，hover 回满；选中恒定满亮 + 外发光。多项目时整列自然退到背景里。</li>
+            <li><b>连接灯</b>：左边 3px 竖条换成一枚 8×18 的圆角小灯，一半压在图标左边缘上，读作「这条接上了」。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>顺带的两件事</h3>
+          <ul>
+            <li>hover 时未选中的图标从 36 长到 40，预告「点下去会长成方块」，点击不会有跳跃感。</li>
+            <li>rail 宽度不变（56px），44px 方块居中留 6px；完整名字继续只在侧栏头部出现，rail 里塞文字会立刻变吵。</li>
+          </ul>
+        </div>
+        <p style="margin-top:14px"><span class="variant-note" id="variant-note">方案 A：圆形 → 方块，形状即状态</span></p>
+      </section>
+
+      <!-- 场景 2 -->
+      <section id="view-panel" style="display:none">
+        <div class="col">
+        <h2>外观面板</h2>
+        <p class="lede">名字、标记、颜色三行，面板里改的东西 rail 与侧栏头部同时变——两处用的是同一个渲染组件。左边的输入框可以直接改，改完看 rail 上的图标。</p>
+        <div class="card">
+          <h3>标记是什么</h3>
+          <ul>
+            <li>一个字段：1–2 个字符按文字渲染，单个 emoji 按图标渲染，留空就用名字首字。</li>
+            <li>存进 <code>workspace.yaml</code> 的 <code>mark</code>，随 git 同步，换机器跟着走。</li>
+            <li>不做图片上传：emoji 已覆盖「一眼认出」，图片要另开 assets 目录、路径校验和同步语义。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>入口</h3>
+          <ul>
+            <li>rail 图标右键 → 外观…（和切换、重命名同一张菜单）。</li>
+            <li>工作区设置面板里同一块，两处共用，不各写一遍。</li>
+          </ul>
+        </div>
+        </div>
+      </section>
+
+      <!-- 场景 3 -->
+      <section id="view-spec" style="display:none">
+        <h2>标记的渲染规则</h2>
+        <p class="lede">上排 36px（未选中）、下排 44px（选中）。字符数按字素算，emoji 组合算一个。</p>
+        <div class="spec" id="spec"></div>
+      </section>
+    </main>
+
+    <div class="menu" id="menu">
+      <button type="button" data-item="switch"><svg class="ico" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>切换到该项目</button>
+      <button type="button" data-item="rename"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/></svg>重命名…</button>
+      <button type="button" data-item="look"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/></svg>外观…</button>
+      <div class="sep"></div>
+      <button type="button" data-item="hide"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>从 rail 隐藏</button>
+    </div>
+
+    <div class="panel" id="panel">
+      <h4>外观</h4>
+      <p class="sub">标记与颜色写进 workspace.yaml，随 git 同步。</p>
+      <div class="field">
+        <label for="f-name">名字</label>
+        <input id="f-name" type="text" />
+      </div>
+      <div class="field">
+        <label for="f-mark">标记</label>
+        <div class="mark-row">
+          <input id="f-mark" class="mark-input" type="text" maxlength="4" />
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+      <div class="field">
+        <label>颜色</label>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <div class="preview">
+          <span class="s44" id="pv-rail" style="border-radius:13px"></span>
+          <span class="ws-mark" id="pv-head" style="width:26px;height:26px;border-radius:8px"></span>
+          <span class="cap">rail / 侧栏头部<br>同一组件，同一结果</span>
+        </div>
+      </div>
+      <div class="panel-foot">
+        <span class="note">留空 = 用名字首字</span>
+        <button type="button" class="primary">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <p class="foot">
+    <b>变体：</b>现方案 = 40px 方块，只靠亮度与细竖条；方案 A = 圆形 → 方块 + 尺寸 + 亮度三步；方案 B = 只放大不改形状（最保守）。<br />
+    <b>尺寸：</b>rail 56px，未选中 36px（8px 边距），选中 44px（6px 边距），间隙 10px。<br />
+    <b>交互：</b>点图标切换当前；右键出菜单，菜单里「外观…」进入场景二；hover 未选中图标会先长到 40px。<br />
+    <b>不改的部分：</b>rail 宽度、配色数量、拖拽排序、可见性菜单都不动。
+  </p>
+
+<script>
+  // 身份色：原型里的渐变对（与 app 的 --ws-* 变量同一组）。
+  const hues = {
+    violet: 'linear-gradient(145deg, #a394ff, #6547dc)',
+    mint: 'linear-gradient(145deg, #6fe7bd, #149e8d)',
+    amber: 'linear-gradient(145deg, #ffcd7b, #cc7628)',
+    ocean: 'linear-gradient(145deg, #7cc4ff, #2f6fd8)',
+    rose: 'linear-gradient(145deg, #ffa9c0, #d2558f)',
+  };
+
+  const workspaces = [
+    { id: 'playground', name: 'Playground', mark: '🧪', color: 'violet' },
+    { id: 'api-lab', name: 'public-api-lab', mark: '外', color: 'mint' },
+    { id: 'acme', name: 'Acme Prod', mark: 'AP', color: 'amber' },
+    { id: 'billing', name: '账单服务', mark: '', color: 'ocean' },
+    { id: 'sandbox', name: 'Sandbox', mark: '🌱', color: 'rose' },
+  ];
+  let activeId = 'playground';
+  let editingId = null;
+
+  const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? new Intl.Segmenter('zh', { granularity: 'grapheme' })
+    : null;
+
+  function graphemes(text) {
+    if (!text) return [];
+    return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
+  }
+
+  function markOf(ws) {
+    const chars = graphemes(ws.mark);
+    if (!chars.length) {
+      const name = graphemes(ws.name);
+      return { text: (name[0] || 'Y').toUpperCase(), kind: 'one' };
+    }
+    const shown = chars.slice(0, 2).join('');
+    if (chars.length === 1 && /\p{Extended_Pictographic}/u.test(shown)) {
+      return { text: shown, kind: 'emoji' };
+    }
+    return { text: shown, kind: shown.length > 1 || chars.length > 1 ? 'two' : 'one' };
+  }
+
+  function markHtml(ws) {
+    const mark = markOf(ws);
+    return `<span class="mark ${mark.kind}">${mark.text}</span>`;
+  }
+
+  function renderRail() {
+    const list = document.getElementById('ws-list');
+    list.innerHTML = workspaces.map((ws) => `
+      <div class="ava" data-ws="${ws.id}" data-active="${ws.id === activeId ? 1 : 0}"
+        title="${ws.name}" style="background:${hues[ws.color]}">${markHtml(ws)}</div>
+    `).join('');
+  }
+
+  function renderHead() {
+    const ws = workspaces.find((w) => w.id === activeId);
+    document.getElementById('ws-name').textContent = ws.name;
+    const mark = document.getElementById('ws-mark');
+    mark.style.background = hues[ws.color];
+    mark.innerHTML = markHtml(ws);
+  }
+
+  function renderPreview() {
+    const ws = workspaces.find((w) => w.id === editingId);
+    if (!ws) return;
+    const rail = document.getElementById('pv-rail');
+    rail.style.background = hues[ws.color];
+    rail.innerHTML = markHtml(ws);
+    const head = document.getElementById('pv-head');
+    head.style.background = hues[ws.color];
+    head.innerHTML = markHtml(ws);
+    document.getElementById('f-name').value = ws.name;
+    document.getElementById('f-mark').value = ws.mark;
+    for (const swatch of document.querySelectorAll('#swatches .sw')) {
+      swatch.dataset.on = swatch.dataset.color === ws.color ? '1' : '0';
+    }
+  }
+
+  const specs = [
+    { mark: 'P', name: 'Playground', tip: '<b>单个字母</b>，15px <span>· 最常见的形态</span>' },
+    { mark: 'AP', name: 'Acme Prod', tip: '<b>两个字母</b>，12.5px <span>· 缩紧字距，仍是直径内可读的上限</span>' },
+    { mark: '外', name: 'public-api-lab', tip: '<b>单个汉字</b>，15px <span>· 汉字占宽更大，一个字最稳</span>' },
+    { mark: '账单', name: '账单服务', tip: '<b>两个汉字</b>，12.5px <span>· 能读，但 36px 下已接近极限</span>' },
+    { mark: '🧪', name: 'Playground', tip: '<b>单个 emoji</b>，19px <span>· 按宽度对齐文字，不是按字号</span>' },
+    { mark: '🧪🔥', name: '双 emoji', tip: '<b>两个 emoji</b> 按两个字符处理 <span>· 不推荐，缩到 12.5px 会糊</span>' },
+    { mark: '', name: '账单服务', tip: '<b>留空</b> 用名字首字 <span>· mark 不写进 yaml，回退规则只在渲染时生效</span>' },
+    { mark: 'ABCD', name: '超长', tip: '<b>超过两个字符</b> 截断到 2 <span>· 输入框 maxlength 4，超出的在保存前截断</span>' },
+  ];
+
+  function renderSpec() {
+    document.getElementById('spec').innerHTML = specs.map((item) => {
+      const ws = { name: item.name, mark: item.mark, color: 'violet' };
+      const color = ['violet', 'mint', 'amber', 'ocean', 'rose'][specs.indexOf(item) % 5];
+      ws.color = color;
+      return `
+        <div class="spec-row">
+          <div class="tile-cell"><span class="ava s36" data-active="0" style="background:${hues[color]}">${markHtml(ws)}</span></div>
+          <div class="tile-cell"><span class="ava s44" data-active="1" style="background:${hues[color]}">${markHtml(ws)}</span></div>
+          <div class="tip">${item.tip}</div>
+        </div>`;
+    }).join('');
+    // 规则表里的 tile 不应该吃 hover 形变
+    for (const tile of document.querySelectorAll('#spec .ava')) tile.style.transition = 'none';
+  }
+
+  // ---- 场景与变体 ----
+  document.getElementById('scenes').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-scene]');
+    if (!button) return;
+    const scene = button.dataset.scene;
+    for (const item of document.querySelectorAll('[data-scene]')) item.classList.toggle('on', item === button);
+    document.getElementById('view-indicator').style.display = scene === 'indicator' ? '' : 'none';
+    document.getElementById('view-panel').style.display = scene === 'panel' ? '' : 'none';
+    document.getElementById('view-spec').style.display = scene === 'spec' ? '' : 'none';
+    document.getElementById('window').dataset.scene = scene;
+    if (scene === 'panel') openPanel(workspaces[1].id);
+    else closePanel();
+  });
+
+  const variantNotes = {
+    now: '现方案：40px 方块，只靠亮度与细竖条',
+    a: '方案 A：圆形 → 方块，形状即状态',
+    b: '方案 B：只放大不改形状，最保守',
+  };
+  document.getElementById('variants').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-variant-btn]');
+    if (!button) return;
+    const variant = button.dataset.variantBtn;
+    for (const item of document.querySelectorAll('[data-variant-btn]')) item.classList.toggle('on', item === button);
+    document.getElementById('window').dataset.variant = variant;
+    document.getElementById('variant-note').textContent = variantNotes[variant];
+  });
+
+  document.getElementById('theme').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-theme-btn]');
+    if (!button) return;
+    document.getElementById('window').dataset.theme = button.dataset.themeBtn;
+    for (const item of document.querySelectorAll('[data-theme-btn]')) item.classList.toggle('on', item === button);
+  });
+
+  // ---- rail 交互 ----
+  const menu = document.getElementById('menu');
+  const panel = document.getElementById('panel');
+
+  document.getElementById('ws-list').addEventListener('click', (event) => {
+    const tile = event.target.closest('[data-ws]');
+    if (!tile) return;
+    activeId = tile.dataset.ws;
+    renderRail();
+    renderHead();
+    closePanel();
+    menu.classList.remove('open');
+  });
+
+  document.getElementById('ws-list').addEventListener('contextmenu', (event) => {
+    const tile = event.target.closest('[data-ws]');
+    if (!tile) return;
+    event.preventDefault();
+    const rect = document.getElementById('window').getBoundingClientRect();
+    menu.dataset.ws = tile.dataset.ws;
+    menu.classList.add('open');
+    menu.style.left = `${event.clientX - rect.left}px`;
+    menu.style.top = `${event.clientY - rect.top}px`;
+  });
+
+  menu.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-item]');
+    if (!button) return;
+    menu.classList.remove('open');
+    const id = menu.dataset.ws;
+    if (button.dataset.item === 'switch' || button.dataset.item === 'look') {
+      activeId = id;
+      renderRail();
+      renderHead();
+    }
+    if (button.dataset.item === 'look') {
+      document.querySelector('[data-scene="panel"]').click();
+      openPanel(id);
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('#menu')) menu.classList.remove('open');
+  });
+
+  function openPanel(id) {
+    editingId = id;
+    panel.classList.add('open');
+    renderPreview();
+  }
+  function closePanel() {
+    editingId = null;
+    panel.classList.remove('open');
+  }
+
+  document.getElementById('f-name').addEventListener('input', (event) => {
+    const ws = workspaces.find((w) => w.id === editingId);
+    if (!ws) return;
+    ws.name = event.target.value || '未命名';
+    renderRail();
+    renderHead();
+    renderPreview();
+  });
+
+  document.getElementById('f-mark').addEventListener('input', (event) => {
+    const ws = workspaces.find((w) => w.id === editingId);
+    if (!ws) return;
+    ws.mark = graphemes(event.target.value).slice(0, 2).join('');
+    event.target.value = ws.mark;
+    renderRail();
+    renderHead();
+    const pv = document.getElementById('pv-rail');
+    pv.innerHTML = markHtml(ws);
+    document.getElementById('pv-head').innerHTML = markHtml(ws);
+  });
+
+  const chipChars = ['🧪', '🌱', '🛠', '📦', '⚙', '私', '测', 'P', 'A'];
+  document.getElementById('chips').innerHTML = chipChars
+    .map((char) => `<button type="button" data-chip="${char}">${char}</button>`)
+    .join('');
+  document.getElementById('chips').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-chip]');
+    if (!button) return;
+    const input = document.getElementById('f-mark');
+    input.value = button.dataset.chip;
+    input.dispatchEvent(new Event('input'));
+  });
+
+  document.getElementById('swatches').innerHTML = Object.keys(hues)
+    .map((color) => `<button type="button" class="sw" data-color="${color}" style="background:${hues[color]}"></button>`)
+    .join('');
+  document.getElementById('swatches').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-color]');
+    if (!button) return;
+    const ws = workspaces.find((w) => w.id === editingId);
+    if (!ws) return;
+    ws.color = button.dataset.color;
+    renderRail();
+    renderHead();
+    renderPreview();
+  });
+
+  document.querySelector('.panel-foot .primary').addEventListener('click', closePanel);
+
+  renderRail();
+  renderHead();
+  renderSpec();
+</script>
+</body>
+</html>
