@@ -274,12 +274,16 @@
   bottom: -6px;
 }
 
-/* Same 36px / 11px radius as an idle tile so the column reads as one strip. */
+/* Same 36px / 11px radius as an idle tile so the column reads as one strip.
+   It keeps full opacity: the idle dimming marks "not the current workspace",
+   which is a thing a button without a workspace cannot be. */
 .rail-ws-add {
   color: var(--text-3);
   background: rgba(255, 255, 255, 0.035);
   box-shadow: inset 0 0 0 1px var(--line);
   text-shadow: none;
+  opacity: 1;
+  filter: none;
 }
 
 /* The plus must not grow on hover the way an idle tile does: it is not a
@@ -370,6 +374,28 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
     0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
+/* The head tile previews the workspace hue, so switching colour in the sheet
+   shows up here before the rail repaints. Same hue pairs as the rail tile. */
+.ws-appearance-tile[data-color='violet'] {
+  background: linear-gradient(145deg, var(--ws-violet-a), var(--ws-violet-b));
+}
+
+.ws-appearance-tile[data-color='mint'] {
+  background: linear-gradient(145deg, var(--ws-mint-a), var(--ws-mint-b));
+}
+
+.ws-appearance-tile[data-color='amber'] {
+  background: linear-gradient(145deg, var(--ws-amber-a), var(--ws-amber-b));
+}
+
+.ws-appearance-tile[data-color='ocean'] {
+  background: linear-gradient(145deg, var(--ws-ocean-a), var(--ws-ocean-b));
+}
+
+.ws-appearance-tile[data-color='rose'] {
+  background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
 }
 
 .ws-appearance-tile .ws-mark-text.one {

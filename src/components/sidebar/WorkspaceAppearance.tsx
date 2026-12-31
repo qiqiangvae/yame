@@ -166,8 +166,13 @@ export function WorkspaceAppearance({ workspace, anchor, onClose }: WorkspaceApp
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
+    // Land in the mark field, not the name: selecting the name would let one
+    // stray keystroke replace it, and the mark is what this sheet is for.
     const timer = window.setTimeout(() => {
-      panelRef.current?.querySelector<HTMLInputElement>('input')?.select();
+      const input = panelRef.current?.querySelector<HTMLInputElement>('#ws-appearance-mark');
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
     }, 30);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
