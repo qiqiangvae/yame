@@ -106,7 +106,10 @@ export function BatchRunDock() {
 
   const row = (item: BatchRunItem, index: number) => (
     <button
-      key={`${item.flowId}-${index}`}
+      // The status is part of the key so a row that just finished remounts and
+      // replays its settle animation; React would otherwise reuse the node and
+      // the CSS animation would never restart.
+      key={`${item.flowId}-${index}-${item.status}`}
       type="button"
       className={`batch-row ${item.status}`}
       data-batch-index={index}

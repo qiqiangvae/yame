@@ -1401,6 +1401,30 @@
   transition: width var(--dur-fast) ease;
 }
 
+/* While the batch is still going, a highlight sweeps the filled part so the
+   bar reads as "running", not just "60% wide". */
+.batch-bar.running .batch-bar-fill {
+  position: relative;
+  overflow: hidden;
+}
+
+.batch-bar.running .batch-bar-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: batch-bar-sweep var(--dur-shimmer) var(--ease-linear) infinite;
+}
+
+@keyframes batch-bar-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 .batch-bar.done .batch-bar-fill {
   background: linear-gradient(90deg, rgba(80, 230, 150, 0.7), var(--success));
 }
@@ -1463,6 +1487,61 @@
 
 .batch-dot.running {
   color: var(--accent-2);
+  animation: batch-dot-breath var(--dur-breath) var(--ease-in-out) infinite;
+}
+
+/* The dot and the row replay these on every status change because the row is
+   keyed by status: one settle, then at rest. */
+.batch-dot.ok,
+.batch-dot.failed {
+  animation: batch-dot-settle var(--dur-fast) var(--ease-emphasized) both;
+}
+
+@keyframes batch-dot-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes batch-dot-breath {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.batch-row.ok {
+  animation: batch-row-settle-ok var(--dur-slow) var(--ease-out);
+}
+
+.batch-row.failed {
+  animation: batch-row-settle-failed var(--dur-slow) var(--ease-out);
+}
+
+@keyframes batch-row-settle-ok {
+  from {
+    background: rgba(80, 230, 150, 0.1);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@keyframes batch-row-settle-failed {
+  from {
+    background: rgba(255, 105, 125, 0.12);
+  }
+  to {
+    background: transparent;
+  }
 }
 
 .batch-dot.skipped {

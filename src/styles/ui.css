@@ -1240,6 +1240,9 @@
   background: rgba(20, 20, 50, 0.045);
 }
 .segmented button {
+  position: relative;
+  /* Keeps the pill (z-index -1) behind the label without escaping the button. */
+  isolation: isolate;
   height: 100%;
   padding: 0 8px;
   border-radius: var(--radius-2xs);
@@ -1249,10 +1252,18 @@
 }
 .segmented button.on {
   color: var(--text);
+}
+/* The selected pill is its own element so a shared layoutId can slide it
+   between options; it sits under the label, over the button's own box. */
+.segmented-ind {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-2xs);
   background: rgba(255, 255, 255, 0.09);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-[data-theme='light'] .segmented button.on {
+[data-theme='light'] .segmented-ind {
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 1px 3px rgba(20, 20, 50, 0.08);
 }

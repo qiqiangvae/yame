@@ -756,6 +756,9 @@
 
 .tree-row {
   position: relative;
+  /* The selected fill is an overlay at z-index -1; this keeps it inside the
+     row instead of falling behind the row's own parent. */
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1078,6 +1081,17 @@
 
 .tree-row.is-active {
   color: var(--text);
+}
+
+/* A gradient cannot be transitioned, so the selected row's fill lives on an
+   overlay that fades in: picking a row is still instant, it just no longer
+   hard-cuts when the selection moves. */
+.tree-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: linear-gradient(
     90deg,
     var(--accent-soft),
@@ -1087,6 +1101,13 @@
   box-shadow:
     inset 0 0 0 1px var(--line-faint),
     inset 0 1px 0 var(--glass-highlight);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-instant) var(--ease-out);
+}
+
+.tree-row.is-active::after {
+  opacity: 1;
 }
 
 .tree-row.is-active::before {
