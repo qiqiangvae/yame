@@ -52,3 +52,22 @@ export function motionMs(ms: number): number {
 export function motionSec(seconds: number): number {
   return prefersReducedMotion() ? 0 : seconds;
 }
+
+/**
+ * Spring shared by every panel-shaped surface (command palette, settings
+ * window, project sheet, batch dock).
+ *
+ * A spring — unlike a CSS keyframe — can be handed a new target mid-flight, so
+ * closing and immediately reopening a panel turns around from wherever it is
+ * instead of finishing the old animation first. `AnimatePresence` relies on
+ * exactly that to reverse an exit.
+ */
+export function panelTransition() {
+  if (prefersReducedMotion()) return { duration: 0 };
+  return { type: 'spring' as const, stiffness: 460, damping: 42, mass: 0.9 };
+}
+
+/** Scrim fade paired with a spring panel: no bounce, just light. */
+export function scrimTransition() {
+  return { duration: motionSec(0.22), ease: [0.2, 0.8, 0.2, 1] as [number, number, number, number] };
+}

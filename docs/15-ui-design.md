@@ -125,8 +125,11 @@ z-index 分层：设置/项目设置 250、命令面板 290、模态 300、菜�
 
 ### 3.4 浮层进退场
 
-- 所有浮层的入场/退场共用一套：入场 `--dur-base` 淡入 + 轻微位移，退场 `--dur-exit`（`useExitPresence` 负责让元素多留一帧，数据已被清空时靠 ref 留住上一次内容）。批量运行 dock 用同一套（`batch-dock-in` / `batch-dock-out`），它是最后一个补齐的浮层。
-- 减少动效时 `useExitPresence` 让元素在 `open` 变 false 的同一次提交里卸载，不播退场。
+浮层分两种做法，按「用户会不会在动画中途改主意」来选：
+
+- **面板形状的四个surface**：命令面板、系统设置、项目设置、批量运行 dock —— 用 `motion/react` 的**弹簧**（`panelTransition()`：`stiffness 460` / `damping 42` / `mass 0.9`），遮罩配 `scrimTransition()` 的 220ms 透明度。弹簧能被中途改目标，所以关掉又立刻打开是**从当前位置掉头**，而不是先播完退场再播入场（`AnimatePresence` 负责留住退场中的元素）。dock 用 `useExitPresence(open, 300)` 保持挂载（数据被清空时靠 ref 留住上一次 run），动画目标由状态驱动，同样可掉头。
+- **其余浮层**（模态、菜单、下拉、Toast、帮助、版本、比对、颜色面板）：CSS keyframes + `useExitPresence`，退场是「播完再卸载」，不做中途反向——它们要么短暂到没有反向的机会，要么内部有焦点与滚动状态，反向收益不抵复杂度。
+- 减少动效：`panelTransition()` 直接返回 `duration: 0`；keyframes 侧由全局规则压到 0.01ms，元素在 `open` 变 false 的同一次提交里卸载。
 
 ### 3.5 交互反馈
 

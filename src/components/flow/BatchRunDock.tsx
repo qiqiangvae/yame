@@ -11,7 +11,9 @@ import { useApp } from '../../store';
 import { IconButton, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type { BatchRunItem, BatchRunStatus } from '../../types';
+import { motion } from 'motion/react';
 import { useExitPresence } from '../../hooks/useExitPresence';
+import { panelTransition } from '../../lib/motion';
 
 function formatDuration(value: number): string {
   const ms = Math.max(0, Math.round(value));
@@ -43,7 +45,7 @@ export function BatchRunDock() {
 
   // Dismissing clears `batchRun`; the last run and the dock are kept around for
   // the length of the exit animation, like every other overlay.
-  const presence = useExitPresence(run !== null);
+  const presence = useExitPresence(run !== null, 300);
   const shownRun = useRef(run);
   if (run) shownRun.current = run;
   const dock = run ?? shownRun.current;
@@ -149,11 +151,14 @@ export function BatchRunDock() {
   );
 
   return (
-    <aside
-      className={`batch-dock ${collapsed ? 'is-collapsed' : ''} ${
-        presence.closing ? 'is-closing' : ''
-      }`}
+    <motion.aside
+      className={`batch-dock ${collapsed ? 'is-collapsed' : ''}`}
       aria-label={`${t('batch.title')} · ${dock.containerName}`}
+      // Driving the spring from state (rather than a keyframe) means dismissing
+      // and starting a new run turns the dock around from where it is.
+      initial={{ opacity: 0, y: 24 }}
+      animate={presence.closing ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
+      transition={panelTransition()}
     >
       <header className="batch-head">
         <span className={`batch-head-icon ${dock.mode}`} aria-hidden="true">
@@ -245,6 +250,6 @@ export function BatchRunDock() {
           </>
         )}
       </footer>
-    </aside>
+    </motion.aside>
   );
 }

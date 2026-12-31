@@ -16,13 +16,6 @@
   background: rgba(4, 4, 10, 0.24);
   -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
   backdrop-filter: blur(var(--glass-blur-soft)) saturate(0.95);
-  animation: settings-overlay-in var(--dur-slow) var(--ease-out);
-}
-
-.settings-overlay.is-closing,
-.project-overlay.is-closing {
-  animation: settings-overlay-out var(--dur-exit) var(--ease-in) forwards;
-  pointer-events: none;
 }
 
 [data-theme='light'] .settings-overlay,
@@ -103,12 +96,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  animation: settings-sheet-in var(--dur-slow) var(--ease-out);
-}
-
-.settings-window.is-closing {
-  animation: settings-sheet-out var(--dur-exit) var(--ease-in) forwards;
-  pointer-events: none;
 }
 
 [data-theme='light'] .settings-window {
@@ -1273,12 +1260,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.17);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  animation: settings-sheet-in var(--dur-slow) var(--ease-out);
-}
-
-.project-sheet.is-closing {
-  animation: settings-sheet-out var(--dur-exit) var(--ease-in) forwards;
-  pointer-events: none;
 }
 
 [data-theme='light'] .project-sheet {

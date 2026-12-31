@@ -1295,31 +1295,6 @@
   overflow: hidden;
 }
 
-/* The dock is an overlay like the rest, so it arrives and leaves instead of
-   snapping onto the glass. */
-.batch-dock {
-  animation: batch-dock-in var(--dur-base) var(--ease-out);
-}
-
-.batch-dock.is-closing {
-  animation: batch-dock-out var(--dur-exit) var(--ease-in) forwards;
-  pointer-events: none;
-}
-
-@keyframes batch-dock-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-@keyframes batch-dock-out {
-  to {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
 .batch-dock.is-collapsed {
   width: auto;
   min-width: 250px;
