@@ -68,11 +68,9 @@ import {
 } from './shared';
 import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
-import {
-  WorkspaceColorField,
-  WorkspaceMarkField,
-} from '../sidebar/WorkspaceAppearance';
-import { clampMark } from '../sidebar/WorkspaceMark';
+import { WorkspaceColorField, WorkspaceMarkField } from './WorkspaceIdentityFields';
+import { WorkspaceMark, clampMark } from '../sidebar/WorkspaceMark';
+import { workspaceInitial } from '../sidebar/workspacePalette';
 import { ImportSection } from './ImportSection';
 import { CookieJarSection } from './CookieJarSection';
 import { useExitPresence } from '../../hooks/useExitPresence';
@@ -287,6 +285,35 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
       </div>
 
       <div className="project-field">
+        <label htmlFor="workspace-mark">{t('appearance.mark')}</label>
+        <WorkspaceMarkField
+          inputId="workspace-mark"
+          value={mark}
+          onChange={setMark}
+          onSubmit={commitMark}
+          fallback={workspaceInitial(workspace.name)}
+        />
+      </div>
+
+      <div className="project-field">
+        <label>{t('appearance.color')}</label>
+        <WorkspaceColorField
+          value={workspace.color}
+          onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
+        />
+      </div>
+
+      <div className="project-field">
+        <label>{t('appearance.preview')}</label>
+        <div className="ws-identity-preview">
+          <span className="ws-identity-tile" data-color={workspace.color} aria-hidden="true">
+            <WorkspaceMark mark={workspace.mark} name={workspace.name} />
+          </span>
+          <span className="ws-identity-note">{t('appearance.previewHint')}</span>
+        </div>
+      </div>
+
+      <div className="project-field">
         <label>{t('wsettings.general.dataPath')}</label>
         <div className="project-path-card">
           <FolderOpen size={14} />
@@ -340,24 +367,6 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
           {t('wsettings.general.activeEnvHintPre')} <code>{'{{variable}}'}</code>{' '}
           {t('wsettings.general.activeEnvHintPost')}
         </span>
-      </div>
-
-      <div className="project-field">
-        <label htmlFor="workspace-appearance-mark">{t('appearance.mark')}</label>
-        <WorkspaceMarkField
-          inputId="workspace-appearance-mark"
-          value={mark}
-          onChange={setMark}
-          onSubmit={commitMark}
-        />
-      </div>
-
-      <div className="project-field">
-        <label>{t('appearance.color')}</label>
-        <WorkspaceColorField
-          value={workspace.color}
-          onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
-        />
       </div>
 
       <div className="project-field">

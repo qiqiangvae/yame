@@ -98,12 +98,13 @@
   margin-top: 12px;
 }
 
-/* Selection is read in three layers: size (36 → 44 in a 56px rail), brightness
-   (72% + desaturated when idle, full when selected or hovered) and the
-   connecting lamp on the left edge. The old cue was a lit ring and a 3px bar
-   pinned to the rail's outer edge, both of which the tinted gradients and the
-   colour drop shadows swallowed; size and brightness survive at a glance in
-   peripheral vision, which the bar alone does not. */
+/* Selection is read in two layers: size (36 → 44 in a 56px rail) and
+   brightness (62% + desaturated when idle, full when selected or hovered).
+   A white ring and a lit lamp on the left edge used to carry this, but a
+   neutral ring on a coloured gradient reads as a grey frame, and the lamp was
+   clipped by the window edge while wearing a hue that belonged to no
+   workspace. The thin bar that remains uses the tile's own foreground colour
+   and sits clear of the window edge. */
 .rail-ws {
   position: relative;
   width: 36px;
@@ -117,12 +118,10 @@
   line-height: 1;
   color: rgba(255, 255, 255, 0.94);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-  opacity: 0.72;
-  filter: saturate(0.85);
+  opacity: 0.62;
+  filter: saturate(0.74);
   background: rgba(255, 255, 255, 0.06);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 6px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
   transition:
     width var(--dur-fast) var(--ease-out),
     height var(--dur-fast) var(--ease-out),
@@ -139,8 +138,8 @@
 .rail-ws:hover {
   width: 38px;
   height: 38px;
-  opacity: 1;
-  filter: none;
+  opacity: 0.84;
+  filter: saturate(0.9);
 }
 
 /* Tiles carry their own gradient, so press feedback is the shared scale. */
@@ -190,35 +189,30 @@
   opacity: 1;
   filter: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.44),
-    0 10px 24px var(--accent-glow),
-    0 0 0 1.5px rgba(255, 255, 255, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 10px 22px rgba(0, 0, 0, 0.3);
 }
 
 [data-theme='light'] .rail-ws.active {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    0 10px 24px var(--accent-glow),
-    0 0 0 1.5px rgba(255, 255, 255, 0.9),
-    0 0 0 3px var(--accent-faint);
+    0 8px 18px rgba(20, 18, 40, 0.18);
 }
 
-/* Connecting lamp: half of it sits on the tile's left edge, so it reads as
-   "this one is plugged in" instead of a tick floating at the rail's border.
-   The 44px tile leaves 6px on each side of the 56px rail, which puts the lamp
-   at x 0..8. */
+/* Current marker. currentColor, not the theme accent: the tile already owns a
+   hue, and a second colour in the same 6px gutter reads as a stray object.
+   3px wide inside a 6px gutter leaves room on both sides. */
 .rail-ws.active::before {
   content: '';
   position: absolute;
-  z-index: 1;
-  left: -6px;
+  left: -4px;
   top: 50%;
   transform: translateY(-50%);
-  width: 8px;
-  height: 18px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--accent-2), var(--accent-1));
-  box-shadow: 0 0 8px var(--accent-glow);
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.9;
 }
 
 /* Mark sizes are per container, not per tile state: the same two-character
@@ -305,271 +299,6 @@
 .rail-ws-add:focus-visible {
   outline: 2px solid var(--accent-2);
   outline-offset: 2px;
-}
-
-/* --------------------------------------------------------------------------
-   Workspace appearance sheet (rail context menu → 外观…)
-   -------------------------------------------------------------------------- */
-
-/* Fixed, not absolute: the rail is a scroll container, so an in-flow panel
-   would be clipped the moment the workspace list overflows. */
-.ws-appearance {
-  position: fixed;
-  z-index: 350;
-  padding: 14px 15px 13px;
-  border-radius: var(--radius-lg);
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.44), inset 0 1px 0 var(--glass-highlight);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  animation: ws-appearance-in var(--dur-fast) var(--ease-out);
-}
-
-.ws-appearance.is-closing {
-  animation: ws-appearance-out var(--dur-fast) var(--ease-out) forwards;
-  pointer-events: none;
-}
-
-@keyframes ws-appearance-in {
-  from {
-    opacity: 0;
-    transform: scale(var(--enter-scale-sm));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes ws-appearance-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: scale(var(--enter-scale-sm));
-  }
-}
-
-.ws-appearance-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 13px;
-}
-
-.ws-appearance-tile {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  font-weight: 650;
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.94);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(0, 0, 0, 0.22);
-}
-
-/* The head tile previews the workspace hue, so switching colour in the sheet
-   shows up here before the rail repaints. Same hue pairs as the rail tile. */
-.ws-appearance-tile[data-color='violet'] {
-  background: linear-gradient(145deg, var(--ws-violet-a), var(--ws-violet-b));
-}
-
-.ws-appearance-tile[data-color='mint'] {
-  background: linear-gradient(145deg, var(--ws-mint-a), var(--ws-mint-b));
-}
-
-.ws-appearance-tile[data-color='amber'] {
-  background: linear-gradient(145deg, var(--ws-amber-a), var(--ws-amber-b));
-}
-
-.ws-appearance-tile[data-color='ocean'] {
-  background: linear-gradient(145deg, var(--ws-ocean-a), var(--ws-ocean-b));
-}
-
-.ws-appearance-tile[data-color='rose'] {
-  background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
-}
-
-.ws-appearance-tile .ws-mark-text.one {
-  font-size: 15px;
-}
-
-.ws-appearance-tile .ws-mark-text.two {
-  font-size: 12.5px;
-  letter-spacing: -0.01em;
-}
-
-.ws-appearance-tile .ws-mark-text.emoji {
-  font-size: 19px;
-  text-shadow: none;
-}
-
-.ws-appearance-title {
-  min-width: 0;
-}
-
-.ws-appearance-title b {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.ws-appearance-title span {
-  display: block;
-  margin-top: 2px;
-  font-size: 10.5px;
-  line-height: 1.45;
-  color: var(--text-3);
-}
-
-.ws-appearance-field {
-  margin-bottom: 11px;
-}
-
-.ws-appearance-field > label {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: var(--text-3);
-}
-
-.ws-appearance-input,
-.ws-mark-input {
-  height: 29px;
-  border-radius: var(--radius-sm);
-  font-size: 11.5px;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-[data-theme='light'] .ws-appearance-input,
-[data-theme='light'] .ws-mark-input {
-  background: rgba(20, 20, 50, 0.045);
-}
-
-.ws-appearance-input {
-  width: 100%;
-  padding: 0 9px;
-}
-
-.ws-mark-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.ws-mark-input-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.ws-mark-input {
-  width: 74px;
-  flex: none;
-  padding: 0 8px;
-  text-align: center;
-  font-size: 15px;
-}
-
-.ws-mark-input::placeholder {
-  font-size: 10px;
-  color: var(--text-3);
-}
-
-.ws-mark-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.ws-mark-chip {
-  min-width: 25px;
-  height: 25px;
-  padding: 0 5px;
-  border-radius: var(--radius-sm);
-  display: grid;
-  place-items: center;
-  font-size: 12.5px;
-  color: var(--text-2);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition:
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-[data-theme='light'] .ws-mark-chip {
-  background: rgba(20, 20, 50, 0.04);
-}
-
-.ws-mark-chip:hover {
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--accent-2);
-}
-
-.ws-mark-hint {
-  font-size: 10px;
-  color: var(--text-3);
-}
-
-.ws-colour-row {
-  display: flex;
-  gap: 7px;
-}
-
-.ws-colour-dot {
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.92);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.ws-colour-dot[data-color='violet'] {
-  background: linear-gradient(145deg, var(--ws-violet-a), var(--ws-violet-b));
-}
-
-.ws-colour-dot[data-color='mint'] {
-  background: linear-gradient(145deg, var(--ws-mint-a), var(--ws-mint-b));
-}
-
-.ws-colour-dot[data-color='amber'] {
-  background: linear-gradient(145deg, var(--ws-amber-a), var(--ws-amber-b));
-}
-
-.ws-colour-dot[data-color='ocean'] {
-  background: linear-gradient(145deg, var(--ws-ocean-a), var(--ws-ocean-b));
-}
-
-.ws-colour-dot[data-color='rose'] {
-  background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
-}
-
-.ws-colour-dot[data-on='1'] {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 0 0 2px var(--accent-2);
-}
-
-.ws-appearance-foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
 }
 
 .rail-divider {
