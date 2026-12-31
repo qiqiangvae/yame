@@ -364,8 +364,6 @@ export function Sidebar() {
   const [clearingHistory, setClearingHistory] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
-  const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceMark = useApp((state) => state.data?.workspace.mark ?? '');
   const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
   const showNewFolder =
@@ -434,11 +432,9 @@ export function Sidebar() {
                   title={t('sidebar.switchWorkspace')}
                   onClick={toggle}
                 >
-                  <span
-                    className="sidebar-ws-mark"
-                    data-color={color}
-                    aria-hidden="true"
-                  >
+                  {/* Theme gradient, not the workspace colour: this 28px chip
+                      is the app's own mark, not an identity tile. */}
+                  <span className="sidebar-ws-mark" aria-hidden="true">
                     <WorkspaceMark mark={workspaceMark} name={workspaceName} />
                   </span>
                   <span className="sidebar-ws-name">
