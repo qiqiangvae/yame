@@ -66,6 +66,8 @@ $YAME history --limit 10                 # list: newest first, default limit 20
 $YAME history --request "Folders/Get user list" --limit 5   # one request only
 $YAME --json history --limit 10          # same list as JSON entries
 $YAME history show last                  # newest entry that still has a snapshot
+$YAME history show --request "Folders/Get user list"   # that request's newest snapshot
+$YAME history show --request "Folders/Get user list" --pick '$.status'
 $YAME history show last --pick '$.message'   # one field of that response
 $YAME history show last --pick 'header("ETag")'  # same selectors as run --pick
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
@@ -99,8 +101,16 @@ columns. `--json` keeps the entry fields (`id`, `at`, `method`, `url`, `status`,
 the request: the name, `null` when it was sent without one, or absent on
 entries recorded before the field existed.
 
-`history show <id|last>` reads the snapshot behind one entry:
-`{request, response}`, where `request` is the wire request **after** variable
+`history show <id|last>` reads the snapshot behind one entry.
+`history show --request <path>` takes that request's newest entry that has a
+snapshot (a failed send that still recorded one counts), so one command answers
+"what did this request return last time?" without listing first. The path rules
+are the list's `--request`: an unknown path or one that is not a request exits 3,
+and a request with no snapshot-bearing entry exits 3 with
+`no snapshot for request: <path>` on stderr. `--request` cannot be combined with
+an id or `last` (exit 3), and `--pick` / `--json` apply as below.
+
+The snapshot is `{request, response}`, where `request` is the wire request **after** variable
 substitution (so the Authorization header holds the resolved secret, not
 `{{token}}`). Text output starts with one `# environment: <name>  <method> <url>`
 comment line — `none` for a send without an environment, `unrecorded` for an

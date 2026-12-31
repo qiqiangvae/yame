@@ -19,6 +19,7 @@ yame-cli check
 - `--var KEY=VALUE` overrides variables for one run without editing the environment; `--header "K: V"` / `--param K=V` override headers or params for one run.
 - `--dry-run` prints the resolved request and sends nothing.
 - `--pick '<selector>'` prints only the chosen response fields; repeat it to read several fields from that one send — several selectors print `selector = value` per line, and any selector that matches nothing exits 4 (the other lines still print).
+- `history show last` prints the newest stored response; `history show --request <path>` takes that request's newest one, so there is no need to list history for an id first. Add `--pick` to print one field of the response.
 - `history diff <a> <b>` shows what changed between two stored responses (ids or `last`), with JSON compared by sorted keys so reindenting is not a change.
 - `--json` gives structured output and works before or after the command.
 

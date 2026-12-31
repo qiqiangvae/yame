@@ -194,8 +194,11 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param 
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
   history show <id|last> [--pick <selector>]
+  history show --request <path> [--pick <selector>]
                                   the request that was actually sent plus its response;
-                                  last = newest entry that still has a snapshot
+                                  last = newest entry that still has a snapshot; --request =
+                                  that request's newest entry with a snapshot (exit 3 when it
+                                  has none, nothing is sent) and cannot be mixed with an id
                                   --pick reads the snapshot's response with the same selector
                                   rules as run --pick, one JSON literal per line (text output
                                   only); exit 4 when nothing matches
@@ -4672,16 +4675,10 @@ async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let request_id = match request_path.as_deref() {
-        None => None,
-        Some(path) => {
-            let (_, node) = resolve(&data, path)?;
-            if !matches!(node, TreeNode::Request(_)) {
-                return Err(CliError::usage(format!("{path} is not a request")));
-            }
-            Some(node_id(node).to_string())
-        }
-    };
+    let request_id = request_path
+        .as_deref()
+        .map(|path| history_request_id(&data, path))
+        .transpose()?;
     let (entries, total) = history_page(&data.history, request_id.as_deref(), limit);
     if globals.json {
         return print_json(&entries);
@@ -4712,6 +4709,16 @@ fn history_page<'a>(
         .collect();
     let total = matching.len();
     (matching.into_iter().take(limit).collect(), total)
+}
+
+/// The `--request <path>` filter `history` and `history show` share, so a
+/// folder, a flow or a missing path is refused with the same wording.
+fn history_request_id(data: &WorkspaceData, path: &str) -> CliResult<String> {
+    let (_, node) = resolve(data, path)?;
+    if !matches!(node, TreeNode::Request(_)) {
+        return Err(CliError::usage(format!("{path} is not a request")));
+    }
+    Ok(node_id(node).to_string())
 }
 
 /// One flat row of fixed columns; whitespace in the name is folded to `_` so
@@ -4745,13 +4752,29 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         ));
     }
     let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
+    let request_path = take_value(args, "--request")?;
     let rest = positionals(std::mem::take(args))?;
-    let [id] = rest.as_slice() else {
-        return Err("Usage: yame-cli history show <id> [--pick <selector>]".into());
-    };
+    if request_path.is_some() && !rest.is_empty() {
+        return Err(CliError::usage(
+            "--request already picks that request's newest snapshot; drop the <id> argument",
+        ));
+    }
+    if request_path.is_none() && rest.len() != 1 {
+        return Err(
+            "Usage: yame-cli history show <id>|--request <path> [--pick <selector>]".into(),
+        );
+    }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let id = resolve_history_show_id(&data.history, id)?;
+    let id = match request_path.as_deref() {
+        Some(path) => {
+            let request_id = history_request_id(&data, path)?;
+            latest_snapshot(&data.history, Some(&request_id))
+                .map(|entry| entry.id.as_str())
+                .ok_or_else(|| CliError::usage(format!("no snapshot for request: {path}")))?
+        }
+        None => resolve_history_show_id(&data.history, &rest[0])?,
+    };
     let snapshot = storage::read_history_snapshot(&state, &data.workspace.id, id)?.ok_or_else(
         || {
             CliError::usage(format!(
@@ -4838,15 +4861,25 @@ fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliR
     if id != "last" {
         return Ok(id);
     }
-    history
-        .iter()
-        .find(|entry| entry.has_snapshot)
+    latest_snapshot(history, None)
         .map(|entry| entry.id.as_str())
         .ok_or_else(|| {
             CliError::usage(
                 "No history entry with a snapshot; run a request first (`yame-cli run <path>`)",
             )
         })
+}
+
+/// Newest entry that has a snapshot, narrowed to one request with the same
+/// filter `history_page` uses.
+fn latest_snapshot<'a>(
+    history: &'a [HistoryEntry],
+    request_id: Option<&str>,
+) -> Option<&'a HistoryEntry> {
+    history
+        .iter()
+        .filter(|entry| request_id.is_none_or(|id| entry.request_id.as_deref() == Some(id)))
+        .find(|entry| entry.has_snapshot)
 }
 
 /// `history diff <a> <b>` prints what changed between two response bodies.
@@ -7838,6 +7871,7 @@ hook_selector_and_path, http_failure, normalize_method, parse, parse_patch,
         parse_pick_selector, parse_vars, pick_values,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
+        latest_snapshot,
         select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
@@ -9163,6 +9197,34 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             .unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.contains("snapshot"), "{}", error.message);
+    }
+
+    #[test]
+    fn history_show_request_takes_only_that_requests_newest_snapshot() {
+        let mut older = history_entry("hist_mine_old", None, true);
+        older.request_id = Some("req_mine".into());
+        let mut newer_without = history_entry("hist_mine_new", None, false);
+        newer_without.request_id = Some("req_mine".into());
+        let mut other = history_entry("hist_other", None, true);
+        other.request_id = Some("req_other".into());
+        let history = vec![other, newer_without, older];
+
+        assert_eq!(
+            latest_snapshot(&history, Some("req_mine")).unwrap().id,
+            "hist_mine_old",
+            "a snapshot-less newest entry must not hide the newest one that has a snapshot"
+        );
+        assert!(latest_snapshot(&history, Some("req_missing")).is_none());
+        assert_eq!(latest_snapshot(&history, None).unwrap().id, "hist_other");
+    }
+
+    #[test]
+    fn history_show_refuses_request_together_with_an_id() {
+        let globals = Globals { home: None, workspace: None, json: false };
+        let mut args = vec!["hist_abc".into(), "--request".into(), "Demo/Req".into()];
+        let error = history_show(&globals, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("--request"), "{}", error.message);
     }
 
     #[test]
