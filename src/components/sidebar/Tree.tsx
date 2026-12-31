@@ -29,6 +29,7 @@ import {
   MoreHorizontal,
   Pencil,
   Play,
+  RotateCcw,
   Search,
   Star,
   Trash2,
@@ -46,7 +47,7 @@ import {
   rootFolders,
   type HiddenCaseState,
 } from '../../lib/tree';
-import { countFlowsByFolder, pruneToCases } from '../../lib/testMode';
+import { countFlowsByFolder, latestRunForScope, pruneToCases } from '../../lib/testMode';
 import type { FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
@@ -927,6 +928,8 @@ export function Tree({ active = true }: { active?: boolean }) {
   const duplicateNode = useApp((state) => state.duplicateNode);
   const askConfirm = useApp((state) => state.askConfirm);
   const runFolderFlows = useApp((state) => state.runFolderFlows);
+  const runFlow = useApp((state) => state.runFlow);
+  const testRuns = useApp((state) => state.testRuns);
   const batchRunning = useApp((state) => state.batchRun?.status === 'running');
   const dragNodeId = useApp((state) => state.dragNodeId);
   const setDragNode = useApp((state) => state.setDragNode);
@@ -1216,8 +1219,72 @@ export function Tree({ active = true }: { active?: boolean }) {
     [pinnedSet, t, togglePinnedNode],
   );
 
+  /**
+   * Test mode is run-only: a suite runs, a flow runs, and nothing is created,
+   * renamed, moved, duplicated or deleted from here. Editing stays in debug
+   * mode, where the requests a case is made of are visible.
+   */
+  const buildTestMenu = useCallback(
+    (node: TreeNode): ContextMenuItem[] => {
+      if (node.type === 'flow') {
+        // The store's own single-flow run: one flow, its own record, no batch.
+        return [
+          {
+            id: 'run-flow',
+            label: t('testMode.runThisFlow'),
+            icon: <Play size={14} />,
+            onSelect: () => void runFlow(node.id),
+          },
+        ];
+      }
+      if (node.type !== 'folder') return [];
+      const flowCount = flowCounts.get(node.id) ?? 0;
+      const batchDisabled = flowCount === 0 || batchRunning;
+      // The suite's last stored run decides whether there is anything to retry,
+      // which flows that is, and the mode the retry runs in.
+      const latest = latestRunForScope(testRuns, node.id, 'folder');
+      const failed = (latest?.items ?? [])
+        .filter((item) => item.status === 'failed')
+        .map((item) => item.flowId);
+      return [
+        {
+          id: 'run-flows-stop',
+          label: t('tree.runFlowsStop'),
+          icon: <Play size={14} />,
+          hint: String(flowCount),
+          disabled: batchDisabled,
+          onSelect: () => void runFolderFlows(node.id, 'stop'),
+        },
+        {
+          id: 'run-flows-continue',
+          label: t('tree.runFlowsContinue'),
+          icon: <ListChecks size={14} />,
+          hint: String(flowCount),
+          disabled: batchDisabled,
+          onSelect: () => void runFolderFlows(node.id, 'continue'),
+        },
+        ...(failed.length
+          ? [
+              {
+                id: 'rerun-failed',
+                label: t('testMode.libRerunFailed'),
+                icon: <RotateCcw size={14} />,
+                hint: String(failed.length),
+                separator: true,
+                disabled: batchRunning,
+                onSelect: () =>
+                  void runFolderFlows(node.id, latest?.mode ?? 'stop', failed),
+              } satisfies ContextMenuItem,
+            ]
+          : []),
+      ];
+    },
+    [batchRunning, flowCounts, runFlow, runFolderFlows, t, testRuns],
+  );
+
   const buildMenu = useCallback(
     (node: TreeNode): ContextMenuItem[] => {
+      if (testMode) return buildTestMenu(node);
       if (node.type === 'flow') {
         return [
           pinItem(node),
@@ -1347,18 +1414,13 @@ export function Tree({ active = true }: { active?: boolean }) {
           disabled: batchDisabled,
           onSelect: () => void runFolderFlows(node.id, 'continue'),
         },
-        // Requests are not cases, so hiding them has no meaning in test mode.
-        ...(testMode
-          ? []
-          : [
-              {
-                id: 'toggle-hidden',
-                label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
-                icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
-                separator: true,
-                onSelect: () => setFolderHidden(node.id, !folderHidden),
-              } satisfies ContextMenuItem,
-            ]),
+        {
+          id: 'toggle-hidden',
+          label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
+          icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
+          separator: true,
+          onSelect: () => setFolderHidden(node.id, !folderHidden),
+        },
         {
           id: 'rename',
           label: t('tree.rename'),
@@ -1384,6 +1446,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     [
       batchRunning,
       beginCreate,
+      buildTestMenu,
       duplicateNode,
       flowCounts,
       hidden.effectiveFolders,
@@ -1400,13 +1463,23 @@ export function Tree({ active = true }: { active?: boolean }) {
     ],
   );
 
+  // One place decides what a row's menu is; a node with nothing to offer (a
+  // request in test mode, which never renders a row) opens no menu at all.
+  const openMenuAt = useCallback(
+    (x: number, y: number, node: TreeNode) => {
+      const items = buildMenu(node);
+      if (items.length) setMenu({ x, y, items });
+    },
+    [buildMenu],
+  );
+
   const openRowMenu = useCallback(
     (event: MouseEvent<HTMLElement>, node: TreeNode) => {
       event.preventDefault();
       event.stopPropagation();
-      setMenu({ x: event.clientX, y: event.clientY, items: buildMenu(node) });
+      openMenuAt(event.clientX, event.clientY, node);
     },
-    [buildMenu],
+    [openMenuAt],
   );
 
   const openMoreMenu = useCallback(
@@ -1414,13 +1487,9 @@ export function Tree({ active = true }: { active?: boolean }) {
       event.preventDefault();
       event.stopPropagation();
       const rect = event.currentTarget.getBoundingClientRect();
-      setMenu({
-        x: rect.right - 4,
-        y: rect.bottom + 4,
-        items: buildMenu(node),
-      });
+      openMenuAt(rect.right - 4, rect.bottom + 4, node);
     },
-    [buildMenu],
+    [openMenuAt],
   );
 
   const focusRelativeRow = useCallback((current: HTMLElement, delta: number) => {
@@ -1473,29 +1542,21 @@ export function Tree({ active = true }: { active?: boolean }) {
           event.preventDefault();
           {
             const rect = event.currentTarget.getBoundingClientRect();
-            setMenu({
-              x: rect.left + 24,
-              y: rect.bottom,
-              items: buildMenu(node),
-            });
+            openMenuAt(rect.left + 24, rect.bottom, node);
           }
           break;
         case 'F10':
           if (event.shiftKey) {
             event.preventDefault();
             const rect = event.currentTarget.getBoundingClientRect();
-            setMenu({
-              x: rect.left + 24,
-              y: rect.bottom,
-              items: buildMenu(node),
-            });
+            openMenuAt(rect.left + 24, rect.bottom, node);
           }
           break;
         default:
           break;
       }
     },
-    [buildMenu, focusRelativeRow, openRequest, setNodeOpen, setTestScope, startRename],
+    [focusRelativeRow, openMenuAt, openRequest, setNodeOpen, setTestScope, startRename],
   );
 
   const dragStart = useCallback(

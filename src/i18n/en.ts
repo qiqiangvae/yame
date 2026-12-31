@@ -1690,6 +1690,7 @@ export const en = {
   'testMode.switchToDebug': 'Switch to debug mode',
   'testMode.search': 'Search flows',
   'testMode.treeAria': 'Suites',
+  'testMode.runThisFlow': 'Run this flow',
   'testMode.folderCases': '{count, plural, one {# case} other {# cases}}',
   'testMode.noScope': 'No suite',
   'testMode.rangeIdle': '{count, plural, one {# case} other {# cases}} · not run yet',

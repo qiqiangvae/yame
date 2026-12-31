@@ -71,7 +71,7 @@
   - 可放置目标：文件夹行（移入末尾）、同级行之间（排序）。容器可以拖进任何非自身后代的文件夹；拖拽不提供「移到根级」这个落点，根级节点的同级之间仍可排序。
   - 视觉：拖拽行 40% 透明；目标行 accent 内描边；禁止拖入请求或流程。
   - 放下后调用 store.moveNode；失败 toast 并刷新树。
-- 右键菜单：New request / New folder / New flow、Run flows（stop / continue，流程数为 0 时禁用）、Hide requests / Show requests、Rename、Move to、Duplicate（请求与流程）、View version history（请求与流程）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。
+- 右键菜单（调试模式）：New request / New folder / New flow、Run flows（stop / continue，流程数为 0 时禁用）、Hide requests / Show requests、Rename、Move to、Duplicate（请求与流程）、View version history（请求与流程）、Delete；菜单使用共享 ContextMenu 组件，键盘 Esc 关闭。Reveal in Finder 不做。测试模式只留运行类动作，见 [22-test-mode.md](22-test-mode.md) 2。
 - 隐藏接口用例：对所有文件夹生效（根级也能隐藏）。隐藏状态是本地视图偏好，按工作区存于 `config.yaml` 的 `ui.hiddenCaseFolderIds`，不写入 `folder.yaml`、不进入 Git。有隐藏请求的文件夹行（含其上级文件夹）常驻一个眼睛关闭图标徽标，tooltip / aria 为 `已隐藏 N 个接口用例`（N 含后代），折叠时仍可见；该徽标是 `role="img"`，只作提示、不可点。被隐藏的文件夹展开后，在子项列表底部追加一行提示：行首是眼睛关闭图标按钮（11px，tooltip / aria `显示隐藏的用例`），后面是纯文本 `已隐藏 N 个接口用例`（N 为该文件夹的直接子请求数）；悬停整行时只有行首图标变亮并出现底色，且只有这个图标可点，点击后该文件夹连同隐藏了它的上级一起恢复显示。隐藏文件夹只影响树视图展示，搜索/命令面板仍可找到并打开隐藏文件夹中的请求和流程；已打开标签不受影响；在隐藏文件夹中新建请求会自动恢复显示。
 - 搜索：过滤时隐藏非匹配父级但仍显示匹配路径；无结果空状态；文件夹命中时其下所有请求与流程都会出现在结果里。
 - 键盘：↑↓ 移动选中项（可选，尽力），Enter 打开，F2 重命名（可选）。

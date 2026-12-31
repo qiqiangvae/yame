@@ -135,14 +135,6 @@
   }
 }
 
-/* The rail switch is one 36px slot; test mode marks it with the accent the
-   same way the debug rail marks an active panel button. */
-.rail-mode-toggle.is-test {
-  color: var(--text);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-
 /* ---------- run view ---------- */
 
 .test-run {

@@ -296,15 +296,6 @@ export function WorkspaceRail() {
         <div className="rail-divider" aria-hidden="true" />
         <div className="rail-spacer" data-tauri-drag-region="" aria-hidden="true" />
         <div className="rail-actions">
-          {/* One slot for both modes: the button shows where you are and its
-              label says where a click takes you. */}
-          <IconButton
-            className={`rail-btn rail-mode-toggle ${appMode === 'test' ? 'is-test' : ''}`}
-            label={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
-            title={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
-            icon={appMode === 'test' ? <SquareCheck size={16} /> : <CodeXml size={16} />}
-            onClick={() => setMode(appMode === 'test' ? 'debug' : 'test')}
-          />
           {update.phase === 'available' ||
           update.phase === 'downloading' ||
           update.phase === 'downloaded' ||
@@ -350,6 +341,15 @@ export function WorkspaceRail() {
             aria-expanded={!sidebarCollapsed}
             aria-controls="app-sidebar"
             onClick={toggleSidebar}
+          />
+          {/* One slot for both modes: the button shows where you are and its
+              label says where a click takes you. */}
+          <IconButton
+            className="rail-btn"
+            label={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
+            title={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
+            icon={appMode === 'test' ? <SquareCheck size={16} /> : <CodeXml size={16} />}
+            onClick={() => setMode(appMode === 'test' ? 'debug' : 'test')}
           />
           <IconButton
             className="rail-btn"

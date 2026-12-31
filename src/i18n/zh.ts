@@ -1640,6 +1640,7 @@ export const zh: Record<MessageKey, string> = {
   'testMode.switchToDebug': '切换到调试模式',
   'testMode.search': '搜索流程',
   'testMode.treeAria': '测试套件',
+  'testMode.runThisFlow': '运行这条流程',
   'testMode.folderCases': '{count, plural, one {# 个用例} other {# 个用例}}',
   'testMode.noScope': '没有测试套件',
   'testMode.rangeIdle': '{count, plural, one {# 个用例} other {# 个用例}} · 还没有运行过',
