@@ -12,6 +12,7 @@ $YAME ws create "Sandbox"
 $YAME ws create "Sandbox" --mark "🧪" --color mint
 $YAME ws use "Public API Lab"    # writes activeWorkspaceId to config.yaml
 $YAME ws update "Sandbox" --mark SB --color rose   # rail look only
+$YAME ws update "Sandbox" --color "#3aa0ff"        # any hue, stored lowercase
 $YAME ws update "Sandbox" --mark ""               # clears the mark
 $YAME ws rename "Sandbox" "Scratch"   # renames the workspace and its directory slug
 $YAME ws mv "Scratch" 0               # 0-based position in `ws list` order
@@ -25,9 +26,14 @@ without changing the active one.
   `ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]`
   share the styling flags. `--mark` keeps the first **two grapheme clusters**
   (an emoji ZWJ sequence or a country flag is one cluster, not several), so
-  `--mark ABC` stores `AB`; `--mark ""` clears it. `--color` must be one of
-  `violet`, `mint`, `amber`, `ocean`, `rose` — anything else exits 3 and the
-  message lists the palette. `ws update` with no flags is a usage error.
+  `--mark ABC` stores `AB`; `--mark ""` clears it. `--color` takes one of the
+  five names `violet`, `mint`, `amber`, `ocean`, `rose`, or a hex colour
+  `#rrggbb` (case-insensitive; `#rgb` is accepted and expanded). Storage
+  normalises before writing: names are kept as written, hex becomes lowercase
+  six digits, so `--color "#3AA0FF"` reads back `#3aa0ff` and `--color "#abc"`
+  reads back `#aabbcc`. Anything else — a colour word such as `purple`, `#12`,
+  six digits without the `#` — exits 3, and the message names both accepted
+  forms. `ws update` with no flags is a usage error.
 - Every workspace object (`ws list --json`, `ws current --json`, `ws create`,
   `ws update`, `bootstrap`) carries `mark` (string, `""` when unset) and
   `color`. `ws list` in text mode prints the mark in its own column between

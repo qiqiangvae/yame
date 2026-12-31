@@ -124,7 +124,8 @@ ui:
 - 归一化在存储层做一次（`storage.rs::normalize_mark`）：trim、去掉控制字符、按**字素簇**取前 2 个 —— 一个 emoji ZWJ 组合（`👨‍👩‍👧`）或一面国旗（`🇯🇵`）算一个，不会被切成半个。超过 2 个的在写入前就截断，磁盘上不存在更长的值。
 - 空串就是「没有标记」，序列化时整个键消失；因此清空标记会把旧文件里的 `mark:` 行去掉，而没有标记的文件永远不会被加上这个键。
 - 旧 `workspace.yaml` 没有该字段时读成空串，加载不会触发重写，旧文件一个字节都不变。
-- `color` 起先在创建时按索引分配（violet / mint / amber / ocean / rose），现在可以通过 `update_workspace_style` 改成这五个里的任意一个；不在枚举里的一律报错，不做大小写或别名的兼容。
+- `color` 有两种写法，读取时都认：五个名字（violet / mint / amber / ocean / rose），或 `#rrggbb`。创建时仍按索引从五个名字里分配；之后由 `update_workspace_style` 改成任意色相。两路输入都过 `normalize_color`：名字原样保留（旧文件不被重写），hex 收大小写混写、`#rgb` 规范成 `#rrggbb`，一律以小写 6 位落盘；其余（`purple`、`#12`、缺 `#` 的六位）一律报错，错误文案同时写明「五个名字之一」和「#rrggbb」两种可接受写法。
+- 颜色只是色相，渐变不落盘：前端 `workspaceGradient` 由色相算两档——亮档 `hsl(H 88% 76%)`、深档 `hsl(H+6 68% 52%)`。饱和度与明度固定，因此任意色相下白色标记都可读，也不会出现某个颜色特别脏。改这两个值等于改所有工作区的外观，不是本机偏好。
 - 两者都由 `update_workspace_style(state, id, mark, color)` 写：标记与颜色是工作区身份的一部分（随 Git 同步），不放进本机配置；改名不走这条路径，它移动的是目录。
 
 当前环境属于本机选择：每个使用者可以不同，因此只存在 `config.yaml`，不写 `workspace.yaml`。`WorkspaceMeta.activeEnvironmentId` 由存储层从 `config.yaml` 注入，对外接口保持不变。旧版本 `workspace.yaml` 里的 `activeEnvironmentId` 仅作兼容读取，启动时迁移进 `config.yaml`，之后写 `workspace.yaml` 不再输出该字段。该迁移与其他历史迁移的移除条件见 [模块 19 · 历史迁移与兼容逻辑清单](19-migrations.md)。
