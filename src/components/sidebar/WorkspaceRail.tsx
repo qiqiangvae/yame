@@ -348,7 +348,7 @@ export function WorkspaceRail() {
             label={t('rail.settings')}
             title={t('rail.settings')}
             icon={<Settings size={16} />}
-            onClick={() => openSettings('appearance')}
+            onClick={() => openSettings()}
           />
           <div className="rail-avatar" role="img" aria-label={t('rail.profile')} title="Yame">
             Y
