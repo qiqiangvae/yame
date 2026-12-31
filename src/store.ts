@@ -2895,7 +2895,7 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async checkUpdate(manual = false) {
     const phase = get().update.phase;
-    if (phase === 'checking' || phase === 'downloading') return;
+    if (phase === 'checking' || phase === 'downloading' || phase === 'installing') return;
     setUpdate({ ...get().update, phase: 'checking', error: null });
     try {
       const info = await api.updateCheck();
@@ -3014,6 +3014,9 @@ export const useApp = create<AppStore>((set, get) => ({
   async installUpdate() {
     const { info, phase, progress } = get().update;
     if (phase !== 'downloaded' || !info?.downloadedPath) return;
+    // Mounting the DMG and copying the bundle take a few seconds; show that
+    // something is happening and keep a second click from starting it again.
+    setUpdate({ ...get().update, phase: 'installing', error: null });
     // One click replaces the app and restarts it, so nothing may be left
     // unsaved: flush every pending request edit before the process goes away.
     try {
@@ -3028,10 +3031,11 @@ export const useApp = create<AppStore>((set, get) => ({
         get().toast('success', t('update.installing'));
         setTimeout(() => void api.updateRestart(), 800);
       } else {
+        setUpdate({ ...get().update, phase: 'downloaded', error: null });
         get().toast('info', t('update.fallback'));
       }
     } catch (error) {
-      setUpdate({ ...get().update, progress, error: String(error) });
+      setUpdate({ ...get().update, phase: 'downloaded', progress, error: String(error) });
       get().toast('error', t('update.installFailed', { error: String(error) }));
     }
   },

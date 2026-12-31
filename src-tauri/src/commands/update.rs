@@ -87,6 +87,7 @@ pub fn update_menu_state(
             },
             true,
         ),
+        "installing" => ("正在安装…".to_string(), false),
         _ => ("检查更新…".to_string(), true),
     };
     let _ = item.set_text(text);
@@ -100,5 +101,9 @@ pub fn update_install(state: State<'_, AppState>, path: String) -> Result<Instal
 
 #[tauri::command]
 pub fn update_restart(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if update::spawn_relaunch() {
+        std::process::exit(0);
+    }
     app.restart();
 }
