@@ -16,11 +16,6 @@ export const NAMED_HUES: Record<WorkspaceColor, number> = {
 };
 
 /** Default assignment at creation time; the store's `color` wins afterwards. */
-export function workspaceColor(index: number): WorkspaceColor {
-  const safe = Number.isFinite(index) && index >= 0 ? Math.floor(index) : 0;
-  return WORKSPACE_COLORS[safe % WORKSPACE_COLORS.length];
-}
-
 export function workspaceInitial(name: string | null | undefined, fallback = 'Y'): string {
   const trimmed = (name ?? '').trim();
   if (!trimmed) return fallback;

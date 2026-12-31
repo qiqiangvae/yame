@@ -30,7 +30,7 @@ import {
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { TempVariablesModal } from '../temp/TempVariables';
-import { workspaceColor, workspaceGradient } from './workspacePalette';
+import { workspaceGradient } from './workspacePalette';
 import { WorkspaceMark } from './WorkspaceMark';
 import {
   ENV_GROUP_ALL,
@@ -116,17 +116,12 @@ function SidebarFooter() {
     );
   }
 
-  const envItem = (environment: Environment, index: number): DropdownItem => ({
+  const envItem = (environment: Environment): DropdownItem => ({
     id: environment.id,
     label: environment.name,
     hint: t('common.vars', { count: environment.variables.length }),
     selected: environment.id === activeEnvironment?.id,
-    icon: (
-      <span
-        className="ws-dot"
-        style={{ background: workspaceGradient(workspaceColor(index)) }}
-      />
-    ),
+    icon: <span className="ws-dot" />,
     onSelect: () => void setActiveEnvironment(environment.id),
   });
 
@@ -138,7 +133,7 @@ function SidebarFooter() {
           label: '',
           items: environments
             .filter((environment) => matchEnvironment(environment, query).hit)
-            .map((environment) => envItem(environment, environments.indexOf(environment))),
+            .map((environment) => envItem(environment)),
         },
       ]
     : groupEnvironments(environments, {
@@ -149,7 +144,7 @@ function SidebarFooter() {
         .map((group) => ({
           key: group.key || '__other',
           label: group.label,
-          items: group.items.map((environment) => envItem(environment, environments.indexOf(environment))),
+          items: group.items.map((environment) => envItem(environment)),
         }));
 
   const envFooter: DropdownItem[] = [
@@ -386,15 +381,12 @@ export function Sidebar() {
     }
   };
 
-  const workspaceItems: DropdownItem[] = workspaces.map((workspace, index) => ({
+  const workspaceItems: DropdownItem[] = workspaces.map((workspace) => ({
     id: workspace.id,
     label: workspace.name,
     selected: workspace.id === activeId,
     icon: (
-      <span
-        className="ws-dot"
-        style={{ background: workspaceGradient(workspaceColor(index)) }}
-      />
+      <span className="ws-dot" style={{ background: workspaceGradient(workspace.color) }} />
     ),
     onSelect: () => {
       if (workspace.id !== activeId) void switchWorkspace(workspace.id);
