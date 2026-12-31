@@ -21,7 +21,7 @@
 - 色相：创建时按索引分配（violet / mint / amber / ocean / rose），之后可在工作区设置里改，存在 `workspace.yaml` 的 `color`。
 - `+` 新建工作空间：打开轻量 Dialog（输入名称，Create / Cancel），创建后自动切换并聚焦。
 - 工作空间按钮右键（或 ContextMenu 键 / ⇧F10）：`Switch to workspace`（仅非当前工作空间）+ `Rename`；不含删除，删除统一走项目设置危险区。
-- 标记与颜色的编辑入口只有一个：工作区设置 → 常规，紧跟「名称」——名称 / 标记与颜色（同一行：64px 标记框 + 五个身份色圆点）/ 预览三行，输入框与旁边的名称框同一套（`project-input`），预览行用 44px 的真实尺寸显示选中态。表单组件是 `src/components/settings/WorkspaceIdentityFields.tsx` 的 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份实现，也没有 rail 右键浮层。
+- 标记与颜色的编辑入口只有一个：工作区设置 → 常规，紧跟「名称」——「名称」行最前面就是 44px 的选中态预览方块（与 rail 同尺寸，换标记/颜色时当场变），下面一行「标记与颜色」是 64px 标记框 + 五个身份色圆点，输入框与名称框同一套（`project-input`）。表单组件是 `src/components/settings/WorkspaceIdentityFields.tsx` 的 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份实现，也没有 rail 右键浮层。
 - 底部：主题切换按钮（Sun/Moon）、Settings（打开系统设置）、用户头像占位（Yame 首字母），间距 8。
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。

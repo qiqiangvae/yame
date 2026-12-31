@@ -1746,17 +1746,19 @@
   background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
 }
 
-.ws-identity-preview {
+.ws-name-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--field-bg);
+  gap: 10px;
 }
 
-/* Same 44px geometry as the selected rail tile, so the preview is a
-   measurement rather than an illustration. */
+.ws-name-row > .project-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Same 44px geometry as the selected rail tile, so the tile in front of the
+   name is a measurement rather than an illustration. */
 .ws-identity-tile {
   width: 44px;
   height: 44px;
@@ -1785,12 +1787,6 @@
 .ws-identity-tile .ws-mark-text.emoji {
   font-size: 19px;
   text-shadow: none;
-}
-
-.ws-identity-note {
-  font-size: 10px;
-  line-height: 1.5;
-  color: var(--text-3);
 }
 
 .project-input::placeholder {

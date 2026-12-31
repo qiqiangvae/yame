@@ -328,8 +328,6 @@ export const zh: Record<MessageKey, string> = {
   'appearance.markAndColor': '标记与颜色',
   'appearance.markHint': '留空用名字首字',
   'appearance.colorOption': '颜色 {color}',
-  'appearance.preview': '预览',
-  'appearance.previewHint': '选中时在 rail 上就是这样（44px）。',
   'dialog.name': '名称',
   'dialog.workspaceNamePlaceholder': '工作区名称',
   'ws.new.title': '新建工作区',

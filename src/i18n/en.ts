@@ -345,8 +345,6 @@ export const en = {
   'appearance.markAndColor': 'Mark and colour',
   'appearance.markHint': 'Empty uses the first letter of the name',
   'appearance.colorOption': 'Colour {color}',
-  'appearance.preview': 'Preview',
-  'appearance.previewHint': 'How the tile looks when selected (44px).',
   'dialog.name': 'Name',
   'dialog.workspaceNamePlaceholder': 'Workspace name',
   'ws.new.title': 'New workspace',

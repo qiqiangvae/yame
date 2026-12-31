@@ -269,18 +269,23 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
 
       <div className="project-field">
         <label htmlFor="workspace-name">{t('wsettings.general.name')}</label>
-        <input
-          id="workspace-name"
-          className="project-input"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => void commitName()}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-          spellCheck={false}
-          autoComplete="off"
-        />
+        <div className="ws-name-row">
+          <span className="ws-identity-tile" data-color={workspace.color} aria-hidden="true">
+            <WorkspaceMark mark={workspace.mark} name={workspace.name} />
+          </span>
+          <input
+            id="workspace-name"
+            className="project-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => void commitName()}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            }}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
         <span className="project-field-hint">{t('wsettings.general.nameHint')}</span>
       </div>
 
@@ -300,16 +305,6 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
           />
         </div>
         <span className="project-field-hint">{t('appearance.markHint')}</span>
-      </div>
-
-      <div className="project-field">
-        <label>{t('appearance.preview')}</label>
-        <div className="ws-identity-preview">
-          <span className="ws-identity-tile" data-color={workspace.color} aria-hidden="true">
-            <WorkspaceMark mark={workspace.mark} name={workspace.name} />
-          </span>
-          <span className="ws-identity-note">{t('appearance.previewHint')}</span>
-        </div>
       </div>
 
       <div className="project-field">
