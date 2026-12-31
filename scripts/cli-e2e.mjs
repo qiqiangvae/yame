@@ -629,6 +629,132 @@ async function main() {
     assert.match(inlineQuery.stderr, /params/);
     assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Ping']), afterFieldEdits);
 
+    // --body replaces body.raw verbatim from a file and leaves every other
+    // field (method, url, headers, params, ...) as it was.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Body',
+      '--method',
+      'POST',
+      '--url',
+      `http://127.0.0.1:${port}/echo`,
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Keep', value: '1', enabled: true }],
+        params: [{ key: 'page', value: '1', enabled: true }],
+      }),
+    ]);
+    const bodyFile = path.join(tmp, 'body.txt');
+    const bodyText = '{\n  "name": "雪"\n}\n';
+    fs.writeFileSync(bodyFile, bodyText);
+    const beforeBody = await json([...workspace, 'show', 'Demo/Inner/Body']);
+    assert.equal(beforeBody.body.type, 'none');
+    const bodyFromFile = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      `@${bodyFile}`,
+    ]);
+    // The request had no body, so the type falls back to json; the content is
+    // never validated against it, and the trailing newline survives.
+    assert.equal(bodyFromFile.body.raw, bodyText);
+    assert.equal(bodyFromFile.body.type, 'json');
+    assert.deepEqual({ ...bodyFromFile, body: beforeBody.body }, beforeBody);
+
+    // `-` reads stdin byte-for-byte; the type is not inferred from the input.
+    const stdinBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', '-'],
+      { input: 'plain text, not JSON\n' },
+    );
+    const stdinNode = JSON.parse(stdinBody.stdout);
+    assert.equal(stdinNode.body.raw, 'plain text, not JSON\n');
+    assert.equal(stdinNode.body.type, 'json');
+
+    // --body-type alone switches the type and keeps raw.
+    const typeSwitched = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body-type',
+      'text',
+    ]);
+    assert.equal(typeSwitched.body.type, 'text');
+    assert.equal(typeSwitched.body.raw, 'plain text, not JSON\n');
+
+    // An unknown type is exit 4 and nothing is written.
+    const badType = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body-type', 'yaml'],
+      { expectCode: 4 },
+    );
+    assert.match(badType.stderr, /Unknown body type/);
+    // Content that is not UTF-8 is refused, never lossily replaced.
+    const notUtf8 = path.join(tmp, 'not-utf8.bin');
+    fs.writeFileSync(notUtf8, Buffer.from([0x7b, 0xff, 0x7d]));
+    const badBytes = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', `@${notUtf8}`],
+      { expectCode: 4 },
+    );
+    assert.match(badBytes.stderr, /UTF-8/);
+    // `@-` names a file called `-`, not stdin.
+    const atDash = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', '@-'],
+      { input: 'from stdin\n', expectCode: 4 },
+    );
+    assert.match(atDash.stderr, /single - to read stdin/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Body']), typeSwitched);
+
+    // --body is exclusive with --patch and --ops, like the other edit shapes.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', 'x', '--patch', '{}'],
+      { expectCode: 3 },
+    );
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', 'x', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+
+    // A form body has no raw text to replace; --patch is the way.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Form',
+      '--patch',
+      JSON.stringify({
+        body: {
+          type: 'x-www-form-urlencoded',
+          form: [{ key: 'a', value: '1', enabled: true }],
+        },
+      }),
+    ]);
+    const formBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Form', '--body', 'a=2'],
+      { expectCode: 4 },
+    );
+    assert.match(formBody.stderr, /--patch/);
+
+    // A binary body points at a file, so --body is refused too.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Bin',
+      '--patch',
+      JSON.stringify({
+        body: { type: 'binary', filePath: '/tmp/does-not-matter.bin', fileName: 'x.bin' },
+      }),
+    ]);
+    const binaryBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Bin', '--body', 'x'],
+      { expectCode: 4 },
+    );
+    assert.match(binaryBody.stderr, /--patch/);
+
     // --ops is a different edit shape; --method/--url can join --patch, but a
     // field both set must agree.
     await run(
