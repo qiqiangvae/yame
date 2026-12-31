@@ -1,7 +1,9 @@
-import { Check } from 'lucide-react';
-import { WORKSPACE_COLORS, type WorkspaceColor } from '../sidebar/workspacePalette';
+import { useState } from 'react';
+import { Check, Plus } from 'lucide-react';
+import { WORKSPACE_COLORS, workspaceGradient } from '../sidebar/workspacePalette';
 import { clampMark } from '../sidebar/WorkspaceMark';
 import { useT } from '../../i18n';
+import { WorkspaceColorPanel } from './WorkspaceColorPanel';
 
 /**
  * Mark field. Commits on blur and on Enter, and clamps to two grapheme
@@ -42,15 +44,28 @@ export function WorkspaceMarkField({
   );
 }
 
-/** Five identity hues; a click commits immediately, there is no save step. */
+const NAMED: readonly string[] = WORKSPACE_COLORS;
+
+/**
+ * Five named hues plus a "+" that opens the full picker. A colour outside the
+ * five names gets its own dot before the "+", so it is obvious that the current
+ * identity is a custom hue rather than one of the presets.
+ */
 export function WorkspaceColorField({
   value,
   onChange,
+  mark,
+  name,
 }: {
   value: string;
-  onChange: (color: WorkspaceColor) => void;
+  onChange: (color: string) => void;
+  mark?: string;
+  name?: string;
 }) {
   const t = useT();
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const custom = !NAMED.includes(value);
+
   return (
     <div className="ws-color-row">
       {WORKSPACE_COLORS.map((color) => (
@@ -60,6 +75,7 @@ export function WorkspaceColorField({
           className="ws-color-dot"
           data-color={color}
           data-on={color === value ? '1' : undefined}
+          style={{ background: workspaceGradient(color) }}
           aria-label={t('appearance.colorOption', { color })}
           aria-pressed={color === value}
           onClick={() => onChange(color)}
@@ -67,6 +83,48 @@ export function WorkspaceColorField({
           {color === value ? <Check size={12} strokeWidth={3} /> : null}
         </button>
       ))}
+      {custom ? (
+        <button
+          type="button"
+          className="ws-color-dot"
+          data-on="1"
+          style={{ background: workspaceGradient(value) }}
+          aria-label={t('appearance.currentColor', { color: value })}
+          aria-pressed
+          title={value}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setAnchor((current) => (current ? null : rect));
+          }}
+        />
+      ) : null}
+      <button
+        type="button"
+        className="ws-color-dot ws-color-add"
+        data-color-panel-trigger=""
+        aria-label={t('appearance.moreColors')}
+        aria-haspopup="dialog"
+        aria-expanded={anchor ? 'true' : 'false'}
+        title={t('appearance.moreColors')}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          setAnchor((current) => (current ? null : rect));
+        }}
+      >
+        <Plus size={12} strokeWidth={2.6} />
+      </button>
+
+      <WorkspaceColorPanel
+        anchor={anchor}
+        color={value}
+        mark={mark ?? ''}
+        name={name ?? ''}
+        onClose={() => setAnchor(null)}
+        onCommit={(color) => {
+          if (color !== value) onChange(color);
+        }}
+      />
     </div>
   );
 }
+
