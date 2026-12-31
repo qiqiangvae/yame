@@ -52,9 +52,16 @@ Exit codes:
 Workspaces:
   ws list
   ws current
-  ws create <name>
+  ws create <name> [--mark <char>] [--color <hue>]
+                                  --mark is 1-2 characters (emoji clusters count as
+                                  one); --color is violet, mint, amber, ocean or rose;
+                                  an unknown colour exits 3
   ws use <name|id>
-  ws rename <old> <new>
+  ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]
+                                  no flags is a usage error (exit 3); --mark with
+                                  an empty value clears the mark; --name moves the
+                                  workspace directory
+  ws rename <old> <new>           same as `ws update <old> --name <new>`
   ws rm <name> --yes              deletes the workspace directory; refuses without --yes
   ws mv <name> <index>            0-based position in `ws list` order (0 = first)
 
@@ -700,15 +707,17 @@ fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a Workspa
 fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err(
-            "Usage: yame-cli ws list|current|create <name>|use <name|id>|rename <old> <new>|rm <name> --yes|mv <name> <index>"
+            "Usage: yame-cli ws list|current|create <name> [--mark <char>] [--color <hue>]|use <name|id>|update <name|id> [--name <new>] [--mark <char>] [--color <hue>]|rename <old> <new>|rm <name> --yes|mv <name> <index>"
                 .into(),
         );
     }
     // The action is read before `positionals` so subcommands can own flags of
-    // their own (`ws rm --yes`).
+    // their own (`ws rm --yes`, `ws update --mark`).
     let action = args.remove(0);
     match action.as_str() {
         "rename" => ws_rename(globals, args),
+        "update" => ws_update(globals, args),
+        "create" => ws_create(globals, args),
         "rm" => ws_rm(globals, args),
         "mv" => ws_mv(globals, args),
         other => ws_simple(globals, other, args),
@@ -747,16 +756,6 @@ fn ws_simple(globals: &Globals, action: &str, args: &mut Vec<String>) -> CliResu
                 Ok(())
             }
         }
-        "create" => {
-            let name = name.ok_or("Usage: yame-cli ws create <name>")?;
-            let meta = storage::create_workspace(&state, name)?;
-            if globals.json {
-                print_json(&meta)
-            } else {
-                println!("{} {}", meta.name, meta.id);
-                Ok(())
-            }
-        }
         "use" => {
             let name = name.ok_or("Usage: yame-cli ws use <name|id>")?;
             let meta = find_workspace(&boot, name)?;
@@ -779,13 +778,98 @@ fn print_workspace_list(boot: &Bootstrap) {
             .active_workspace_id
             .as_deref()
             .is_some_and(|id| id == item.id);
+        // The mark sits between the name and the id so a fixed-width name
+        // column still lines up when nothing is marked.
         println!(
-            "{} {:<24} {}",
+            "{} {:<24} {:<4} {}",
             if active { "*" } else { " " },
             item.name,
+            item.mark,
             item.id
         );
     }
+}
+
+/// `--mark` and `--color` are accepted by both `ws create` and `ws update`;
+/// `--mark ""` clears the mark because an empty value after the flag is the
+/// only way to ask for "no mark".
+fn take_style_flags(args: &mut Vec<String>) -> CliResult<(Option<String>, Option<String>)> {
+    let mark = take_value(args, "--mark")?;
+    let color = take_value(args, "--color")?;
+    Ok((mark, color))
+}
+
+fn ws_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let (mark, color) = take_style_flags(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws create <name> [--mark <char>] [--color <hue>]",
+        ));
+    };
+    let state = open_state(globals);
+    let mut meta = storage::create_workspace(&state, name)?;
+    if mark.is_some() || color.is_some() {
+        meta = storage::update_workspace_style(
+            &state,
+            &meta.id,
+            mark.as_deref(),
+            color.as_deref(),
+        )?;
+    }
+    if globals.json {
+        return print_json(&meta);
+    }
+    println!("{} {}", meta.name, meta.id);
+    Ok(())
+}
+
+/// One update path for every way a workspace's identity can change: `ws
+/// update`, and `ws rename`, which is kept because it is what existing scripts
+/// call.
+fn ws_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let new_name = take_value(args, "--name")?;
+    let (mark, color) = take_style_flags(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]",
+        ));
+    };
+    if new_name.is_none() && mark.is_none() && color.is_none() {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]\n\
+             Nothing to change: pass at least one of --name, --mark, --color",
+        ));
+    }
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, selector)?;
+    let id = meta.id.clone();
+    let before = meta.name.clone();
+    // Renaming moves the directory, styling writes workspace.yaml; both go
+    // through storage so the CLI never duplicates the slug rules.
+    if let Some(name) = new_name.as_deref() {
+        storage::rename_workspace(&state, &id, name)?;
+    }
+    let updated = storage::update_workspace_style(
+        &state,
+        &id,
+        mark.as_deref(),
+        color.as_deref(),
+    )?;
+    if globals.json {
+        return print_json(&updated);
+    }
+    if updated.name != before {
+        println!("Renamed workspace {} to {} ({})", before, updated.name, id);
+    }
+    println!(
+        "Updated workspace {} · mark {} · color {}",
+        updated.name,
+        if updated.mark.is_empty() { "(none)" } else { updated.mark.as_str() },
+        updated.color
+    );
+    Ok(())
 }
 
 fn ws_rename(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
