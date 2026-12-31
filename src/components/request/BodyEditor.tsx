@@ -65,12 +65,7 @@ export function BodyEditor({ request, env, updateBody }: BodyEditorProps) {
   if (body.type === 'none') {
     return (
       <div className="body-editor">
-        <EmptyState
-          compact
-          icon={<FileCode2 size={20} />}
-          title={t('body.noBody.title')}
-          description={t('body.noBody.desc')}
-        />
+        <EmptyState compact icon={<FileCode2 size={20} />} title={t('body.noBody.title')} />
       </div>
     );
   }

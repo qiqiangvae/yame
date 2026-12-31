@@ -510,9 +510,7 @@ export function CommandPalette() {
                   <Search size={20} />
                 </span>
                 <p>{t('palette.empty', { query })}</p>
-                <span>
-                  {hasOtherMatches ? t('palette.emptyTabHint') : t('palette.emptyHint')}
-                </span>
+                {hasOtherMatches ? <span>{t('palette.emptyTabHint')}</span> : null}
               </div>
             ) : (
               rows.map((row, index) => {

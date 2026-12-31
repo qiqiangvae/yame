@@ -357,7 +357,6 @@ function AppearanceSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.appearance.title')}</h1>
-      <p className="settings-sub">{t('settings.appearance.sub')}</p>
 
       <section className="settings-section">
         <h2>{t('settings.theme.heading')}</h2>
@@ -731,7 +730,6 @@ function GeneralSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.general.title')}</h1>
-      <p className="settings-sub">{t('settings.general.sub')}</p>
 
       <section className="settings-section">
         <h2>{t('settings.language.heading')}</h2>
@@ -739,7 +737,6 @@ function GeneralSection() {
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.language.label')}</b>
-              <span>{t('settings.language.hint')}</span>
             </div>
             <div className="settings-row-control">
               <div
@@ -780,7 +777,6 @@ function GeneralSection() {
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.reopenLast')}</b>
-              <span>{t('settings.reopenLastDesc')}</span>
             </div>
             <div className="settings-row-control">
               <span className="pill success">
@@ -1023,7 +1019,6 @@ function RequestsSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.requests.title')}</h1>
-      <p className="settings-sub">{t('settings.requests.sub')}</p>
 
       <section className="settings-section">
         <h2>{t('settings.network.heading')}</h2>
@@ -1267,7 +1262,6 @@ function AgentSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.agent.title')}</h1>
-      <p className="settings-sub">{t('settings.agent.sub')}</p>
 
       <section className="settings-section">
         <h2>{t('settings.agent.cli')}</h2>
@@ -1461,7 +1455,6 @@ function ShortcutsSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.shortcuts.title')}</h1>
-      <p className="settings-sub">{t('settings.shortcuts.sub')}</p>
 
       {SHORTCUT_GROUPS.map((group) => (
         <section className="settings-section" key={group.titleKey}>
@@ -1500,7 +1493,6 @@ function AboutSection() {
   return (
     <div className="settings-section-view">
       <h1>{t('settings.about.title')}</h1>
-      <p className="settings-sub">{t('settings.about.sub')}</p>
 
       <div className="settings-about-card">
         <div className="settings-about-mark">Y</div>
@@ -1541,69 +1533,35 @@ function AboutSection() {
         <div className="settings-rows">
           <div className="settings-row">
             <div className="settings-row-text">
-              <b>{t('settings.about.version')}</b>
-              <span>{t('settings.about.desktopVersion')}</span>
-            </div>
-            <code className="settings-mono">{__APP_VERSION__}</code>
-          </div>
-          <div className="settings-row">
-            <div className="settings-row-text">
               <b>{t('settings.about.runtime')}</b>
-              <span>{t('settings.about.nativeWindow')}</span>
             </div>
             <code className="settings-mono">Tauri 2</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.about.interface')}</b>
-              <span>{t('settings.about.react')}</span>
             </div>
             <code className="settings-mono">React 19</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.about.backend')}</b>
-              <span>{t('settings.about.rustDesc')}</span>
             </div>
             <code className="settings-mono">Rust</code>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
               <b>{t('settings.about.platform')}</b>
-              <span>{t('settings.about.desktopBuild')}</span>
             </div>
             <code className="settings-mono">{platformLabel}</code>
-          </div>
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <b>{t('settings.about.homepage')}</b>
-              <span>{t('settings.about.homepageDesc')}</span>
-            </div>
-            <span className="pill">{t('settings.about.offline')}</span>
           </div>
         </div>
       </section>
 
-      <section className="settings-section">
-        <h2>{t('settings.about.dataLocation')}</h2>
-        <div className="settings-path-card">
-          <FolderOpen size={14} />
-          <code className="settings-path" title={root || '~/.yame'}>
-            {root || '~/.yame'}
-          </code>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => void revealPath(root, t('settings.dataFolder.heading'))}
-          >
-            {t('settings.revealFinder')}
-          </button>
-        </div>
-        <div className="settings-lock-note">
-          <Lock size={13} />
-          <span>{t('settings.about.privacy')}</span>
-        </div>
-      </section>
+      <div className="settings-lock-note">
+        <Lock size={13} />
+        <span>{t('settings.about.privacy')}</span>
+      </div>
     </div>
   );
 }

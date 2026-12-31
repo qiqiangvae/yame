@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Info, Plus } from 'lucide-react';
+import { ArrowUpRight, Plus } from 'lucide-react';
 import type { Assertion, RequestNode, RequestPatch } from '../../types';
 import {
   assertionBadge,
@@ -213,7 +213,6 @@ export function AssertionsPanel({ request, onPatch }: AssertionsPanelProps) {
           <span>{t('assertions.builtinTitle')}</span>
           <span className="assertions-aside-count count-pill">{BUILTIN_EXPRESSIONS.length}</span>
         </div>
-        <p className="assertions-aside-hint">{t('assertions.builtinHint')}</p>
         <div className="assertions-builtin-list">
           {BUILTIN_EXPRESSIONS.map((item) => (
             <div className="assertion-builtin-item" key={item.code}>
@@ -221,10 +220,6 @@ export function AssertionsPanel({ request, onPatch }: AssertionsPanelProps) {
               <span>{t(item.labelKey)}</span>
             </div>
           ))}
-        </div>
-        <div className="assertions-aside-note">
-          <Info size={12} />
-          <span>{t('assertions.builtinNote')}</span>
         </div>
       </aside>
 

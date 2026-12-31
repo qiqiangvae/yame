@@ -347,11 +347,6 @@
   color: var(--text);
 }
 
-.settings-sub {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
 
 .settings-section {
   margin-top: 16px;

@@ -491,7 +491,6 @@ export function AssertionEditor({
                 <code>expr := value | length(value)</code>
                 <code>value := status | duration | size | contentType</code>
                 <code>       | text | header("Name") | json("$.path")</code>
-                <p>{t('assertions.syntaxNote')}</p>
               </div>
             </div>
             <div className="assertion-insert-panel">

@@ -567,7 +567,7 @@ const ContainerRow = memo(function ContainerRow({
                 >
                   <EyeOff size={11} aria-hidden="true" />
                 </button>
-                <span>{t('tree.hiddenCasesHint', { count: hiddenDirect })}</span>
+                <span>{t('tree.hiddenCasesCount', { count: hiddenDirect })}</span>
               </div>
             ) : null}
           </>
