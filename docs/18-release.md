@@ -109,6 +109,8 @@ npm run tauri:build -- --bundles app,dmg
 
 按改动范围可选跑 `npm run test:e2e`、`npm run test:cli`、`npm run test:cli:api`。
 
+共享 target 目录里每个 worktree 都会留一份自己 fingerprint 的 `build/<pkg>/<hash>/out`（yame 一份几百 MB 到几 GB），cargo 不会自己清。`npm run prune:cargo` 默认 dry-run，列出并统计要删的旧 fingerprint 目录（每个包、每个 incremental 单元保留最新 2 份）；确认后加 `-- --yes` 执行，`-- --keep N` 改保留份数，`-- --max-size 20G` 则只在目录超过阈值时才清。cargo 在跑时脚本会拒绝执行。
+
 ## 7. 敏感内容审查
 
 提交前运行发布 skill 的门禁脚本：
