@@ -22,27 +22,23 @@ export function WorkspaceMarkField({
   /** What the tile will show when the mark is empty, used as the placeholder. */
   fallback?: string;
 }) {
-  const t = useT();
   return (
-    <div className="ws-mark-field">
-      <input
-        id={inputId}
-        className="project-input ws-mark-input"
-        value={value}
-        maxLength={4}
-        spellCheck={false}
-        autoComplete="off"
-        placeholder={fallback}
-        onChange={(event) => onChange(clampMark(event.target.value))}
-        onBlur={() => onSubmit(value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter') return;
-          event.preventDefault();
-          event.currentTarget.blur();
-        }}
-      />
-      <span className="project-field-hint">{t('appearance.markHint')}</span>
-    </div>
+    <input
+      id={inputId}
+      className="project-input ws-mark-input"
+      value={value}
+      maxLength={4}
+      spellCheck={false}
+      autoComplete="off"
+      placeholder={fallback}
+      onChange={(event) => onChange(clampMark(event.target.value))}
+      onBlur={() => onSubmit(value)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        event.currentTarget.blur();
+      }}
+    />
   );
 }
 

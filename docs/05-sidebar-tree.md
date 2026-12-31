@@ -16,12 +16,12 @@
 - 顶部 52px 让位原生红绿灯。
 - 工作空间按钮：未选中 36×36（圆角 11）、hover 38×38、选中 44×44（圆角 13）；rail 宽 56，所以选中态左右各留 6px，hover 与选中之间只差 6px，点下去没有跳跃。`+` 新建按钮固定 36×36，跟未选中态对齐。
 - 标记（`workspaces/<slug>/workspace.yaml` 的 `mark`）：1–2 个字素，留空回退到名字首字。渲染规则只有一处（`src/components/sidebar/WorkspaceMark.tsx`）：单字素 15px、双字素 12.5px、单个 emoji 19px（rail 44 的选中态用同一组值），侧栏头部 28px 方块里是 13 / 11 / 16px；字号写在 `src/styles/sidebar.css` 的容器规则里，组件不写魔法数字。
-- 当前工作空间的两层信号：**尺寸**（36 → 44，差约 22%）与**亮度**（未选中 `opacity .62` + `saturate(.74)`，hover 回到 .84，选中回满并加深投影）。此外在 rail 里侧留白处有一条 3×16 的细标记，用 `currentColor`（图标自己的前景色）而不是主题青色，并且不贴窗口边缘。
-- 为什么不再用白环和贴边灯：中性白环压在彩色渐变上只会读成「灰框」，与图标色相直接冲突；贴边灯既不是工作空间的颜色，又被窗口边缘切掉一半，读起来是异物。这两层都不承载信息，去掉之后「当前」仍由尺寸与亮度说清楚，第二次强调反而制造噪音。
+- 当前工作空间的两层信号：**尺寸**（36 → 44，差约 22%）与**亮度**（未选中 `opacity .62` + `saturate(.74)`，hover 回到 .84，选中回满并加深投影）。不留任何装饰件——环、竖条、贴边灯都试过并去掉了。
+- 为什么不用环和贴边灯：中性白环压在彩色渐变上只会读成「灰框」，与图标色相直接冲突；贴边灯既不是工作空间的颜色，又被窗口边缘切掉一半；rail 里侧的 3px 细线也仍然是图标旁的第二个物件。这三种都不承载信息，「当前」由尺寸与亮度已经说得清楚，第二次强调只会制造噪音。
 - 色相：创建时按索引分配（violet / mint / amber / ocean / rose），之后可在工作区设置里改，存在 `workspace.yaml` 的 `color`。
 - `+` 新建工作空间：打开轻量 Dialog（输入名称，Create / Cancel），创建后自动切换并聚焦。
 - 工作空间按钮右键（或 ContextMenu 键 / ⇧F10）：`Switch to workspace`（仅非当前工作空间）+ `Rename`；不含删除，删除统一走项目设置危险区。
-- 标记与颜色的编辑入口只有一个：工作区设置 → 常规，紧跟「名称」——名称 / 标记 / 颜色 / 预览四行，输入框与旁边的名称框同一套（`project-input`），标记框 64px、居中一个字符，预览行用 44px 的真实尺寸显示选中态。表单组件是 `src/components/settings/WorkspaceIdentityFields.tsx` 的 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份实现，也没有 rail 右键浮层。
+- 标记与颜色的编辑入口只有一个：工作区设置 → 常规，紧跟「名称」——名称 / 标记与颜色（同一行：64px 标记框 + 五个身份色圆点）/ 预览三行，输入框与旁边的名称框同一套（`project-input`），预览行用 44px 的真实尺寸显示选中态。表单组件是 `src/components/settings/WorkspaceIdentityFields.tsx` 的 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份实现，也没有 rail 右键浮层。
 - 底部：主题切换按钮（Sun/Moon）、Settings（打开系统设置）、用户头像占位（Yame 首字母），间距 8。
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。

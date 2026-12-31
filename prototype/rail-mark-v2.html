@@ -127,25 +127,6 @@
     box-shadow: 0 0 8px var(--accent-glow);
   }
 
-  /* 变体 B：gutter 里一条极细的当前标记，不碰窗口边缘 */
-  .window[data-variant="b"] .ava[data-active="1"]::before {
-    content: ''; position: absolute; left: -5px; top: 50%; transform: translateY(-50%);
-    width: 3px; height: 16px; border-radius: 2px;
-    background: currentColor;
-    opacity: .9;
-    box-shadow: 0 0 6px rgba(0, 0, 0, .3);
-  }
-  .window[data-variant="b"] .ava[data-active="1"] {
-    color: inherit;
-  }
-
-  /* 变体 C：只在底边加一条身份色短横线（像 macOS Dock 的运行点） */
-  .window[data-variant="c"] .ava[data-active="1"]::before {
-    content: ''; position: absolute; left: 50%; transform: translateX(-50%);
-    bottom: -8px; width: 12px; height: 2.5px; border-radius: 2px;
-    background: currentColor; opacity: .75;
-  }
-
   .addsq {
     width: 36px; height: 36px; margin-top: 2px; border-radius: 11px; flex: none;
     display: grid; place-items: center; color: var(--text-3);
@@ -234,9 +215,7 @@
       </div>
       <div class="seg" id="variants">
         <button type="button" data-variant-btn="old">上一版（被否）</button>
-        <button type="button" data-variant-btn="a" class="on">A 只靠尺寸亮度</button>
-        <button type="button" data-variant-btn="b">B 加细标记</button>
-        <button type="button" data-variant-btn="c">C 加下方短横</button>
+        <button type="button" data-variant-btn="a" class="on">现在：只靠尺寸和亮度</button>
       </div>
       <div class="seg" id="theme">
         <button type="button" data-theme-btn="dark" class="on">深色</button>
@@ -284,12 +263,10 @@
         <h2>哪个是当前工作区</h2>
         <p class="lede">上一版的问题是两件装饰在打架：白环压在彩色渐变上变成一圈灰边，左边那枚青色灯既不是工作区的颜色、又被窗口边缘切掉一半。这一版把「当前」交给尺寸和亮度，装饰最多留一条不碰边缘的细标记。</p>
         <div class="card">
-          <h3>四个变体都是点得动的</h3>
+          <h3>现在这版</h3>
           <ul>
             <li><b>上一版（被否）</b>：44px + 白环 + 贴边青色灯 —— 环发灰、灯是异物。</li>
-            <li><b>A 只靠尺寸和亮度</b>：未选中 36px / op .62 / 降饱和；hover 38px；选中 44px 满亮、投影加深。没有任何装饰线。</li>
-            <li><b>B 加细标记</b>：A 之上，在 rail 里侧留白处加一条 3×16 的细线，离窗口边缘 3px、离图标 1px，用图标自己的前景色而不是主题青色。</li>
-            <li><b>C 加下方短横</b>：A 之上，图标正下方 8px 处一条 12×2.5 的短横，像 Dock 的运行点。</li>
+            <li><b>现在</b>：未选中 36px / op .62 / 降饱和；hover 38px；选中 44px 满亮、投影加深。试过的细线、短横也都去掉了，不留任何装饰件。</li>
           </ul>
         </div>
         <div class="card">
@@ -304,7 +281,7 @@
 
       <section id="view-settings" style="display:none">
         <h2>外观挪到设置里，和名字同一块</h2>
-        <p class="lede">不再有 rail 右键的浮层。工作区设置 → 常规里，「名称」下面紧接「标记」和「颜色」，三个字段同一套样式：28px 高、7px 圆角、1px 内描边，和旁边的名称输入框一模一样。标记输入框只有 58px 宽、居中一个字符；下面那条预览带用真实尺寸显示它落到 rail 上的样子。</p>
+        <p class="lede">不再有 rail 右键的浮层。工作区设置 → 常规里，「名称」下面紧接一行「标记与颜色」：64px 宽的标记框（居中一个字符）+ 五个身份色圆点，输入框与名称框同一套样式。再下面一条预览带用真实尺寸显示选中态。</p>
         <div class="sheet">
           <h3>外观</h3>
           <p class="hint">标记与颜色写进 workspace.yaml，随 Git 同步。</p>
@@ -314,16 +291,12 @@
             <span></span>
           </div>
           <div class="fld">
-            <label for="s-mark">标记</label>
+            <label for="s-mark">标记与颜色</label>
             <div class="mark-cell">
               <div class="input mark-input" id="s-mark-box"><span id="s-mark">🧪</span><span class="caret"></span></div>
+              <div class="colors" id="s-colors"></div>
             </div>
             <span class="aside-hint">留空用名字首字</span>
-          </div>
-          <div class="fld">
-            <label>颜色</label>
-            <div class="colors" id="s-colors"></div>
-            <span class="aside-hint" id="s-color-name">violet</span>
           </div>
           <div class="preview-strip">
             <span class="ava" data-active="1" id="s-tile" style="pointer-events:none">🧪</span>
@@ -337,7 +310,7 @@
   <p class="foot">
     <b>尺寸：</b>rail 56px；未选中 36px（左右各 10px）、选中 44px（左右各 6px），间隙 10px。<br />
     <b>不改的部分：</b>rail 宽度、拖拽排序、可见性菜单、侧栏头部那个 28px 圆标（仍是主题色渐变）。<br />
-    <b>要一起改还是分开：</b>如果只要外观字段的位置、rail 保持原样，说一声就行，两件事互不依赖。
+    <b>已定：</b>rail 只靠尺寸与亮度，不留任何装饰线；标记与颜色共一行，入口只有工作区设置。
   </p>
 
 <script>
@@ -400,7 +373,6 @@
     const tile = document.getElementById('s-tile');
     tile.style.background = grad(editing.color);
     tile.innerHTML = markHtml(ws);
-    document.getElementById('s-color-name').textContent = editing.color;
     for (const dot of document.querySelectorAll('#s-colors .dot')) {
       dot.dataset.on = dot.dataset.color === editing.color ? '1' : '0';
     }

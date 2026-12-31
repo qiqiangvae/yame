@@ -1679,12 +1679,6 @@
 /* Workspace identity — mark, hue and the preview of the rail tile      */
 /* ------------------------------------------------------------------ */
 
-.ws-mark-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 /* Narrow because a mark is one or two graphemes; the glyph is centred and
    set at the size it will have on the rail tile. */
 .ws-mark-input {
@@ -1696,6 +1690,12 @@
 
 .ws-mark-input::placeholder {
   font-size: 12px;
+}
+
+.ws-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .ws-color-row {

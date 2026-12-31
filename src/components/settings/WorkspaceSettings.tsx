@@ -285,22 +285,21 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
       </div>
 
       <div className="project-field">
-        <label htmlFor="workspace-mark">{t('appearance.mark')}</label>
-        <WorkspaceMarkField
-          inputId="workspace-mark"
-          value={mark}
-          onChange={setMark}
-          onSubmit={commitMark}
-          fallback={workspaceInitial(workspace.name)}
-        />
-      </div>
-
-      <div className="project-field">
-        <label>{t('appearance.color')}</label>
-        <WorkspaceColorField
-          value={workspace.color}
-          onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
-        />
+        <label htmlFor="workspace-mark">{t('appearance.markAndColor')}</label>
+        <div className="ws-identity-row">
+          <WorkspaceMarkField
+            inputId="workspace-mark"
+            value={mark}
+            onChange={setMark}
+            onSubmit={commitMark}
+            fallback={workspaceInitial(workspace.name)}
+          />
+          <WorkspaceColorField
+            value={workspace.color}
+            onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
+          />
+        </div>
+        <span className="project-field-hint">{t('appearance.markHint')}</span>
       </div>
 
       <div className="project-field">
