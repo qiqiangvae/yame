@@ -51,6 +51,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+use unicode_segmentation::UnicodeSegmentation;
 
 const REQUEST_SUFFIX: &str = ".req.yaml";
 const FLOW_SUFFIX: &str = ".flow.yaml";
@@ -594,6 +595,7 @@ fn create_workspace_inner(
         active_environment_id: None,
         hooks: Vec::new(),
         color: workspace_color(records.len()),
+        mark: String::new(),
     };
     write_workspace_file(&dir, &file)?;
     config
@@ -793,6 +795,7 @@ fn workspace_meta(
         created_at: file.created_at.clone(),
         active_environment_id,
         color: file.color.clone(),
+        mark: file.mark.clone(),
     }
 }
 
@@ -3001,13 +3004,91 @@ pub(crate) struct WorkspaceFile {
     pub(crate) active_environment_id: Option<String>,
     pub(crate) hooks: Vec<Hook>,
     pub(crate) color: String,
+    /// Custom rail mark, at most 2 grapheme clusters. Omitted when empty so a
+    /// workspace that never set one keeps its old file byte for byte.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) mark: String,
 }
 
 /// Identity hues for the workspace rail; mirrors `workspacePalette.ts`.
 const WORKSPACE_COLORS: [&str; 5] = ["violet", "mint", "amber", "ocean", "rose"];
 
+/// What `--color` and `update_workspace_style` accept, said once so the CLI,
+/// the app and the error message cannot drift apart.
+const COLOR_RULE: &str =
+    "violet, mint, amber, ocean or rose, or a hex colour written #rrggbb (or #rgb)";
+
 fn workspace_color(index: usize) -> String {
     WORKSPACE_COLORS[index % WORKSPACE_COLORS.len()].to_string()
+}
+
+/// Trims, drops control characters, then keeps the first `limit` grapheme
+/// clusters so an emoji ZWJ sequence or a flag survives as one unit instead of
+/// being cut into orphan code points.
+fn normalize_mark(raw: &str) -> String {
+    let cleaned: String = raw.chars().filter(|ch| !ch.is_control()).collect();
+    let trimmed = cleaned.trim();
+    UnicodeSegmentation::graphemes(trimmed, true)
+        .take(2)
+        .collect()
+}
+
+/// Two accepted forms: one of the five legacy names, kept verbatim so an old
+/// workspace.yaml is never rewritten, or a hex colour stored lowercase as six
+/// digits (`#rgb` is expanded on the way in).
+fn normalize_color(raw: &str) -> Result<String, String> {
+    let color = raw.trim();
+    if WORKSPACE_COLORS.contains(&color) {
+        return Ok(color.to_string());
+    }
+    let Some(hex) = color.strip_prefix('#') else {
+        return Err(format!("Unknown workspace colour \"{raw}\"; use {COLOR_RULE}"));
+    };
+    if !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(format!("Unknown workspace colour \"{raw}\"; use {COLOR_RULE}"));
+    }
+    let expanded = match hex.len() {
+        3 => hex.chars().flat_map(|ch| [ch, ch]).collect::<String>(),
+        6 => hex.to_string(),
+        _ => {
+            return Err(format!(
+                "Unknown workspace colour \"{raw}\"; use {COLOR_RULE}"
+            ))
+        }
+    };
+    Ok(format!("#{}", expanded.to_ascii_lowercase()))
+}
+
+/// Changes only the rail appearance. The name is left alone on purpose: it
+/// moves the directory, which is a different operation with its own entry
+/// point (`rename_workspace`).
+pub(crate) fn update_workspace_style(
+    state: &AppState,
+    id: &str,
+    mark: Option<&str>,
+    color: Option<&str>,
+) -> Result<WorkspaceMeta, String> {
+    let color = color.map(normalize_color).transpose()?;
+    let mark = mark.map(normalize_mark);
+    if mark.is_none() && color.is_none() {
+        return Err("Nothing to update: pass a mark or a colour".into());
+    }
+    let meta = {
+        let _guard = lock_fs(state)?;
+        let record = find_workspace(state, id)?
+            .ok_or_else(|| format!("Workspace not found: {id}"))?;
+        let mut file = record.file;
+        if let Some(mark) = mark {
+            file.mark = mark;
+        }
+        if let Some(color) = color {
+            file.color = color;
+        }
+        write_workspace_file(&record.dir, &file)?;
+        let active = active_environment_for(&state.config(), &file);
+        workspace_meta(&record.dir, &file, active)
+    };
+    Ok(meta)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -6005,5 +6086,163 @@ mod tests {
             operators,
             ["notExists", "notExists", "notEquals", "notContains", "equals", "bogus"]
         );
+    }
+
+    /* -- workspace mark + colour ---------------------------------------- */
+
+    fn workspace_yaml(state: &AppState, slug: &str) -> String {
+        fs::read_to_string(
+            state
+                .root
+                .join("workspaces")
+                .join(slug)
+                .join("workspace.yaml"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn workspace_mark_keeps_two_graphemes() {
+        // The family emoji and the flag are each one grapheme cluster made of
+        // several code points; truncating by scalar would leave half of one.
+        assert_eq!(normalize_mark("👨‍👩‍👧x"), "👨‍👩‍👧x");
+        assert_eq!(normalize_mark("🇯🇵🇫🇷"), "🇯🇵🇫🇷");
+        assert_eq!(normalize_mark("👨‍👩‍👧🇯🇵🇫🇷"), "👨‍👩‍👧🇯🇵");
+        assert_eq!(normalize_mark("ABCD"), "AB");
+        assert_eq!(normalize_mark("  账单服务 "), "账单");
+    }
+
+    #[test]
+    fn workspace_mark_drops_control_characters() {
+        assert_eq!(normalize_mark("\u{7}\u{0}A\tB\n"), "AB");
+        // Control characters alone collapse to "nothing", not to an empty
+        // string that still counts as a mark.
+        assert_eq!(normalize_mark("\u{1}\u{2}"), "");
+    }
+
+    #[test]
+    fn clearing_the_mark_removes_the_yaml_key() {
+        let state = test_state("mark-clear");
+        bootstrap(&state).unwrap();
+        let created = create_workspace(&state, "Marked").unwrap();
+        assert!(!workspace_yaml(&state, &created.slug).contains("mark:"));
+
+        let marked = update_workspace_style(&state, &created.id, Some("🧪"), None).unwrap();
+        assert_eq!(marked.mark, "🧪");
+        let yaml = workspace_yaml(&state, &created.slug);
+        assert!(yaml.contains("mark: 🧪"), "{yaml}");
+
+        let cleared = update_workspace_style(&state, &created.id, Some(""), None).unwrap();
+        assert_eq!(cleared.mark, "");
+        assert!(!workspace_yaml(&state, &created.slug).contains("mark:"));
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn a_workspace_file_without_a_mark_loads_and_is_not_rewritten() {
+        let state = test_state("mark-legacy");
+        bootstrap(&state).unwrap();
+        let created = create_workspace(&state, "Legacy").unwrap();
+        let path = state
+            .root
+            .join("workspaces")
+            .join(&created.slug)
+            .join("workspace.yaml");
+        let original = "id: ws_legacy\nname: Legacy\ncreatedAt: 2024-01-01T00:00:00Z\norder: 1\ncolor: mint\nhooks: []\n";
+        fs::write(&path, original).unwrap();
+
+        let boot = bootstrap(&state).unwrap();
+        let legacy = boot
+            .workspaces
+            .iter()
+            .find(|item| item.name == "Legacy")
+            .unwrap();
+        assert_eq!(legacy.slug, created.slug);
+        assert_eq!(legacy.mark, "");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn an_unknown_workspace_colour_is_refused() {
+        let state = test_state("mark-colour");
+        bootstrap(&state).unwrap();
+        let created = create_workspace(&state, "Coloured").unwrap();
+        let error = update_workspace_style(&state, &created.id, None, Some("Purple")).unwrap_err();
+        assert!(error.contains("Purple"), "{error}");
+        let updated = update_workspace_style(&state, &created.id, None, Some("rose")).unwrap();
+        assert_eq!(updated.color, "rose");
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn a_hex_colour_normalises_to_lowercase_six_digits() {
+        assert_eq!(normalize_color("#3AA0FF").unwrap(), "#3aa0ff");
+        assert_eq!(normalize_color("  #3aa0ff  ").unwrap(), "#3aa0ff");
+        // The short form is expanded so the stored value has one shape.
+        assert_eq!(normalize_color("#abc").unwrap(), "#aabbcc");
+        assert_eq!(normalize_color("#ABC").unwrap(), "#aabbcc");
+    }
+
+    #[test]
+    fn the_five_names_still_pass_through_untouched() {
+        for name in WORKSPACE_COLORS {
+            assert_eq!(normalize_color(name).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn a_colour_that_is_neither_a_name_nor_hex_is_refused() {
+        for bad in ["purple", "#12", "#12345", "#1234567", "3aa0ff", "", "#ggg"] {
+            let error = normalize_color(bad).unwrap_err();
+            // The message has to say what *is* accepted, not only what was not.
+            assert!(error.contains("violet"), "{bad}: {error}");
+            assert!(error.contains("#rrggbb"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_legacy_named_colour_file_loads_and_is_not_rewritten() {
+        let state = test_state("colour-legacy");
+        bootstrap(&state).unwrap();
+        let created = create_workspace(&state, "Legacy").unwrap();
+        let path = state
+            .root
+            .join("workspaces")
+            .join(&created.slug)
+            .join("workspace.yaml");
+        let original = "id: ws_legacy\nname: Legacy\ncreatedAt: 2024-01-01T00:00:00Z\norder: 1\ncolor: ocean\nhooks: []\n";
+        fs::write(&path, original).unwrap();
+
+        let boot = bootstrap(&state).unwrap();
+        let legacy = boot
+            .workspaces
+            .iter()
+            .find(|item| item.name == "Legacy")
+            .unwrap();
+        assert_eq!(legacy.color, "ocean");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        fs::remove_dir_all(&state.root).unwrap();
+    }
+
+    #[test]
+    fn a_hex_colour_round_trips_through_workspace_yaml() {
+        let state = test_state("colour-hex");
+        bootstrap(&state).unwrap();
+        let created = create_workspace(&state, "Hexed").unwrap();
+        let updated =
+            update_workspace_style(&state, &created.id, None, Some("#3AA0FF")).unwrap();
+        assert_eq!(updated.color, "#3aa0ff");
+        assert!(workspace_yaml(&state, &created.slug).contains("color: '#3aa0ff'")
+            || workspace_yaml(&state, &created.slug).contains("color: #3aa0ff"));
+
+        let boot = bootstrap(&state).unwrap();
+        let reloaded = boot
+            .workspaces
+            .iter()
+            .find(|item| item.id == created.id)
+            .unwrap();
+        assert_eq!(reloaded.color, "#3aa0ff");
+        fs::remove_dir_all(&state.root).unwrap();
     }
 }

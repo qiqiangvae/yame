@@ -18,7 +18,7 @@ assertions:
 
 - `expression`：内置取值表达式，是受控的固定语法，不是任意代码（见 §2）。
 - `operator`：从 11 个受控操作符里取值；枚举与逐个含义见 `skills/yame-cli/references/assertions.md`。
-- `expected`：期望值，支持 `{{变量}}` 插值；`exists` / `notExists` 忽略该字段。
+- `expected`：期望值，支持 `{{变量}}` 插值；`exists` / `notExists` 忽略该字段。`{{$...}}` 内置生成器在这同样会生成新值，所以拿它去比请求里那次生成的结果必然不等：要断言就先把值用 `extract` / `set` 钩子写成变量再引用（生成器语法见 `skills/yame-cli/references/generators.md`）。
 - 归一化：缺省 `enabled: true`、`operator: equals`；id 为空补 `ast_` 前缀；名称去空白，空名称回退 `Untitled assertion`；`expression` 去空白。未知 `operator` / 非法表达式不静默改写，评估时该条直接判 `failed`。
 - 旧请求文件缺少 `assertions` 按空数组读取。
 

@@ -121,12 +121,11 @@ export function TempVariablesModal({
       open={open}
       onClose={onClose}
       title={t('tempVars.title')}
-      subtitle={t('tempVars.subtitle')}
+      subtitle={t('tempVars.note')}
       width={520}
       className="temp-vars-modal"
       footer={
         <>
-          <span className="temp-vars-foot-hint">{t('tempVars.hoverHint')}</span>
           <button
             type="button"
             className="btn btn-subtle temp-vars-clear-btn"

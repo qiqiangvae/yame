@@ -1,7 +1,7 @@
 {
   "name": "yame",
   "private": true,
-  "version": "0.8.18",
+  "version": "0.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "node scripts/tauri.mjs dev",
     "tauri:build": "node scripts/tauri.mjs build",
+    "prune:cargo": "node scripts/prune-cargo-target.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "test:hooks": "node scripts/hooks-e2e.mjs",
     "test:parity": "node scripts/parity-e2e.mjs",
@@ -21,6 +22,8 @@
     "test:envgroups": "node scripts/environment-groups-test.mjs",
     "test:envsync": "node scripts/environment-sync-test.mjs",
     "test:tempvars": "node scripts/temp-variables-test.mjs",
+    "test:generators": "node scripts/generators-test.mjs",
+    "test:help": "node scripts/help-test.mjs",
     "test:overlayscroll": "node scripts/overlay-scrollbar-test.mjs",
     "test:stale": "node scripts/response-stale-test.mjs",
     "test:merge": "node scripts/workspace-merge-test.mjs",

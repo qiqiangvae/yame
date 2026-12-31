@@ -50,7 +50,8 @@
       "slug": "playground",
       "createdAt": "2026-12-19T00:00:00Z",
       "activeEnvironmentId": "env_default",
-      "color": "violet"
+      "color": "violet",
+      "mark": "🧪"
     },
     {
       "id": "ws_sandbox",
@@ -58,7 +59,8 @@
       "slug": "sandbox",
       "createdAt": "2026-12-18T20:00:00Z",
       "activeEnvironmentId": "env_sandbox",
-      "color": "mint"
+      "color": "mint",
+      "mark": "SB"
     },
     {
       "id": "ws_prod",
@@ -66,7 +68,8 @@
       "slug": "acme-prod",
       "createdAt": "2026-12-17T09:00:00Z",
       "activeEnvironmentId": "env_prod",
-      "color": "amber"
+      "color": "amber",
+      "mark": "AP"
     }
   ],
   "activeWorkspace": {
@@ -156,7 +159,7 @@
                     "enabled": true,
                     "timing": "pre",
                     "type": "script",
-                    "script": "const trace = crypto.randomUUID();\nym.env.set(\"traceId\", trace);\nym.request.headers.set(\"X-Trace\", trace);\n",
+                    "script": "const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {\n  const r = (Math.random() * 16) | 0;\n  return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);\n});\nym.env.set(\"traceId\", id);\nym.request.headers.set(\"X-Trace\", id);\n",
                     "requestId": null,
                     "extractions": [],
                     "continueOnError": false
@@ -179,7 +182,9 @@
                     "continueOnError": true
                   }
                 ],
-                "disabledGlobalHookIds": ["hook_global_rate"],
+                "disabledGlobalHookIds": [
+                  "hook_global_rate"
+                ],
                 "order": 1,
                 "createdAt": "2026-12-19T00:00:00Z",
                 "relPath": "tree/acme-pay/customers/create-customer.req.yaml"
@@ -433,7 +438,7 @@
         "enabled": true,
         "timing": "pre",
         "type": "script",
-        "script": "ym.request.headers.set(\"X-Request-Id\", crypto.randomUUID());\n",
+        "script": "ym.request.headers.set(\"X-Request-Id\", \"{{$uuid}}\");\n",
         "requestId": null,
         "extractions": [],
         "continueOnError": false

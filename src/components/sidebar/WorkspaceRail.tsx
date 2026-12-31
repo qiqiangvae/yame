@@ -18,7 +18,8 @@ import { useApp } from '../../store';
 import type { UpdateStatus, WorkspaceMeta } from '../../types';
 import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
-import { workspaceInitial } from './workspacePalette';
+import { WorkspaceMark } from './WorkspaceMark';
+import { workspaceGradient } from './workspacePalette';
 import { useT } from '../../i18n';
 
 /** Downloaded share for the rail label; 0 until the first progress event. */
@@ -252,6 +253,7 @@ export function WorkspaceRail() {
                 }`}
                 data-color={workspace.color}
                 data-ws-id={workspace.id}
+                style={{ background: workspaceGradient(workspace.color) }}
                 draggable
                 aria-current={active ? 'page' : undefined}
                 aria-label={t('rail.workspaceAria', { name: workspace.name })}
@@ -277,7 +279,7 @@ export function WorkspaceRail() {
                   openWorkspaceMenu(workspace, rect.right - 4, rect.bottom + 4);
                 }}
               >
-                {workspaceInitial(workspace.name)}
+                <WorkspaceMark mark={workspace.mark} name={workspace.name} />
               </button>
             );
           })}
@@ -305,22 +307,25 @@ export function WorkspaceRail() {
           />
           {update.phase === 'available' ||
           update.phase === 'downloading' ||
-          update.phase === 'downloaded' ? (
+          update.phase === 'downloaded' ||
+          update.phase === 'installing' ? (
             <IconButton
               className={`rail-btn rail-update ${update.phase === 'downloaded' ? 'ready' : ''}`}
               label={t(
-                update.phase === 'downloaded'
-                  ? 'rail.updateReady'
-                  : update.phase === 'downloading'
-                    ? 'rail.updateDownloading'
-                    : 'rail.updateAvailable',
+                update.phase === 'installing'
+                  ? 'rail.updateInstalling'
+                  : update.phase === 'downloaded'
+                    ? 'rail.updateReady'
+                    : update.phase === 'downloading'
+                      ? 'rail.updateDownloading'
+                      : 'rail.updateAvailable',
                 {
                   version: update.info?.latestVersion ?? '',
                   percent: railPercent(update),
                 },
               )}
               icon={
-                update.phase === 'downloading' ? (
+                update.phase === 'downloading' || update.phase === 'installing' ? (
                   <Loader2 className="rail-update-spin" size={16} />
                 ) : update.phase === 'downloaded' ? (
                   <Check size={16} />
@@ -328,6 +333,7 @@ export function WorkspaceRail() {
                   <ArrowDownToLine size={16} />
                 )
               }
+              disabled={update.phase === 'installing'}
               onClick={() => {
                 if (update.phase === 'downloaded') void installUpdate();
                 else if (update.phase === 'available') void downloadUpdate();
@@ -357,7 +363,7 @@ export function WorkspaceRail() {
             label={t('rail.settings')}
             title={t('rail.settings')}
             icon={<Settings size={16} />}
-            onClick={() => openSettings('appearance')}
+            onClick={() => openSettings()}
           />
           <div className="rail-avatar" role="img" aria-label={t('rail.profile')} title="Yame">
             Y

@@ -13,9 +13,10 @@ import type {
   WireBodyInput,
 } from '../types';
 import { normalizeAuthConfig } from './auth';
+import { resolveGenerator } from './generators';
 import { t } from '../i18n';
 
-const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
+const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 
 /**
  * The environment as interpolation sees it during a single send: temp
@@ -87,6 +88,12 @@ export function interpolate(
 ): string {
   if (!text) return text;
   return text.replace(VAR_RE, (match, name: string) => {
+    if (name.startsWith('$')) {
+      const generated = resolveGenerator(name);
+      if (generated !== null) return generated;
+      missing.add(name);
+      return match;
+    }
     if (variables.has(name)) return variables.get(name) ?? '';
     missing.add(name);
     return match;
@@ -98,7 +105,12 @@ export function missingVariables(text: string, env: Environment | null): string[
   const variables = enabledVariables(env);
   const missing = new Set<string>();
   for (const match of text.matchAll(VAR_RE)) {
-    if (!variables.has(match[1])) missing.add(match[1]);
+    const name = match[1];
+    if (name.startsWith('$')) {
+      if (resolveGenerator(name) === null) missing.add(name);
+      continue;
+    }
+    if (!variables.has(name)) missing.add(name);
   }
   return [...missing];
 }

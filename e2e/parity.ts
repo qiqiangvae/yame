@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { queryJsonPath, stringifyJsonValue } from '../src/lib/jsonpath';
 import { evaluateAssertions, expectedFromActual } from '../src/lib/assertions';
 import { buildWireRequest } from '../src/lib/wire';
+import { parseCurl } from '../src/lib/curl';
 import { runFlow } from '../src/lib/flow';
 import type {
   Assertion,
@@ -96,6 +97,42 @@ for (const item of cases.wire) {
   assert.deepEqual(built.missing, item.expected.missing, `${item.name}: missing`);
 }
 
+for (const item of cases.curl) {
+  const result = parseCurl(item.input);
+  if (item.error) {
+    assert.deepEqual(result, { ok: false, error: item.error }, `curl: ${item.name}`);
+    continue;
+  }
+  assert.equal(
+    result.ok,
+    true,
+    `curl: ${item.name} failed: ${JSON.stringify(result.ok ? '' : result.error)}`,
+  );
+  if (!result.ok) continue;
+  const { method, url, headers, body, auth } = result.request;
+  assert.deepEqual(
+    {
+      method,
+      url,
+      headers: headers.map((header) => [header.key, header.value, header.enabled]),
+      body: {
+        type: body.type,
+        raw: body.raw,
+        form: body.form.map((field) => [field.key, field.value, field.type]),
+        filePath: body.filePath ?? null,
+      },
+      auth: {
+        type: auth.type,
+        addTo: auth.addTo,
+        username: auth.username,
+        password: auth.password,
+      },
+    },
+    item.expected,
+    `curl: ${item.name}`,
+  );
+}
+
 const flowCase = cases.flow;
 const flowRun = await runFlow({
   flow: flowCase.flow as FlowNode,
@@ -113,5 +150,5 @@ assert.deepEqual(
 );
 
 console.log(
-  `parity ok · ${cases.jsonpath.length} jsonpath, ${cases.assertions.cases.length} assertions, ${cases.wire.length} wire, 1 flow`,
+  `parity ok · ${cases.jsonpath.length} jsonpath, ${cases.assertions.cases.length} assertions, ${cases.wire.length} wire, ${cases.curl.length} curl, 1 flow`,
 );

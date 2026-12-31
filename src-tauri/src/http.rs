@@ -753,6 +753,10 @@ impl RawResponse {
             Some(content_type) if is_textual(content_type) => {
                 (Some(decode_text(&self.body, content_type)), None)
             }
+            None if looks_like_text(&self.body) => (
+                Some(String::from_utf8_lossy(&self.body).into_owned()),
+                None,
+            ),
             _ => (
                 None,
                 Some(base64::engine::general_purpose::STANDARD.encode(&self.body)),
@@ -817,6 +821,12 @@ fn header_value_string(value: &HeaderValue) -> String {
         .to_str()
         .map(str::to_string)
         .unwrap_or_else(|_| String::from_utf8_lossy(value.as_bytes()).into_owned())
+}
+
+/// Bodies without a Content-Type (some gateways omit it on error replies) are
+/// shown as text when the bytes are valid UTF-8 with no NUL byte.
+fn looks_like_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
 }
 
 /// Text-like MIME essences that should be decoded into `body_text`.
@@ -1215,6 +1225,49 @@ mod tests {
         assert!(!is_textual("image/png"));
         assert!(!is_textual("application/pdf"));
         assert!(!is_textual(""));
+    }
+
+    #[test]
+    fn missing_content_type_falls_back_to_text_for_utf8_bodies() {
+        let raw = RawResponse {
+            status: 400,
+            status_text: "Bad Request".to_string(),
+            http_version: "HTTP/2",
+            headers: vec![],
+            cookies: vec![],
+            content_type: None,
+            body: "该网关暂不支持CN地区的文件处理".as_bytes().to_vec(),
+            size: 42,
+            truncated: false,
+            final_url: "https://example.com".to_string(),
+            header_time_ms: 1,
+            time_ms: 2,
+        };
+        let response = raw.into_response("req".to_string(), None);
+        assert_eq!(
+            response.body_text.as_deref(),
+            Some("该网关暂不支持CN地区的文件处理")
+        );
+        assert!(response.body_base64.is_none());
+
+        let binary = RawResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            http_version: "HTTP/2",
+            headers: vec![],
+            cookies: vec![],
+            content_type: None,
+            body: vec![0x89, b'P', b'N', b'G', 0x00, 0xff],
+            size: 6,
+            truncated: false,
+            final_url: "https://example.com".to_string(),
+            header_time_ms: 1,
+            time_ms: 2,
+        };
+        let response = binary.into_response("req".to_string(), None);
+        assert!(response.body_text.is_none());
+        assert!(response.body_base64.is_some());
+        assert!(!looks_like_text(&[b'a', 0, b'b']));
     }
 
     #[test]

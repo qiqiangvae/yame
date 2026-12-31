@@ -44,6 +44,7 @@ import {
   toTestRunRecord,
   type AppMode,
 } from './lib/testMode';
+import type { HelpSectionId } from './lib/helpDocs';
 import { isWriteConflict } from './lib/writeConflict';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -290,6 +291,9 @@ interface Overlays {
   curlPaste: { open: boolean; parentId: string | null };
   /** Release notes overlay; null means closed. */
   changelog: ChangelogState | null;
+  /** Built-in help sheet. */
+  help: boolean;
+  helpSection: HelpSectionId;
 }
 
 export interface SnapshotCompare {
@@ -420,6 +424,11 @@ export interface AppStoreActions {
   switchWorkspace: (id: string) => Promise<void>;
   createWorkspace: (name: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => Promise<void>;
+  /** Rail mark (`''` clears) and identity hue; omitted keys stay untouched. */
+  updateWorkspaceAppearance: (
+    id: string,
+    patch: { mark?: string; color?: string },
+  ) => Promise<void>;
   deleteWorkspace: (id: string) => Promise<void>;
   moveWorkspace: (id: string, index: number) => Promise<void>;
 
@@ -558,6 +567,9 @@ export interface AppStoreActions {
   closeWorkspaceSettings: () => void;
   setWorkspaceSettingsSection: (section: WorkspaceSettingsSection) => void;
   setNewWorkspaceOpen: (open: boolean) => void;
+  openHelp: (section?: HelpSectionId) => void;
+  closeHelp: () => void;
+  setHelpSection: (section: HelpSectionId) => void;
   openCurlPaste: (parentId?: string | null) => void;
   closeCurlPaste: () => void;
 }
@@ -1101,12 +1113,14 @@ export const useApp = create<AppStore>((set, get) => ({
   overlays: {
     palette: false,
     settings: false,
-    settingsSection: 'appearance',
+    settingsSection: 'general',
     workspaceSettings: false,
     workspaceSettingsSection: 'general',
     newWorkspace: false,
     curlPaste: { open: false, parentId: null },
     changelog: null,
+    help: false,
+    helpSection: 'quickstart',
   },
   cursor: null,
   dragNodeId: null,
@@ -1359,6 +1373,23 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
     } catch (error) {
       get().toast('error', t('toast.renameWorkspace', { error: String(error) }));
+    }
+  },
+
+  // Appearance never moves the directory, so `slug` and `dataDir` stay as they
+  // are; only the two fields the rail and header draw change.
+  async updateWorkspaceAppearance(id, patch) {
+    try {
+      const meta = await api.updateWorkspaceStyle(id, patch.mark, patch.color);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) => (w.id === id ? meta : w)),
+        data: state.data && state.data.workspace.id === id
+          ? { ...state.data, workspace: { ...state.data.workspace, ...meta } }
+          : state.data,
+      }));
+      queueGitRefresh(get);
+    } catch (error) {
+      get().toast('error', t('toast.workspaceAppearance', { error: String(error) }));
     }
   },
 
@@ -3194,7 +3225,7 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async checkUpdate(manual = false) {
     const phase = get().update.phase;
-    if (phase === 'checking' || phase === 'downloading') return;
+    if (phase === 'checking' || phase === 'downloading' || phase === 'installing') return;
     setUpdate({ ...get().update, phase: 'checking', error: null });
     try {
       const info = await api.updateCheck();
@@ -3313,6 +3344,9 @@ export const useApp = create<AppStore>((set, get) => ({
   async installUpdate() {
     const { info, phase, progress } = get().update;
     if (phase !== 'downloaded' || !info?.downloadedPath) return;
+    // Mounting the DMG and copying the bundle take a few seconds; show that
+    // something is happening and keep a second click from starting it again.
+    setUpdate({ ...get().update, phase: 'installing', error: null });
     // One click replaces the app and restarts it, so nothing may be left
     // unsaved: flush every pending request edit before the process goes away.
     try {
@@ -3327,10 +3361,11 @@ export const useApp = create<AppStore>((set, get) => ({
         get().toast('success', t('update.installing'));
         setTimeout(() => void api.updateRestart(), 800);
       } else {
+        setUpdate({ ...get().update, phase: 'downloaded', error: null });
         get().toast('info', t('update.fallback'));
       }
     } catch (error) {
-      setUpdate({ ...get().update, progress, error: String(error) });
+      setUpdate({ ...get().update, phase: 'downloaded', progress, error: String(error) });
       get().toast('error', t('update.installFailed', { error: String(error) }));
     }
   },
@@ -3471,6 +3506,7 @@ export const useApp = create<AppStore>((set, get) => ({
         palette: true,
         settings: false,
         workspaceSettings: false,
+        help: false,
       },
     }));
   },
@@ -3479,12 +3515,13 @@ export const useApp = create<AppStore>((set, get) => ({
     set((state) => ({ overlays: { ...state.overlays, palette: false } }));
   },
 
-  openSettings(section = 'appearance') {
+  openSettings(section = 'general') {
     set((state) => ({
       overlays: {
         ...state.overlays,
         palette: false,
         workspaceSettings: false,
+        help: false,
         settings: true,
         settingsSection: section,
       },
@@ -3506,6 +3543,7 @@ export const useApp = create<AppStore>((set, get) => ({
         ...state.overlays,
         palette: false,
         settings: false,
+        help: false,
         workspaceSettings: true,
         workspaceSettingsSection: section,
       },
@@ -3525,6 +3563,22 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setNewWorkspaceOpen(open) {
     set((state) => ({ overlays: { ...state.overlays, newWorkspace: open } }));
+  },
+  openHelp(section = 'quickstart') {
+    set((state) => ({
+      overlays: {
+        ...state.overlays,
+        palette: false,
+        help: true,
+        helpSection: section,
+      },
+    }));
+  },
+  closeHelp() {
+    set((state) => ({ overlays: { ...state.overlays, help: false } }));
+  },
+  setHelpSection(section) {
+    set((state) => ({ overlays: { ...state.overlays, helpSection: section } }));
   },
   openCurlPaste(parentId = null) {
     set((state) => ({

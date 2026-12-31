@@ -586,7 +586,7 @@ const ContainerRow = memo(function ContainerRow({
                 >
                   <EyeOff size={11} aria-hidden="true" />
                 </button>
-                <span>{t('tree.hiddenCasesHint', { count: hiddenDirect })}</span>
+                <span>{t('tree.hiddenCasesCount', { count: hiddenDirect })}</span>
               </div>
             ) : null}
           </>
@@ -1792,6 +1792,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     <>
       <div
         className="tree-scroll"
+        data-overlay-scroll="inset"
         ref={scrollRef}
         onDragOver={() => clearDrop()}
         onDragLeave={(event) => {

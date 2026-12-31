@@ -9,7 +9,11 @@ importing a spec, checking history or Git, and updating the app.
 $YAME ws list                    # every workspace, * marks the active one
 $YAME ws current                 # the workspace you are operating on
 $YAME ws create "Sandbox"
+$YAME ws create "Sandbox" --mark "🧪" --color mint
 $YAME ws use "Public API Lab"    # writes activeWorkspaceId to config.yaml
+$YAME ws update "Sandbox" --mark SB --color rose   # rail look only
+$YAME ws update "Sandbox" --color "#3aa0ff"        # any hue, stored lowercase
+$YAME ws update "Sandbox" --mark ""               # clears the mark
 $YAME ws rename "Sandbox" "Scratch"   # renames the workspace and its directory slug
 $YAME ws mv "Scratch" 0               # 0-based position in `ws list` order
 $YAME ws rm "Scratch" --yes           # deletes the workspace directory
@@ -18,8 +22,25 @@ $YAME ws rm "Scratch" --yes           # deletes the workspace directory
 `--workspace NAME` (name, slug or id) targets one workspace for a single call
 without changing the active one.
 
+- `ws create <name> [--mark <char>] [--color <hue>]` and
+  `ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]`
+  share the styling flags. `--mark` keeps the first **two grapheme clusters**
+  (an emoji ZWJ sequence or a country flag is one cluster, not several), so
+  `--mark ABC` stores `AB`; `--mark ""` clears it. `--color` takes one of the
+  five names `violet`, `mint`, `amber`, `ocean`, `rose`, or a hex colour
+  `#rrggbb` (case-insensitive; `#rgb` is accepted and expanded). Storage
+  normalises before writing: names are kept as written, hex becomes lowercase
+  six digits, so `--color "#3AA0FF"` reads back `#3aa0ff` and `--color "#abc"`
+  reads back `#aabbcc`. Anything else — a colour word such as `purple`, `#12`,
+  six digits without the `#` — exits 3, and the message names both accepted
+  forms. `ws update` with no flags is a usage error.
+- Every workspace object (`ws list --json`, `ws current --json`, `ws create`,
+  `ws update`, `bootstrap`) carries `mark` (string, `""` when unset) and
+  `color`. `ws list` in text mode prints the mark in its own column between
+  name and id.
 - `ws rename <old> <new>` keeps the workspace id; only the name and the
-  directory slug change. Address it by the new name afterwards.
+  directory slug change. Address it by the new name afterwards. It is the same
+  operation as `ws update <old> --name <new>`.
 - `ws mv <name> <index>` takes a **0-based** position in `ws list` order
   (`0` = first); an index past the end lands on the last slot. It prints the
   new order.
@@ -46,6 +67,7 @@ $YAME history --request "Folders/Get user list" --limit 5   # one request only
 $YAME --json history --limit 10          # same list as JSON entries
 $YAME history show last                  # newest entry that still has a snapshot
 $YAME history show last --pick '$.message'   # one field of that response
+$YAME history show last --pick 'header("ETag")'  # same selectors as run --pick
 $YAME --json history show hist_0ec99dba  # the request that was sent + its response
 $YAME history resend hist_0ec99dba       # GET/HEAD only: replay the snapshot as-is
 $YAME history resend hist_0ec99dba --yes # non-GET/HEAD: confirm and replay
@@ -85,15 +107,18 @@ with `hasSnapshot: true` (entries whose snapshot was trimmed are skipped). If th
 stderr. An entry whose `hasSnapshot` is `false` has nothing to read, and an
 unknown id exits 3.
 
-`--pick <jsonpath>` reads only the snapshot's `response.bodyText`, with the
-same evaluator and exit codes as `run --pick` (see
+`--pick <selector>` reads the snapshot's full `response` with the same selector
+parser, evaluator and exit codes as `run --pick` (see
 [Reading one field](#reading-one-field-run---pick)): one JSON literal per line,
 no `# environment:` comment or YAML, and no status line on stderr (nothing is
-sent, so there is no fresh status or timing). The fit-for-history secrets already
-written into the snapshot (resolved values, `********` for `--var` overrides)
-are not masked again. A valid path with zero hits exits 4 with empty stdout; a
-body that is not JSON is named as such on stderr, separately from a missing key
-or an empty array. `--json` with `--pick` exits 3.
+sent, so there is no fresh status or timing). It never sends or writes history;
+the snapshot's `response` is already the complete `HttpResponse`. The
+fit-for-history secrets already written into the snapshot (resolved values,
+`********` for `--var` overrides) are not masked again. A valid selector with
+zero hits exits 4 with empty stdout; `json(...)` on a body that is not JSON is
+named as such on stderr, separately from a missing key or an empty array, while
+other selectors (for example `header(...)` on a `text/plain` response) report
+the normal no-hit message. `--json` with `--pick` exits 3.
 
 `history resend <id>` sends the snapshot's wire request again **as it was sent
 then**: the stored resolved variables and Authorization header are replayed,
@@ -121,44 +146,67 @@ how many entries would go. `--json` prints `{"cleared": <count>}`.
 ## Reading one field: `run --pick`
 
 ```bash
-$YAME run "Orders/Create" --pick '$.data.id'        # 42
-$YAME run "Orders/Create" --pick '$.items[*].name'  # one name per line
+$YAME run "Orders/Create" --pick '$.data.id'              # 42
+$YAME run "Orders/Create" --pick '$.items[*].name'        # one name per line
+$YAME run "Orders/Create" --pick 'header("Location")'     # "/session"
+$YAME run "Orders/Create" --pick 'status'                 # 201
 ```
 
-`--pick <jsonpath>` prints only the values the path selects from the response
-body on stdout. Before them, on stderr, comes the same status line the run
-prints without `--pick` — status code, status text, `NNNms`, response size —
-and, when the request has assertions, the `Assertions: <passed>/<enabled>
-passed` line follows the values. The status line is visibility, not a verdict:
-an HTTP 4xx/5xx still exits 0 unless an assertion fails. It is text output
-only: with `--json` it exits 3, and it exits 3 with `--dry-run` (there is no
-response to read).
+`--pick <selector>` prints only the selected values on stdout. Before them, on
+stderr, comes the same status line the run prints without `--pick` — status
+code, status text, `NNNms`, response size — and, when the request has
+assertions, the `Assertions: <passed>/<enabled> passed` line follows the
+values. The status line is visibility, not a verdict: an HTTP 4xx/5xx still
+exits 0 unless an assertion fails. It is text output only: with `--json` it
+exits 3, and it exits 3 with `--dry-run` (there is no response to read).
+
+There are two selector families; the prefix decides which one evaluates:
+
+- **`$...` JSONPath** — `$`, `.key`, `['key']`, `[0]`, `[*]` over
+  `response.bodyText` only. Recursive descent, filters and slices are not
+  supported. This is the original `--pick` syntax and output is byte-for-byte
+  unchanged.
+- **Assertion left sides** — the value forms from
+  `skills/yame-cli/references/assertions.md`: `status`, `duration` (elapsed
+  ms), `size` (response bytes), `contentType`, `text` (the body as text,
+  truncated if the response was truncated), `header("Name")`, `json("$.path")`,
+  and `length(...)` around one of `text` / `contentType` / `header` / `json`.
+  They evaluate against the whole response with the assertion evaluator, so they
+  also work on a `text/plain` or non-JSON body (`json(...)` itself still needs
+  JSON and exits 4 when the body is not JSON). Only one leaf is accepted:
+  operators and combinations (`==`, `&&`, `||`, comparisons) or unknown
+  expressions exit 3 before anything is sent.
 
 - Every hit prints as a JSON literal on its own line, in evaluator order:
   strings keep their quotes (`"a"`), `null` prints `null`, and an object or
   array prints compact on one line (`--pick '$.items'` prints the whole
-  `[...]`, not one element per line).
-- The syntax is the assertion evaluator's: `$`, `.key`, `['key']`, `[0]`,
-  `[*]`. Recursive descent, filters and slices are not supported.
+  `[...]`, not one element per line; `json("$.items[*]")` prints one line with
+  the array).
+- `header("Name")` is case-insensitive and keeps arrival order. One value
+  prints one JSON literal; several values with the same name print one JSON
+  array on one line (`["a","b"]`). This shape is a fixed convention — it does
+  not switch between scalar and array depending on the response.
 - In a multi-path `run`, the same `--pick` applies to every path and each
   entry prints only its own hits. A zero-hit entry fails with code 4 and the
   summary line adds ` · pick 未命中 N 条`; see
   `skills/yame-cli/references/requests.md`.
-- A path that does not parse exits 3 before anything is sent and says it is a
-  syntax problem.
-- Zero hits — a missing key, a wildcard over an empty array, or a body that is
-  not JSON — exits 4 with `路径合法但没有命中：键不存在或数组为空` on stderr.
-  The request was still sent and its history entry written.
+- A selector that does not parse (including `$..a` and combined expressions)
+  exits 3 before anything is sent and says it is a syntax problem.
+- Zero hits — a missing header, a missing key, a wildcard over an empty array,
+  a missing text body, or `json(...)` on a body that is not JSON — exits 4.
+  Legacy JSONPath on a non-JSON body prints `路径合法但没有命中：键不存在或数组为空`;
+  `json(...)` names the non-JSON body on stderr. The request was still sent and
+  its history entry written.
 - Assertions still run and history still records the full response. When the
   request has assertions, stderr always carries one
   `Assertions: <passed>/<enabled> passed` line (without the per-assertion
   detail). A failed assertion exits 1 even when the pick also matched nothing —
   zero hits is exit 4 only when assertions pass; a transport error still
   exits 2.
-- `history show <id|last> --pick <jsonpath>` uses the same rules against that
-  snapshot's `response.bodyText`, without sending anything. There, zero hits
-  also exit 4, but stderr distinguishes a non-JSON body from a missing key;
-  `--json` still exits 3.
+- `history show <id|last> --pick <selector>` uses the same selectors and rules
+  against the snapshot's full `response`, without sending anything or writing
+  history. There, zero hits also exit 4, and `json(...)` on a non-JSON body is
+  named on stderr separately from a miss; `--json` still exits 3.
 - `--pick` combines with `--out <file>`: stdout stays byte-for-byte the same
   as without `--out`, while the file always receives the full response body
   (see `skills/yame-cli/references/requests.md` §Saving the response body).

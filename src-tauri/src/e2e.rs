@@ -247,6 +247,7 @@ async fn run_flows(
             crate::flow::FlowRunMode::Stop,
             0,
             None,
+            None,
         )
         .await
         {

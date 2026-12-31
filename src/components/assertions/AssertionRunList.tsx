@@ -145,7 +145,6 @@ export function AssertionRunList({
           </span>
         ) : null}
         <span className="assertion-summary-spacer" />
-        <span className="assertion-summary-note">{t('response.assertionsNote')}</span>
       </div>
       <div className="assertion-run-list">
         {runs.map((run) => (

@@ -15,7 +15,9 @@ yame-cli --json show "E2E/Checkout"
 
 `--steps` takes request ids or display paths, comma separated. Steps are
 parsed **before** the node is created, so a typo leaves no empty flow behind to
-collide with your retry.
+collide with your retry. Creating a flow whose display name is already used by
+a sibling exits 4 with `already exists: <path> (<id>); rename it first or use
+flow duplicate` and writes nothing.
 
 ## Single-step edits
 
@@ -37,7 +39,10 @@ yame-cli flow step rm  "E2E/Checkout" 2                        # drop the 2nd
 - `--json` prints the updated flow node, same shape as `flow update`.
 
 The whole-list escape hatch still exists: `flow update --patch`, whose
-`FlowPatch` has exactly `name` and `steps`; unknown fields fail with exit 4.
+`FlowPatch` has the writable `name` and `steps`. A `show --json` node can be
+fed back unchanged: its `type`, `id`, `order`, `createdAt` and `relPath` are
+dropped and named on one stderr line (`已忽略只读字段：…`); a patch carrying
+only those exits 4 with `没有可写字段`. Other unknown fields fail with exit 4.
 Keep it for bulk rewrites only.
 
 ## Duplicate
@@ -48,8 +53,10 @@ yame-cli flow duplicate "E2E/Checkout" --name "Checkout v2"
 ```
 
 The copy keeps the same step list (same `requestId` references) and gets a new
-`flow_` id; it lands in the same folder, right after the source. `--json` prints
-the new flow node.
+`flow_` id; it lands in the same folder, right after the source. Without
+`--name` it uses the app's next free copy name (`Checkout copy`, then
+`Checkout copy 2`, …), so repeating the command never creates same-name
+duplicates. `--json` prints the new flow node.
 
 ## Run
 
@@ -59,7 +66,10 @@ yame-cli run "E2E/Checkout"                    # `run` accepts a flow path too
 yame-cli flow run "E2E/Checkout" --no-cookie-jar --no-follow-redirects
 yame-cli flow run "E2E/Checkout" --continue-on-error
 yame-cli flow run "E2E/Checkout" --from 4          # start at the 4th step
+yame-cli flow run "E2E/Checkout" --to 3            # stop after the 3rd step
+yame-cli flow run "E2E/Checkout" --from 2 --to 4   # only steps 2–4
 yame-cli flow run "E2E/Checkout" --var id=42       # try one value, no env edit
+yame-cli flow run "E2E/Checkout" --header "X-Debug: 1" --param page=2
 yame-cli flow run "E2E/Checkout" --show-response   # failed step: URL + masked body
 yame-cli flow run "E2E/Checkout" --fail-on-http    # a 5xx step fails the run
 ```
@@ -72,10 +82,17 @@ Semantics:
   hook, so a `set`/`extract`/`oauth` hook writing the same key does not replace
   it. Each key must be an **enabled** variable of the run's environment or be
   written by an enabled `extract` / `request` / `oauth` / `set` hook on a step
-  that will actually run (`--from` counts); otherwise every key is checked
-  once, before any variable is read, and the command exits 3 without sending.
-  Works with `--env`, `--from` and `--continue-on-error`, and `run <flow>`
-  accepts it too.
+  that will actually run (`--from` skipped steps do not count, steps past
+  `--to` still do); otherwise every key is checked once, before any variable is
+  read, and the command exits 3 without sending. Works with `--env`, `--from`,
+  `--to` and `--continue-on-error`, and `run <flow>` accepts it too.
+- `--header "NAME: VALUE"` / `--param KEY=VALUE` (repeatable) override every
+  step's wire request for this run only. They use the same merge path and rules
+  as single `run` — outrank the request file and `apiKey` / `oauth` injection,
+  a later repeat wins, a matching param key is replaced rather than appended —
+  and never write the request file. Requests that a `request` hook sends on its
+  own do not inherit them. See
+  [requests.md](requests.md#overriding-headers-and-params-for-one-run).
 
 - Steps run in order and share one in-memory variable set seeded from the
   environment (`--env` or the active one). Variables written by hooks are
@@ -88,7 +105,16 @@ Semantics:
   extracted is missing later — a URL that references it fails the step as an
   unresolved variable. Combines with `--continue-on-error`. `0` or a value past
   the last step is a usage error (exit 3) naming the step count.
-- `--from` belongs to `flow run`; `run <flow>` always starts at step 1.
+- `--to <N>` takes the same 1-based index and stops **after** step N: later
+  steps are `skipped` and **not sent**, with `skipReason: "after-to"` and an
+  `error` saying the run stopped at step N. With `--from` it forms a
+  `[from, to]` range; earlier steps get `skipReason: "before-from"`. A step the
+  run skipped because an earlier step stopped it has `skipReason: "aborted"`,
+  so a cut run is never confused with a failed one. `--to 0`, `--to` before
+  `--from`, and `--to` past the last step are usage errors (exit 3) naming the
+  step count — never silently clamped — and nothing is sent or printed.
+- `--from` and `--to` belong to `flow run`; `run <flow>` always runs every
+  step.
 - A failed step always prints `final URL: <url>` after its status line, so a
   redirect can be told apart from the URL you wrote. `--show-response` (text
   output only) also prints that step's response body, after masking and
@@ -145,10 +171,14 @@ non-zero; `steps[]` shows each step's real status (`ok` / `failed` /
 - the stderr line names the step:
   `Flow failed: E2E/Checkout · step 3 "Orders/Create" · Assertion "code is 0" failed: expected 0, got 1`
 
-`--json` gives `{flowId, flowName, status, mode, fromStep, steps[], variables}`;
+`--json` gives
+`{flowId, flowName, status, mode, fromStep, toStep, steps[], variables}`;
 `mode` is `stop` or `continue`, `fromStep` is the 1-based step the run started
-from (`1` without `--from`). Each step has `requestId`, `requestName`, `status`,
-`sentRequest`, `response`, `hooks`, `assertions`, `error`, `durationMs`.
+from (`1` without `--from`), `toStep` is the 1-based last step `--to` allows
+(`null` without it). Each step has `requestId`, `requestName`, `status`,
+`skipReason`, `sentRequest`, `response`, `hooks`, `assertions`, `error`,
+`durationMs`; `skipReason` is `before-from`, `after-to` or `aborted` on a
+`skipped` step and `null` otherwise.
 Each entry in `hooks` has `hookId`, `name`, `timing`, `type`, `global`,
 `status`, `message`, `error`, `writes`, `logs`, `durationMs`; `logs` holds the
 console lines a `script` hook printed.

@@ -16,6 +16,7 @@ import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
 import { ChangelogPanel } from './components/update/ChangelogPanel';
+import { HelpPanel } from './components/help/HelpPanel';
 import { ComparePanel } from './components/compare/ComparePanel';
 import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
@@ -262,6 +263,7 @@ export default function App() {
         state.closePalette();
         state.closeSettings();
         state.closeWorkspaceSettings();
+        state.closeHelp();
         state.setNewWorkspaceOpen(false);
       }
     };
@@ -285,6 +287,7 @@ export default function App() {
           sidebar?: string | null;
           settingsSection?: string | null;
           workspaceSection?: string | null;
+          helpSection?: string | null;
         }>('dev_flags');
         if (cancelled) return;
         const state = useApp.getState();
@@ -377,7 +380,7 @@ export default function App() {
           const current = useApp.getState();
           if (flags.state === 'settings')
             current.openSettings(
-              (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'appearance',
+              (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'general',
             );
           else if (flags.state === 'settings-git') current.openWorkspaceSettings('git');
           else if (flags.state === 'workspace-settings')
@@ -392,6 +395,10 @@ export default function App() {
           else if (flags.state === 'version-sensitive') current.openVersionPanel('changes');
           else if (flags.state === 'version-detail') current.openVersionPanel('history');
           else if (flags.state === 'palette') current.openPalette();
+          else if (flags.state === 'help')
+            current.openHelp(
+              (flags.helpSection as Parameters<typeof current.openHelp>[0]) ?? 'quickstart',
+            );
         }, 420);
       } catch {
         // Dev flags are optional.
@@ -470,6 +477,7 @@ export default function App() {
         await bind('yame://menu/view-changelog', () => {
           void useApp.getState().openChangelog();
         });
+        await bind('yame://menu/help', () => useApp.getState().openHelp());
       } catch (error) {
         console.warn('[yame] menu listener unavailable', error);
       }
@@ -600,6 +608,7 @@ export default function App() {
       <WorkspaceSettings />
       <VersionPanel />
       <ChangelogPanel />
+      <HelpPanel />
       <ComparePanel />
       <ToastStack />
       <BatchRunDock />

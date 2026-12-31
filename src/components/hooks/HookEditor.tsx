@@ -26,9 +26,13 @@ import { RequestPicker } from './RequestPicker';
 export const DEFAULT_SCRIPT = `// ym.env, ym.request and ym.response are available.
 // Throwing an error fails this hook.
 
-const trace = crypto.randomUUID();
-ym.env.set("traceId", trace);
-ym.request.headers.set("X-Trace", trace);
+const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+  const r = (Math.random() * 16) | 0;
+  return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+});
+
+ym.env.set("traceId", id);
+ym.request.headers.set("X-Request-Id", id);
 `;
 
 export function newHook(timing: HookTiming): Hook {
@@ -102,6 +106,7 @@ export function HookEditor({
 }: HookEditorProps) {
   const t = useT();
   const env = useApp((state) => activeEnvironmentOf(state));
+  const openHelp = useApp((state) => state.openHelp);
   const [draft, setDraft] = useState<Hook | null>(hook);
   // Keeps the editor mounted (with its draft) for the length of Modal's exit
   // animation instead of unmounting it in the same commit as `open`.
@@ -396,9 +401,6 @@ export function HookEditor({
               <span className="hook-delay-convert">= {delayEquivalent}</span>
               <span className="hook-delay-max">{t('hooks.delayMax')}</span>
             </div>
-            <small className="hook-field-hint">
-              {draft.timing === 'post' ? t('hooks.delayPostHint') : t('hooks.delayPreHint')}
-            </small>
           </div>
         ) : null}
 
@@ -511,9 +513,18 @@ export function HookEditor({
               style={{ height: 210 }}
               ariaLabel={t('hooks.script')}
             />
-            <small className="hook-field-hint hook-api-hint">
-              ym.env.get / set / unset · ym.request.method / url / headers / body · ym.response.status / bodyText / json() · ym.console.log
-            </small>
+            <div className="hook-api-row">
+              <small className="hook-field-hint hook-api-hint">
+                ym.env.get / set / unset · ym.request.method / url / headers / body · ym.response.status / bodyText / json() · ym.console.log
+              </small>
+              <button
+                type="button"
+                className="hook-api-link"
+                onClick={() => openHelp('script')}
+              >
+                {t('help.entry.api')}
+              </button>
+            </div>
           </div>
         ) : null}
 

@@ -659,6 +659,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         sidebar: params.get('sidebar'),
         settingsSection: params.get('settingsSection'),
         workspaceSection: params.get('workspaceSection'),
+        helpSection: params.get('helpSection'),
       };
     }
     case 'bootstrap': {
@@ -703,6 +704,18 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       meta.name = args.name;
       if (store.activeWorkspace && store.activeWorkspace.workspace.id === meta.id) {
         store.activeWorkspace.workspace.name = args.name;
+      }
+      return clone(meta);
+    }
+    case 'update_workspace_style': {
+      const meta = store.workspaces.find((workspace) => workspace.id === args.workspaceId);
+      if (!meta) throw new Error('Workspace not found');
+      if (typeof args.mark === 'string') meta.mark = args.mark;
+      if (typeof args.color === 'string') meta.color = args.color;
+      const active = store.activeWorkspace?.workspace;
+      if (active && active.id === meta.id) {
+        active.mark = meta.mark;
+        active.color = meta.color;
       }
       return clone(meta);
     }

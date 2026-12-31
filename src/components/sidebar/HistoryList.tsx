@@ -130,7 +130,7 @@ export function HistoryList() {
           }
         />
       ) : (
-        <div className="history-list">
+        <div className="history-list" data-overlay-scroll="inset">
           {entries.map((entry) => {
             const status = entry.status;
             const failed = status === null || status === 0;

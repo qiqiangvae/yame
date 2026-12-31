@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BookOpen,
   Cookie,
   FolderOpen,
   Globe2,
@@ -30,7 +31,9 @@ import { walkFlows, walkRequests } from '../../lib/tree';
 import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
 import { useExitPresence } from '../../hooks/useExitPresence';
-import { t, useT, type MessageKey } from '../../i18n';
+import { t, useLocale, useT, type MessageKey } from '../../i18n';
+import { helpDocsFor } from '../../lib/helpContent';
+import { searchHelp } from '../../lib/helpDocs';
 
 interface PaletteRow {
   key: string;
@@ -47,7 +50,8 @@ type PaletteCategoryId =
   | 'requests'
   | 'flows'
   | 'actions'
-  | 'environments';
+  | 'environments'
+  | 'help';
 
 interface PaletteCategory {
   id: PaletteCategoryId;
@@ -150,7 +154,7 @@ const ACTIONS: PaletteAction[] = [
     keywordsKey: 'palette.keywords.openSettings',
     icon: <Settings size={15} />,
     keys: ['⌘', ','],
-    run: () => useApp.getState().openSettings('appearance'),
+    run: () => useApp.getState().openSettings(),
   },
   {
     id: 'open-workspace-settings',
@@ -224,6 +228,7 @@ function rowId(index: number): string {
 
 export function CommandPalette() {
   const t = useT();
+  const locale = useLocale();
   const open = useApp((state) => state.overlays.palette);
   const liveData = useApp((state) => (state.overlays.palette ? state.data : null));
   // The palette stays mounted for the exit animation, so it keeps showing the
@@ -310,11 +315,24 @@ export function CommandPalette() {
       },
     }));
 
+    // Help topics only show up once a query is typed, so an empty palette
+    // keeps its requests / flows / actions order.
+    const helpRows: PaletteRow[] = query.trim()
+      ? searchHelp(query, helpDocsFor(locale)).map((hit, index) => ({
+          key: `help-${hit.section}-${index}`,
+          label: hit.title,
+          sub: hit.sub || undefined,
+          icon: <BookOpen size={15} />,
+          run: () => useApp.getState().openHelp(hit.section),
+        }))
+      : [];
+
     const all: Array<PaletteCategory & { hasData: boolean }> = [
       { id: 'requests', label: t('palette.requests'), rows: requestRows, hasData: requestEntries.length > 0 },
       { id: 'flows', label: t('palette.flows'), rows: flowRows, hasData: flowEntries.length > 0 },
       { id: 'actions', label: t('palette.actions'), rows: actionRows, hasData: ACTIONS.length > 0 },
       { id: 'environments', label: t('palette.environments'), rows: environmentRows, hasData: environments.length > 0 },
+      { id: 'help', label: t('palette.help'), rows: helpRows, hasData: helpRows.length > 0 },
     ];
     return all
       .filter((category) => category.hasData)
@@ -323,6 +341,7 @@ export function CommandPalette() {
     activeEnvironmentId,
     data,
     flowEntries,
+    locale,
     open,
     query,
     requestEntries,
@@ -510,9 +529,7 @@ export function CommandPalette() {
                   <Search size={20} />
                 </span>
                 <p>{t('palette.empty', { query })}</p>
-                <span>
-                  {hasOtherMatches ? t('palette.emptyTabHint') : t('palette.emptyHint')}
-                </span>
+                {hasOtherMatches ? <span>{t('palette.emptyTabHint')}</span> : null}
               </div>
             ) : (
               rows.map((row, index) => {

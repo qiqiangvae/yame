@@ -11,13 +11,18 @@
 - Requests / History 两种侧栏模式。
 - 底部环境选择器、Git 状态入口、侧栏宽度拖拽。
 
-## 2. Rail（68px）
+## 2. Rail（56px）
 
 - 顶部 52px 让位原生红绿灯。
-- 工作空间按钮：40×40，圆角 13；字母/首字；每个工作空间固定色相（violet / mint / amber / ocean… 按索引）。
-- 当前工作空间：左侧 3px 发光竖条 + 外圈高亮 + `aria-current="page"`。
+- 工作空间按钮：未选中 36×36（圆角 11）、hover 38×38、选中 44×44（圆角 13）；rail 宽 56，所以选中态左右各留 6px，hover 与选中之间只差 6px，点下去没有跳跃。`+` 新建按钮固定 36×36，跟未选中态对齐。
+- 标记（`workspaces/<slug>/workspace.yaml` 的 `mark`）：1–2 个字素，留空回退到名字首字。渲染规则只有一处（`src/components/sidebar/WorkspaceMark.tsx`）：单字素 15px、双字素 12.5px、单个 emoji 19px（rail 44 的选中态用同一组值），侧栏头部 28px 方块里是 13 / 11 / 16px；字号写在 `src/styles/sidebar.css` 的容器规则里，组件不写魔法数字。
+- 当前工作空间的两层信号：**尺寸**（36 → 44，差约 22%）与**亮度**（未选中 `opacity .62` + `saturate(.74)`，hover 回到 .84，选中回满并加深投影）。不留任何装饰件——环、竖条、贴边灯都试过并去掉了。
+- 为什么不用环和贴边灯：中性白环压在彩色渐变上只会读成「灰框」，与图标色相直接冲突；贴边灯既不是工作空间的颜色，又被窗口边缘切掉一半；rail 里侧的 3px 细线也仍然是图标旁的第二个物件。这三种都不承载信息，「当前」由尺寸与亮度已经说得清楚，第二次强调只会制造噪音。
+- 色相：任意色相。`workspace.yaml` 的 `color` 存五个常用的名字（violet / mint / amber / ocean / rose，创建时按索引分配），或任意 `#rrggbb`；编辑入口见下面「标记与颜色」一条。渐变不在 CSS 里手调，由色相算出：`workspaceGradient(color)`（`src/components/sidebar/workspacePalette.ts`）用亮档 `hsl(H 88% 76%)`、深档 `hsl(H+6 68% 52%)` 拼一条 145° 线性渐变。两档的饱和度与明度固定，所以白字在任意色相下都可读，rail 上不再需要按颜色逐个配投影。
 - `+` 新建工作空间：打开轻量 Dialog（输入名称，Create / Cancel），创建后自动切换并聚焦。
 - 工作空间按钮右键（或 ContextMenu 键 / ⇧F10）：`Switch to workspace`（仅非当前工作空间）+ `Rename`；不含删除，删除统一走项目设置危险区。
+- 标记与颜色的编辑入口只有一个：工作区设置 → 常规，紧跟「名称」——「名称」行最前面就是 44px 的选中态预览方块（与 rail 同尺寸，换标记/颜色时当场变），下面一行「标记与颜色」是 64px 标记框 + 五个身份色圆点，输入框与名称框同一套（`project-input`）。表单组件是 `src/components/settings/WorkspaceIdentityFields.tsx` 的 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份实现，也没有 rail 右键浮层。
+- 色板末尾是一个描边的「+」：打开颜色面板（`WorkspaceColorPanel.tsx`）。当前 color 不在这五个名字里时，「+」前面多一个带选中环的圆点代表它，否则用户看不出自己已经离开了五个预设。面板内容自上而下：26px 预览方块（当前渐变 + 标记）与「颜色」标题、一条高 14px 的色相条（白把手拖动，位置 = 色相 / 359）、16 个预设色块（两行八列）、可输入的 HEX 框。拖动色相条时只移动本地预览，松手才写一次盘；点预设与输入 hex（认 `#rgb` / `#rrggbb`，输入中途不合法就不提交）同样落到一处 `commit(hue)` → `updateWorkspaceAppearance(id, { color })`。面板 portal 到 body、`position: fixed` 贴着「+」右下、越界时夹回窗口内，点外部或 Esc 关闭；Esc 在捕获阶段被吃掉，不会连带关掉背后的设置面板。
 - 底部：主题切换按钮（Sun/Moon）、Settings（打开系统设置）、用户头像占位（Yame 首字母），间距 8。
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。

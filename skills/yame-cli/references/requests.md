@@ -3,13 +3,86 @@
 Read this when you need to change a request's URL, method, params, headers,
 body, auth, docs, cookie-jar flag, hooks or assertions.
 
-## Read, pick, write
+## Change the method or URL
+
+```bash
+$YAME req update "Orders/Create" --method POST --url "{{baseUrl}}/v2/orders"
+```
+
+`--method` and `--url` set only those fields; every other field is left
+byte-for-byte alone. Use them for "same request, different address or verb"
+instead of a patch document, so `{{variables}}`, quotes and `$` never have to
+survive a shell round-trip through JSON.
+
+- `--method post` is uppercased. Anything outside `GET`, `POST`, `PUT`,
+  `PATCH`, `DELETE`, `HEAD` and `OPTIONS` is exit 4 and nothing is written.
+- `--url` is stored verbatim: no protocol added, no trailing slash removed,
+  `{{variables}}` not resolved. It must not contain `?` (exit 3) — wire appends
+  `params` after the URL verbatim, so an inline query string would be doubled;
+  put the query string in `params` instead.
+- They may be combined with `--patch` or `--body`, but a field both set must
+  agree (exit 4 naming the field). They cannot be combined with `--ops`
+  (exit 3).
+
+## Replace the body: `--body`
+
+```bash
+$YAME req update "Orders/Create" --body @payload.json
+cat payload.json | $YAME req update "Orders/Create" --body -
+$YAME req update "Orders/Create" --body '{"a":1}' --body-type json
+$YAME req update "Orders/Create" --body '@@-'
+```
+
+`--body` replaces `body.raw` with the bytes read from its value: a literal, an
+`@file`, or `-` for stdin. The bytes are stored verbatim — no JSON validation,
+no trimming, no line-ending conversion; a trailing newline in the file is
+kept. Every other field stays byte-for-byte as it was.
+
+Three edit shapes, by how much they replace: `--body` replaces the whole raw
+body, `--ops` changes one entry in headers/params/assertions, and `--patch`
+replaces any set of fields.
+
+- `--body-type` accepts exactly the types the app offers: `none`, `json`,
+  `text`, `xml`, `x-www-form-urlencoded`, `form-data`, `binary`. Anything else
+  is exit 4 and nothing is written; the value is matched case-insensitively.
+- Without `--body-type` the request keeps its current type; a request with no
+  body gets `json`. The type is never inferred from the content: piping plain
+  text into a `json` request still stores it as `json`.
+- `--body-type` without `--body` switches the type and keeps `raw`.
+- Only `type` and `raw` change; `form` and the binary file stay.
+- A request whose body type is `form-data`, `x-www-form-urlencoded` or
+  `binary` refuses `--body` (exit 4) and points at `--patch`: those bodies
+  store form fields or a file, not raw text.
+- Input that is not valid UTF-8 is exit 4 (`body.raw holds text only`); bytes
+  are never lossily replaced.
+- `@-` reads a file literally named `-`, not stdin. Use a single `-` for stdin.
+- `@@text` writes the literal `text` after the two `@`, so a body that itself
+  starts with `@`, or is exactly `-`, still has a way in: `@@-` writes `-`,
+  `@@@x` writes `@x`, `@@` writes an empty body. Any literal can be written
+  this way by prefixing it with `@@`.
+- `--body` cannot be combined with `--patch` or `--ops` (exit 3). It can be
+  combined with `--method`/`--url`, like `--patch`.
+- The write goes through the same lock, baseline check (`--force`) and
+  serialization as `--patch`.
+
+## Read, edit, write back
+
+For the other fields (params, headers, body, auth, docs, hooks, assertions),
+send just the ones you change as a patch — or feed the whole node back:
 
 ```bash
 $YAME --json show "Orders/Create" > /tmp/node.json
-jq '{url: "{{baseUrl}}/v2/orders", method: "POST"}' /tmp/node.json > /tmp/patch.json
-$YAME req update "Orders/Create" --patch @/tmp/patch.json
+# change the value you want in /tmp/node.json, leaving every other field as is
+$YAME req update "Orders/Create" --patch @/tmp/node.json
 ```
+
+A patch may be the whole `show --json` node. `type`, `id`, `order`, `createdAt`
+and `relPath` are read-only: they are accepted, dropped, and named on one
+stderr line `已忽略只读字段：…`; they are never written. A patch carrying only
+read-only fields, with no `--method`/`--url`, has nothing to write, so
+`req update` exits 4 with `没有可写字段` and leaves the file alone. `req
+create --patch` takes the same shape and still builds the default request when
+only read-only fields are given.
 
 `--patch` accepts inline JSON, `@file`, or `-` for stdin. `req create` takes
 the same `--patch` with the same fields and validation, so a new request with
@@ -21,7 +94,7 @@ field, and nothing is written.
 When the change is "add/remove an entry" or "change one assertion", prefer
 `--ops` (below): it sends only the change, not the whole list or the body.
 
-**Only send the fields you are changing.** The patch is not the node:
+The writable fields of the patch:
 
 | Field | Shape |
 | --- | --- |
@@ -40,24 +113,24 @@ When the change is "add/remove an entry" or "change one assertion", prefer
 | `timeoutMs` | number (ms); overrides the global timeout. `null` or `0` clears it back to inherit |
 
 Unknown fields (a typo like `urls`) are a data error: exit 4, and the message
-names the field. Sending `type`, `id`, `order`, `createdAt`, `relPath`,
-`created_at` or `rel_path` from a `show --json` dump fails the same way.
+names the field. Unlike the read-only node fields above, they are never
+dropped silently.
 
 ## Replacement semantics
 
 In a `--patch`, `params`, `headers`, `hooks`, `assertions` and `body` are
 **whole-list replacements**. For params, headers and assertions use `--ops`
-instead of reading and resending the list. Hooks and body still need
-`--patch`, so read the current value, change it, write it back: if another
-process writes the same file between your `show` and your `req update`, the
-update exits 5 and nothing is written. Re-read and retry, or pass `--force`
-to keep the list you built.
+instead of reading and resending the list. Hooks still need `--patch`, so read
+the current value, change it, write it back; a body can use `--body` above or
+the same whole-body replacement in `--patch`. A concurrent write between your
+`show` and your `req update` is exit 5 and nothing is written. Re-read and
+retry, or pass `--force` to keep the list you built.
 
 ## Incremental edits: `--ops`
 
-`--ops` and `--patch` are exclusive (`req update` takes one of them). Ops
-JSON accepts only `params`, `headers` and `assertions`; anything else is a
-data error (exit 4).
+`--ops` is exclusive with `--patch`, `--body` and `--method`/`--url` (exit 3):
+it is an edit shape of its own. Ops JSON accepts only `params`, `headers` and
+`assertions`; anything else is a data error (exit 4).
 
 ### headers / params
 
@@ -111,59 +184,134 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 
 Every path runs in order and each one behaves like a single `run`: its own
 history entry and snapshot, its own pre/post hooks, its own `--var` /
-`--env` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` /
-`--dry-run` / `--no-hooks`; `--pick` applies to each path. A failure does **not** stop the batch
-(there is no `--fail-fast`); fix the failing request and run the whole list
-again.
+`--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` /
+`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path.
 
-Text output prints `== <path>` before each request's normal output, then ends
-with one summary line and one line per failure:
+**The batch stops at the first failure by default.** Add
+`--continue-on-error` to run the rest anyway; the command still exits
+non-zero if any entry failed.
+
+## Running a whole folder
+
+```bash
+$YAME run "Smoke"
+$YAME --json run "Smoke" --continue-on-error
+```
+
+A folder path expands to every request and flow below it, and the whole
+expansion runs in one process. The order is fixed:
+
+1. the folder's own requests and flows, in tree order (`order`, then name,
+   case-insensitively);
+2. then each subfolder recursively, in that same order, applying the same
+   rule inside it.
+
+A subfolder therefore always comes after its sibling requests and flows, even
+when its `order` is lower. Requests and flows are interleaved in expansion
+order; a flow runs through the `flow run` engine and prints its normal step
+output.
+
+The expansion is never silent. Before sending, stderr gets one line:
 
 ```
-== Auth/Login
+running 4 entries from Smoke
+```
+
+An empty folder sends nothing and exits 0, printing `nothing to run`.
+`--out`, `--pick` and `--dry-run` describe one response, so combining any of
+them with a folder is exit 3 and names the flag.
+
+Text output prints `== <path>` before each entry, then ends with one summary
+line and one line per failure. The summary labels the two failure kinds:
+a request entry is `<path>: <reason>`; a flow whose own run failed is
+`flow <path>: Flow failed: ...`.
+
+```
+== Smoke/Login
 200 OK  ...
-== Orders/Create
-500 Internal Server Error  ...
-passed 1/2
-  Orders/Create: Assertion "status is 201" failed: ...
+== Smoke/Create
+200 OK  ...
+== Smoke/Pay
+failed 200 Refund  120ms  req_...
+         assert amount [failed] expected 100
+== Smoke/Level2/Cleanup
+200 OK  ...
+passed 2/4
+  Smoke/Create: Assertion "status is 201" failed: ...
+  flow Smoke/Pay: Flow failed: Pay · step 2 "Refund" · Assertion "amount" failed: ...
 ```
 
-- `--pick` applies to every path: each `== <path>` block carries only that
-  response's hits on stdout (`run A B --pick '$.data.id'`), after that entry's
-  status line on stderr; when the request has assertions the `Assertions:`
-  line follows the hits. The order is `== <path>` → status line → hits →
-  assertion summary. The status line makes an HTTP 4xx/5xx visible but does
-  not fail the entry by itself — the exit code still comes from assertions,
-  transport and pick misses, unless `--fail-on-http` matches the status (see
-  below). A zero-hit entry is a
-  failure with code 4. If the same request also fails an assertion, the
-  assertion sets that entry's code (1) and the entry is **not** counted again
-  as a pick miss. When there are misses the summary line grows a
-  ` · pick 未命中 N 条` suffix; they are already part of the not-passed count,
-  so `N` is a breakdown, not an extra failure. Bad pick syntax exits 3 before
-  anything is sent, and `--pick` still cannot be combined with `--json` or
-  `--dry-run`.
-- Exit code is the **first** failing request's code (1 assertion, 2
-  transport, 3 usage, 4 data, 5 conflict, 7 only the HTTP status under
-  `--fail-on-http`, 8 hook failure), or 0 when every path passed.
+- The default fail-fast also applies to an explicit multi-path list. When it
+  stops early, the summary adds ` · 中途停止，已跑 X/N`, where `N` is the
+  planned entry count and `X` what actually ran. `--continue-on-error` removes
+  that suffix and passes the continue mode to flows in the batch (a flow keeps
+  going after a failed assertion or `--fail-on-http` status, but still
+  stops on transport, hook and missing-request failures).
+- Exit code is the **first** failing entry's code (1 assertion, 2 transport,
+  3 usage, 4 data, 5 conflict, 7 only the HTTP status under `--fail-on-http`,
+  8 hook failure; a flow uses the `flow run` verdict), or 0 when every entry
+  passed.
 - `--json` prints one document for the whole batch:
 
   ```json
-  {"passed": 1, "total": 2, "runs": [
-    {"path": "Auth/Login", "response": {...}, "assertions": [...]},
-    {"path": "Orders/Create", "response": {...}, "assertions": [...], "code": 1, "error": "..."}
+  {"passed": 1, "total": 2, "expandedFrom": ["Smoke"], "runs": [
+    {"path": "Smoke/Login", "response": {...}, "assertions": [...]},
+    {"path": "Smoke/Create", "response": {...}, "assertions": [...], "code": 1, "error": "..."}
   ]}
   ```
 
-  A dry-run entry carries `request` (the `SendRequestInput` preview) instead
-  of `response`/`assertions`.
-- Zero paths is exit 3. Every path must be a request: a flow in a multi-path
-  list is exit 3 (`run one flow at a time with \`flow run\``) and nothing in
+  `total` is the planned entry count; `runs` only contains entries that
+  actually ran, so under fail-fast it can be shorter than `total`. A dry-run
+  entry carries `request` (the `SendRequestInput` preview) instead of
+  `response`/`assertions`. A flow entry carries the full `flow run --json`
+  result under `flow`, plus `code`/`error` like a request entry.
+  `expandedFrom` (the folders the batch was expanded from) and the `flow`
+  field are **new fields**; every existing field keeps its meaning.
+  `expandedFrom` is absent for an explicit multi-path list.
+- Zero paths is exit 3. An explicit multi-path list may not contain a flow:
+  that is exit 3 (`run one flow at a time with \`flow run\``) and nothing in
   the batch is sent, because all paths are resolved before the first send.
-  Running one flow path alone keeps working as before.
+  Running one flow path alone keeps working as before; flows are allowed only
+  when a folder expansion finds them.
 - **Compatibility note:** older versions silently ignored every path after the
   first. `run A B` used to send only `A` and exit 0; it now sends both, and
   may exit non-zero. This is a fix, not a behavior option.
+
+## Overriding headers and params for one run
+
+```bash
+$YAME run "Orders/Create" --header "X-Debug: 1" --header "Accept: application/vnd.v2"
+$YAME run "Orders/Create" --param page=2 --param sort=name
+$YAME run "Orders/Create" --dry-run --header "X-Debug: 1"
+```
+
+`--header "NAME: VALUE"` and `--param KEY=VALUE` are repeatable and change only
+this execution: no environment, request file or flow is written, so a
+throwaway debug header never ends up in git. They are injected after `{{var}}`
+interpolation and auth injection, so they **win over** the request file,
+`apiKey` injection and the `oauth` `Authorization` header. A CLI value is never
+silently masked by an injected one.
+
+- A repeat of the same name wins: `--header "X-Debug: 1" --header "x-debug: 2"`
+  sends only `x-debug: 2`; header names compare case-insensitively because the
+  server does.
+- A name already present is **replaced**, not appended. Multi-value headers
+  (`Set-Cookie` style) are replaced as a whole — one CLI value, no leftovers.
+- A param key already present in the URL query or in `params` is removed from
+  every position, including duplicate keys, then the CLI value appended once.
+  `page=1&page=2` cannot happen; `--param page=2` with repeated `page` in the
+  file leaves exactly one `page=2`.
+- `--header` without a colon or `--param` without `=` (or an empty name/key)
+  exits 3 before sending. Values are literal — `{{name}}` inside a CLI value is
+  not interpolated.
+- `--dry-run` prints the overridden request; it is exactly the wire a real run
+  sends. Without these flags nothing changes.
+- `history show` stores the actual wire, so a value passed here is visible in
+  that request's history like any request-file header. Do not pass a long-lived
+  secret this way; put it in a secret environment variable and use `--var`.
+- `flow run` applies the same flags to every step (see
+  [flows.md](flows.md#run)); requests a hook sends on its own do not inherit
+  them.
 
 ## Hooks and `--no-hooks`
 
@@ -283,8 +431,9 @@ $YAME run "Orders/Create" --dry-run --show-secrets
 anything, writing history/snapshots, reading or writing the cookie jar,
 running hooks or sleeping a `delay` hook. It uses the same `{{variable}}` resolution and auth injection
 (Bearer / Basic / API key, plus a cached OAuth token) as a real send; `--env`,
-`--timeout`, `--no-follow-redirects` and `--no-cookie-jar` affect the preview
-the same way.
+`--header`, `--param`, `--timeout`, `--no-follow-redirects` and
+`--no-cookie-jar` affect the preview the same way, so the printed request is
+exactly what a real run would send.
 
 - Text output: request line `METHOD URL`, one `Key: Value` line per enabled
   header, then the body (`json`/`text`/`xml` raw, form fields, or a binary

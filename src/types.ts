@@ -136,6 +136,7 @@ export type UpdatePhase =
   | 'available'
   | 'downloading'
   | 'downloaded'
+  | 'installing'
   | 'error';
 
 export interface UpdateStatus {
@@ -166,8 +167,10 @@ export interface WorkspaceMeta {
   slug: string;
   createdAt: string;
   activeEnvironmentId: string | null;
-  /** Identity hue assigned once at creation, e.g. `violet`. */
+  /** Identity hue, defaulting to a hue picked by position at creation. */
   color: string;
+  /** Custom rail mark, 0–2 grapheme clusters; empty falls back to the name. */
+  mark?: string | null;
 }
 
 export interface KeyValue {

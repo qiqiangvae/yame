@@ -79,6 +79,11 @@ async function main() {
       { mode: 0o755 },
     );
 
+    const pickBody = {
+      data: { id: 42, name: 'yame', nil: null },
+      items: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
+      empty: [],
+    };
     server = http.createServer((req, res) => {
       requestCount += 1;
       if (req.url === '/hello') {
@@ -87,14 +92,23 @@ async function main() {
         return;
       }
       if (req.url === '/pick') {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            data: { id: 42, name: 'yame', nil: null },
-            items: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
-            empty: [],
-          }),
-        );
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'x-tag': 'b',
+          'x-multi': ['a', 'b'],
+          location: '/next',
+          etag: 'v1',
+        });
+        res.end(JSON.stringify(pickBody));
+        return;
+      }
+      if (req.url === '/plain') {
+        res.writeHead(200, {
+          'content-type': 'text/plain',
+          'x-tag': 'plain',
+          'x-multi': ['m1', 'm2'],
+        });
+        res.end('plain body');
         return;
       }
       if (req.url === '/etag') {
@@ -171,6 +185,11 @@ async function main() {
           'set-cookie': 'tiny=ab; Path=/; HttpOnly',
         });
         res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.url.startsWith('/echo-wire')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ url: req.url, headers: req.headers }));
         return;
       }
       if (req.url === '/echo-request') {
@@ -278,6 +297,19 @@ async function main() {
     );
     assert.match(createConflict.stderr, /--url a conflicts with --patch url b/);
 
+    // req update shares this method check; an unknown one is exit 4 and the
+    // request is never created.
+    const createBadMethod = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Nope', '--method', 'GIT'],
+      { expectCode: 4 },
+    );
+    assert.match(createBadMethod.stderr, /Unknown method GIT/);
+    assert.ok(
+      !(await json([...workspace, 'ls', '-r', 'Deep'])).some(
+        (node) => node.path === 'Deep/Nested/Nope',
+      ),
+    );
+
     // A rejected patch writes nothing, not even the folders --parents would add.
     const beforeBadPatch = await json([...workspace, 'ls', '-r']);
     await run(
@@ -302,11 +334,122 @@ async function main() {
     assert.equal(dryRun.method, 'POST');
     assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeBadPatch);
 
-    // A second request with the same display name is allowed but said out loud.
-    const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf']);
-    assert.match(duplicateName.stderr, /already exists/);
+    // --curl parses a whole command into method, URL, headers, body and basic
+    // auth, the same fields the app's paste dialog writes.
+    const curlCommand = `curl -X POST 'http://127.0.0.1:${port}/echo' \\
+  -H 'content-type: application/json' \\
+  -H 'x-trace: from-curl' \\
+  -u ada:s3cret \\
+  --data-raw '{"a":1}'`;
+    const fromCurl = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Deep/Nested/FromCurl',
+      '--curl',
+      curlCommand,
+    ]);
+    assert.equal(fromCurl.type, 'request');
+    assert.equal(fromCurl.method, 'POST');
+    assert.equal(fromCurl.url, `http://127.0.0.1:${port}/echo`);
+    assert.deepEqual(
+      fromCurl.headers.map((header) => [header.key, header.value]),
+      [
+        ['content-type', 'application/json'],
+        ['x-trace', 'from-curl'],
+      ],
+    );
+    assert.equal(fromCurl.body.type, 'json');
+    assert.equal(fromCurl.body.raw, '{"a":1}');
+    assert.equal(fromCurl.auth.type, 'basic');
+    assert.equal(fromCurl.auth.username, 'ada');
+    assert.equal(fromCurl.auth.password, 's3cret');
+
+    // --curl reads @file and stdin like --patch, and --dry-run writes nothing.
+    const curlFile = path.join(tmp, 'one.curl');
+    fs.writeFileSync(curlFile, "curl -X PUT 'http://127.0.0.1/from-file'");
+    const fromCurlFile = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Deep/Nested/FromCurlFile',
+      '--curl',
+      `@${curlFile}`,
+    ]);
+    assert.equal(fromCurlFile.method, 'PUT');
+    const beforeCurlDryRun = await json([...workspace, 'ls', '-r']);
+    const curlDryRun = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Dry/Curl/Only',
+      '--parents',
+      '--dry-run',
+      '--curl',
+      "curl -X PATCH 'https://example.com/items/1' -d 'a=1'",
+    ]);
+    assert.deepEqual(curlDryRun.folders, ['Dry', 'Dry/Curl']);
+    assert.equal(curlDryRun.method, 'PATCH');
+    assert.equal(curlDryRun.url, 'https://example.com/items/1');
+    assert.equal(curlDryRun.body, 'x-www-form-urlencoded');
+    assert.deepEqual(await json([...workspace, 'ls', '-r']), beforeCurlDryRun);
+    const fromStdin = JSON.parse(
+      (
+        await run([...workspace, 'req', 'create', 'Deep/Nested/FromStdin', '--curl', '-'], {
+          input: "curl -b 'sid=1' http://127.0.0.1/stdin",
+        })
+      ).stdout,
+    );
+    assert.equal(
+      fromStdin.headers.find((header) => header.key === 'Cookie')?.value,
+      'sid=1',
+    );
+
+    // A curl is a whole request: mixing it with the other sources is exit 3.
+    const curlPatchClash = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Clash', '--curl', 'curl https://a.example', '--patch', '{}'],
+      { expectCode: 3 },
+    );
+    assert.match(curlPatchClash.stderr, /--curl cannot be combined with --patch/);
+    const curlMethodClash = await run(
+      [...workspace, 'req', 'create', 'Deep/Nested/Clash', '--curl', 'curl https://a.example', '--method', 'GET'],
+      { expectCode: 3 },
+    );
+    assert.match(curlMethodClash.stderr, /--curl cannot be combined with --method/);
+
+    // An unsupported flag (here -F) exits 4 naming it and listing what works,
+    // and no node is created.
+    const curlFlag = await run(
+      [
+        ...workspace,
+        'req',
+        'create',
+        'Deep/Nested/BadCurl',
+        '--curl',
+        "curl -F 'file=@/tmp/a.png' https://example.com",
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(curlFlag.stderr, /Unsupported curl flag -F/);
+    assert.match(curlFlag.stderr, /--data-urlencode/);
+    assert.match(curlFlag.stderr, /--patch/);
+    assert.ok(
+      !(await json([...workspace, 'ls', '-r'])).some(
+        (node) => node.path === 'Deep/Nested/BadCurl',
+      ),
+    );
+
+    // A second request with the same display name is refused (exit 4),
+    // naming the existing id, and writes nothing.
+    const duplicateName = await run([...workspace, 'req', 'create', 'Deep/Nested/Leaf'], {
+      expectCode: 4,
+    });
+    assert.match(
+      duplicateName.stderr,
+      /already exists: Deep\/Nested\/Leaf \(req_[0-9a-f]+\); rename it first or use req duplicate/,
+    );
     const leaves = await json([...workspace, 'ls', 'Deep/Nested']);
-    assert.equal(leaves.filter((node) => node.path === 'Deep/Nested/Leaf').length, 2);
+    assert.equal(leaves.filter((node) => node.path === 'Deep/Nested/Leaf').length, 1);
 
     const subtree = await json([...workspace, 'ls', '-r', 'Demo']);
     assert.ok(subtree.some((node) => node.path === 'Demo/Inner/Ping'));
@@ -339,6 +482,55 @@ async function main() {
     ]);
     const updated = await json([...workspace, 'show', 'Demo/Inner/Ping']);
     assert.equal(updated.headers[0].key, 'X-Test');
+
+    // A whole `show --json` node can be fed back: the read-only fields are
+    // dropped and named on stderr, so only the edited field changes.
+    const roundTrip = await run([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--patch',
+      JSON.stringify({ ...updated, docs: 'round trip' }),
+    ]);
+    assert.match(roundTrip.stderr, /^已忽略只读字段：.+$/m);
+    const roundTripped = JSON.parse(roundTrip.stdout);
+    assert.equal(roundTripped.docs, 'round trip');
+    assert.equal(roundTripped.headers[0].key, 'X-Test');
+
+    // Read-only fields alone name nothing to write: exit 4, nothing written.
+    const onlyReadOnly = await run(
+      [
+        ...workspace,
+        'req',
+        'update',
+        'Demo/Inner/Ping',
+        '--patch',
+        JSON.stringify({
+          type: updated.type,
+          id: updated.id,
+          order: updated.order,
+          createdAt: updated.createdAt,
+          relPath: updated.relPath,
+        }),
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(onlyReadOnly.stderr, /没有可写字段/);
+    assert.equal((await json([...workspace, 'show', 'Demo/Inner/Ping'])).docs, 'round trip');
+
+    // `req create` accepts the same shape; read-only fields alone still make
+    // the default request.
+    const createdFromNode = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/FromNode',
+      '--patch',
+      JSON.stringify({ type: 'request', id: 'ignored', order: 9, createdAt: 'x', relPath: 'y' }),
+    ]);
+    assert.equal(createdFromNode.method, 'GET');
+    assert.equal(createdFromNode.url, '');
 
     // A mistyped patch field is a data error (4) that names the field, not a
     // silent no-op.
@@ -391,6 +583,248 @@ async function main() {
       [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--patch', '{}', '--ops', '{}'],
       { expectCode: 3 },
     );
+
+    // --method/--url change just those fields, with no patch document.
+    const beforeFields = await json([...workspace, 'show', 'Demo/Inner/Ping']);
+    const fieldUpdated = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'post',
+      '--url',
+      '{{baseUrl}}/v2/orders',
+    ]);
+    assert.equal(fieldUpdated.method, 'POST');
+    assert.equal(fieldUpdated.url, '{{baseUrl}}/v2/orders');
+    assert.deepEqual(
+      { ...fieldUpdated, method: beforeFields.method, url: beforeFields.url },
+      beforeFields,
+    );
+    // Only --method still leaves url (and everything else) alone.
+    const methodOnly = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'PATCH',
+    ]);
+    assert.equal(methodOnly.method, 'PATCH');
+    assert.deepEqual({ ...methodOnly, method: fieldUpdated.method }, fieldUpdated);
+    const afterFieldEdits = await json([...workspace, 'show', 'Demo/Inner/Ping']);
+    assert.deepEqual(afterFieldEdits, methodOnly);
+
+    // Unknown methods and query strings are rejected before writing.
+    const badMethod = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'GIT'],
+      { expectCode: 4 },
+    );
+    assert.match(badMethod.stderr, /Unknown method GIT/);
+    const inlineQuery = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--url', 'http://x/a?page=2'],
+      { expectCode: 3 },
+    );
+    assert.match(inlineQuery.stderr, /params/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Ping']), afterFieldEdits);
+
+    // --body replaces body.raw verbatim from a file and leaves every other
+    // field (method, url, headers, params, ...) as it was.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Body',
+      '--method',
+      'POST',
+      '--url',
+      `http://127.0.0.1:${port}/echo`,
+      '--patch',
+      JSON.stringify({
+        headers: [{ key: 'X-Keep', value: '1', enabled: true }],
+        params: [{ key: 'page', value: '1', enabled: true }],
+      }),
+    ]);
+    const bodyFile = path.join(tmp, 'body.txt');
+    const bodyText = '{\n  "name": "雪"\n}\n';
+    fs.writeFileSync(bodyFile, bodyText);
+    const beforeBody = await json([...workspace, 'show', 'Demo/Inner/Body']);
+    assert.equal(beforeBody.body.type, 'none');
+    const bodyFromFile = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      `@${bodyFile}`,
+    ]);
+    // The request had no body, so the type falls back to json; the content is
+    // never validated against it, and the trailing newline survives.
+    assert.equal(bodyFromFile.body.raw, bodyText);
+    assert.equal(bodyFromFile.body.type, 'json');
+    assert.deepEqual({ ...bodyFromFile, body: beforeBody.body }, beforeBody);
+
+    // `-` reads stdin byte-for-byte; the type is not inferred from the input.
+    const stdinBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', '-'],
+      { input: 'plain text, not JSON\n' },
+    );
+    const stdinNode = JSON.parse(stdinBody.stdout);
+    assert.equal(stdinNode.body.raw, 'plain text, not JSON\n');
+    assert.equal(stdinNode.body.type, 'json');
+
+    // --body-type alone switches the type and keeps raw.
+    const typeSwitched = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body-type',
+      'text',
+    ]);
+    assert.equal(typeSwitched.body.type, 'text');
+    assert.equal(typeSwitched.body.raw, 'plain text, not JSON\n');
+
+    // An unknown type is exit 4 and nothing is written.
+    const badType = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body-type', 'yaml'],
+      { expectCode: 4 },
+    );
+    assert.match(badType.stderr, /Unknown body type/);
+    // Content that is not UTF-8 is refused, never lossily replaced.
+    const notUtf8 = path.join(tmp, 'not-utf8.bin');
+    fs.writeFileSync(notUtf8, Buffer.from([0x7b, 0xff, 0x7d]));
+    const badBytes = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', `@${notUtf8}`],
+      { expectCode: 4 },
+    );
+    assert.match(badBytes.stderr, /UTF-8/);
+    // `@-` names a file called `-`, not stdin.
+    const atDash = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', '@-'],
+      { input: 'from stdin\n', expectCode: 4 },
+    );
+    assert.match(atDash.stderr, /single - for stdin/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Body']), typeSwitched);
+
+    // `@@text` is the literal text after the two `@`, so a body that is
+    // exactly `-` or starts with `@` can still be written.
+    const literalDash = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@-',
+    ]);
+    assert.equal(literalDash.body.raw, '-');
+    const literalAt = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@@handle',
+    ]);
+    assert.equal(literalAt.body.raw, '@handle');
+    const literalAtOnly = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@@',
+    ]);
+    assert.equal(literalAtOnly.body.raw, '@');
+    // A literal that shares the `@file` shape through a real file is not
+    // confused with the escape: @@file is the text, @file is the file.
+    const bodyFromFileAgain = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      `@${bodyFile}`,
+    ]);
+    assert.equal(bodyFromFileAgain.body.raw, bodyText);
+
+    // --body is exclusive with --patch and --ops, like the other edit shapes.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', 'x', '--patch', '{}'],
+      { expectCode: 3 },
+    );
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', 'x', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+
+    // A form body has no raw text to replace; --patch is the way.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Form',
+      '--patch',
+      JSON.stringify({
+        body: {
+          type: 'x-www-form-urlencoded',
+          form: [{ key: 'a', value: '1', enabled: true }],
+        },
+      }),
+    ]);
+    const formBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Form', '--body', 'a=2'],
+      { expectCode: 4 },
+    );
+    assert.match(formBody.stderr, /--patch/);
+
+    // A binary body points at a file, so --body is refused too.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Inner/Bin',
+      '--patch',
+      JSON.stringify({
+        body: { type: 'binary', filePath: '/tmp/does-not-matter.bin', fileName: 'x.bin' },
+      }),
+    ]);
+    const binaryBody = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Bin', '--body', 'x'],
+      { expectCode: 4 },
+    );
+    assert.match(binaryBody.stderr, /--patch/);
+
+    // --ops is a different edit shape; --method/--url can join --patch, but a
+    // field both set must agree.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+    // The shape error wins over the method value, so even a bad method is 3.
+    await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'GIT', '--ops', '{}'],
+      { expectCode: 3 },
+    );
+    const updateConflict = await run(
+      [...workspace, 'req', 'update', 'Demo/Inner/Ping', '--method', 'POST', '--patch', '{"method":"PUT"}'],
+      { expectCode: 4 },
+    );
+    assert.match(updateConflict.stderr, /--method POST conflicts with --patch method PUT/);
+    assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Ping']), afterFieldEdits);
+
+    // Put it back for the run tests below.
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Ping',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
 
     await json([
       ...workspace,
@@ -631,7 +1065,41 @@ async function main() {
     ]);
     assert.equal(deadFlow.type, 'flow');
     await run([...workspace, 'flow', 'run', 'Demo/DeadFlow'], { expectCode: 2 });
-    await run([...workspace, 'rm', 'Demo/DeadFlow'], { json: false });
+
+    // `flow update --patch` takes the same show-shaped node, read-only fields
+    // included; renaming through it leaves the steps alone.
+    const flowNodeForPatch = await json([...workspace, 'show', 'Demo/DeadFlow']);
+    const renamedFlow = await run([
+      ...workspace,
+      'flow',
+      'update',
+      'Demo/DeadFlow',
+      '--patch',
+      JSON.stringify({ ...flowNodeForPatch, name: 'DeadFlow RT' }),
+    ]);
+    assert.match(renamedFlow.stderr, /^已忽略只读字段：.+$/m);
+    const renamed = JSON.parse(renamedFlow.stdout);
+    assert.equal(renamed.name, 'DeadFlow RT');
+    assert.deepEqual(renamed.steps, flowNodeForPatch.steps);
+    const flowOnlyReadOnly = await run(
+      [
+        ...workspace,
+        'flow',
+        'update',
+        'Demo/DeadFlow RT',
+        '--patch',
+        JSON.stringify({
+          type: flowNodeForPatch.type,
+          id: flowNodeForPatch.id,
+          order: flowNodeForPatch.order,
+          createdAt: flowNodeForPatch.createdAt,
+          relPath: flowNodeForPatch.relPath,
+        }),
+      ],
+      { expectCode: 4 },
+    );
+    assert.match(flowOnlyReadOnly.stderr, /没有可写字段/);
+    await run([...workspace, 'rm', 'Demo/DeadFlow RT'], { json: false });
     await run([...workspace, 'rm', 'Demo/Inner/Dead'], { json: false });
 
     await json([
@@ -744,6 +1212,27 @@ async function main() {
     );
     assert.match(showPickSyntax.stderr, /Invalid --pick path/);
     await run([...workspace, 'history', 'show', 'last', '--pick', '$.data.id'], { expectCode: 3 });
+    // history show accepts the same assertion-shaped selectors, reads the full
+    // stored HttpResponse, and neither sends nor writes history.
+    const sendsBeforeShow = requestCount;
+    const historyBeforeShow = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const showPickHeader = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', 'header("ETag")'],
+      { json: false },
+    );
+    assert.equal(showPickHeader.stdout, '"v1"\n');
+    assert.equal(showPickHeader.stderr, '');
+    const showPickStatus = await run(
+      [...workspace, 'history', 'show', 'last', '--pick', 'status'],
+      { json: false },
+    );
+    assert.equal(showPickStatus.stdout, '200\n');
+    assert.equal(requestCount, sendsBeforeShow, 'history show --pick sent a request');
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      historyBeforeShow,
+      'history show --pick wrote history',
+    );
     const pickStrings = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$.items[*].name'], {
       json: false,
     });
@@ -777,6 +1266,147 @@ async function main() {
       json: false,
       expectCode: 3,
     });
+    // Legacy JSONPath forms stay byte-for-byte; the selector root prints the
+    // whole response compact on one line.
+    const pickRoot = await run([...workspace, 'run', 'Demo/Pick', '--pick', '$'], { json: false });
+    assert.equal(pickRoot.stdout.trimEnd().split('\n').length, 1);
+    assert.deepEqual(JSON.parse(pickRoot.stdout), pickBody);
+    const pickBracket = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', "$['data']['id']"],
+      { json: false },
+    );
+    assert.equal(pickBracket.stdout, '42\n');
+    // Assertion-shaped selectors evaluate over the whole response: header names
+    // are case-insensitive in arrival order, one value is one literal and
+    // several values are one JSON array; units match assertion eval_expr.
+    const pickHeader = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(pickHeader.stdout, '"b"\n');
+    assert.match(pickHeader.stderr, /^200 OK  \d+ms  \d+$/m);
+    const pickHeaderCase = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("X-TAG")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderCase.stdout, '"b"\n');
+    const pickHeaderMulti = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-multi")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderMulti.stdout, '["a","b"]\n');
+    const pickHeaderLocation = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("Location")'],
+      { json: false },
+    );
+    assert.equal(pickHeaderLocation.stdout, '"/next"\n');
+    const pickMissingHeader = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(pickMissingHeader.stdout, '');
+    assert.match(pickMissingHeader.stderr, /没有命中/);
+    const pickStatus = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'status'], {
+      json: false,
+    });
+    assert.equal(pickStatus.stdout, '200\n');
+    const pickDuration = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'duration'], {
+      json: false,
+    });
+    assert.match(pickDuration.stdout, /^\d+\n$/);
+    const pickSize = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'size'], {
+      json: false,
+    });
+    assert.match(pickSize.stdout, /^\d+\n$/);
+    const pickContentType = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'contentType'],
+      { json: false },
+    );
+    assert.match(pickContentType.stdout, /^"application\/json/);
+    const pickText = await run([...workspace, 'run', 'Demo/Pick', '--pick', 'text'], {
+      json: false,
+    });
+    assert.equal(pickText.stdout, `${JSON.stringify(JSON.stringify(pickBody))}\n`);
+    const pickJson = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'json("$.data.id")'],
+      { json: false },
+    );
+    assert.equal(pickJson.stdout, '42\n');
+    const pickJsonMulti = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'json("$.items[*].name")'],
+      { json: false },
+    );
+    assert.equal(pickJsonMulti.stdout, '["a","b","c"]\n');
+    const pickLength = await run(
+      [...workspace, 'run', 'Demo/Pick', '--pick', 'length(json("$.items"))'],
+      { json: false },
+    );
+    assert.equal(pickLength.stdout, '3\n');
+    // Combined expressions and non-left values are rejected before sending.
+    const sendsBeforeBadSelectors = requestCount;
+    for (const bad of [
+      'status == 200',
+      'status && size',
+      'duration > 1',
+      'bogus',
+      'bogus()',
+      'length(status)',
+    ]) {
+      const badSelector = await run(
+        [...workspace, 'run', 'Demo/Pick', '--pick', bad],
+        { json: false, expectCode: 3 },
+      );
+      assert.equal(badSelector.stdout, '');
+      assert.match(badSelector.stderr, /Invalid --pick selector/);
+    }
+    assert.equal(
+      requestCount,
+      sendsBeforeBadSelectors,
+      'an invalid selector sent a request',
+    );
+    // text/plain bodies cannot use json(), but headers, contentType and text work.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Plain',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/plain`,
+    ]);
+    const plainPickHeader = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(plainPickHeader.stdout, '"plain"\n');
+    const plainPickMulti = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-multi")'],
+      { json: false },
+    );
+    assert.equal(plainPickMulti.stdout, '["m1","m2"]\n');
+    const plainPickContentType = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'contentType'],
+      { json: false },
+    );
+    assert.match(plainPickContentType.stdout, /^"text\/plain/);
+    const plainPickText = await run([...workspace, 'run', 'Demo/Plain', '--pick', 'text'], {
+      json: false,
+    });
+    assert.equal(plainPickText.stdout, '"plain body"\n');
+    const plainPickJson = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'json("$.a")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(plainPickJson.stdout, '');
+    assert.match(plainPickJson.stderr, /不是 JSON/);
+    const plainPickMissing = await run(
+      [...workspace, 'run', 'Demo/Plain', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 4 },
+    );
+    assert.equal(plainPickMissing.stdout, '');
+    assert.match(plainPickMissing.stderr, /没有命中/);
+    await run([...workspace, 'rm', 'Demo/Plain'], { json: false });
     // A failed assertion outranks an empty pick (1, not 4), and the verdict
     // reaches stderr even though stdout carries only picked values.
     const pickFailedAssertion = await run(
@@ -791,6 +1421,12 @@ async function main() {
     );
     assert.equal(pickFailedAndEmpty.stdout, '');
     assert.match(pickFailedAndEmpty.stderr, /Assertions: 0\/1 passed/);
+    const pickFailedHeader = await run(
+      [...workspace, 'run', 'Demo/Inner/Ping', '--pick', 'header("x-nope")'],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(pickFailedHeader.stdout, '');
+    assert.match(pickFailedHeader.stderr, /Assertions: 0\/1 passed/);
     // A 500 is visible on stderr but is not a verdict: without assertions it
     // still exits 0, and a batch of 500s still says passed 2/2.
     await json([
@@ -844,7 +1480,14 @@ async function main() {
 
     // Batch: the summary names the http failures; all-2xx batches are unchanged.
     const batchHttp = await run(
-      [...workspace, 'run', 'Demo/Boom', 'Demo/Pick', '--fail-on-http'],
+      [
+        ...workspace,
+        'run',
+        'Demo/Boom',
+        'Demo/Pick',
+        '--fail-on-http',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 7 },
     );
     assert.match(
@@ -869,7 +1512,14 @@ async function main() {
       'http://127.0.0.1:1/unreachable',
     ]);
     const mixedFailures = await run(
-      [...workspace, 'run', 'Demo/Dead', 'Demo/Boom', '--fail-on-http'],
+      [
+        ...workspace,
+        'run',
+        'Demo/Dead',
+        'Demo/Boom',
+        '--fail-on-http',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 2 },
     );
     assert.match(mixedFailures.stderr, /HTTP 500: Demo\/Boom \(--fail-on-http\)/);
@@ -1320,6 +1970,145 @@ async function main() {
       ['skipped', 'failed'],
     );
     assert.match(fromMissingJson.steps[1].error, /unresolved environment variables/);
+
+    // --to stops after step N; later steps are listed but never sent, and
+    // skipReason tells a cut run apart from one that stopped on a failure.
+    for (const name of ['ToOne', 'ToTwo', 'ToThree', 'ToFour']) {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+    }
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ToFlow',
+      '--steps',
+      'Demo/ToOne,Demo/ToTwo,Demo/ToThree,Demo/ToFour',
+    ]);
+    const countBeforeTo = requestCount;
+    const toRun = await json([...workspace, 'flow', 'run', 'Demo/ToFlow', '--to', '3']);
+    assert.equal(toRun.status, 'ok');
+    assert.equal(toRun.toStep, 3);
+    assert.deepEqual(
+      toRun.steps.map((step) => step.status),
+      ['ok', 'ok', 'ok', 'skipped'],
+    );
+    assert.equal(toRun.steps[3].skipReason, 'after-to');
+    assert.match(toRun.steps[3].error, /stopped at step 3/);
+    assert.equal(toRun.steps[3].sentRequest, null);
+    assert.equal(requestCount - countBeforeTo, 3, '--to sent steps past the cut');
+    const toText = await run([...workspace, 'flow', 'run', 'Demo/ToFlow', '--to', '3'], {
+      json: false,
+    });
+    assert.match(toText.stdout, /skip {2}/);
+    assert.match(toText.stdout, /Truncated — the run stopped at step 3/);
+
+    const countBeforeRange = requestCount;
+    const rangeRun = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/ToFlow',
+      '--from',
+      '2',
+      '--to',
+      '3',
+    ]);
+    assert.equal(rangeRun.fromStep, 2);
+    assert.equal(rangeRun.toStep, 3);
+    assert.deepEqual(
+      rangeRun.steps.map((step) => [step.status, step.skipReason]),
+      [
+        ['skipped', 'before-from'],
+        ['ok', null],
+        ['ok', null],
+        ['skipped', 'after-to'],
+      ],
+    );
+    assert.equal(requestCount - countBeforeRange, 2, '--from/--to sent outside the range');
+
+    // A failure still reports `aborted`, not either truncation reason.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/ToDead',
+      '--method',
+      'GET',
+      '--url',
+      'http://127.0.0.1:1/unreachable',
+    ]);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/ToAbort',
+      '--steps',
+      'Demo/ToOne,Demo/ToDead,Demo/ToTwo',
+    ]);
+    const abortedRun = JSON.parse(
+      (await run([...workspace, 'flow', 'run', 'Demo/ToAbort'], { expectCode: 2 })).stdout,
+    );
+    assert.equal(abortedRun.steps[1].status, 'failed');
+    assert.equal(abortedRun.steps[2].skipReason, 'aborted');
+
+    // --var still validates the whole flow: a key a hook after the cut writes
+    // is known, so the preflight does not reject it.
+    const toVar = await json([
+      ...workspace,
+      'flow',
+      'run',
+      'Demo/FromMissing',
+      '--to',
+      '1',
+      '--var',
+      'fromToken=ok',
+    ]);
+    assert.equal(toVar.status, 'ok');
+    assert.deepEqual(
+      toVar.steps.map((step) => step.status),
+      ['ok', 'skipped'],
+    );
+    assert.equal(toVar.steps[1].skipReason, 'after-to');
+
+    // Out-of-range and inverted ranges are usage errors naming the step count,
+    // and none of them sends or prints a partial result.
+    const countBeforeToErrors = requestCount;
+    for (const { flags, message } of [
+      { flags: ['--to', '0'], message: /--to 0 is out of range: the flow has 4 step\(s\)/ },
+      { flags: ['--to', '5'], message: /--to 5 is out of range: the flow has 4 step\(s\)/ },
+      {
+        flags: ['--from', '3', '--to', '2'],
+        message: /--to 2 is before --from 3: the flow has 4 step\(s\)/,
+      },
+    ]) {
+      const usage = await run([...workspace, 'flow', 'run', 'Demo/ToFlow', ...flags], {
+        expectCode: 3,
+      });
+      assert.match(usage.stderr, message);
+      assert.equal(usage.stdout, '', 'a rejected --to still printed a run result');
+    }
+    assert.equal(requestCount, countBeforeToErrors, 'a rejected --to sent a request');
+
+    for (const node of [
+      'Demo/ToFlow',
+      'Demo/ToAbort',
+      'Demo/ToDead',
+      'Demo/ToOne',
+      'Demo/ToTwo',
+      'Demo/ToThree',
+      'Demo/ToFour',
+    ]) {
+      await run([...workspace, 'rm', node], { json: false });
+    }
     for (const node of [
       'Demo/FromFlow',
       'Demo/FromMissing',
@@ -1341,10 +2130,15 @@ async function main() {
     const flowSource = await json([...workspace, 'show', 'Demo/CopySource']);
     assert.notEqual(flowCopy.id, flowSource.id);
     assert.deepEqual(flowCopy.steps, flowSource.steps);
+    const flowCopy2 = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource']);
+    assert.equal(flowCopy2.name, 'CopySource copy 2');
+    assert.notEqual(flowCopy2.id, flowCopy.id);
+    assert.equal((await json([...workspace, 'show', 'Demo/CopySource copy'])).id, flowCopy.id);
+    assert.equal((await json([...workspace, 'show', 'Demo/CopySource copy 2'])).id, flowCopy2.id);
     const namedCopy = await json([...workspace, 'flow', 'duplicate', 'Demo/CopySource', '--name', 'CopyDraft']);
     assert.equal(namedCopy.name, 'CopyDraft');
     await run([...workspace, 'flow', 'duplicate', 'Demo/Inner/Ping'], { expectCode: 3 });
-    for (const node of ['Demo/CopySource', 'Demo/CopySource copy', 'Demo/CopyDraft']) {
+    for (const node of ['Demo/CopySource', 'Demo/CopySource copy', 'Demo/CopySource copy 2', 'Demo/CopyDraft']) {
       await run([...workspace, 'rm', node], { json: false });
     }
 
@@ -2049,6 +2843,120 @@ async function main() {
       await run([...workspace, 'env', 'rm', name, '--yes'], { json: false });
     }
 
+    // --header / --param override this run only. `run` and `flow run` share one
+    // merge path: the same assertions run against both, and the request file
+    // stays byte-identical.
+    const overrideNode = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/Override',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/echo-wire?page=0&urlOnly=1`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Override',
+      '--patch',
+      JSON.stringify({
+        params: [
+          { key: 'page', value: '1', enabled: true },
+          { key: 'page', value: 'old', enabled: true },
+          { key: 'keep', value: '1', enabled: true },
+        ],
+        headers: [
+          { key: 'X-Debug', value: 'file', enabled: true },
+          { key: 'X-Auth-Key', value: 'file-key', enabled: true },
+        ],
+        auth: { type: 'apiKey', key: 'X-Auth-Key', value: 'auth-key', addTo: 'header' },
+      }),
+    ]);
+    const overrideFile = path.join(wsDir, overrideNode.relPath);
+    const overrideBytes = fs.readFileSync(overrideFile, 'utf8');
+    const overrideFlags = [
+      '--header',
+      'X-Debug: 1',
+      '--header',
+      'x-debug: 2',
+      '--header',
+      'X-Auth-Key: cli-key',
+      '--param',
+      'page=3',
+      '--param',
+      'page=2',
+    ];
+    const assertOverriddenWire = (request) => {
+      const url = new URL(request.url);
+      assert.deepEqual(url.searchParams.getAll('page'), ['2'], request.url);
+      assert.equal(url.searchParams.get('urlOnly'), '1', request.url);
+      assert.equal(url.searchParams.get('keep'), '1', request.url);
+      const values = (name) =>
+        request.headers
+          .filter((header) => header.key.toLowerCase() === name)
+          .map((header) => header.value);
+      assert.deepEqual(values('x-debug'), ['2']);
+      assert.deepEqual(values('x-auth-key'), ['cli-key']);
+    };
+
+    // The server receives exactly the overridden wire, and `history show`
+    // stores that same request.
+    const runOverride = await json([...workspace, 'run', 'Demo/Override', ...overrideFlags]);
+    const received = JSON.parse(runOverride.bodyText);
+    const receivedUrl = new URL(received.url, `http://127.0.0.1:${port}`);
+    assert.deepEqual(receivedUrl.searchParams.getAll('page'), ['2']);
+    assert.equal(receivedUrl.searchParams.get('urlOnly'), '1');
+    assert.equal(receivedUrl.searchParams.get('keep'), '1');
+    assert.equal(received.headers['x-debug'], '2');
+    assert.equal(received.headers['x-auth-key'], 'cli-key');
+    assertOverriddenWire((await json([...workspace, 'history', 'show', 'last'])).request);
+
+    // --dry-run shows the same wire the real send used.
+    const dryOverride = await json([...workspace, 'run', 'Demo/Override', '--dry-run', ...overrideFlags]);
+    assertOverriddenWire(dryOverride);
+    assert.deepEqual(dryOverride, (await json([...workspace, 'history', 'show', 'last'])).request);
+
+    // flow run applies the same overrides to every step.
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/OverrideFlow',
+      '--steps',
+      overrideNode.id,
+    ]);
+    await json([...workspace, 'flow', 'step', 'add', 'Demo/OverrideFlow', overrideNode.id]);
+    const overrideFlow = await json([...workspace, 'flow', 'run', 'Demo/OverrideFlow', ...overrideFlags]);
+    assert.equal(overrideFlow.steps.length, 2);
+    for (const step of overrideFlow.steps) {
+      assertOverriddenWire(step.sentRequest);
+    }
+
+    assert.equal(fs.readFileSync(overrideFile, 'utf8'), overrideBytes, 'overrides wrote the request file');
+
+    // A malformed flag exits 3 before sending or writing history.
+    const overrideHistory = (await json([...workspace, 'history', '--limit', '1000'])).length;
+    const missingColon = await run([...workspace, 'run', 'Demo/Override', '--header', 'no-colon'], {
+      expectCode: 3,
+    });
+    assert.match(missingColon.stderr, /--header/);
+    const missingEquals = await run(
+      [...workspace, 'flow', 'run', 'Demo/OverrideFlow', '--param', 'no-equals'],
+      { expectCode: 3 },
+    );
+    assert.match(missingEquals.stderr, /--param/);
+    assert.equal(
+      (await json([...workspace, 'history', '--limit', '1000'])).length,
+      overrideHistory,
+      'a malformed override sent a request',
+    );
+
+    await run([...workspace, 'rm', 'Demo/OverrideFlow'], { json: false });
+    await run([...workspace, 'rm', 'Demo/Override'], { json: false });
+
     // Single-request run executes pre/post oauth/extract/set/delay hooks with
     // the same ordering and variable set as flow run; script/request hooks are
     // skipped and named on one stderr line.
@@ -2751,9 +3659,10 @@ async function main() {
       await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }
 
-    // run with several paths: every path runs (no short-circuit), each writes
-    // its own history entry, a `passed N/M` line ends the text output and the
-    // exit code is the first failing request's.
+    // run with several paths: the default stops at the first failure and
+    // --continue-on-error runs the rest; each path writes its own history
+    // entry, a `passed N/M` line ends the text output and the exit code is the
+    // first failing request's.
     for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar']) {
       await json([
         ...workspace,
@@ -2788,14 +3697,28 @@ async function main() {
       [...workspace, 'run', 'Demo/Batch1', 'Demo/BatchFail', 'Demo/Batch2'],
       { json: false, expectCode: 1 },
     );
-    assert.equal(requestCount, countBeforeBatch + 3, 'a failure did not short-circuit the batch');
-    assert.match(batchText.stdout, /^passed 2\/3$/m);
+    assert.equal(requestCount, countBeforeBatch + 2, 'the batch did not stop at the failure');
+    assert.match(batchText.stdout, /^passed 1\/3 · 中途停止，已跑 2\/3$/m);
     assert.match(batchText.stdout, /Demo\/BatchFail: Assertion "always fails" failed/);
+    assert.ok(!batchText.stdout.includes('== Demo/Batch2'), 'a later path still ran');
     assert.equal(
       (await json([...workspace, 'history', '--limit', '1000'])).length,
-      historyBeforeBatch + 3,
-      'each batch path writes its own history entry',
+      historyBeforeBatch + 2,
+      'each attempted path writes its own history entry',
     );
+    const batchContinue = await run(
+      [
+        ...workspace,
+        'run',
+        'Demo/Batch1',
+        'Demo/BatchFail',
+        'Demo/Batch2',
+        '--continue-on-error',
+      ],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(requestCount, countBeforeBatch + 5, '--continue-on-error stopped early');
+    assert.match(batchContinue.stdout, /^passed 2\/3$/m);
 
     // --pick applies to every path: an entry prints only its hit values, a miss
     // fails that entry with code 4 and is broken out in the summary, and a
@@ -2818,8 +3741,24 @@ async function main() {
     );
     assert.equal(batchPick.stdout, '== Demo/BatchPick\n42\n== Demo/BatchPick2\n42\npassed 2/2\n');
     assert.equal(batchPick.stderr.match(/^200 OK  \d+ms  \d+$/gm).length, 2);
+    const batchPickHeader = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', 'header("x-tag")'],
+      { json: false },
+    );
+    assert.equal(
+      batchPickHeader.stdout,
+      '== Demo/BatchPick\n"b"\n== Demo/BatchPick2\n"b"\npassed 2/2\n',
+    );
     const batchPickMiss = await run(
-      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$.data.id'],
+      [
+        ...workspace,
+        'run',
+        'Demo/BatchPick',
+        'Demo/Batch1',
+        '--pick',
+        '$.data.id',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 4 },
     );
     assert.match(batchPickMiss.stdout, /^passed 1\/2 · pick 未命中 1 条$/m);
@@ -2828,7 +3767,15 @@ async function main() {
     // A missing key and an empty wildcard are both misses, and both fail.
     for (const path of ['$.nope', '$.empty[*]']) {
       const miss = await run(
-        [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', path],
+        [
+          ...workspace,
+          'run',
+          'Demo/BatchPick',
+          'Demo/BatchPick2',
+          '--pick',
+          path,
+          '--continue-on-error',
+        ],
         { json: false, expectCode: 4 },
       );
       assert.match(miss.stdout, /^passed 0\/2 · pick 未命中 2 条$/m);
@@ -2836,7 +3783,15 @@ async function main() {
 
     // The assertion failure sets the exit code and is not also a pick miss.
     const batchPickAssertion = await run(
-      [...workspace, 'run', 'Demo/BatchFail', 'Demo/BatchPick', '--pick', '$.nope'],
+      [
+        ...workspace,
+        'run',
+        'Demo/BatchFail',
+        'Demo/BatchPick',
+        '--pick',
+        '$.nope',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 1 },
     );
     assert.match(batchPickAssertion.stdout, /^passed 0\/2 · pick 未命中 1 条$/m);
@@ -2849,6 +3804,12 @@ async function main() {
     );
     assert.match(badPick.stderr, /Invalid --pick path/);
     assert.equal(requestCount, countBeforeBadPick, 'an invalid batch pick still sent a request');
+    const badSelector = await run(
+      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', 'status == 200'],
+      { json: false, expectCode: 3 },
+    );
+    assert.match(badSelector.stderr, /Invalid --pick selector/);
+    assert.equal(requestCount, countBeforeBadPick, 'a combined batch selector sent a request');
 
     // A single path keeps the plain single-run output (no summary, no heading).
     const singleAgain = await run([...workspace, 'run', 'Demo/Batch1'], { json: false });
@@ -2868,7 +3829,9 @@ async function main() {
       { expectCode: 1 },
     );
     const failedBatch = JSON.parse(failedBatchRun.stdout);
-    assert.equal(failedBatch.passed, 1);
+    assert.equal(failedBatch.passed, 0);
+    assert.equal(failedBatch.total, 2);
+    assert.equal(failedBatch.runs.length, 1, 'stop mode must only report what ran');
     assert.equal(failedBatch.runs[0].code, 1);
     assert.match(failedBatch.runs[0].error, /always fails/);
 
@@ -2940,6 +3903,148 @@ async function main() {
     assert.equal(requestCount, countBeforeFlowList, 'a rejected batch still sent an earlier path');
 
     await run([...workspace, 'rm', 'Demo/BatchFlow'], { json: false });
+
+    // A folder path expands to every request and flow below it: sibling
+    // requests/flows first in tree order (order then name), subfolders after.
+    // Level2 exists before its sibling requests, so tree order alone would put
+    // it first; this pins the leaves-first rule.
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep']);
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Level2']);
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Level2/Level3']);
+    const sweepRequest = async (name, fail) => {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/Sweep/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+      if (fail) {
+        await json([
+          ...workspace,
+          'req',
+          'update',
+          `Demo/Sweep/${name}`,
+          '--patch',
+          JSON.stringify({
+            assertions: [
+              {
+                id: 'ast_sweep',
+                name: 'always fails',
+                enabled: true,
+                expression: 'json("$.ok")',
+                operator: 'equals',
+                expected: 'false',
+              },
+            ],
+          }),
+        ]);
+      }
+    };
+    await sweepRequest('A', false);
+    await sweepRequest('B', true);
+    await sweepRequest('Level2/C', false);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/Sweep/Level2/Flow',
+      '--steps',
+      'Demo/Sweep/B',
+    ]);
+    await sweepRequest('Level2/Level3/D', false);
+    const sweepOrder = [
+      'Demo/Sweep/A',
+      'Demo/Sweep/B',
+      'Demo/Sweep/Level2/C',
+      'Demo/Sweep/Level2/Flow',
+      'Demo/Sweep/Level2/Level3/D',
+    ];
+
+    // Default fail-fast: the failure at B stops the batch before C/Flow/D.
+    const countBeforeSweepStop = requestCount;
+    const sweepStop = await run([...workspace, 'run', 'Demo/Sweep'], {
+      json: false,
+      expectCode: 1,
+    });
+    assert.match(sweepStop.stderr, /^running 5 entries from Demo\/Sweep$/m);
+    assert.equal(requestCount, countBeforeSweepStop + 2, 'fail-fast ran past the failure');
+    assert.match(sweepStop.stdout, /^passed 1\/5 · 中途停止，已跑 2\/5$/m);
+    assert.deepEqual(
+      [...sweepStop.stdout.matchAll(/^== (\S+)$/gm)].map((match) => match[1]),
+      ['Demo/Sweep/A', 'Demo/Sweep/B'],
+    );
+
+    // --continue-on-error runs the whole tree once and still exits non-zero.
+    // The summary keeps the two attribution kinds apart: a request entry that
+    // failed, and a flow whose own run failed.
+    const sweepContinue = await run(
+      [...workspace, 'run', 'Demo/Sweep', '--continue-on-error'],
+      { json: false, expectCode: 1 },
+    );
+    assert.deepEqual(
+      [...sweepContinue.stdout.matchAll(/^== (\S+)$/gm)].map((match) => match[1]),
+      sweepOrder,
+    );
+    assert.match(sweepContinue.stdout, /^passed 3\/5$/m);
+    assert.match(
+      sweepContinue.stdout,
+      /^  Demo\/Sweep\/B: Assertion "always fails" failed/m,
+    );
+    assert.match(
+      sweepContinue.stdout,
+      /^  flow Demo\/Sweep\/Level2\/Flow: Flow failed: Flow · step 1 "B" · Assertion "always fails" failed/m,
+    );
+
+    const sweepJsonRun = await run(
+      [...workspace, 'run', 'Demo/Sweep', '--continue-on-error'],
+      { expectCode: 1 },
+    );
+    const sweepJson = JSON.parse(sweepJsonRun.stdout);
+    assert.equal(sweepJson.passed, 3);
+    assert.equal(sweepJson.total, 5);
+    assert.deepEqual(sweepJson.expandedFrom, ['Demo/Sweep']);
+    assert.deepEqual(
+      sweepJson.runs.map((entry) => entry.path),
+      sweepOrder,
+    );
+    const flowEntry = sweepJson.runs[3];
+    assert.equal(flowEntry.flow.status, 'failed');
+    assert.equal(flowEntry.flow.mode, 'continue');
+    assert.equal(flowEntry.code, 1);
+    assert.match(flowEntry.error, /Flow failed: Flow · step 1 "B"/);
+    assert.equal(sweepJson.runs[1].code, 1);
+
+    // An empty folder is not a failure and sends nothing.
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Empty']);
+    const sweepEmpty = await run([...workspace, 'run', 'Demo/Sweep/Empty'], { json: false });
+    assert.equal(sweepEmpty.stdout, 'nothing to run\n');
+    assert.equal(sweepEmpty.stderr, '');
+    const sweepEmptyJson = await json([...workspace, 'run', 'Demo/Sweep/Empty']);
+    assert.deepEqual(sweepEmptyJson, {
+      passed: 0,
+      total: 0,
+      runs: [],
+      expandedFrom: ['Demo/Sweep/Empty'],
+    });
+
+    // Flags that only make sense for one response are exit 3, naming the flag.
+    for (const [flags, pattern] of [
+      [['--dry-run'], /--dry-run previews one request, not a folder/],
+      [['--pick', '$.ok'], /--pick reads one response, not a folder/],
+      [['--out', path.join(tmp, 'sweep-out.txt')], /--out writes one response body, not a folder/],
+    ]) {
+      const rejected = await run([...workspace, 'run', 'Demo/Sweep', ...flags], {
+        json: false,
+        expectCode: 3,
+      });
+      assert.match(rejected.stderr, pattern);
+    }
+    await run([...workspace, 'rm', 'Demo/Sweep'], { json: false });
+
     for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar', 'BatchPick', 'BatchPick2']) {
       await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }
@@ -3167,6 +4272,158 @@ async function main() {
     // A folder cannot be moved into itself.
     await run([...workspace, 'mv', 'Demo/Inner', 'Demo/Inner'], { expectCode: 3 });
 
+    // Duplicate sibling names are refused on create, rename and mv (exit 4)
+    // before anything is written; --parents still reuses existing ancestors.
+    await json([...workspace, 'folder', 'create', 'Clash']);
+    const clashA = await json([...workspace, 'folder', 'create', 'Clash/A']);
+    await json([...workspace, 'folder', 'create', 'Clash/B']);
+    await json([...workspace, 'folder', 'create', 'Clash/C']);
+    const dupFolder = await run([...workspace, 'folder', 'create', 'Clash/A'], { expectCode: 4 });
+    assert.match(dupFolder.stderr, new RegExp(`already exists: Clash/A \\(${clashA.id}\\); rename it first$`, 'm'));
+    assert.doesNotMatch(dupFolder.stderr, /duplicate/);
+    const rootDup = await run([...workspace, 'folder', 'create', 'Demo'], { expectCode: 4 });
+    assert.match(rootDup.stderr, /already exists: Demo \(dir_[0-9a-f]+\); rename it first/);
+    assert.equal((await json([...workspace, 'ls'])).filter((n) => n.path === 'Demo').length, 1);
+
+    const clashReqs = {};
+    for (const name of ['Clash/A/X', 'Clash/B/X', 'Clash/C/Y', 'Clash/C/Z']) {
+      clashReqs[name] = await json([
+        ...workspace,
+        'req',
+        'create',
+        name,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+    }
+    const clashFlow = await json([...workspace, 'flow', 'create', 'Clash/F']);
+    const dupFlow = await run([...workspace, 'flow', 'create', 'Clash/F'], { expectCode: 4 });
+    assert.match(
+      dupFlow.stderr,
+      new RegExp(`already exists: Clash/F \\(${clashFlow.id}\\); rename it first or use flow duplicate`),
+    );
+    assert.equal((await json([...workspace, 'ls', 'Clash'])).filter((n) => n.path === 'Clash/F').length, 1);
+
+    const beforeClash = await json([...workspace, 'ls', '-r', 'Clash']);
+    const moveClash = await run([...workspace, 'mv', 'Clash/B/X', 'Clash/A'], { expectCode: 4 });
+    assert.match(
+      moveClash.stderr,
+      new RegExp(`already exists: Clash/A/X \\(${clashReqs['Clash/A/X'].id}\\); rename it first or use req duplicate`),
+    );
+    const renameClash = await run([...workspace, 'rename', 'Clash/C/Y', 'Z'], { expectCode: 4 });
+    assert.match(
+      renameClash.stderr,
+      new RegExp(`already exists: Clash/C/Z \\(${clashReqs['Clash/C/Z'].id}\\); rename it first or use req duplicate`),
+    );
+    assert.deepEqual(await json([...workspace, 'ls', '-r', 'Clash']), beforeClash);
+
+    // Renaming a node to its own current name is an idempotent success.
+    const folderBeforeSelf = await json([...workspace, 'show', 'Clash/A']);
+    const selfRename = await json([...workspace, 'rename', 'Clash/A', 'A']);
+    assert.equal(selfRename.id, clashA.id);
+    assert.deepEqual(await json([...workspace, 'show', 'Clash/A']), folderBeforeSelf);
+
+    // --parents reuses existing ancestors without a clash and only creates
+    // the missing levels; the final request name is still checked.
+    const reused = await run([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/A/WithParents',
+      '--parents',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    assert.equal(reused.stderr.trim(), '');
+    const dupParents = await run(
+      [...workspace, 'req', 'create', 'Clash/A/WithParents', '--parents'],
+      { expectCode: 4 },
+    );
+    assert.match(dupParents.stderr, /already exists: Clash\/A\/WithParents \(req_[0-9a-f]+\)/);
+    const createdSub = await run([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/A/Sub/Parented',
+      '--parents',
+    ]);
+    assert.match(createdSub.stderr, /created folder Clash\/A\/Sub(\n|$)/);
+    assert.doesNotMatch(createdSub.stderr, /created folder Clash\/A(\n|$)/);
+
+    // Default duplicate names increment like the app: copy, copy 2, ...
+    const copy1 = await json([...workspace, 'req', 'duplicate', 'Clash/A/X']);
+    const copy2 = await json([...workspace, 'req', 'duplicate', 'Clash/A/X']);
+    assert.equal(copy1.name, 'X copy');
+    assert.equal(copy2.name, 'X copy 2');
+    assert.notEqual(copy1.id, copy2.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/A/X copy'])).id, copy1.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/A/X copy 2'])).id, copy2.id);
+
+    // A hand-crafted workspace with two same-name siblings: the full path
+    // reports both ids (exit 3) instead of picking the first, and node ids
+    // resolve individually so the clash can be untangled.
+    await json([...workspace, 'folder', 'create', 'Clash/Dup']);
+    const dupOrig = await json([
+      ...workspace,
+      'req',
+      'create',
+      'Clash/Dup/R1',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    const dupId = 'req_000000000002';
+    const origFile = path.join(env.YAME_HOME, 'workspaces', 'sandbox', dupOrig.relPath);
+    const dupText = fs
+      .readFileSync(origFile, 'utf8')
+      .replace(/^id: .*$/m, `id: ${dupId}`)
+      .replace(/^order: .*$/m, 'order: 2');
+    fs.writeFileSync(path.join(path.dirname(origFile), 'r1-second.req.yaml'), dupText);
+    const ambiguous = await run([...workspace, 'show', 'Clash/Dup/R1'], { expectCode: 3 });
+    assert.match(ambiguous.stderr, /Ambiguous name: Clash\/Dup\/R1/);
+    assert.ok(ambiguous.stderr.includes(dupOrig.id));
+    assert.ok(ambiguous.stderr.includes(dupId));
+    const sentBeforeAmbiguous = requestCount;
+    const ambiguousRun = await run([...workspace, 'run', 'Clash/Dup/R1'], { expectCode: 3 });
+    assert.match(ambiguousRun.stderr, /Ambiguous name: Clash\/Dup\/R1/);
+    assert.ok(ambiguousRun.stderr.includes(dupOrig.id));
+    assert.ok(ambiguousRun.stderr.includes(dupId));
+    assert.equal(requestCount, sentBeforeAmbiguous, 'ambiguous run sent a request');
+    assert.equal((await json([...workspace, 'show', dupOrig.id])).id, dupOrig.id);
+    assert.equal((await json([...workspace, 'show', dupId])).id, dupId);
+    const runById = await json([...workspace, 'run', dupOrig.id]);
+    assert.equal(runById.status, 200);
+    const renamedById = await json([...workspace, 'rename', dupId, 'B2']);
+    assert.equal(renamedById.name, 'B2');
+    assert.equal((await json([...workspace, 'show', 'Clash/Dup/R1'])).id, dupOrig.id);
+    assert.equal((await json([...workspace, 'show', 'Clash/Dup/B2'])).id, dupId);
+
+    // A display name that looks like an id still resolves by name, even when
+    // another node's actual id is that exact string.
+    await json([...workspace, 'folder', 'create', 'Clash/Dup/dir_looks_like_id']);
+    const otherFolder = await json([...workspace, 'folder', 'create', 'Clash/Dup/Other']);
+    const otherMeta = path.join(
+      env.YAME_HOME,
+      'workspaces',
+      'sandbox',
+      otherFolder.relPath,
+      'folder.yaml',
+    );
+    const otherText = fs
+      .readFileSync(otherMeta, 'utf8')
+      .replace(/^id: .*$/m, 'id: dir_looks_like_id');
+    fs.writeFileSync(otherMeta, otherText);
+    const byName = await json([...workspace, 'show', 'dir_looks_like_id']);
+    assert.equal(byName.name, 'dir_looks_like_id');
+    assert.notEqual(byName.id, 'dir_looks_like_id');
+    assert.equal((await json([...workspace, 'show', 'Other'])).id, 'dir_looks_like_id');
+    await run([...workspace, 'rm', 'Clash'], { json: false });
+
     // assert suggest --from reads a stored snapshot instead of sending, so a
     // write endpoint is not hit a second time just to get candidate paths.
     const suggestUrl = `http://127.0.0.1:${port}/pick`;
@@ -3269,8 +4526,128 @@ async function main() {
       type: 'folder',
     });
 
+    // `version diff/show --path` narrows to one file, node address or folder.
+    await json([...workspace, 'version', 'changes']); // initialise the repo
+    const pdiff = await json([...workspace, 'folder', 'create', 'Pdiff']);
+    await json([...workspace, 'folder', 'create', 'Pdiff/Inner']);
+    await json([...workspace, 'folder', 'create', 'PdiffExtra']);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/Alpha',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/alpha',
+    ]);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/AlphaExtra',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/alpha-extra',
+    ]);
+    const extraAlpha = await json([
+      ...workspace, 'req', 'create', 'PdiffExtra/Alpha',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/extra-alpha',
+    ]);
+    await json([
+      ...workspace, 'req', 'create', 'Pdiff/Inner/Quiet',
+      '--method', 'GET', '--url', 'http://127.0.0.1:1/quiet',
+    ]);
+    await json([...workspace, 'git', 'commit', '-m', 'path filter seed']);
+    for (const path of ['Pdiff/Inner/Alpha', 'Pdiff/Inner/AlphaExtra', 'PdiffExtra/Alpha']) {
+      await json([
+        ...workspace, 'req', 'update', path,
+        '--patch', '{"url":"http://127.0.0.1:1/changed"}',
+      ]);
+    }
+    const diffNames = async (...args) => {
+      const entries = await json([...workspace, 'version', 'diff', ...args]);
+      return entries.map((entry) => entry.entity.name).sort();
+    };
+    // A folder hits everything under it, with a `/` boundary: PdiffExtra stays out.
+    assert.deepEqual(await diffNames('--path', 'Pdiff'), ['Alpha', 'AlphaExtra']);
+    assert.deepEqual(await diffNames('--path', 'PdiffExtra'), ['Alpha']);
+    // A node address is that one node, not the sibling whose name extends it.
+    assert.deepEqual(await diffNames('--path', 'Pdiff/Inner/Alpha'), ['Alpha']);
+    // A workspace-relative directory is matched by prefix, same boundary.
+    assert.deepEqual(await diffNames('--path', pdiff.relPath), ['Alpha', 'AlphaExtra']);
+    // A workspace-relative YAML path is matched as a file.
+    assert.deepEqual(await diffNames('--path', extraAlpha.relPath), ['Alpha']);
+    // A valid path with no changes is an empty result, not an error.
+    const emptyDiff = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/Inner/Quiet'],
+    );
+    assert.equal(emptyDiff.stdout.trim(), '[]');
+    assert.match(emptyDiff.stderr, /Pdiff\/Inner\/Quiet/);
+    const emptyText = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/Inner/Quiet'],
+      { json: false },
+    );
+    assert.match(emptyText.stdout, /Nothing to diff/);
+    // A path that is no file, node or folder is a typo: exit 3.
+    const badPath = await run(
+      [...workspace, 'version', 'diff', '--path', 'Pdiff/NoSuch'],
+      { expectCode: 3 },
+    );
+    assert.match(badPath.stderr, /Pdiff\/NoSuch/);
+    // Narrowing by entity and by path are alternatives, never combined.
+    await run(
+      [...workspace, 'version', 'diff', '--entity', 'x', '--path', 'Pdiff'],
+      { expectCode: 3 },
+    );
+    await json([...workspace, 'git', 'commit', '-m', 'path filter change']);
+    const [snapshot] = await json([...workspace, 'version', 'snapshots', '--limit', '1']);
+    const showNames = async (...args) => {
+      const entities = await json([...workspace, 'version', 'show', snapshot.hash, ...args]);
+      return entities.map((entity) => entity.name).sort();
+    };
+    assert.deepEqual(await showNames('--path', 'Pdiff/Inner/AlphaExtra'), ['AlphaExtra']);
+    assert.deepEqual(await showNames('--path', extraAlpha.relPath), ['Alpha']);
+    assert.deepEqual(
+      await diffNames(snapshot.hash, '--path', 'Pdiff'),
+      ['Alpha', 'AlphaExtra'],
+    );
+
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
+
+    // Workspace appearance: mark and colour ride along in every meta output,
+    // `ws create` accepts them up front, and `ws update` changes them later.
+    // An empty --mark clears the key from workspace.yaml.
+    const marked = await json(['ws', 'update', 'Sandbox', '--mark', '🧪', '--color', 'rose']);
+    assert.equal(marked.mark, '🧪');
+    assert.equal(marked.color, 'rose');
+    assert.equal((await json(['ws', 'current'])).mark, '🧪');
+    const listedMarked = (await json(['ws', 'list'])).find((item) => item.name === 'Sandbox');
+    assert.equal(listedMarked.mark, '🧪');
+    const sandboxYaml = path.join(env.YAME_HOME, 'workspaces', marked.slug, 'workspace.yaml');
+    assert.match(fs.readFileSync(sandboxYaml, 'utf8'), /mark: 🧪/);
+    assert.equal((await json(['ws', 'update', 'Sandbox', '--mark', ''])).mark, '');
+    assert.doesNotMatch(fs.readFileSync(sandboxYaml, 'utf8'), /^mark:/m);
+    const styled = await json(['ws', 'create', 'Styled', '--mark', 'AP', '--color', 'mint']);
+    assert.equal(styled.mark, 'AP');
+    assert.equal(styled.color, 'mint');
+
+    // Hex is accepted alongside the five names and normalised on the way in:
+    // lowercase six digits, #rgb expanded.
+    const hexed = await json(['ws', 'update', 'Sandbox', '--color', '#3AA0FF']);
+    assert.equal(hexed.color, '#3aa0ff');
+    const listedHex = (await json(['ws', 'list'])).find((item) => item.name === 'Sandbox');
+    assert.equal(listedHex.color, '#3aa0ff');
+    assert.match(fs.readFileSync(sandboxYaml, 'utf8'), /color: ['"]?#3aa0ff/);
+    assert.equal((await json(['ws', 'update', 'Sandbox', '--color', '#abc'])).color, '#aabbcc');
+
+    // No flag at all is a usage error; an unknown colour states both accepted
+    // forms (a name, or #rrggbb) on stderr.
+    await run(['ws', 'update', 'Sandbox'], { expectCode: 3, json: false });
+    const badColor = await run(['ws', 'update', 'Sandbox', '--color', 'purple'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(badColor.stderr, /purple/);
+    assert.match(badColor.stderr, /violet/);
+    assert.match(badColor.stderr, /#rrggbb/);
+    const shortHex = await run(['ws', 'update', 'Sandbox', '--color', '#12'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(shortHex.stderr, /#12/);
+    assert.match(shortHex.stderr, /#rrggbb/);
+
     await json(['ws', 'create', 'EmptyHistory']);
     const emptyLast = await run(
       ['--workspace', 'EmptyHistory', 'history', 'show', 'last'],
@@ -3278,7 +4655,113 @@ async function main() {
     );
     assert.match(emptyLast.stderr, /snapshot/);
 
-    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove.');
+    // check: everything below is decided from the YAML alone. No request may
+    // reach the server, and nothing may be written to history or disk.
+    await json(['ws', 'create', 'CheckLab']);
+    const checkWs = ['--workspace', 'CheckLab'];
+    const checkUrl = `http://127.0.0.1:${port}`;
+    await json([...checkWs, 'folder', 'create', 'Api']);
+    await json([...checkWs, 'env', 'set', 'Default', `baseUrl=${checkUrl}`, 'token=abc']);
+    await json([...checkWs, 'req', 'create', 'Api/Ok', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    // A clean workspace: exit 0, nothing on stdout in text mode, [] in JSON.
+    assert.deepEqual(await json([...checkWs, 'check']), []);
+    const cleanCheck = await run([...checkWs, 'check'], { json: false });
+    assert.equal(cleanCheck.stdout.trim(), '');
+    const requestsBeforeCheck = requestCount;
+
+    // A typo in the URL is one finding: path, field, kind and message in a
+    // fixed shape.
+    await json([...checkWs, 'req', 'update', 'Api/Ok', '--patch', JSON.stringify({
+      url: '{{baseUrl}}/{{toke}}',
+    })]);
+    const typoCheck = await run([...checkWs, 'check'], { expectCode: 4 });
+    const typoFindings = JSON.parse(typoCheck.stdout);
+    assert.equal(typoFindings.length, 1);
+    assert.deepEqual(Object.keys(typoFindings[0]).sort(), ['kind', 'message', 'path', 'position']);
+    assert.equal(typoFindings[0].path, 'Api/Ok');
+    assert.equal(typoFindings[0].position, 'url');
+    assert.equal(typoFindings[0].kind, 'variable');
+    assert.match(typoFindings[0].message, /\{\{toke\}\}/);
+    assert.match(typoCheck.stderr, /1 check finding\(s\); nothing was sent/);
+    // --env picks the environment whose variables count.
+    await json([...checkWs, 'env', 'create', 'Alt']);
+    await json([...checkWs, 'env', 'set', 'Alt', `baseUrl=${checkUrl}`, 'toke=def']);
+    assert.deepEqual(await json([...checkWs, 'check', 'Api/Ok', '--env', 'Alt']), []);
+    await run([...checkWs, 'check', '--env', 'NoSuchEnv'], { expectCode: 3 });
+
+    // A body file recorded on another machine is "missing on this machine".
+    await json([...checkWs, 'req', 'create', 'Api/Upload', '--method', 'POST', '--url', '{{baseUrl}}/upload', '--patch', JSON.stringify({
+      body: { type: 'binary', filePath: '/definitely/not/here/yame-check.bin' },
+    })]);
+    const fileCheck = await run([...checkWs, 'check', 'Api/Upload'], { expectCode: 4 });
+    const fileFinding = JSON.parse(fileCheck.stdout)[0];
+    assert.equal(fileFinding.kind, 'file');
+    assert.equal(fileFinding.position, 'body.filePath');
+    assert.match(fileFinding.message, /missing on this machine/);
+
+    // An assertion that only `run` would reject is caught before sending.
+    await json([...checkWs, 'req', 'create', 'Api/BadAssert', '--method', 'GET', '--url', '{{baseUrl}}/hello', '--patch', JSON.stringify({
+      assertions: [{ id: 'a1', name: 'broken', enabled: true, expression: 'json(', operator: 'exists', expected: '' }],
+    })]);
+    const assertionFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/BadAssert'], { expectCode: 4 })).stdout,
+    )[0];
+    assert.equal(assertionFinding.kind, 'assertion');
+    assert.match(assertionFinding.position, /^assertions\[/);
+
+    // A hook whose target request was deleted is reported, not discovered
+    // when the hook first runs.
+    const doomed = await json([...checkWs, 'req', 'create', 'Api/Doomed', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'req', 'create', 'Api/HookHost', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'hook', 'add', 'Api/HookHost', '--json', JSON.stringify({
+      name: 'target gone', type: 'request', requestId: doomed.id,
+    })]);
+    await run([...checkWs, 'rm', 'Api/Doomed'], { json: false });
+    const hookFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/HookHost'], { expectCode: 4 })).stdout,
+    ).find((item) => item.kind === 'hook');
+    assert.equal(hookFinding.path, 'Api/HookHost');
+    assert.equal(hookFinding.position, 'hooks[0].requestId');
+    assert.match(hookFinding.message, new RegExp(doomed.id));
+
+    // A flow step pointing at a deleted request is a finding at its 1-based
+    // step, and still sends nothing.
+    const gone = await json([...checkWs, 'req', 'create', 'Api/Gone', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'flow', 'create', 'Api/BrokenFlow', '--steps', 'Api/Ok,Api/Gone']);
+    await run([...checkWs, 'rm', 'Api/Gone'], { json: false });
+    const stepFinding = JSON.parse(
+      (await run([...checkWs, 'check', 'Api/BrokenFlow'], { expectCode: 4 })).stdout,
+    ).find((item) => item.kind === 'flow-step');
+    assert.equal(stepFinding.path, 'Api/BrokenFlow');
+    assert.equal(stepFinding.position, 'step 2');
+    assert.match(stepFinding.message, new RegExp(gone.id));
+
+    // A variable an earlier step extracts is known (no missing-variable
+    // finding) and the provenance is noted on stderr, outside the JSON array.
+    await json([...checkWs, 'req', 'create', 'Api/Login', '--method', 'GET', '--url', '{{baseUrl}}/hello']);
+    await json([...checkWs, 'hook', 'add', 'Api/Login', '--json', JSON.stringify({
+      name: 'save session',
+      type: 'extract',
+      timing: 'post',
+      extractions: [{ jsonPath: '$.token', variable: 'sessionToken' }],
+    })]);
+    await json([...checkWs, 'req', 'create', 'Api/Profile', '--method', 'GET', '--url', '{{baseUrl}}/hello', '--patch', JSON.stringify({
+      headers: [{ key: 'X-Session', value: '{{sessionToken}}', enabled: true }],
+    })]);
+    await json([...checkWs, 'flow', 'create', 'Api/SessionFlow', '--steps', 'Api/Login,Api/Profile']);
+    const providerCheck = await run([...checkWs, 'check', 'Api/SessionFlow'], { json: false });
+    assert.equal(providerCheck.stdout.trim(), '');
+    assert.match(
+      providerCheck.stderr,
+      /note: Api\/SessionFlow: step 2: \{\{sessionToken\}\} is provided by step 1 \(Login\)/,
+    );
+    assert.deepEqual(await json([...checkWs, 'check', 'Api/SessionFlow']), []);
+
+    // Nothing above sent a request or wrote history.
+    assert.equal(requestCount, requestsBeforeCheck, 'check reached the network');
+    assert.deepEqual(await json([...checkWs, 'history']), []);
+
+    console.log('\nCLI e2e passed: workspace, tree, request, env, hooks, auth, cookies, run, history, move, remove, check.');
   } finally {
     server?.close();
     fs.rmSync(tmp, { recursive: true, force: true });

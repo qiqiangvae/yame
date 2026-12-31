@@ -18,7 +18,7 @@ Yame 是一个小、快、顺手、agent 友好的 API 客户端。日常动作�
 
 ## 文档归属
 
-1. 同一条事实只允许有一处定义：`docs/` 面向改这个仓库的人（数据模型、执行语义、存储格式、迁移、UI 行为、为什么这么设计），`skills/yame-cli/` 面向用它的 agent（命令、参数、输出形状、退出码、常见写错）。agent 装到 `~/.config/alma/skills/` 后读不到仓库的 `docs/`，所以后者必须自足。
+1. 同一条事实只允许有一处定义：`docs/` 面向改这个仓库的人（数据模型、执行语义、存储格式、迁移、UI 行为、为什么这么设计），`skills/yame-cli/` 面向用它的 agent（命令、参数、输出形状、退出码、常见写错），`help/` 面向用应用的人（操作怎么做、脚本能调什么、表达式怎么写；随应用打包，中英各一份，设计见 `docs/22-help.md`）。agent 装到 `~/.config/alma/skills/` 后读不到仓库的 `docs/`，所以后者必须自足。
 2. 既像设计契约又像用法的事实（表达式语法表、operator 枚举、hook 字段表、流程步骤与 run mode、secret 的 flag 语义）一律判给 `skills/yame-cli/references/`；`docs/` 只写为什么受控、missing 怎么算、执行顺序、失败语义，并指路到具体 reference 文件。
 3. 新增能力时先判断事实归属，另一处只写一句指路（必须写完整路径，如 `skills/yame-cli/references/assertions.md`），不复述参数、示例与字段清单。
 
@@ -26,7 +26,7 @@ Yame 是一个小、快、顺手、agent 友好的 API 客户端。日常动作�
 
 1. `main` 是稳定分支，不直接提交、不移动到其他 worktree；一个任务一个 worktree 一个分支，**验收通过后合 `release/next`，不直接合 `main`**（`main` 只在发版时由 `release/next` 推进），合完立刻删分支和 worktree；
 2. 分支命名 `<type>/<slug>`（`feat` / `fix` / `refactor` / `docs` / `test` / `release` / `design`），工具自动生成的随机名开工后立刻 `git branch -m` 改掉；
-3. 合并前必须 `npm run build`、`npm run test:docs` 全绿，并按改动范围跑对应测试；UI 改动先过原型确认；
+3. 合并前必须 `npm run build`、`npm run test:docs` 全绿，并按改动范围跑对应测试；UI 改动先过原型确认；合并进 `release/next` 之前还要过文档检查——本次改动的事实写进 `docs/`、CLI 变化同步 `docs/14-cli.md` 与 `skills/yame-cli/`、用户可见变化同步 README 与官网，清单见 `docs/20-branching.md` §5「文档检查」；
 4. 测试全绿不等于功能可用：验收前不合 `release/next`，多条待验收时开一条一次性 `accept/<date>` 汇总分支整体验，通过后逐条合并；一次只起一个 dev 应用（端口与数据目录都是单实例）；
 5. 默认不推送，只有发布流程在用户明确授权后才 push `main` 与 tag，禁止 force push。详见 `docs/20-branching.md`。
 

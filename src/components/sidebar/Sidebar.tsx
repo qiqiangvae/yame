@@ -30,7 +30,8 @@ import {
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { TempVariablesModal } from '../temp/TempVariables';
-import { workspaceColor, workspaceInitial } from './workspacePalette';
+import { workspaceGradient } from './workspacePalette';
+import { WorkspaceMark } from './WorkspaceMark';
 import {
   ENV_GROUP_ALL,
   groupEnvironments,
@@ -115,12 +116,12 @@ function SidebarFooter() {
     );
   }
 
-  const envItem = (environment: Environment, index: number): DropdownItem => ({
+  const envItem = (environment: Environment): DropdownItem => ({
     id: environment.id,
     label: environment.name,
     hint: t('common.vars', { count: environment.variables.length }),
     selected: environment.id === activeEnvironment?.id,
-    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    icon: <span className="ws-dot" />,
     onSelect: () => void setActiveEnvironment(environment.id),
   });
 
@@ -132,7 +133,7 @@ function SidebarFooter() {
           label: '',
           items: environments
             .filter((environment) => matchEnvironment(environment, query).hit)
-            .map((environment) => envItem(environment, environments.indexOf(environment))),
+            .map((environment) => envItem(environment)),
         },
       ]
     : groupEnvironments(environments, {
@@ -143,16 +144,14 @@ function SidebarFooter() {
         .map((group) => ({
           key: group.key || '__other',
           label: group.label,
-          items: group.items.map((environment) => envItem(environment, environments.indexOf(environment))),
+          items: group.items.map((environment) => envItem(environment)),
         }));
 
   const envFooter: DropdownItem[] = [
     {
       id: '__temp',
       label: t('tempVars.title'),
-      hint: tempVariables.length
-        ? `${tempVariables.length} · ${t('tempVars.menuHint')}`
-        : t('tempVars.menuHint'),
+      hint: tempVariables.length ? String(tempVariables.length) : undefined,
       icon: <Braces size={13} />,
       onSelect: () => setTempModalOpen(true),
     },
@@ -364,8 +363,7 @@ export function Sidebar() {
   const [clearingHistory, setClearingHistory] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const activeIndex = workspaces.findIndex((workspace) => workspace.id === activeId);
-  const color = workspaceColor(Math.max(0, activeIndex));
+  const workspaceMark = useApp((state) => state.data?.workspace.mark ?? '');
   const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
   const showNewFolder =
     sidebarMode === 'requests' && !testMode && searchQuery.trim().length === 0;
@@ -387,11 +385,13 @@ export function Sidebar() {
     }
   };
 
-  const workspaceItems: DropdownItem[] = workspaces.map((workspace, index) => ({
+  const workspaceItems: DropdownItem[] = workspaces.map((workspace) => ({
     id: workspace.id,
     label: workspace.name,
     selected: workspace.id === activeId,
-    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    icon: (
+      <span className="ws-dot" style={{ background: workspaceGradient(workspace.color) }} />
+    ),
     onSelect: () => {
       if (workspace.id !== activeId) void switchWorkspace(workspace.id);
     },
@@ -428,12 +428,10 @@ export function Sidebar() {
                   title={t('sidebar.switchWorkspace')}
                   onClick={toggle}
                 >
-                  <span
-                    className="sidebar-ws-mark"
-                    data-color={color}
-                    aria-hidden="true"
-                  >
-                    {workspaceInitial(workspaceName, 'Y')}
+                  {/* Theme gradient, not the workspace colour: this 28px chip
+                      is the app's own mark, not an identity tile. */}
+                  <span className="sidebar-ws-mark" aria-hidden="true">
+                    <WorkspaceMark mark={workspaceMark} name={workspaceName} />
                   </span>
                   <span className="sidebar-ws-name">
                     <b>{workspaceName}</b>

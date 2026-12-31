@@ -11,14 +11,14 @@ use crate::state::AppState;
 use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
 use crate::{
-    assertions, cookies, flow, git, http, importer, jsonpath, oauth, storage, update, version,
+    assertions, cookies, curl, flow, git, http, importer, jsonpath, oauth, storage, update, version,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CString;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const HELP: &str = "\
@@ -36,9 +36,11 @@ Exit codes:
   0  success
   1  assertion failed
   2  transport failed (connection, DNS, timeout, TLS)
-  3  usage error (unknown command or option, missing or invalid argument)
-  4  data error (invalid patch JSON, unknown patch field, bad assertion, or
-     --out could not write / got a truncated body — do not retry)
+  3  usage error (unknown command or option, missing or invalid argument,
+     ambiguous name or path)
+  4  data error (invalid patch JSON, unknown patch field, bad assertion,
+     duplicate sibling name, `check` found a problem, or --out could not
+     write / got a truncated body — do not retry)
   5  write conflict (the file changed on disk after this command read it;
      nothing was written — re-read it, or pass --force to keep your change)
   6  no unique match (req update --ops named an assertion predicate that hit
@@ -50,21 +52,36 @@ Exit codes:
 Workspaces:
   ws list
   ws current
-  ws create <name>
+  ws create <name> [--mark <char>] [--color <hue>]
+                                  --mark is 1-2 characters (emoji clusters count as
+                                  one); --color is violet, mint, amber, ocean or rose,
+                                  or a hex colour #rrggbb (#rgb is expanded); hex is
+                                  stored lowercase, and anything else exits 3
   ws use <name|id>
-  ws rename <old> <new>
+  ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]
+                                  no flags is a usage error (exit 3); --mark with
+                                  an empty value clears the mark; --name moves the
+                                  workspace directory
+  ws rename <old> <new>           same as `ws update <old> --name <new>`
   ws rm <name> --yes              deletes the workspace directory; refuses without --yes
   ws mv <name> <index>            0-based position in `ws list` order (0 = first)
 
 Tree:
   ls [path] [-r]                  list one level, or the whole subtree with -r
-  show <path>                     print a request, folder or flow
-  folder create <path>            a bare name creates a root-level folder
+  show <path|id>                  print a request, folder or flow (name/path first,
+                                  then exact node id)
+  folder create <path>            a bare name creates a root-level folder; a sibling
+                                  with the same display name is refused (exit 4)
   req create <path> [--method M] [--url U] [--patch <json|@file|->]
-             [--parents] [--dry-run]
+             [--curl <curl|@file|->] [--parents] [--dry-run]
                                   writes the request in one step, including any
                                   RequestPatch fields --patch supplies; a field that
                                   --patch and --method/--url both set must agree (exit 4)
+                                  --curl parses a whole curl command into method, URL,
+                                  headers, body and basic auth; it cannot be mixed with
+                                  --patch/--method/--url (exit 3), and an unsupported
+                                  curl flag is refused with exit 4 rather than dropped
+                                  a sibling with the same display name is refused (exit 4)
                                   --parents creates the missing ancestor folders and names
                                   each on stderr; it is opt-in because a mistyped path
                                   then becomes a new folder instead of an error
@@ -73,41 +90,91 @@ Tree:
   req update <path> --patch <json|@file|-> [--force]
                                   replaces the fields the patch names; use --ops to
                                   append/remove list entries instead of resending them
-                                  --force writes over a change another process (the app) made
-                                  to the same file instead of exiting 5
+  req update <path> [--method M] [--url U] [--force]
+                                  changes just the method and/or URL, leaving every
+                                  other field byte-for-byte alone; a method outside
+                                  GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS is exit 4,
+                                  and a URL containing `?` is exit 3 (put the query
+                                  string in params)
+  req update <path> --body <text|@file|-> [--body-type T] [--force]
+                                  replaces body.raw with the text read verbatim (no
+                                  JSON validation, no trimming); - reads stdin,
+                                  @file reads a file, @@text is the literal text
+                                  after the two @ (so @@- writes a literal -); T is one
+                                  of none, json, text, xml, x-www-form-urlencoded,
+                                  form-data, binary and defaults to the request's
+                                  current type (json when it has none). --body-type
+                                  alone switches the type and keeps raw. A form or
+                                  binary request refuses --body (exit 4); use
+                                  --patch. Not UTF-8 is exit 4: body.raw is text
   req update <path> --ops <json|@file|-> [--force]
                                   incremental: headers/params append|remove, assertions
                                   replace by predicate (a match must hit exactly one)
+                                  --method/--url can join --patch or --body (agreeing
+                                  values only) but not --ops; --patch, --body and --ops
+                                  are mutually exclusive (exit 3); --force writes over
+                                  a change another process (the app) made to the same
+                                  file instead of exiting 5
   req duplicate <path> [--name NEW]
                                   copy a request next to the original; without --name the copy
-                                  is called \"{name} copy\"
-  mv <path> <parent-path>
+                                  is called \"{name} copy\", then \"{name} copy 2\", ...
+  mv <path> <parent-path>         a name already used in the target folder is refused (exit 4)
   rm <path>
-  rename <path> <new-name>        rename a folder, request or flow
+  rename <path> <new-name>        rename a folder, request or flow; a sibling name
+                                  already in use is refused (exit 4)
+
+Checks:
+  check [path] [--env NAME]       statically check a request, folder or flow (default: the whole
+                                  workspace) and send nothing. Five checks: {{variables}} no
+                                  environment or enabled hook supplies, flow steps whose
+                                  requestId matches no request, hook requestIds and write
+                                  targets that lost their request or variable name, local files
+                                  a body references that are not on this machine, and assertion
+                                  expressions that do not parse. One finding per line as
+                                  <path>:<position>: <problem>; --json prints an array. Exit 0
+                                  means none of those five hit — not that a send would succeed.
+                                  Exit 4 when something is found; no request is sent, no history
+                                  or file is written.
 
 Requests:
-run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
-             [--dry-run] [--show-secrets] [--pick <jsonpath>] [--fail-on-http[=CODES]]
-             [--out <file>] [--no-hooks]
+run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+             [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
+             [--dry-run] [--show-secrets] [--pick <selector>] [--fail-on-http[=CODES]]
+             [--out <file>] [--no-hooks] [--continue-on-error]
                                   runs this request's pre/post hooks like `flow run`:
                                   oauth, extract, set and delay (global + request, respecting
                                   disabledGlobalHookIds); enabled script/request hooks are
                                   skipped and named on one stderr line
                                   --no-hooks runs no hooks and no oauth token exchange
-                                  every path runs in order even when one fails; each writes its
-                                  own history entry, then a `passed N/M` line lists the failing
-                                  paths. Exit code is the first failure's. Several paths must be
-                                  requests: a flow in the list is exit 3 (run one at a time with
-                                  `flow run`). Earlier versions silently ignored extra paths.
+                                  a folder path expands to every request and flow under it:
+                                  sibling requests and flows in tree order (order then name),
+                                  subfolders recursed after them. The expansion is named on
+                                  stderr and in --json (expandedFrom) before anything is sent.
+                                  `run <folder> --dry-run|--pick|--out` is exit 3.
+                                  each path writes its own history entry, then a `passed N/M`
+                                  line lists the failing paths. By default the batch stops at
+                                  the first failure; --continue-on-error runs the rest and still
+                                  exits non-zero. Exit code is the first failure's. A flow in an
+                                  explicit multi-path list is exit 3 (run one at a time with
+                                  `flow run`); flows inside an expanded folder run in place,
+                                  with --continue-on-error also passed to their steps. Earlier
+                                  versions silently ignored extra paths.
                                   --var overrides a variable for this send only (no env file
                                   changed); the key must exist in the selected environment or be
                                   written by an enabled hook
+                                  --header / --param override this send only (no file written) and
+                                  outrank the request file and apiKey/oauth injection; a repeat
+                                  replaces the earlier one, and a matching param key replaces
+                                  every existing value instead of adding a second one
                                   --dry-run previews the resolved request without sending or
                                   writing history, cookies or running hooks; secret variables
                                   are masked by reference (--show-secrets reveals them)
-                                  --pick prints only the values at <jsonpath> on stdout, one
+                                  --pick prints only the selected value(s) on stdout, one
                                   JSON literal per line, preceded by the run's status line on
-                                  stderr (text output only); exit 4 when nothing matches
+                                  stderr (text output only); selector is `$...` JSONPath over
+                                  the body or an assertion left side such as status, duration,
+                                  size, contentType, text, header(\"Name\"), json(\"$.path\")
+                                  or length(...); exit 4 when nothing matches
                                   --fail-on-http makes a rejected status fail the run: bare
                                   means >=500, or give codes such as --fail-on-http=4xx,5xx
                                   (or 404). Exit 7 when only the status failed; transport (2)
@@ -122,11 +189,12 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-follow-redi
   history [--limit N] [--request <path>]
                                   recent sends, newest first; --request keeps only one
                                   request's sends, filtered before --limit applies
-  history show <id|last> [--pick <jsonpath>]
+  history show <id|last> [--pick <selector>]
                                   the request that was actually sent plus its response;
                                   last = newest entry that still has a snapshot
-                                  --pick reads response.bodyText only, one JSON literal per
-                                  line (text output only); exit 4 when nothing matches
+                                  --pick reads the snapshot's response with the same selector
+                                  rules as run --pick, one JSON literal per line (text output
+                                  only); exit 4 when nothing matches
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
                                   requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
@@ -191,18 +259,24 @@ Hooks:
                                   workspace is required
 
 Flows:
-  flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths
+  flow create <parent>/<name> [--steps id,id]  create a flow; steps are request ids or paths;
+                                              a sibling name already in use is exit 4
   flow update <path> --patch <json|@file|->    patch name/steps (JSON FlowPatch)
   flow step add <flow-path> <request> [--index N]
   flow step rm <flow-path> <index>
   flow step mv <flow-path> <from> <to>         steps are numbered from 1; --index appends by default
-  flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow
-  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
+  flow duplicate <flow-path> [--name NEW]      copy the steps and references into a new flow;
+                                              without --name: \"{name} copy\", \"{name} copy 2\", ...
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+           [--timeout MS] [--no-cookie-jar]
+           [--continue-on-error] [--from N] [--to N] [--show-response]
+           [--fail-on-http[=CODES]]
                                               run steps in order; stops at the first failure unless
                                               --continue-on-error, which keeps going after a failed
                                               assertion (exit code is still 1); --from starts at step N
-                                              (1-based), earlier steps are skipped and not sent
+                                              (1-based), earlier steps are skipped and not sent;
+                                              --to stops after step N (1-based), later steps are
+                                              skipped and not sent; with both, only that range runs
                                               every hook type runs here: script, oauth, request and
                                               extract, global then request, pre before the send and
                                               post after the response
@@ -216,6 +290,9 @@ Flows:
                                               be an enabled variable of the run's environment or be
                                               written by an enabled extract/oauth/set hook of a step
                                               that will run, otherwise exit 3 before anything sends
+                                              --header / --param apply to every step's request, with
+                                              the same precedence and replace rules as `run`; they
+                                              do not reach requests a hook sends on its own
                                               --fail-on-http fails a step whose status is rejected
                                               (bare = >=500, or codes such as --fail-on-http=4xx,5xx);
                                               like a failed assertion it stops the run, or keeps
@@ -229,14 +306,20 @@ Import and Git:
 
 Version centre:
   version changes                 uncommitted changes plus the sensitive-value scan
-  version snapshots [--limit N] [--path REL]
+  version snapshots [--limit N] [--path PATH]
                                   snapshots, newest first (default 30); --path is a
-                                  workspace-relative file such as requests/req_1.req.yaml
-  version show <hash>             entities the snapshot changed against its parent
-  version diff [<hash>] [--entity ID]
+                                  workspace-relative file such as tree/shop/get.req.yaml
+  version show <hash> [--path PATH]
+                                  entities the snapshot changed against its parent;
+                                  --path narrows to one file, tree address or folder
+  version diff [<hash>] [--entity ID | --path PATH]
                                   field-level diff of the uncommitted changes, or of one
-                                  snapshot against its parent; without --entity every
-                                  changed entity is diffed
+                                  snapshot against its parent; without --entity or --path
+                                  every changed entity is diffed
+                                  --path resolves as an existing workspace file, else a
+                                  node address, else a folder prefix (boundary on /); an
+                                  unknown path exits 3, a path with no changes prints
+                                  Nothing to diff and exits 0
   version restore <hash> [--force]
                                   restore the workspace to that snapshot; refuses with exit 4
                                   while the pre-restore auto-save would commit sensitive
@@ -417,6 +500,7 @@ async fn run() -> CliResult<()> {
         "flow" => flow_command(&globals, &mut args).await,
         "assert" => assert_command(&globals, &mut args).await,
         "hook" => hook_command(&globals, &mut args),
+        "check" => check(&globals, &mut args),
         "history" => history(&globals, &mut args).await,
         "env" => env_command(&globals, &mut args),
         "auth" => auth_command(&globals, &mut args).await,
@@ -645,15 +729,17 @@ fn find_workspace<'a>(boot: &'a Bootstrap, selector: &str) -> Result<&'a Workspa
 fn ws(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if args.is_empty() {
         return Err(
-            "Usage: yame-cli ws list|current|create <name>|use <name|id>|rename <old> <new>|rm <name> --yes|mv <name> <index>"
+            "Usage: yame-cli ws list|current|create <name> [--mark <char>] [--color <hue>]|use <name|id>|update <name|id> [--name <new>] [--mark <char>] [--color <hue>]|rename <old> <new>|rm <name> --yes|mv <name> <index>"
                 .into(),
         );
     }
     // The action is read before `positionals` so subcommands can own flags of
-    // their own (`ws rm --yes`).
+    // their own (`ws rm --yes`, `ws update --mark`).
     let action = args.remove(0);
     match action.as_str() {
         "rename" => ws_rename(globals, args),
+        "update" => ws_update(globals, args),
+        "create" => ws_create(globals, args),
         "rm" => ws_rm(globals, args),
         "mv" => ws_mv(globals, args),
         other => ws_simple(globals, other, args),
@@ -692,16 +778,6 @@ fn ws_simple(globals: &Globals, action: &str, args: &mut Vec<String>) -> CliResu
                 Ok(())
             }
         }
-        "create" => {
-            let name = name.ok_or("Usage: yame-cli ws create <name>")?;
-            let meta = storage::create_workspace(&state, name)?;
-            if globals.json {
-                print_json(&meta)
-            } else {
-                println!("{} {}", meta.name, meta.id);
-                Ok(())
-            }
-        }
         "use" => {
             let name = name.ok_or("Usage: yame-cli ws use <name|id>")?;
             let meta = find_workspace(&boot, name)?;
@@ -724,13 +800,98 @@ fn print_workspace_list(boot: &Bootstrap) {
             .active_workspace_id
             .as_deref()
             .is_some_and(|id| id == item.id);
+        // The mark sits between the name and the id so a fixed-width name
+        // column still lines up when nothing is marked.
         println!(
-            "{} {:<24} {}",
+            "{} {:<24} {:<4} {}",
             if active { "*" } else { " " },
             item.name,
+            item.mark,
             item.id
         );
     }
+}
+
+/// `--mark` and `--color` are accepted by both `ws create` and `ws update`;
+/// `--mark ""` clears the mark because an empty value after the flag is the
+/// only way to ask for "no mark".
+fn take_style_flags(args: &mut Vec<String>) -> CliResult<(Option<String>, Option<String>)> {
+    let mark = take_value(args, "--mark")?;
+    let color = take_value(args, "--color")?;
+    Ok((mark, color))
+}
+
+fn ws_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let (mark, color) = take_style_flags(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let [name] = rest.as_slice() else {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws create <name> [--mark <char>] [--color <hue|#rrggbb>]",
+        ));
+    };
+    let state = open_state(globals);
+    let mut meta = storage::create_workspace(&state, name)?;
+    if mark.is_some() || color.is_some() {
+        meta = storage::update_workspace_style(
+            &state,
+            &meta.id,
+            mark.as_deref(),
+            color.as_deref(),
+        )?;
+    }
+    if globals.json {
+        return print_json(&meta);
+    }
+    println!("{} {}", meta.name, meta.id);
+    Ok(())
+}
+
+/// One update path for every way a workspace's identity can change: `ws
+/// update`, and `ws rename`, which is kept because it is what existing scripts
+/// call.
+fn ws_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let new_name = take_value(args, "--name")?;
+    let (mark, color) = take_style_flags(args)?;
+    let rest = positionals(std::mem::take(args))?;
+    let [selector] = rest.as_slice() else {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue|#rrggbb>]",
+        ));
+    };
+    if new_name.is_none() && mark.is_none() && color.is_none() {
+        return Err(CliError::usage(
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue|#rrggbb>]\n\
+             Nothing to change: pass at least one of --name, --mark, --color",
+        ));
+    }
+    let (state, boot) = open(globals)?;
+    let meta = find_workspace(&boot, selector)?;
+    let id = meta.id.clone();
+    let before = meta.name.clone();
+    // Renaming moves the directory, styling writes workspace.yaml; both go
+    // through storage so the CLI never duplicates the slug rules.
+    if let Some(name) = new_name.as_deref() {
+        storage::rename_workspace(&state, &id, name)?;
+    }
+    let updated = storage::update_workspace_style(
+        &state,
+        &id,
+        mark.as_deref(),
+        color.as_deref(),
+    )?;
+    if globals.json {
+        return print_json(&updated);
+    }
+    if updated.name != before {
+        println!("Renamed workspace {} to {} ({})", before, updated.name, id);
+    }
+    println!(
+        "Updated workspace {} · mark {} · color {}",
+        updated.name,
+        if updated.mark.is_empty() { "(none)" } else { updated.mark.as_str() },
+        updated.color
+    );
+    Ok(())
 }
 
 fn ws_rename(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
@@ -945,31 +1106,94 @@ fn all_nodes(data: &WorkspaceData) -> Vec<(String, &TreeNode)> {
 fn resolve<'a>(
     data: &'a WorkspaceData,
     path: &str,
-) -> Result<(String, &'a TreeNode), String> {
+) -> Result<(String, &'a TreeNode), CliError> {
     let nodes = all_nodes(data);
-    if path.contains('/') {
-        return nodes
-            .into_iter()
-            .find(|(candidate, _)| candidate == path)
-            .ok_or_else(|| format!("Node not found: {path}"));
-    }
-    let matches: Vec<_> = nodes
-        .into_iter()
-        .filter(|(_, node)| node_name(node) == path)
+    let matches: Vec<(String, &TreeNode)> = nodes
+        .iter()
+        .filter(|(candidate, node)| {
+            if path.contains('/') {
+                candidate == path
+            } else {
+                node_name(node) == path
+            }
+        })
+        .map(|(candidate, node)| (candidate.clone(), *node))
         .collect();
     match matches.len() {
-        0 => Err(format!("Node not found: {path}")),
+        0 => nodes
+            .iter()
+            .find(|(_, node)| node_id(node) == path)
+            .map(|(candidate, node)| (candidate.clone(), *node))
+            .ok_or_else(|| CliError::usage(format!("Node not found: {path}"))),
         1 => Ok(matches.into_iter().next().expect("one match")),
         _ => {
             let candidates: Vec<_> = matches
                 .iter()
-                .map(|(candidate, _)| candidate.as_str())
+                .map(|(candidate, node)| format!("{candidate} ({})", node_id(node)))
                 .collect();
-            Err(format!(
-                "Ambiguous name: {path}. Use a full path: {}",
+            Err(CliError::usage(format!(
+                "Ambiguous name: {path}. Use a full path or id: {}",
                 candidates.join(", ")
-            ))
+            )))
         }
+    }
+}
+
+/// Refuses landing a node on a display path a sibling already uses. `ignore_id`
+/// lets a node keep or repeat its own path (`rename A A`, moving within the
+/// same parent).
+fn reject_existing_target(
+    data: &WorkspaceData,
+    target_path: &str,
+    ignore_id: Option<&str>,
+) -> CliResult<()> {
+    let Some((_, existing)) = all_nodes(data).into_iter().find(|(candidate, node)| {
+        candidate == target_path && Some(node_id(node)) != ignore_id
+    }) else {
+        return Ok(());
+    };
+    let hint = match existing {
+        TreeNode::Folder(_) => "",
+        TreeNode::Request(_) => " or use req duplicate",
+        TreeNode::Flow(_) => " or use flow duplicate",
+    };
+    Err(CliError::data(format!(
+        "already exists: {target_path} ({}); rename it first{hint}",
+        node_id(existing)
+    )))
+}
+
+/// Display names among the siblings of a node addressed by its resolved path.
+fn sibling_names(data: &WorkspaceData, resolved_path: &str) -> Vec<String> {
+    let parent = resolved_path.rsplit_once('/').map(|(parent, _)| parent);
+    all_nodes(data)
+        .into_iter()
+        .filter(|(path, _)| {
+            let rest = match parent {
+                Some(parent) => path
+                    .strip_prefix(parent)
+                    .and_then(|rest| rest.strip_prefix('/')),
+                None => Some(path.as_str()),
+            };
+            rest.is_some_and(|rest| !rest.contains('/'))
+        })
+        .map(|(_, node)| node_name(node).to_string())
+        .collect()
+}
+
+/// Matches the app's copy naming: `{name} copy`, then `{name} copy 2`, 3, ...
+fn copy_node_name(source: &str, taken: &[String]) -> String {
+    let first = format!("{source} copy");
+    if !taken.iter().any(|name| name == &first) {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{source} copy {n}");
+        if !taken.iter().any(|name| name == &candidate) {
+            return candidate;
+        }
+        n += 1;
     }
 }
 
@@ -1056,14 +1280,20 @@ fn create_folder(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (parent_id, name) = match split_parent(path) {
+    let (parent_id, name, parent_path) = match split_parent(path) {
         Ok((parent, name)) => {
-            let (_, parent) = resolve(&data, parent)?;
-            (Some(node_id(parent).to_string()), name.to_string())
+            let (resolved, parent) = resolve(&data, parent)?;
+            (Some(node_id(parent).to_string()), name.to_string(), resolved)
         }
         // No parent segment: the workspace root is the parent.
-        Err(_) => (None, path.clone()),
+        Err(_) => (None, path.clone(), String::new()),
     };
+    let target = if parent_path.is_empty() {
+        name.clone()
+    } else {
+        format!("{parent_path}/{name}")
+    };
+    reject_existing_target(&data, &target, None)?;
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -1091,27 +1321,56 @@ fn request_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     const USAGE: &str =
-        "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|->] [--parents] [--dry-run]";
+        "Usage: yame-cli req create <path> [--method M] [--url U] [--patch <json|@file|-> | --curl <curl|@file|->] [--parents] [--dry-run]";
     let method = take_value(args, "--method")?;
     let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
+    let curl_source = take_value(args, "--curl")?;
     let with_parents = take_switch(args, "--parents");
     let dry_run = take_switch(args, "--dry-run");
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or(USAGE)?;
 
+    // A curl command is a whole request, so it cannot be mixed with the other
+    // ways of shaping one.
+    if curl_source.is_some() {
+        let clash = if patch_source.is_some() {
+            Some("--patch")
+        } else if method.is_some() {
+            Some("--method")
+        } else if url.is_some() {
+            Some("--url")
+        } else {
+            None
+        };
+        if let Some(clash) = clash {
+            return Err(CliError::usage(format!(
+                "--curl cannot be combined with {clash}; the curl command already sets the whole request"
+            )));
+        }
+    }
+    let method = method.map(normalize_method).transpose()?;
+
     // The whole patch is read and validated before anything touches the disk,
     // so a bad field leaves no half-built folder tree behind.
-    let mut patch = match &patch_source {
+    let mut patch: RequestPatch = match &patch_source {
         Some(source) => {
             let raw = read_patch(source)?;
-            serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?
+            parse_patch(&raw, false)?
         }
         None => RequestPatch::default(),
     };
-    merge_create_flag(&mut patch.method, method, "method")?;
-    merge_create_flag(&mut patch.url, url, "url")?;
+    if let Some(source) = &curl_source {
+        let raw = read_patch(source)?;
+        let parsed = curl::parse_curl(&raw).map_err(curl_cli_error)?;
+        patch.method = Some(normalize_method(parsed.method)?);
+        patch.url = Some(parsed.url);
+        patch.headers = Some(parsed.headers);
+        patch.body = Some(parsed.body);
+        patch.auth = Some(parsed.auth);
+    }
+    merge_patch_flag(&mut patch.method, method, "method")?;
+    merge_patch_flag(&mut patch.url, url, "url")?;
 
     let (parent, name) = match (split_parent(path), with_parents) {
         (Ok((parent, name)), _) => (Some(parent), name),
@@ -1134,6 +1393,7 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     } else {
         format!("{parent_path}/{name}")
     };
+    reject_existing_target(&data, &target, None)?;
     if dry_run {
         return print_create_dry_run(
             globals,
@@ -1152,16 +1412,6 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         Some(id) => id,
         None => return Err(CliError::usage(format!("Invalid path: {path}"))),
     };
-    // Storage keeps both display names and only uniquifies the file on disk,
-    // so say it rather than let a second `Foo` appear silently.
-    if all_nodes(&data)
-        .iter()
-        .any(|(candidate, _)| *candidate == target)
-    {
-        eprintln!(
-            "note: {target} already exists; the new request keeps the same display name and gets its own file"
-        );
-    }
     let node = storage::create_node(
         &state,
         CreateNodeInput {
@@ -1171,7 +1421,11 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             name: name.to_string(),
         },
     )?;
-    if patch_source.is_some() || patch.method.is_some() || patch.url.is_some() {
+    if patch_source.is_some()
+        || curl_source.is_some()
+        || patch.method.is_some()
+        || patch.url.is_some()
+    {
         let (rel_path, id) = (node_rel_path(&node).to_string(), node_id(&node).to_string());
         let node =
             storage::update_request_with_hint(&state, &data.workspace.id, &id, Some(&rel_path), patch)?;
@@ -1182,7 +1436,7 @@ fn req_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 /// `--method`/`--url` and the same field inside `--patch` must not disagree;
 /// one of them silently winning would hide the other.
-fn merge_create_flag(
+fn merge_patch_flag(
     field: &mut Option<String>,
     flag: Option<String>,
     name: &str,
@@ -1196,6 +1450,41 @@ fn merge_create_flag(
             Ok(())
         }
     }
+}
+
+/// The methods the app can pick. Anything else would be stored but sent as GET,
+/// so a typo is a data error rather than a request that quietly changes shape.
+fn normalize_method(method: String) -> CliResult<String> {
+    let normalized = method.trim().to_ascii_uppercase();
+    if matches!(
+        normalized.as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+    ) {
+        return Ok(normalized);
+    }
+    Err(CliError::data(format!(
+        "Unknown method {method}; use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS"
+    )))
+}
+
+/// A curl the parser refuses is bad input, not a usage slip: exit 4 names the
+/// flag and lists what is understood, because dropping an unknown flag would
+/// quietly build a different request.
+fn curl_cli_error(error: curl::CurlError) -> CliError {
+    let arg = error.arg.unwrap_or_default();
+    let message = match error.code {
+        curl::CurlErrorCode::Empty => "Nothing to parse: pass a curl command".to_string(),
+        curl::CurlErrorCode::UnterminatedQuote => "A quote is not closed".to_string(),
+        curl::CurlErrorCode::UnknownFlag => format!(
+            "Unsupported curl flag {arg}; supported: -X/--request, -H/--header, -d/--data, --data-raw, --data-binary, --data-urlencode, -u/--user, -b/--cookie, --compressed, --. Build the request yourself with --patch instead"
+        ),
+        curl::CurlErrorCode::MissingValue => format!("{arg} has no value"),
+        curl::CurlErrorCode::MissingUrl => "No URL in the curl command".to_string(),
+        curl::CurlErrorCode::MultipleUrls => {
+            format!("Paste one URL at a time (extra: {arg})")
+        }
+    };
+    CliError::data(format!("Invalid curl command: {message}"))
 }
 
 /// `--parents`: walks a parent path one segment at a time and creates each
@@ -1310,27 +1599,67 @@ enum RequestEditArg {
 }
 
 fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
-    const USAGE: &str =
-        "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|->";
+    const USAGE: &str = "Usage: yame-cli req update <path> --patch <json|@file|-> | --ops <json|@file|-> | --body <text|@file|-> [--body-type T] | --method M | --url U [--force]";
+    let method = take_value(args, "--method")?;
+    let url = take_value(args, "--url")?;
     let patch_source = take_value(args, "--patch")?;
     let ops_source = take_value(args, "--ops")?;
-    let edit = match (patch_source, ops_source) {
-        (Some(_), Some(_)) => {
-            return Err(CliError::usage("Use either --patch or --ops, not both"))
+    let body_source = take_value(args, "--body")?;
+    let body_type = take_value(args, "--body-type")?;
+    let body_edit = body_source.is_some() || body_type.is_some();
+    // `--ops` edits one list at a time; a patch or a single named field is a
+    // different edit shape, so mixing them is a usage error rather than a merge.
+    if ops_source.is_some()
+        && (patch_source.is_some() || method.is_some() || url.is_some() || body_edit)
+    {
+        return Err(CliError::usage(
+            "Use either --ops or --patch/--method/--url/--body, not both",
+        ));
+    }
+    // `--body` is itself a patch of one field; a patch document that also
+    // carries a body would make "which one wins" a question.
+    if patch_source.is_some() && body_edit {
+        return Err(CliError::usage(
+            "Use either --patch or --body/--body-type, not both",
+        ));
+    }
+    let body_type = body_type.map(|value| body_type_arg(&value)).transpose()?;
+    let method = method.map(normalize_method).transpose()?;
+    // A named flag is itself a writable field, so a patch carrying only the
+    // read-only node fields still has something to change.
+    let flag_writes = method.is_some() || url.is_some();
+    if let Some(url) = &url {
+        // wire.rs appends params after the URL verbatim, so an inline query
+        // string would end up doubled instead of parsed.
+        if url.contains('?') {
+            return Err(CliError::usage(
+                "--url must not contain '?'; put the query string in params instead",
+            ));
         }
-        (Some(source), None) => {
+    }
+    let edit = match patch_source {
+        Some(source) => {
             let raw = read_patch(&source)?;
-            let patch: RequestPatch = serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
-            RequestEditArg::Patch(patch)
+let mut patch: RequestPatch = parse_patch(&raw, !flag_writes)?;
+            merge_patch_flag(&mut patch.method, method.clone(), "method")?;
+            merge_patch_flag(&mut patch.url, url.clone(), "url")?;
+            Some(RequestEditArg::Patch(patch))
         }
-        (None, Some(source)) => {
-            let raw = read_patch(&source)?;
-            let ops: RequestOps = serde_json::from_str(&raw)
-                .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
-            RequestEditArg::Ops(ops)
-        }
-        (None, None) => return Err(USAGE.into()),
+        None if body_edit => None,
+        None if method.is_some() || url.is_some() => Some(RequestEditArg::Patch(RequestPatch {
+            method: method.clone(),
+            url: url.clone(),
+            ..Default::default()
+        })),
+        None => match ops_source {
+            Some(source) => {
+                let raw = read_patch(&source)?;
+                let ops: RequestOps = serde_json::from_str(&raw)
+                    .map_err(|e| CliError::data(format!("Invalid ops JSON: {e}")))?;
+                Some(RequestEditArg::Ops(ops))
+            }
+            None => return Err(USAGE.into()),
+        },
     };
     let force = take_force(args);
     let rest = positionals(std::mem::take(args))?;
@@ -1340,6 +1669,21 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
         return Err(CliError::usage(format!("{path} is not a request")));
+    };
+    // A body edit patches the body field against the request's current body,
+    // so it is built after the request is resolved.
+    let edit = match edit {
+        Some(edit) => edit,
+        None => RequestEditArg::Patch(RequestPatch {
+            method,
+            url,
+            body: Some(body_patch(
+                &request.body,
+                body_source.as_deref(),
+                body_type.as_deref(),
+            )?),
+            ..Default::default()
+        }),
     };
     let updated = with_scope(&state, force, || match &edit {
         RequestEditArg::Patch(patch) => storage::update_request_with_hint(
@@ -1361,8 +1705,8 @@ fn req_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 }
 
 /// Copy a request next to the original. `--name` is what the copy is called;
-/// without it storage's own default applies (`{name} copy`). A name clash only
-/// renames the file on disk, so two copies can share a display name.
+/// without it the copy gets the app's next free name (`{name} copy`, then
+/// `{name} copy 2`, 3, ...), so duplicating twice never makes duplicates.
 fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let name = take_value(args, "--name")?;
     let rest = positionals(std::mem::take(args))?;
@@ -1371,14 +1715,53 @@ fn req_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .ok_or("Usage: yame-cli req duplicate <path> [--name NEW]")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
+    let copy_name = name.unwrap_or_else(|| {
+        copy_node_name(node_name(node), &sibling_names(&data, &resolved))
+    });
     let copy = storage::duplicate_request(
         &state,
         &data.workspace.id,
         node_id(node),
-        name.as_deref().unwrap_or_default(),
+        &copy_name,
     )?;
     print_node(globals, &copy)
+}
+
+/// Fields `show --json` emits that name a node rather than its content. A
+/// patch may carry them unchanged: they are dropped instead of written, so a
+/// node can be read, edited and fed back without projecting it first.
+const READ_ONLY_PATCH_FIELDS: &[&str] = &["type", "id", "order", "createdAt", "relPath"];
+
+/// Parses a patch after dropping the read-only node fields, naming them on
+/// stderr so a field that never reaches disk is not silently lost. Anything
+/// else unknown still fails by name in serde. An update must name a writable
+/// field, so a patch carrying only read-only fields is exit 4, not a no-op.
+fn parse_patch<T: serde::de::DeserializeOwned>(raw: &str, must_write: bool) -> CliResult<T> {
+    let mut value: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+    let ignored: Vec<&str> = match value.as_object_mut() {
+        Some(object) => READ_ONLY_PATCH_FIELDS
+            .iter()
+            .copied()
+            .filter(|field| object.remove(*field).is_some())
+            .collect(),
+        None => Vec::new(),
+    };
+    if !ignored.is_empty() {
+        eprintln!("已忽略只读字段：{}", ignored.join(", "));
+    }
+    if must_write
+        && !ignored.is_empty()
+        && value.as_object().is_some_and(|object| object.is_empty())
+    {
+        return Err(CliError::data(format!(
+            "patch 只有只读字段（{}），没有可写字段；未写盘",
+            ignored.join(", ")
+        )));
+    }
+    serde_json::from_value(value)
+        .map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))
 }
 
 fn read_patch(source: &str) -> Result<String, String> {
@@ -1394,6 +1777,88 @@ fn read_patch(source: &str) -> Result<String, String> {
             .map_err(|e| format!("Could not read {}: {e}", &value[1..])),
         value => Ok(value.to_string()),
     }
+}
+
+/// `--body-type` takes exactly the types the app's body tab offers.
+fn body_type_arg(value: &str) -> CliResult<String> {
+    let normalized = value.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "none" | "json" | "text" | "xml" | "x-www-form-urlencoded" | "form-data"
+        | "binary" => Ok(normalized),
+        _ => Err(CliError::data(format!(
+            "Unknown body type {value}; use none, json, text, xml, x-www-form-urlencoded, form-data or binary"
+        ))),
+    }
+}
+
+/// The body a `--body` / `--body-type` edit writes. Only `type` and `raw`
+/// change: form fields and the binary file path stay as they are. The content
+/// is stored verbatim and is never checked against the type.
+fn body_patch(
+    current: &RequestBody,
+    source: Option<&str>,
+    body_type: Option<&str>,
+) -> CliResult<RequestBody> {
+    let current_type = current.body_type.trim().to_ascii_lowercase();
+    if source.is_some()
+        && matches!(
+            current_type.as_str(),
+            "x-www-form-urlencoded" | "form-data" | "binary"
+        )
+    {
+        return Err(CliError::data(format!(
+            "The request body type {current_type} stores form fields or a file, not raw text; use --patch"
+        )));
+    }
+    let raw = match source {
+        Some(source) => read_body_text(source)?,
+        None => current.raw.clone(),
+    };
+    let body_type = match body_type {
+        Some(body_type) => body_type.to_string(),
+        // A request with no body gets json; any type that cannot hold raw text
+        // was refused above, so the rest keep their own type.
+        None if matches!(current_type.as_str(), "json" | "text" | "xml") => {
+            current.body_type.clone()
+        }
+        None => "json".into(),
+    };
+    Ok(RequestBody {
+        body_type,
+        raw,
+        ..current.clone()
+    })
+}
+
+/// Reads `--body` content as text: literal, `@file`, or `-` for stdin. `@@text`
+/// is the literal `text` after the two `@`, which is how a body that itself
+/// starts with `@` (or is exactly `-`) gets written: `@@-` is `-`, `@@@x` is
+/// `@x`, `@@` is empty. `@-` still names a file called `-`. Bytes are kept
+/// verbatim; input that is not UTF-8 is refused instead of replacing characters.
+fn read_body_text(source: &str) -> CliResult<String> {
+    let bytes = if source == "-" {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut bytes)
+            .map_err(|e| CliError::data(format!("Could not read stdin: {e}")))?;
+        bytes
+    } else if let Some(literal) = source.strip_prefix("@@") {
+        literal.as_bytes().to_vec()
+    } else if let Some(file) = source.strip_prefix('@') {
+        std::fs::read(file).map_err(|e| {
+            if file == "-" {
+                CliError::data(format!(
+                    "Could not read @- as the file -: {e}; use a single - for stdin or @@- for the literal text"
+                ))
+            } else {
+                CliError::data(format!("Could not read {file}: {e}"))
+            }
+        })?
+    } else {
+        source.as_bytes().to_vec()
+    };
+    String::from_utf8(bytes)
+        .map_err(|_| CliError::data("body.raw holds text only; the input is not valid UTF-8"))
 }
 
 /// Pseudo-path for the workspace root in `mv`; every other path names a folder.
@@ -1413,6 +1878,12 @@ fn move_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         let (resolved, parent_node) = resolve(&data, parent)?;
         (resolved, Some(node_id(parent_node).to_string()))
     };
+    let target = if parent == ROOT_PATH {
+        node_name(node).to_string()
+    } else {
+        format!("{resolved_parent}/{}", node_name(node))
+    };
+    reject_existing_target(&data, &target, Some(node_id(node)))?;
     storage::move_node(
         &state,
         MoveNodeInput {
@@ -1471,8 +1942,7 @@ fn remove_node(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 /// Rename any node: folders, requests and flows all go through
 /// `storage::rename_node`, which also renames the file or directory behind it.
-/// Whatever storage refuses (an empty name, a sibling clash) is passed through
-/// unchanged rather than re-worded here.
+/// A name already used by a sibling is refused before anything is written.
 fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [path, name] = rest.as_slice() else {
@@ -1483,7 +1953,12 @@ fn rename_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
+    let target = match resolved.rsplit_once('/') {
+        Some((parent, _)) => format!("{parent}/{name}"),
+        None => name.clone(),
+    };
+    reject_existing_target(&data, &target, Some(node_id(node)))?;
     let old_name = node_name(node).to_string();
     let kind = node_kind(node);
     let renamed = storage::rename_node(&state, &data.workspace.id, node_id(node), name)?;
@@ -1507,11 +1982,13 @@ struct SendOptions {
 }
 
 impl SendOptions {
-    /// Lifts `--env`, `--var`, `--timeout`, `--no-follow-redirects` and
-    /// `--no-cookie-jar` out of `args`.
+    /// Lifts `--env`, `--var`, `--header`, `--param`, `--timeout`,
+    /// `--no-follow-redirects` and `--no-cookie-jar` out of `args`.
     fn take(args: &mut Vec<String>) -> CliResult<Self> {
         let env_name = take_value(args, "--env")?;
         let vars = parse_vars(take_values(args, "--var")?)?;
+        let headers = parse_header_overrides(take_values(args, "--header")?)?;
+        let params = parse_param_overrides(take_values(args, "--param")?)?;
         let timeout = take_value(args, "--timeout")?
             .map(|value| value.parse::<u64>().map_err(|_| "Invalid --timeout"))
             .transpose()?;
@@ -1524,10 +2001,64 @@ impl SendOptions {
                 timeout_ms: timeout,
                 follow_redirects: no_redirects.then_some(false),
                 use_cookie_jar: no_cookie_jar.then_some(false),
+                headers,
+                params,
                 ..Default::default()
             },
         })
     }
+}
+
+/// `--header "Name: value"`, later repeats of the same name winning. A name
+/// is case-insensitive, matching how the header is matched on the wire.
+fn parse_header_overrides(values: Vec<String>) -> CliResult<Vec<(String, String)>> {
+    let mut overrides: Vec<(String, String)> = Vec::new();
+    for raw in values {
+        let Some((name, value)) = raw.split_once(':') else {
+            return Err(CliError::usage(format!(
+                "Invalid --header {raw:?}: expected \"NAME: VALUE\""
+            )));
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CliError::usage(format!(
+                "Invalid --header {raw:?}: the name cannot be empty"
+            )));
+        }
+        let pair = (name.to_string(), value.trim().to_string());
+        match overrides
+            .iter_mut()
+            .find(|(existing, _)| existing.eq_ignore_ascii_case(name))
+        {
+            Some(existing) => *existing = pair,
+            None => overrides.push(pair),
+        }
+    }
+    Ok(overrides)
+}
+
+/// `--param KEY=VALUE`, later repeats of the same key winning.
+fn parse_param_overrides(values: Vec<String>) -> CliResult<Vec<(String, String)>> {
+    let mut overrides: Vec<(String, String)> = Vec::new();
+    for raw in values {
+        let Some((key, value)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "Invalid --param {raw:?}: expected KEY=VALUE"
+            )));
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(CliError::usage(format!(
+                "Invalid --param {raw:?}: the key cannot be empty"
+            )));
+        }
+        let pair = (key.to_string(), value.to_string());
+        match overrides.iter_mut().find(|(existing, _)| existing == key) {
+            Some(existing) => *existing = pair,
+            None => overrides.push(pair),
+        }
+    }
+    Ok(overrides)
 }
 
 fn parse_vars(values: Vec<String>) -> CliResult<BTreeMap<String, String>> {
@@ -2048,6 +2579,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     let dry_run = take_switch(args, "--dry-run");
     let no_hooks = take_switch(args, "--no-hooks");
     let show_secrets = take_switch(args, "--show-secrets");
+    let continue_on_error = take_switch(args, "--continue-on-error");
     if show_secrets && !dry_run {
         return Err(CliError::usage(
             "--show-secrets is only valid with --dry-run",
@@ -2059,13 +2591,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--pick only applies to text output; drop --json",
         ));
     }
-    if let Some(path) = &pick {
-        if !jsonpath::is_valid(path) {
-            return Err(CliError::usage(format!(
-                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
-            )));
-        }
-    }
+    let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
     if dry_run && pick.is_some() {
         return Err(CliError::usage(
             "--pick prints a sent response; drop --dry-run",
@@ -2090,37 +2616,104 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    if rest.len() == 1 {
-        let (_, node) = resolve(&data, &rest[0])?;
+    let mut entries: Vec<(String, &TreeNode)> = Vec::new();
+    let mut expanded_from: Vec<String> = Vec::new();
+    for path in &rest {
+        let (resolved, node) = resolve(&data, path)?;
+        let TreeNode::Folder(folder) = node else {
+            if rest.len() > 1 && matches!(node, TreeNode::Flow(_)) {
+                return Err(CliError::usage(format!(
+                    "{resolved} is a flow: run one flow at a time with `flow run`"
+                )));
+            }
+            entries.push((resolved, node));
+            continue;
+        };
+        if out.is_some() {
+            return Err(CliError::usage(format!(
+                "--out writes one response body, not a folder: {resolved}"
+            )));
+        }
+        if pick.is_some() {
+            return Err(CliError::usage(format!(
+                "--pick reads one response, not a folder: {resolved}"
+            )));
+        }
+        if dry_run {
+            return Err(CliError::usage(format!(
+                "--dry-run previews one request, not a folder: {resolved}"
+            )));
+        }
+        expand_folder(folder, &resolved, &mut entries);
+        expanded_from.push(resolved);
+    }
+    if rest.len() == 1 && expanded_from.is_empty() {
+        let (path, node) = entries.into_iter().next().expect("one path resolves to one node");
         return run_one(
             globals,
             &state,
             &data,
-            &rest[0],
+            &path,
             node,
             options,
             dry_run,
             no_hooks,
             show_secrets,
-            pick.as_deref(),
+            pick.as_ref(),
             out.as_deref(),
             fail_on_http.as_ref(),
         )
         .await;
     }
+    if entries.is_empty() {
+        if globals.json {
+            return print_json(&BatchRunOutput {
+                passed: 0,
+                total: 0,
+                runs: Vec::new(),
+                expanded_from: Some(&expanded_from),
+            });
+        }
+        println!("nothing to run");
+        return Ok(());
+    }
+    if !expanded_from.is_empty() {
+        eprintln!(
+            "running {} entries from {}",
+            entries.len(),
+            expanded_from.join(", ")
+        );
+    }
     run_batch(
         globals,
         &state,
         &data,
-        &rest,
+        &entries,
         options,
         dry_run,
         no_hooks,
         show_secrets,
-        pick.as_deref(),
+        pick.as_ref(),
         fail_on_http.as_ref(),
+        continue_on_error,
+        (!expanded_from.is_empty()).then_some(expanded_from.as_slice()),
     )
     .await
+}
+
+/// Folder leaves first in tree order (storage sorts siblings by order then
+/// name), every subfolder recursed after them.
+fn expand_folder<'a>(folder: &'a FolderNode, prefix: &str, out: &mut Vec<(String, &'a TreeNode)>) {
+    for node in &folder.children {
+        if !matches!(node, TreeNode::Folder(_)) {
+            out.push((format!("{prefix}/{}", node_name(node)), node));
+        }
+    }
+    for node in &folder.children {
+        if let TreeNode::Folder(child) = node {
+            expand_folder(child, &format!("{prefix}/{}", child.name), out);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2134,7 +2727,7 @@ async fn run_one(
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&str>,
+    pick: Option<&PickSelector>,
     out: Option<&str>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
@@ -2169,6 +2762,7 @@ async fn run_one(
             options.overrides,
             FlowRunMode::Stop,
             0,
+            None,
             false,
             fail_on_http,
         )
@@ -2184,7 +2778,7 @@ async fn run_one(
         preflight_out(target)?;
     }
     let run = send_and_record(state, data, request, options, no_hooks).await?;
-    let picked = pick.map(|path| pick_matches(run.response.body_text.as_deref(), path));
+    let picked = pick.map(|selector| pick_values(&run.response, selector));
     print_request_run(
         globals,
         &run.response,
@@ -2213,7 +2807,7 @@ async fn run_one(
     }
     let http = http_failure(path, fail_on_http, &run.response);
     let truncated = out.is_some() && run.response.truncated;
-    match (request_run_error(&run, picked.as_deref()), http) {
+    match (request_run_error(&run, picked.as_deref(), pick), http) {
         // A transport or assertion failure keeps its own code; the HTTP note
         // goes on its own stderr line so no existing failure is swallowed.
         (Some(mut error), Some(note)) => {
@@ -2418,99 +3012,147 @@ enum BatchResult {
         run: SentRun,
         picked: Option<Vec<String>>,
     },
+    Flow {
+        result: FlowRunResult,
+        error: Option<CliError>,
+    },
     Failed(CliError),
 }
 
-/// Runs every path, then reports one summary line. Each path gets the same
-/// treatment as a single `run` (its own history entry, its own output).
+/// Runs every entry, then reports one summary line. A request gets the same
+/// treatment as a single `run` (its own history entry, its own output); a flow
+/// runs through the flow engine. Stops at the first failure unless
+/// `--continue-on-error`.
 #[allow(clippy::too_many_arguments)]
 async fn run_batch(
     globals: &Globals,
     state: &AppState,
     data: &WorkspaceData,
-    paths: &[String],
+    entries: &[(String, &TreeNode)],
     options: SendOptions,
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&str>,
+    pick: Option<&PickSelector>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
+    continue_on_error: bool,
+    expanded_from: Option<&[String]>,
 ) -> CliResult<()> {
-    // Resolve every path before sending anything, so a flow or a typo cannot
-    // leave half the batch already executed.
-    let mut requests = Vec::with_capacity(paths.len());
-    for path in paths {
-        let (resolved, node) = resolve(data, path)?;
-        match node {
-            TreeNode::Request(request) => requests.push((path.as_str(), request)),
-            TreeNode::Flow(_) => {
-                return Err(CliError::usage(format!(
-                    "{resolved} is a flow: run one flow at a time with `flow run`"
-                )))
-            }
-            _ => return Err(CliError::usage(format!("{path} is not a request or flow"))),
-        }
-    }
-    let total = requests.len();
+    let total = entries.len();
     let mut results: Vec<(&str, BatchResult)> = Vec::with_capacity(total);
-    for (path, request) in &requests {
+    for (path, node) in entries {
         if !globals.json {
             println!("== {path}");
         }
-        let result = if dry_run {
-            preview_send_input(state, data, request, options.clone(), show_secrets).map(|input| {
-                if !globals.json {
-                    print_dry_run(&input);
-                }
-                BatchResult::Preview(input)
-            })
-        } else {
-            match send_and_record(state, data, request, options.clone(), no_hooks).await {
-                Ok(run) => {
-                    let picked = pick
-                        .map(|path| pick_matches(run.response.body_text.as_deref(), path));
-                    if !globals.json {
-                        print_request_run(
-                            globals,
-                            &run.response,
-                            &run.assertion_runs,
-                            picked.as_deref(),
-                            true,
-                        )?;
+        let result = match node {
+            TreeNode::Flow(flow) => {
+                let mode = if continue_on_error {
+                    FlowRunMode::Continue
+                } else {
+                    FlowRunMode::Stop
+                };
+                match flow::run_flow(
+                    state,
+                    data,
+                    flow,
+                    options.env_name.as_deref(),
+                    &options.vars,
+                    options.overrides.clone(),
+                    mode,
+                    0,
+                    None,
+                    fail_on_http,
+                )
+                .await
+                {
+                    Ok(result) => {
+                        if !globals.json {
+                            print_flow_text(&result, data, options.env_name.as_deref(), false);
+                        }
+                        let error = flow_run_error(&result, fail_on_http);
+                        BatchResult::Flow { result, error }
                     }
-                    Ok(BatchResult::Sent { run, picked })
+                    Err(message) => BatchResult::Failed(CliError::from(message)),
                 }
-                Err(error) => Err(error),
+            }
+            TreeNode::Request(request) => {
+                if dry_run {
+                    match preview_send_input(
+                        state,
+                        data,
+                        request,
+                        options.clone(),
+                        show_secrets,
+                    ) {
+                        Ok(input) => {
+                            if !globals.json {
+                                print_dry_run(&input);
+                            }
+                            BatchResult::Preview(input)
+                        }
+                        Err(error) => BatchResult::Failed(error),
+                    }
+                } else {
+                    match send_and_record(state, data, request, options.clone(), no_hooks).await {
+                        Ok(run) => {
+                            let picked = pick.map(|selector| pick_values(&run.response, selector));
+                            if !globals.json {
+                                print_request_run(
+                                    globals,
+                                    &run.response,
+                                    &run.assertion_runs,
+                                    picked.as_deref(),
+                                    true,
+                                )?;
+                            }
+                            BatchResult::Sent { run, picked }
+                        }
+                        Err(error) => BatchResult::Failed(error),
+                    }
+                }
+            }
+            TreeNode::Folder(_) => {
+                return Err(CliError::usage(format!("{path} is not a request or flow")))
             }
         };
-        results.push((
-            path,
-            match result {
-                Ok(result) => result,
-                Err(error) => BatchResult::Failed(error),
-            },
-        ));
+        let (error, _) = batch_entry_failure(&result, pick);
+        let failed = error.is_some() || batch_http_status(&result, fail_on_http).is_some();
+        results.push((path.as_str(), result));
+        if failed && !continue_on_error {
+            break;
+        }
     }
 
-    let mut failures: Vec<(&str, CliError)> = Vec::new();
+    let mut request_failures: Vec<(&str, CliError)> = Vec::new();
+    let mut flow_failures: Vec<(&str, CliError)> = Vec::new();
     let mut http_failures: Vec<(&str, u16)> = Vec::new();
     let mut failed_entries = 0;
     let mut pick_misses = 0;
+    let mut first_code = None;
     for (path, result) in &results {
-        let (error, miss) = batch_entry_failure(result);
+        let (error, miss) = batch_entry_failure(result, pick);
         pick_misses += usize::from(miss);
         let http = batch_http_status(result, fail_on_http);
-        if error.is_some() || http.is_some() {
+        let failed = error.is_some() || http.is_some();
+        if failed {
             failed_entries += 1;
         }
+        if first_code.is_none() && failed {
+            first_code = Some(error.as_ref().map_or(7, |error| error.code));
+        }
         if let Some(error) = error {
-            failures.push((path, error));
+            if matches!(result, BatchResult::Flow { .. }) {
+                flow_failures.push((path, error));
+            } else {
+                request_failures.push((path, error));
+            }
         }
         if let Some(status) = http {
             http_failures.push((path, status));
         }
     }
-    let passed = total - failed_entries;
+    let attempted = results.len();
+    let passed = attempted - failed_entries;
     let http_summary = http_failures
         .first()
         .map(|(path, status)| format!("HTTP {status}: {path} (--fail-on-http)"));
@@ -2522,34 +3164,41 @@ async fn run_batch(
                 .iter()
                 .map(|(path, result)| BatchRunItem::new(path, result))
                 .collect(),
+            expanded_from,
         })?;
     } else {
         println!(
             "{}",
-            batch_summary(passed, total, pick_misses, http_failures.len(), dry_run)
+            batch_summary(
+                passed,
+                total,
+                attempted,
+                pick_misses,
+                http_failures.len(),
+                dry_run
+            )
         );
-        for (path, error) in &failures {
+        for (path, error) in &request_failures {
             println!("  {path}: {}", error.message);
+        }
+        for (path, error) in &flow_failures {
+            println!("  flow {path}: {}", error.message);
         }
         for (path, status) in &http_failures {
             println!("  {path}: HTTP {status} (--fail-on-http)");
         }
     }
-    match failures.first() {
+    match first_code {
         // A batch that already failed keeps its existing exit code; the HTTP
         // line is added beside it rather than replacing it.
-        Some((_, error)) => Err(CliError {
+        Some(code) => Err(CliError {
             message: match http_summary {
                 Some(note) => format!("{passed}/{total} passed\n{note}"),
                 None => format!("{passed}/{total} passed"),
             },
-            code: error.code,
+            code,
             json: None,
         }),
-        None if !http_failures.is_empty() => Err(CliError::http(format!(
-            "{passed}/{total} passed\n{}",
-            http_summary.unwrap_or_default()
-        ))),
         None => Ok(()),
     }
 }
@@ -2574,6 +3223,9 @@ struct BatchRunOutput<'a> {
     passed: usize,
     total: usize,
     runs: Vec<BatchRunItem<'a>>,
+    /// Folder paths the batch was expanded from; absent for an explicit list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expanded_from: Option<&'a [String]>,
 }
 
 #[derive(Serialize)]
@@ -2586,6 +3238,8 @@ struct BatchRunItem<'a> {
     response: Option<&'a HttpResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assertions: Option<&'a [AssertionRun]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow: Option<&'a FlowRunResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2600,6 +3254,7 @@ impl<'a> BatchRunItem<'a> {
                 request: Some(input),
                 response: None,
                 assertions: None,
+                flow: None,
                 error: None,
                 code: None,
             },
@@ -2610,15 +3265,26 @@ impl<'a> BatchRunItem<'a> {
                     request: None,
                     response: Some(&run.response),
                     assertions: Some(&run.assertion_runs),
+                    flow: None,
                     code: failure.as_ref().map(|error| error.code),
                     error: failure.map(|error| error.message),
                 }
             }
+            BatchResult::Flow { result, error } => Self {
+                path,
+                request: None,
+                response: None,
+                assertions: None,
+                flow: Some(result),
+                code: error.as_ref().map(|error| error.code),
+                error: error.as_ref().map(|error| error.message.clone()),
+            },
             BatchResult::Failed(error) => Self {
                 path,
                 request: None,
                 response: None,
                 assertions: None,
+                flow: None,
                 error: Some(error.message.clone()),
                 code: Some(error.code),
             },
@@ -2629,14 +3295,25 @@ impl<'a> BatchRunItem<'a> {
 /// A batch entry's failure and whether an empty pick is its only reason. The
 /// precedence is a single run's: transport, assertion, then pick. A failed
 /// assertion therefore makes the entry a failure without counting as a miss.
-fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
+fn batch_entry_failure(
+    result: &BatchResult,
+    pick: Option<&PickSelector>,
+) -> (Option<CliError>, bool) {
     match result {
         BatchResult::Preview(_) => (None, false),
         BatchResult::Sent { run, picked } => {
             let failure = run.failure();
             let miss = failure.is_none() && picked.as_deref().is_some_and(<[String]>::is_empty);
-            (request_run_error(run, picked.as_deref()), miss)
+            (request_run_error(run, picked.as_deref(), pick), miss)
         }
+        BatchResult::Flow { error, .. } => (
+            error.as_ref().map(|error| CliError {
+                message: error.message.clone(),
+                code: error.code,
+                json: error.json.clone(),
+            }),
+            false,
+        ),
         BatchResult::Failed(error) => (
             Some(CliError {
                 message: error.message.clone(),
@@ -2649,16 +3326,22 @@ fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
 }
 
 /// The batch summary line. A pick miss or an HTTP failure is already one of the
-/// failures counted in `passed`, so each is only broken out beside it.
+/// failures counted in `passed`, so each is only broken out beside it. A batch
+/// stopped by `run`'s default fail-fast names how many of the planned entries
+/// actually ran.
 fn batch_summary(
     passed: usize,
     total: usize,
+    attempted: usize,
     pick_misses: usize,
     http_failures: usize,
     dry_run: bool,
 ) -> String {
     let verb = if dry_run { "previewed" } else { "passed" };
     let mut line = format!("{verb} {passed}/{total}");
+    if attempted < total {
+        line.push_str(&format!(" · 中途停止，已跑 {attempted}/{total}"));
+    }
     if pick_misses > 0 {
         line.push_str(&format!(" · pick 未命中 {pick_misses} 条"));
     }
@@ -2668,17 +3351,50 @@ fn batch_summary(
     line
 }
 
+/// How `--pick` reads a response: `$...` is the legacy JSONPath over
+/// body_text; anything else is an assertion left side over the whole response.
+#[derive(Debug)]
+enum PickSelector {
+    Path(String),
+    Leaf(assertions::LeafExpr),
+}
+
+fn parse_pick_selector(raw: &str) -> CliResult<PickSelector> {
+    if raw.trim_start().starts_with('$') {
+        if jsonpath::is_valid(raw) {
+            return Ok(PickSelector::Path(raw.to_string()));
+        }
+        return Err(CliError::usage(format!(
+            "Invalid --pick path {raw:?}: supported syntax is $, .key, [0] and [*]"
+        )));
+    }
+    assertions::LeafExpr::parse(raw)
+        .map(PickSelector::Leaf)
+        .map_err(|error| CliError::usage(format!("Invalid --pick selector {raw:?}: {error}")))
+}
+
 /// One JSON literal per matched value, in evaluator order. Strings keep their
 /// quotes: `--pick` is output for a parser, not for a person.
-fn pick_matches(body: Option<&str>, path: &str) -> Vec<String> {
-    let Some(root) = body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
-    else {
-        return Vec::new();
-    };
-    jsonpath::query(&root, path)
-        .into_iter()
-        .map(ToString::to_string)
-        .collect()
+fn pick_values(response: &HttpResponse, selector: &PickSelector) -> Vec<String> {
+    match selector {
+        PickSelector::Path(path) => {
+            let Some(root) = response
+                .body_text
+                .as_deref()
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+            else {
+                return Vec::new();
+            };
+            jsonpath::query(&root, path)
+                .into_iter()
+                .map(ToString::to_string)
+                .collect()
+        }
+        PickSelector::Leaf(leaf) => match leaf.eval(response) {
+            Ok(Some(value)) => vec![value.to_string()],
+            _ => Vec::new(),
+        },
+    }
 }
 
 const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为空";
@@ -2686,11 +3402,21 @@ const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为
 /// The failure a single-request run ends with, in order: transport, assertion,
 /// then an empty pick. Assertion before pick because an agent that reads only
 /// the picked value must not mistake a failed assertion for a success.
-fn request_run_error(run: &SentRun, picked: Option<&[String]>) -> Option<CliError> {
+fn request_run_error(
+    run: &SentRun,
+    picked: Option<&[String]>,
+    pick: Option<&PickSelector>,
+) -> Option<CliError> {
     run.failure().or_else(|| {
-        picked
-            .is_some_and(<[String]>::is_empty)
-            .then(|| CliError::data(PICK_EMPTY))
+        picked.is_some_and(<[String]>::is_empty).then(|| {
+            let message = match pick {
+                Some(selector) => {
+                    run_pick_empty_reason(run.response.body_text.as_deref(), selector)
+                }
+                None => PICK_EMPTY,
+            };
+            CliError::data(message)
+        })
     })
 }
 
@@ -2800,16 +3526,20 @@ Usage: yame-cli flow <action>
   flow step add <flow-path> <request-path-or-id> [--index N]
   flow step rm  <flow-path> <index>
   flow step mv  <flow-path> <from-index> <to-index>
-  flow duplicate <flow-path> [--name NEW]
-  flow run <path> [--env NAME] [--var KEY=VALUE]... [--timeout MS] [--no-cookie-jar]
-           [--continue-on-error] [--from N] [--show-response] [--fail-on-http[=CODES]]
+  flow duplicate <flow-path> [--name NEW]  (without --name: \"{name} copy\", \"{name} copy 2\", ...)
+  flow run <path> [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
+           [--timeout MS] [--no-cookie-jar]
+           [--continue-on-error] [--from N] [--to N] [--show-response]
+           [--fail-on-http[=CODES]]
   (flow steps are numbered from 1; --json prints the updated flow node; --var
-   applies to this run only and never writes the environment file)
+   applies to this run only and never writes the environment file; --header /
+   --param apply to every step and never write the request file)
   --show-response prints a failed step's response body, masked and cut to 8192 bytes
+  --to N stops after step N (1-based); later steps are skipped and not sent
   --fail-on-http fails a step on a rejected status (bare = >=500, or 4xx,5xx /
   404 style lists); exit 7 when only that failed";
 
-fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String> {
+fn parse_steps(data: &WorkspaceData, raw: &str) -> CliResult<Vec<FlowStep>> {
     let nodes = all_nodes(data);
     let mut steps = Vec::new();
     for token in raw.split(',').map(str::trim).filter(|token| !token.is_empty()) {
@@ -2819,12 +3549,12 @@ fn parse_steps(data: &WorkspaceData, raw: &str) -> Result<Vec<FlowStep>, String>
             .map(|(_, node)| *node);
         let id = match by_id {
             Some(TreeNode::Request(request)) => request.id.clone(),
-            Some(_) => return Err(format!("{token} is not a request")),
+            Some(_) => return Err(CliError::usage(format!("{token} is not a request"))),
             None => {
                 let (_, node) = resolve(data, token)?;
                 match node {
                     TreeNode::Request(request) => request.id.clone(),
-                    _ => return Err(format!("{token} is not a request")),
+                    _ => return Err(CliError::usage(format!("{token} is not a request"))),
                 }
             }
         };
@@ -2842,7 +3572,8 @@ fn flow_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let (parent, name) = split_parent(path)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, parent_node) = resolve(&data, parent)?;
+    let (parent_path, parent_node) = resolve(&data, parent)?;
+    reject_existing_target(&data, &format!("{parent_path}/{name}"), None)?;
     // Parse the steps before touching the tree: an unknown request used to
     // leave an empty flow node behind, so a retry then failed with
     // "Ambiguous name" instead of the real error.
@@ -2882,8 +3613,7 @@ fn flow_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .first()
         .ok_or("Usage: yame-cli flow update <path> --patch ...")?;
     let raw = read_patch(&patch_source)?;
-    let patch: FlowPatch =
-        serde_json::from_str(&raw).map_err(|e| CliError::data(format!("Invalid patch JSON: {e}")))?;
+    let patch: FlowPatch = parse_patch(&raw, true)?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
@@ -3008,15 +3738,18 @@ fn flow_duplicate(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         .ok_or("Usage: yame-cli flow duplicate <flow-path> [--name NEW]")?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let (_, node) = resolve(&data, path)?;
+    let (resolved, node) = resolve(&data, path)?;
     if !matches!(node, TreeNode::Flow(_)) {
         return Err(CliError::usage(format!("{path} is not a flow")));
     }
+    let copy_name = name.unwrap_or_else(|| {
+        copy_node_name(node_name(node), &sibling_names(&data, &resolved))
+    });
     let copy = storage::duplicate_flow(
         &state,
         &data.workspace.id,
         node_id(node),
-        name.as_deref().unwrap_or_default(),
+        &copy_name,
     )?;
     print_node(globals, &copy)
 }
@@ -3037,6 +3770,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let mode = flow_run_mode(args)?;
     let show_response = take_switch(args, "--show-response");
     let from = take_value(args, "--from")?;
+    let to = take_value(args, "--to")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest.first().ok_or("Usage: yame-cli flow run <path>")?;
     let (state, boot) = open(globals)?;
@@ -3049,6 +3783,20 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         Some(raw) => step_index(&raw, "--from", flow.steps.len())?,
         None => 0,
     };
+    let to = match to {
+        Some(raw) => Some(step_index(&raw, "--to", flow.steps.len())?),
+        None => None,
+    };
+    if let Some(to) = to {
+        if to < from {
+            return Err(CliError::usage(format!(
+                "--to {} is before --from {}: the flow has {} step(s)",
+                to + 1,
+                from + 1,
+                flow.steps.len()
+            )));
+        }
+    }
     print_flow_run(
         globals,
         &state,
@@ -3059,6 +3807,7 @@ async fn flow_run(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
         options.overrides,
         mode,
         from,
+        to,
         show_response,
         fail_on_http.as_ref(),
     )
@@ -3076,94 +3825,112 @@ async fn print_flow_run(
     overrides: WireOverrides,
     mode: FlowRunMode,
     from: usize,
+    to: Option<usize>,
     show_response: bool,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
     let result =
-        flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from, fail_on_http)
+        flow::run_flow(state, data, flow, env_name, vars, overrides, mode, from, to, fail_on_http)
             .await
             .map_err(CliError::from)?;
     if globals.json {
         print_json(&result)?;
     } else {
-        // A flow with no steps used to print nothing at all, which is
-        // indistinguishable from a command that never ran.
-        if result.steps.is_empty() {
-            println!("Flow {} has 0 steps", result.flow_name);
-        }
-        for step in &result.steps {
-            let status = match step.status.as_str() {
-                "ok" => "ok    ",
-                "failed" => "failed",
-                _ => "skip  ",
-            };
-            let code = step
+        print_flow_text(&result, data, env_name, show_response);
+    }
+    flow_run_error(&result, fail_on_http).map_or(Ok(()), Err)
+}
+
+fn print_flow_text(
+    result: &FlowRunResult,
+    data: &WorkspaceData,
+    env_name: Option<&str>,
+    show_response: bool,
+) {
+    // A flow with no steps used to print nothing at all, which is
+    // indistinguishable from a command that never ran.
+    if result.steps.is_empty() {
+        println!("Flow {} has 0 steps", result.flow_name);
+    }
+    for step in &result.steps {
+        let status = match step.status.as_str() {
+            "ok" => "ok    ",
+            "failed" => "failed",
+            _ => "skip  ",
+        };
+        let code = step
+            .response
+            .as_ref()
+            .map(|response| response.status.to_string())
+            .unwrap_or_else(|| "-".into());
+        println!(
+            "{status} {} {:<6} {:>5}ms  {}",
+            code, step.request_name, step.duration_ms, step.request_id
+        );
+        let failed = step.status == "failed";
+        if failed {
+            if let Some(url) = step
                 .response
                 .as_ref()
-                .map(|response| response.status.to_string())
-                .unwrap_or_else(|| "-".into());
+                .map(|response| response.final_url.as_str())
+                .filter(|url| !url.is_empty())
+            {
+                println!("         final URL: {url}");
+            }
+        }
+        for hook in &step.hooks {
+            let detail = hook
+                .error
+                .clone()
+                .or_else(|| hook.message.clone())
+                .unwrap_or_default();
             println!(
-                "{status} {} {:<6} {:>5}ms  {}",
-                code, step.request_name, step.duration_ms, step.request_id
+                "         {} [{}] {}ms  {}",
+                hook.name, hook.status, hook.duration_ms, detail
             );
-            let failed = step.status == "failed";
-            if failed {
-                if let Some(url) = step
-                    .response
-                    .as_ref()
-                    .map(|response| response.final_url.as_str())
-                    .filter(|url| !url.is_empty())
-                {
-                    println!("         final URL: {url}");
-                }
-            }
-            for hook in &step.hooks {
-                let detail = hook
-                    .error
-                    .clone()
-                    .or_else(|| hook.message.clone())
-                    .unwrap_or_default();
-                println!(
-                    "         {} [{}] {}ms  {}",
-                    hook.name, hook.status, hook.duration_ms, detail
-                );
-            }
-            for assertion in &step.assertions {
-                let detail = assertion
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| assertion.expression.clone());
-                println!(
-                    "         assert {} [{}] {}",
-                    assertion.name, assertion.status, detail
-                );
-            }
-            if let Some(error) = &step.error {
-                println!("         {error}");
-            }
-            if failed && show_response {
-                if let Some(response) = &step.response {
-                    print_flow_response(step, response, data, env_name);
-                }
+        }
+        for assertion in &step.assertions {
+            let detail = assertion
+                .message
+                .clone()
+                .unwrap_or_else(|| assertion.expression.clone());
+            println!(
+                "         assert {} [{}] {}",
+                assertion.name, assertion.status, detail
+            );
+        }
+        if let Some(error) = &step.error {
+            println!("         {error}");
+        }
+        if failed && show_response {
+            if let Some(response) = &step.response {
+                print_flow_response(step, response, data, env_name);
             }
         }
     }
-    if result.status != "ok" {
-        // The run result already went to stdout; stderr stays the one sentence
-        // callers have always matched on.
-        let mut error = CliError::data(flow_failure_summary(&result));
-        error.code = flow_failure_code(&result, fail_on_http);
-        if error.code != 7 {
-            if let Some((step, status)) = flow_http_hit(&result, fail_on_http) {
-                error.message = format!(
-                    "{}\nHTTP {status}: {} (--fail-on-http)",
-                    error.message, step.request_name
-                );
-            }
-        }
-        return Err(error);
+}
+
+/// The failure a flow run ends with, shared by `flow run` and a flow inside a
+/// folder batch. The run result is printed before this is returned.
+fn flow_run_error(
+    result: &FlowRunResult,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
+) -> Option<CliError> {
+    if result.status == "ok" {
+        return None;
     }
-    Ok(())
+    // stderr stays the one sentence callers have always matched on.
+    let mut error = CliError::data(flow_failure_summary(result));
+    error.code = flow_failure_code(result, fail_on_http);
+    if error.code != 7 {
+        if let Some((step, status)) = flow_http_hit(result, fail_on_http) {
+            error.message = format!(
+                "{}\nHTTP {status}: {} (--fail-on-http)",
+                error.message, step.request_name
+            );
+        }
+    }
+    Some(error)
 }
 
 /// How much of a `--show-response` body the text output carries. The cut is
@@ -3843,7 +4610,7 @@ async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let request_id = match request_path.as_deref() {
         None => None,
         Some(path) => {
-            let (_, node) = resolve(&data, path).map_err(CliError::usage)?;
+            let (_, node) = resolve(&data, path)?;
             if !matches!(node, TreeNode::Request(_)) {
                 return Err(CliError::usage(format!("{path} is not a request")));
             }
@@ -3912,16 +4679,10 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             "--pick only applies to text output; drop --json",
         ));
     }
-    if let Some(path) = &pick {
-        if !jsonpath::is_valid(path) {
-            return Err(CliError::usage(format!(
-                "Invalid --pick path {path:?}: supported syntax is $, .key, [0] and [*]"
-            )));
-        }
-    }
+    let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
     let rest = positionals(std::mem::take(args))?;
     let [id] = rest.as_slice() else {
-        return Err("Usage: yame-cli history show <id> [--pick <jsonpath>]".into());
+        return Err("Usage: yame-cli history show <id> [--pick <selector>]".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
@@ -3936,8 +4697,8 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     if globals.json {
         return print_json(&snapshot);
     }
-    if let Some(path) = &pick {
-        for value in history_show_pick(snapshot.response.body_text.as_deref(), path)? {
+    if let Some(selector) = &pick {
+        for value in history_show_pick(&snapshot.response, selector)? {
             println!("{value}");
         }
         return Ok(());
@@ -3949,10 +4710,13 @@ fn history_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     Ok(())
 }
 
-fn history_show_pick(body: Option<&str>, path: &str) -> CliResult<Vec<String>> {
-    let picked = pick_matches(body, path);
+fn history_show_pick(response: &HttpResponse, selector: &PickSelector) -> CliResult<Vec<String>> {
+    let picked = pick_values(response, selector);
     if picked.is_empty() {
-        return Err(CliError::data(pick_empty_reason(body)));
+        return Err(CliError::data(pick_empty_reason(
+            response.body_text.as_deref(),
+            selector,
+        )));
     }
     Ok(picked)
 }
@@ -3960,10 +4724,27 @@ fn history_show_pick(body: Option<&str>, path: &str) -> CliResult<Vec<String>> {
 /// `run --pick` folds every zero-hit cause into one sentence; a snapshot read
 /// later has no status line to explain itself, so the unparseable-body case is
 /// named separately for a script that tells "no such key" from "not JSON".
-fn pick_empty_reason(body: Option<&str>) -> &'static str {
-    match body.and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok()) {
-        Some(_) => PICK_EMPTY,
-        None => "响应体不是 JSON，无法按 --pick 路径取值",
+fn pick_empty_reason(body: Option<&str>, selector: &PickSelector) -> &'static str {
+    let needs_json = match selector {
+        PickSelector::Path(_) => true,
+        PickSelector::Leaf(leaf) => leaf.needs_json(),
+    };
+    let is_json = body
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+        .is_some();
+    if needs_json && !is_json {
+        "响应体不是 JSON，无法按 --pick 路径取值"
+    } else {
+        PICK_EMPTY
+    }
+}
+
+/// Legacy JSONPath keeps its run-time zero-hit message on an unparseable body;
+/// only an assertion `json(...)` selector names the body as non-JSON.
+fn run_pick_empty_reason(body: Option<&str>, selector: &PickSelector) -> &'static str {
+    match selector {
+        PickSelector::Path(_) => PICK_EMPTY,
+        PickSelector::Leaf(_) => pick_empty_reason(body, selector),
     }
 }
 
@@ -5696,7 +6477,7 @@ fn version_changes(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     positionals(std::mem::take(args))?;
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let changes = version::changes(&state, &data.workspace.id)?;
+    let changes = version::changes(&state, &data.workspace.id, None)?;
     let sensitive = version::sensitive_findings(&state, &data.workspace.id)?;
     if globals.json {
         return print_json(&VersionChangesOutput { changes, sensitive });
@@ -5763,19 +6544,66 @@ fn version_snapshots(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     Ok(())
 }
 
+/// Resolve `--path` to the workspace-relative path the version queries filter
+/// by. Priority: an existing file, a tree address (its current file), then an
+/// existing directory prefix. Anything else is a typo, not an empty result.
+fn version_path(data: &WorkspaceData, path: &str) -> CliResult<String> {
+    let rel = path.trim_start_matches('/');
+    let safe = !rel.is_empty()
+        && Path::new(rel)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+    if !safe {
+        return Err(CliError::usage(format!("Not a workspace-relative path: {path}")));
+    }
+    let full = Path::new(&data.data_dir).join(rel);
+    if full.is_file() {
+        return Ok(rel.to_string());
+    }
+    if let Ok((_, node)) = resolve(data, rel) {
+        return Ok(node_rel_path(node).to_string());
+    }
+    if full.is_dir() {
+        return Ok(rel.to_string());
+    }
+    Err(CliError::usage(format!(
+        "No workspace file, node or folder at path: {path}"
+    )))
+}
+
+/// A `--path` that selects no change is not an error; the stderr note lets a
+/// `--json` caller tell "matched nothing" from "changed nothing".
+fn note_empty_path(path: &str) {
+    eprintln!("0 changes match path: {path}");
+}
+
 fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let path = take_value(args, "--path")?;
     let rest = positionals(std::mem::take(args))?;
     let [hash] = rest.as_slice() else {
-        return Err("Usage: yame-cli version show <hash>".into());
+        return Err("Usage: yame-cli version show <hash> [--path <path>]".into());
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    let entities = version::snapshot_detail(&state, &data.workspace.id, hash)?;
+    let rel = match path.as_deref() {
+        Some(path) => Some(version_path(&data, path)?),
+        None => None,
+    };
+    let entities = version::snapshot_detail(&state, &data.workspace.id, hash, rel.as_deref())?;
     if globals.json {
+        if let Some(path) = path.as_deref().filter(|_| entities.is_empty()) {
+            note_empty_path(path);
+        }
         return print_json(&entities);
     }
     if entities.is_empty() {
-        println!("{hash} changed nothing against its parent");
+        match path.as_deref() {
+            Some(path) => {
+                note_empty_path(path);
+                println!("Nothing to diff");
+            }
+            None => println!("{hash} changed nothing against its parent"),
+        }
         return Ok(());
     }
     for entity in &entities {
@@ -5786,20 +6614,35 @@ fn version_show(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 
 fn version_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let entity_id = take_value(args, "--entity")?;
+    let path = take_value(args, "--path")?;
+    if entity_id.is_some() && path.is_some() {
+        return Err(CliError::usage("Use --entity or --path, not both"));
+    }
     let rest = positionals(std::mem::take(args))?;
     let hash = match rest.as_slice() {
         [] => None,
         [hash] => Some(hash.as_str()),
-        _ => return Err("Usage: yame-cli version diff [<hash>] [--entity <id>]".into()),
+        _ => {
+            return Err(
+                "Usage: yame-cli version diff [<hash>] [--entity <id> | --path <path>]".into(),
+            )
+        }
     };
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
+    let rel = match path.as_deref() {
+        Some(path) => Some(version_path(&data, path)?),
+        None => None,
+    };
     let workspace_id = data.workspace.id;
     let entities = match hash {
-        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash)?,
-        None => version::changes(&state, &workspace_id)?,
+        Some(hash) => version::snapshot_detail(&state, &workspace_id, hash, rel.as_deref())?,
+        None => version::changes(&state, &workspace_id, rel.as_deref())?,
     };
     if entities.is_empty() {
+        if let Some(path) = path.as_deref() {
+            note_empty_path(path);
+        }
         if globals.json {
             return print_json(&Vec::<EntityDiffEntry>::new());
         }
@@ -6067,7 +6910,7 @@ fn environment_for<'a>(
 fn oauth_request(
     globals: &Globals,
     args: &mut Vec<String>,
-) -> Result<(AppState, oauth::OAuthRequestInput), String> {
+) -> CliResult<(AppState, oauth::OAuthRequestInput)> {
     let env_name = take_value(args, "--env")?;
     let rest = positionals(std::mem::take(args))?;
     let path = rest
@@ -6077,10 +6920,10 @@ fn oauth_request(
     let data = workspace(globals, &state, &boot)?;
     let (_, node) = resolve(&data, path)?;
     let TreeNode::Request(request) = node else {
-        return Err(format!("{path} is not a request"));
+        return Err(CliError::usage(format!("{path} is not a request")));
     };
     if request.auth.auth_type != "oauth2" {
-        return Err(format!("{path} does not use OAuth 2.0"));
+        return Err(CliError::usage(format!("{path} does not use OAuth 2.0")));
     }
     let env = environment_for(&data, env_name.as_deref())?;
     let input = oauth::request_input_for_auth(
@@ -6317,6 +7160,450 @@ fn cookies_clear(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
 }
 
 /* ------------------------------------------------------------------ */
+/* check                                                               */
+/* ------------------------------------------------------------------ */
+
+/// One static problem. The text form is `<path>:<position>: <message>`; the
+/// JSON form is a flat array of these.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckFinding {
+    path: String,
+    position: String,
+    /// `variable`, `flow-step`, `hook`, `file` or `assertion`.
+    kind: &'static str,
+    message: String,
+}
+
+fn check(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    const USAGE: &str = "Usage: yame-cli check [path] [--env NAME]";
+    let env_name = take_value(args, "--env")?;
+    let rest = positionals(std::mem::take(args))?;
+    if rest.len() > 1 {
+        return Err(CliError::usage(USAGE));
+    }
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let env = environment_for(&data, env_name.as_deref())?;
+    let env_vars = wire::env_variables(env);
+    let all = all_nodes(&data);
+    let request_ids: HashSet<&str> = all
+        .iter()
+        .filter_map(|(_, node)| match node {
+            TreeNode::Request(request) => Some(request.id.as_str()),
+            _ => None,
+        })
+        .collect();
+
+    // Every enabled hook that writes a variable counts as a possible supplier,
+    // in any request and at either scope. Order is not inferred: a value a hook
+    // writes after some request ran is still a name that may resolve.
+    let mut hook_writes = HashSet::new();
+    for hook in &data.hooks {
+        flow::collect_hook_keys(hook, &mut hook_writes, false);
+    }
+    for (_, node) in &all {
+        if let TreeNode::Request(request) = node {
+            for hook in &request.hooks {
+                flow::collect_hook_keys(hook, &mut hook_writes, false);
+            }
+        }
+    }
+
+    let mut requests: Vec<(String, &RequestNode)> = Vec::new();
+    let mut flows: Vec<(String, &FlowNode)> = Vec::new();
+    match rest.first() {
+        None => {
+            for (path, node) in &all {
+                push_checked_node(path, node, &mut requests, &mut flows);
+            }
+        }
+        Some(selector) => {
+            let (resolved, node) = resolve(&data, selector)?;
+            match node {
+                TreeNode::Request(request) => requests.push((resolved, request)),
+                TreeNode::Folder(folder) => {
+                    let mut nodes = Vec::new();
+                    walk(&folder.children, &resolved, &mut nodes);
+                    for (path, node) in nodes {
+                        push_checked_node(&path, node, &mut requests, &mut flows);
+                    }
+                }
+                TreeNode::Flow(flow) => {
+                    flows.push((resolved, flow));
+                    // A flow is only as healthy as the requests it names, so
+                    // check those too even when they sit outside its folder.
+                    let mut seen = HashSet::new();
+                    for step in &flow.steps {
+                        for (path, node) in &all {
+                            let TreeNode::Request(request) = node else {
+                                continue;
+                            };
+                            if request.id == step.request_id.trim()
+                                && seen.insert(request.id.as_str())
+                            {
+                                requests.push((path.clone(), request));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut findings = Vec::new();
+    for (index, hook) in data.hooks.iter().enumerate() {
+        check_hook("workspace", index, hook, &request_ids, &mut findings);
+    }
+    for (path, request) in &requests {
+        check_request(path, request, &env_vars, &hook_writes, &request_ids, &mut findings);
+    }
+    for (path, flow) in &flows {
+        check_flow(path, flow, &request_ids, &mut findings);
+    }
+
+    if globals.json {
+        print_json(&findings)?;
+    } else {
+        for finding in &findings {
+            println!("{}:{}: {}", finding.path, finding.position, finding.message);
+        }
+    }
+    for (path, flow) in &flows {
+        for note in flow_notes(&data, path, flow, &all, &env_vars) {
+            eprintln!("{note}");
+        }
+    }
+    if !findings.is_empty() {
+        return Err(CliError::data(format!(
+            "{} check finding(s); nothing was sent",
+            findings.len()
+        )));
+    }
+    Ok(())
+}
+
+fn push_checked_node<'a>(
+    path: &str,
+    node: &'a TreeNode,
+    requests: &mut Vec<(String, &'a RequestNode)>,
+    flows: &mut Vec<(String, &'a FlowNode)>,
+) {
+    match node {
+        TreeNode::Request(request) => requests.push((path.to_string(), request)),
+        TreeNode::Flow(flow) => flows.push((path.to_string(), flow)),
+        TreeNode::Folder(_) => {}
+    }
+}
+
+/// Every `{{name}}` the wire builder would interpolate, with the field it sits
+/// in. The field list mirrors `wire::build_send_input_with_variables`; the
+/// parsing itself is that module's `interpolate`, not a second grammar.
+fn request_variable_refs(request: &RequestNode) -> Vec<(&'static str, String)> {
+    fn collect(position: &'static str, text: &str, refs: &mut Vec<(&'static str, String)>) {
+        let mut names = Vec::new();
+        wire::interpolate(text, &HashMap::new(), &mut names);
+        refs.extend(names.into_iter().map(|name| (position, name)));
+    }
+    let mut refs = Vec::new();
+    collect("url", &request.url, &mut refs);
+    for param in &request.params {
+        if param.enabled && !param.key.trim().is_empty() {
+            collect("params", &param.key, &mut refs);
+            collect("params", &param.value, &mut refs);
+        }
+    }
+    for header in &request.headers {
+        if header.enabled && !header.key.trim().is_empty() {
+            collect("headers", &header.key, &mut refs);
+            collect("headers", &header.value, &mut refs);
+        }
+    }
+    collect("body", &request.body.raw, &mut refs);
+    for field in &request.body.form {
+        collect("body", &field.key, &mut refs);
+        collect("body", &field.value, &mut refs);
+    }
+    let auth = &request.auth;
+    match auth.auth_type.as_str() {
+        "bearer" => collect("auth", &auth.token, &mut refs),
+        "basic" => {
+            collect("auth", &auth.username, &mut refs);
+            collect("auth", &auth.password, &mut refs);
+        }
+        "apiKey" => {
+            collect("auth", &auth.key, &mut refs);
+            collect("auth", &auth.value, &mut refs);
+        }
+        "oauth2" => {
+            for text in [
+                &auth.token,
+                &auth.username,
+                &auth.password,
+                &auth.key,
+                &auth.value,
+                &auth.oauth2.token_url,
+                &auth.oauth2.authorization_url,
+                &auth.oauth2.client_id,
+                &auth.oauth2.client_secret,
+                &auth.oauth2.scope,
+                &auth.oauth2.redirect_uri,
+            ] {
+                collect("auth", text, &mut refs);
+            }
+        }
+        _ => {}
+    }
+    refs
+}
+
+fn check_request(
+    path: &str,
+    request: &RequestNode,
+    env_vars: &HashMap<String, String>,
+    hook_writes: &HashSet<String>,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    let mut seen = HashSet::new();
+    for (position, name) in request_variable_refs(request) {
+        if env_vars.contains_key(&name) || hook_writes.contains(&name) {
+            continue;
+        }
+        if !seen.insert((position, name.clone())) {
+            continue;
+        }
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "variable",
+            message: format!(
+                "variable {{{{{name}}}}} is not defined in the selected environment and no \
+                 enabled hook writes it"
+            ),
+        });
+    }
+    check_body_files(path, &request.body, findings);
+    for (index, assertion) in request.assertions.iter().enumerate() {
+        if !assertion.enabled {
+            continue;
+        }
+        if let Err(error) = assertions::check_expression(&assertion.expression) {
+            let label = if assertion.name.trim().is_empty() {
+                format!("#{}", index + 1)
+            } else {
+                assertion.name.trim().to_string()
+            };
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position: format!("assertions[{index}]"),
+                kind: "assertion",
+                message: format!("assertion {label:?} expression does not parse: {error}"),
+            });
+        }
+    }
+    for (index, hook) in request.hooks.iter().enumerate() {
+        check_hook(path, index, hook, request_ids, findings);
+    }
+}
+
+fn check_hook(
+    path: &str,
+    index: usize,
+    hook: &Hook,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    if !hook.enabled {
+        return;
+    }
+    let finding = |suffix: &str, message: String, findings: &mut Vec<CheckFinding>| {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: format!("hooks[{index}].{suffix}"),
+            kind: "hook",
+            message,
+        });
+    };
+    match hook.hook_type.trim().to_ascii_lowercase().as_str() {
+        "request" => {
+            let id = hook.request_id.as_deref().unwrap_or("").trim();
+            if id.is_empty() {
+                finding(
+                    "requestId",
+                    "a request hook needs requestId: the id of a request in this workspace".into(),
+                    findings,
+                );
+            } else if !request_ids.contains(id) {
+                finding(
+                    "requestId",
+                    format!("requestId {id} is not a request in this workspace"),
+                    findings,
+                );
+            }
+        }
+        "oauth" => {
+            if hook.variable.trim().is_empty() {
+                finding(
+                    "variable",
+                    "an oauth hook must name the variable it writes".into(),
+                    findings,
+                );
+            }
+        }
+        "extract" => {
+            if hook.extractions.iter().all(|row| row.variable.trim().is_empty()) {
+                finding(
+                    "extractions",
+                    "an extract hook needs at least one extraction with a variable".into(),
+                    findings,
+                );
+            }
+        }
+        "set" => {
+            if hook.variables.iter().all(|row| row.key.trim().is_empty()) {
+                finding(
+                    "variables",
+                    "a set hook needs at least one variable with a key".into(),
+                    findings,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn check_body_files(path: &str, body: &RequestBody, findings: &mut Vec<CheckFinding>) {
+    let kind = body.body_type.trim().to_ascii_lowercase();
+    if kind == "binary" {
+        check_file_field(path, "body.filePath", body.file_path.as_deref(), findings);
+    }
+    if kind == "form-data" {
+        for (index, field) in body.form.iter().enumerate() {
+            if !field.enabled || !field.field_type.eq_ignore_ascii_case("file") {
+                continue;
+            }
+            let position = if field.key.trim().is_empty() {
+                format!("body.form[{index}].filePath")
+            } else {
+                format!("body.form[{}].filePath", field.key.trim())
+            };
+            check_file_field(path, &position, field.file_path.as_deref(), findings);
+        }
+    }
+}
+
+fn check_file_field(
+    path: &str,
+    position: &str,
+    file_path: Option<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    let raw = file_path.unwrap_or("").trim();
+    if raw.is_empty() {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "file",
+            message: "no local file selected for this field".into(),
+        });
+    } else if !Path::new(raw).is_file() {
+        findings.push(CheckFinding {
+            path: path.to_string(),
+            position: position.to_string(),
+            kind: "file",
+            message: format!(
+                "local file is missing on this machine (the path may come from another computer): \
+                 {raw}"
+            ),
+        });
+    }
+}
+
+fn check_flow(
+    path: &str,
+    flow: &FlowNode,
+    request_ids: &HashSet<&str>,
+    findings: &mut Vec<CheckFinding>,
+) {
+    for (index, step) in flow.steps.iter().enumerate() {
+        let position = format!("step {}", index + 1);
+        let id = step.request_id.trim();
+        if id.is_empty() {
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position,
+                kind: "flow-step",
+                message: "this step has no requestId".into(),
+            });
+        } else if !request_ids.contains(id) {
+            findings.push(CheckFinding {
+                path: path.to_string(),
+                position,
+                kind: "flow-step",
+                message: format!("requestId {id} is not a request in this workspace"),
+            });
+        }
+    }
+}
+
+/// Notes, not problems: a variable the environment lacks but an earlier step's
+/// hook writes is expected to resolve at run time. No ordering is enforced —
+/// only the earliest step that writes the name is named.
+fn flow_notes(
+    data: &WorkspaceData,
+    path: &str,
+    flow: &FlowNode,
+    all: &[(String, &TreeNode)],
+    env_vars: &HashMap<String, String>,
+) -> Vec<String> {
+    let request = |id: &str| {
+        all.iter().find_map(|(_, node)| match node {
+            TreeNode::Request(request) if request.id == id => Some(request),
+            _ => None,
+        })
+    };
+    let mut writers: HashMap<String, (usize, String)> = HashMap::new();
+    for (index, step) in flow.steps.iter().enumerate() {
+        let Some(request) = request(step.request_id.trim()) else {
+            continue;
+        };
+        let mut keys = HashSet::new();
+        for hook in flow::applicable_hooks(data, request) {
+            flow::collect_hook_keys(hook, &mut keys, false);
+        }
+        for key in keys {
+            writers
+                .entry(key)
+                .or_insert_with(|| (index + 1, request.name.clone()));
+        }
+    }
+    let mut notes = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, step) in flow.steps.iter().enumerate() {
+        let step_number = index + 1;
+        let Some(request) = request(step.request_id.trim()) else {
+            continue;
+        };
+        for (_, name) in request_variable_refs(request) {
+            if env_vars.contains_key(&name) {
+                continue;
+            }
+            let Some((written_at, writer)) = writers.get(&name) else {
+                continue;
+            };
+            if *written_at >= step_number || !seen.insert((step_number, name.clone())) {
+                continue;
+            }
+            notes.push(format!(
+                "note: {path}: step {step_number}: {{{{{name}}}}} is provided by step {written_at} ({writer})"
+            ));
+        }
+    }
+    notes
+}
+
+/* ------------------------------------------------------------------ */
 /* output                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -6352,18 +7639,20 @@ mod tests {
         default_hook_timing, diff_row_line, dry_run_variables, environment_update, env_rm_refusal,
 flow_failure_code, has_oauth_work, history_clear_refusal, history_list_line, history_page,
         history_show, history_show_header, history_show_pick, hook_scope, hook_scope_flag,
-        hook_selector_and_path, http_failure, parse, parse_vars, pick_matches,
+hook_selector_and_path, http_failure, normalize_method, parse, parse_patch,
+        parse_pick_selector, parse_vars, pick_values,
         references_secret, request_run_error, resend_missing_file, mentions, static_references,
         reject_live_only_flags, resend_requires_yes, resolve_history_show_id, restore_sentence,
         select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
-        CliError, Globals, HookScope, Parsed, SentRun, PICK_EMPTY,
+        CliError, Globals, HookScope, Parsed, PickSelector, SentRun, PICK_EMPTY,
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
         EnvironmentVariable, FormField, HistoryEntry, Hook, HookVariable, HttpError, HttpResponse,
-        KeyValue, OAuth2Config, RequestNode, RestoreOutcome, SensitiveFinding, TreeNode, WireBody,
+        FlowPatch, KeyValue, OAuth2Config, RequestNode, RequestPatch, RestoreOutcome,
+        SensitiveFinding, TreeNode, WireBody,
         WorkspaceData,
     };
 
@@ -6442,6 +7731,17 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         assert_eq!(take_value(&mut args, "--method").unwrap().as_deref(), Some("POST"));
         assert!(!take_switch(&mut args, "--secret"));
         assert_eq!(args, ["Demo/Req"]);
+    }
+
+    #[test]
+    fn methods_are_uppercased_and_limited_to_the_app_list() {
+        assert_eq!(normalize_method(" post ".into()).unwrap(), "POST");
+        assert_eq!(normalize_method("GET".into()).unwrap(), "GET");
+        for bad in ["", "git", "not a method"] {
+            let error = normalize_method(bad.into()).unwrap_err();
+            assert_eq!(error.code, 4);
+            assert!(error.message.contains("Unknown method"), "{}", error.message);
+        }
     }
 
     #[test]
@@ -6680,12 +7980,55 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     }
 
     #[test]
+    fn a_show_json_node_round_trips_through_a_patch() {
+        let patch: RequestPatch = parse_patch(
+            r#"{"type":"request","id":"req_1","order":2,"createdAt":"2026-01-01T00:00:00Z","relPath":"a/b.yaml","url":"https://example.com"}"#,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch.url.as_deref(), Some("https://example.com"));
+        assert_eq!(patch.method, None);
+        let patch: FlowPatch = parse_patch(
+            r#"{"type":"flow","id":"flow_1","relPath":"a/f.yaml","name":"x"}"#,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch.name.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_patch_of_only_read_only_fields_has_nothing_to_write() {
+        let error = parse_patch::<RequestPatch>(
+            r#"{"type":"request","id":"req_1","order":0,"createdAt":"x","relPath":"y"}"#,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("没有可写字段"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_create_patch_of_only_read_only_fields_stays_default() {
+        let patch: RequestPatch =
+            parse_patch(r#"{"type":"request","id":"req_1"}"#, false).unwrap();
+        assert_eq!(patch.name, None);
+        assert_eq!(patch.url, None);
+    }
+
+    #[test]
+    fn a_read_only_field_does_not_hide_a_real_typo() {
+        let error = parse_patch::<RequestPatch>(r#"{"id":"req_1","urls":"x"}"#, true).unwrap_err();
+        assert!(error.message.contains("unknown field `urls`"), "{}", error.message);
+    }
+
+    #[test]
     fn a_transport_failure_outranks_a_failed_assertion() {
         use crate::models::*;
         let step = |error: Option<&str>| FlowStepRun {
             request_id: "req_1".into(),
             request_name: "Orders/Create".into(),
             status: "failed".into(),
+            skip_reason: None,
             sent_request: None,
             response: error.map(|message| HttpResponse {
                 request_id: "req_1".into(),
@@ -6720,6 +8063,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             status: "failed".into(),
             mode: "stop".into(),
             from_step: 1,
+            to_step: None,
             steps: vec![step],
             variables: Default::default(),
         };
@@ -7031,6 +8375,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 created_at: String::new(),
                 active_environment_id: None,
                 color: String::new(),
+                mark: String::new(),
             },
             tree: vec![TreeNode::Folder(crate::models::FolderNode {
                 id: "dir_1".into(),
@@ -7639,25 +8984,28 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     #[test]
     fn history_show_pick_prints_one_json_literal_per_hit() {
         let body = Some(r#"{"id":42,"name":"x","nil":null,"obj":{"a":1},"items":[1,2]}"#);
-        assert_eq!(history_show_pick(body, "$.id").unwrap(), ["42"]);
-        assert_eq!(history_show_pick(body, "$.name").unwrap(), [r#""x""#]);
-        assert_eq!(history_show_pick(body, "$.nil").unwrap(), ["null"]);
-        assert_eq!(history_show_pick(body, "$.obj").unwrap(), [r#"{"a":1}"#]);
-        assert_eq!(history_show_pick(body, "$.items").unwrap(), ["[1,2]"]);
-        assert_eq!(history_show_pick(body, "$.items[1]").unwrap(), ["2"]);
+        let response = body_response(body);
+        let pick = |raw: &str| history_show_pick(&response, &selector(raw));
+        assert_eq!(pick("$.id").unwrap(), ["42"]);
+        assert_eq!(pick("$.name").unwrap(), [r#""x""#]);
+        assert_eq!(pick("$.nil").unwrap(), ["null"]);
+        assert_eq!(pick("$.obj").unwrap(), [r#"{"a":1}"#]);
+        assert_eq!(pick("$.items").unwrap(), ["[1,2]"]);
+        assert_eq!(pick("$.items[1]").unwrap(), ["2"]);
     }
 
     #[test]
     fn history_show_pick_names_a_non_json_body_apart_from_a_miss() {
-        let body = Some(r#"{"items":[]}"#);
-        let error = history_show_pick(body, "$.nope").unwrap_err();
+        let response = body_response(Some(r#"{"items":[]}"#));
+        let error = history_show_pick(&response, &selector("$.nope")).unwrap_err();
         assert_eq!(error.code, 4);
         assert_eq!(error.message, PICK_EMPTY);
-        let error = history_show_pick(body, "$.items[*]").unwrap_err();
+        let error = history_show_pick(&response, &selector("$.items[*]")).unwrap_err();
         assert_eq!(error.code, 4);
         assert_eq!(error.message, PICK_EMPTY);
         for body in [Some("not json"), Some(""), None] {
-            let error = history_show_pick(body, "$.a").unwrap_err();
+            let response = body_response(body);
+            let error = history_show_pick(&response, &selector("$.a")).unwrap_err();
             assert_eq!(error.code, 4);
             assert!(error.message.contains("不是 JSON"), "{}", error.message);
         }
@@ -7673,6 +9021,11 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let error = history_show(&text, &mut args).unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.starts_with("Invalid --pick path"), "{}", error.message);
+        let text = Globals { home: None, workspace: None, json: false };
+        let mut args = vec!["last".into(), "--pick".into(), "status == 200".into()];
+        let error = history_show(&text, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.starts_with("Invalid --pick selector"), "{}", error.message);
     }
 
     #[test]
@@ -7761,6 +9114,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 created_at: String::new(),
                 active_environment_id: None,
                 color: String::new(),
+                mark: String::new(),
             },
             tree: Vec::new(),
             environments: Vec::new(),
@@ -7788,26 +9142,129 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     /* --pick                                                         */
 
+    fn selector(raw: &str) -> PickSelector {
+        parse_pick_selector(raw).unwrap()
+    }
+
+    fn body_response(body: Option<&str>) -> HttpResponse {
+        let mut response = pick_response(None);
+        response.body_text = body.map(str::to_string);
+        response
+    }
+
+    fn picked(body: Option<&str>, raw: &str) -> Vec<String> {
+        pick_values(&body_response(body), &selector(raw))
+    }
+
     #[test]
     fn pick_prints_json_literals_in_evaluator_order() {
         let body = Some(r#"{"data":{"id":42,"name":"x","nil":null,"tags":["a","b"]}}"#);
-        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
-        assert_eq!(pick_matches(body, "$.data.name"), [r#""x""#]);
-        assert_eq!(pick_matches(body, "$.data.nil"), ["null"]);
-        assert_eq!(pick_matches(body, "$.data.tags[*]"), [r#""a""#, r#""b""#]);
-        assert_eq!(pick_matches(body, "$.data.tags"), [r#"["a","b"]"#]);
+        assert_eq!(picked(body, "$.data.id"), ["42"]);
+        assert_eq!(picked(body, "$.data.name"), [r#""x""#]);
+        assert_eq!(picked(body, "$.data.nil"), ["null"]);
+        assert_eq!(picked(body, "$.data.tags[*]"), [r#""a""#, r#""b""#]);
+        assert_eq!(picked(body, "$.data.tags"), [r#"["a","b"]"#]);
     }
 
     #[test]
     fn pick_treats_a_missing_key_an_empty_array_and_a_non_json_body_as_no_match() {
         let body = Some(r#"{"items":[]}"#);
-        assert!(pick_matches(body, "$.nope").is_empty());
-        assert!(pick_matches(body, "$.items[*]").is_empty());
-        assert!(pick_matches(Some("not json"), "$.a").is_empty());
-        assert!(pick_matches(None, "$.a").is_empty());
+        assert!(picked(body, "$.nope").is_empty());
+        assert!(picked(body, "$.items[*]").is_empty());
+        assert!(picked(Some("not json"), "$.a").is_empty());
+        assert!(picked(None, "$.a").is_empty());
         assert!(crate::jsonpath::is_valid("$.items[0]"));
         assert!(!crate::jsonpath::is_valid("$..nope"));
         assert!(!crate::jsonpath::is_valid(""));
+    }
+
+    #[test]
+    fn pick_accepts_assertion_leaves_over_the_whole_response() {
+        let mut response = pick_response(None);
+        response.headers = vec![
+            ("content-type".into(), "application/json".into()),
+            ("X-Tag".into(), "one".into()),
+            ("x-multi".into(), "a".into()),
+            ("X-Multi".into(), "b".into()),
+        ];
+        response.body_text =
+            Some(r#"{"data":{"id":42,"tags":["a","b"]}}"#.into());
+        response.size = 77;
+        response.time_ms = 12;
+        let value = |raw: &str| pick_values(&response, &selector(raw));
+        assert_eq!(value("status"), ["200"]);
+        assert_eq!(value("duration"), ["12"]);
+        assert_eq!(value("size"), ["77"]);
+        assert_eq!(value("contentType"), [r#""application/json""#]);
+        assert_eq!(
+            value("text"),
+            [serde_json::to_string(response.body_text.as_ref().unwrap()).unwrap()]
+        );
+        assert_eq!(value(r#"header("x-tag")"#), [r#""one""#]);
+        assert_eq!(value(r#"header("X-MULTI")"#), [r#"["a","b"]"#]);
+        assert!(value(r#"header("x-missing")"#).is_empty());
+        assert_eq!(value(r#"json("$.data.id")"#), ["42"]);
+        assert_eq!(value(r#"json("$.data.tags[*]")"#), [r#"["a","b"]"#]);
+        assert!(value(r#"json("$.nope")"#).is_empty());
+        assert_eq!(value(r#"length(json("$.data.tags"))"#), ["2"]);
+    }
+
+    #[test]
+    fn pick_leaves_work_on_a_non_json_body() {
+        let mut response = pick_response(None);
+        response.headers = vec![("X-Tag".into(), "plain".into())];
+        response.content_type = Some("text/plain".into());
+        response.body_text = Some("hello".into());
+        let value = |raw: &str| pick_values(&response, &selector(raw));
+        assert_eq!(value(r#"header("x-tag")"#), [r#""plain""#]);
+        assert_eq!(value("contentType"), [r#""text/plain""#]);
+        assert_eq!(value("text"), [r#""hello""#]);
+        assert!(value(r#"json("$.a")"#).is_empty());
+        let error = history_show_pick(&response, &selector(r#"json("$.a")"#)).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("不是 JSON"), "{}", error.message);
+        let error = history_show_pick(&response, &selector(r#"header("x-nope")"#)).unwrap_err();
+        assert_eq!(error.code, 4);
+        assert_eq!(error.message, PICK_EMPTY);
+    }
+
+    #[test]
+    fn pick_rejects_bad_paths_and_combinations_before_sending() {
+        for raw in ["$..nope", "$[", "$."] {
+            let error = parse_pick_selector(raw).unwrap_err();
+            assert_eq!(error.code, 3, "{raw}");
+            assert!(error.message.starts_with("Invalid --pick path"), "{raw}: {}", error.message);
+        }
+        for raw in [
+            "status == 200",
+            "status && size",
+            "duration > 1",
+            "bogus",
+            "bogus()",
+            "length(status)",
+            "",
+        ] {
+            let error = parse_pick_selector(raw).unwrap_err();
+            assert_eq!(error.code, 3, "{raw}");
+            assert!(
+                error.message.starts_with("Invalid --pick selector"),
+                "{raw}: {}",
+                error.message
+            );
+        }
+        for raw in [
+            "$",
+            "$.a",
+            "$['a']",
+            "$[0]",
+            "$[*]",
+            "status",
+            r#"header("Location")"#,
+            r#"json("$.a")"#,
+            "length(text)",
+        ] {
+            assert!(parse_pick_selector(raw).is_ok(), "{raw}");
+        }
     }
 
     fn pick_response(error: Option<&str>) -> HttpResponse {
@@ -7856,10 +9313,10 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             hook_failure: None,
         };
         assert_eq!(
-            request_run_error(&run("failed"), Some(&empty)).unwrap().code,
+            request_run_error(&run("failed"), Some(&empty), None).unwrap().code,
             1
         );
-        let none = request_run_error(&run("ok"), Some(&empty)).unwrap();
+        let none = request_run_error(&run("ok"), Some(&empty), None).unwrap();
         assert_eq!(none.code, 4);
         assert!(none.message.contains("没有命中"), "{}", none.message);
         let transport = SentRun {
@@ -7868,11 +9325,27 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             hook_failure: None,
         };
         assert_eq!(
-            request_run_error(&transport, Some(&empty)).unwrap().code,
+            request_run_error(&transport, Some(&empty), None).unwrap().code,
             2
         );
-        assert!(request_run_error(&run("ok"), Some(&["42".into()])).is_none());
-        assert!(request_run_error(&run("ok"), None).is_none());
+        assert!(request_run_error(&run("ok"), Some(&["42".into()]), None).is_none());
+        assert!(request_run_error(&run("ok"), None, None).is_none());
+        // A json() leaf names a non-JSON body; a legacy path keeps its message.
+        let text = SentRun {
+            response: body_response(Some("not json")),
+            assertion_runs: Vec::new(),
+            hook_failure: None,
+        };
+        let error = request_run_error(
+            &text,
+            Some(&empty),
+            Some(&selector(r#"json("$.a")"#)),
+        )
+        .unwrap();
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("不是 JSON"), "{}", error.message);
+        let error = request_run_error(&text, Some(&empty), Some(&selector("$.a"))).unwrap();
+        assert_eq!(error.message, PICK_EMPTY);
     }
 
     fn batch_sent(picked: Option<Vec<String>>) -> BatchResult {
@@ -7889,19 +9362,24 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     #[test]
     fn a_batch_pick_hit_passes_and_a_miss_fails_with_code_4() {
         let body = Some(r#"{"data":{"id":42},"items":[]}"#);
-        let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, "$.data.id"))));
+        let id = selector("$.data.id");
+        let (error, miss) = batch_entry_failure(&batch_sent(Some(picked(body, "$.data.id"))), Some(&id));
         assert!(error.is_none() && !miss);
-        assert_eq!(pick_matches(body, "$.data.id"), ["42"]);
+        assert_eq!(picked(body, "$.data.id"), ["42"]);
 
         // An empty wildcard and a missing key are both "path does not exist".
         for path in ["$.items[*]", "$.nope"] {
-            let (error, miss) = batch_entry_failure(&batch_sent(Some(pick_matches(body, path))));
+            let path_selector = selector(path);
+            let (error, miss) = batch_entry_failure(
+                &batch_sent(Some(picked(body, path))),
+                Some(&path_selector),
+            );
             assert_eq!(error.as_ref().map(|error| error.code), Some(4), "{path}");
             assert!(miss, "{path}");
         }
 
         // No --pick at all keeps the old semantics.
-        let (error, miss) = batch_entry_failure(&batch_sent(None));
+        let (error, miss) = batch_entry_failure(&batch_sent(None), None);
         assert!(error.is_none() && !miss);
     }
 
@@ -7932,25 +9410,29 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             },
             picked: Some(Vec::new()),
         };
-        let (error, miss) = batch_entry_failure(&result);
+        let (error, miss) = batch_entry_failure(&result, None);
         assert_eq!(error.unwrap().code, 1);
         assert!(!miss);
     }
 
     #[test]
     fn the_batch_summary_breaks_out_pick_misses_beside_passed() {
-        assert_eq!(batch_summary(2, 2, 0, 0, false), "passed 2/2");
+        assert_eq!(batch_summary(2, 2, 2, 0, 0, false), "passed 2/2");
         assert_eq!(
-            batch_summary(1, 2, 1, 0, false),
+            batch_summary(1, 2, 2, 1, 0, false),
             "passed 1/2 · pick 未命中 1 条"
         );
         assert_eq!(
-            batch_summary(1, 2, 0, 1, false),
+            batch_summary(1, 2, 2, 0, 1, false),
             "passed 1/2 · http 失败 1 条"
         );
         assert_eq!(
-            batch_summary(1, 2, 1, 1, true),
+            batch_summary(1, 2, 2, 1, 1, true),
             "previewed 1/2 · pick 未命中 1 条 · http 失败 1 条"
+        );
+        assert_eq!(
+            batch_summary(1, 3, 2, 0, 0, false),
+            "passed 1/3 · 中途停止，已跑 2/3"
         );
     }
 }

@@ -12,7 +12,7 @@ pub fn version_changes(
     state: State<'_, AppState>,
     workspace_id: String,
 ) -> Result<Vec<ChangeEntity>, String> {
-    version::changes(&state, &workspace_id)
+    version::changes(&state, &workspace_id, None)
 }
 
 #[tauri::command(async)]
@@ -54,7 +54,7 @@ pub fn version_snapshot_detail(
     workspace_id: String,
     hash: String,
 ) -> Result<Vec<ChangeEntity>, String> {
-    version::snapshot_detail(&state, &workspace_id, &hash)
+    version::snapshot_detail(&state, &workspace_id, &hash, None)
 }
 
 #[tauri::command(async)]

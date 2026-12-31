@@ -1,6 +1,6 @@
 ---
 name: yame-cli
-description: Operate Yame's local REST workspace (requests, folders, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
+description: Operate Yame's local REST workspace (requests, folders, flows, assertions, environments, history, cookies, OAuth, Git, updates) from an agent. Use when the user asks to inspect, add, edit, move, delete or run API requests or multi-step flows stored in Yame, manage environment variables or secrets, configure OAuth, work with the cookie jar, import OpenAPI/Postman/Apifox files, statically check a workspace for broken variables/flows/hooks before sending, or check and install Yame updates. Load `references/` on demand: each file covers one area and says when to read it.
 ---
 
 # Yame CLI
@@ -48,7 +48,11 @@ the app, which is why ids, slugs and secret handling stay consistent.
 ## Addressing
 
 Paths are display names: `Collection/Folder/Request`, `/` between levels. A
-bare name works when it is unique; ambiguous names print the full candidates.
+bare name works when it is unique; ambiguous names (by name or by full path)
+exit 3 listing every candidate path and id. When neither name nor path
+resolves, the input is matched as a node id (`dir_…` / `req_…` / `flow_…`),
+which is also how duplicate names left by older versions are untangled; names
+win over ids.
 `--workspace NAME` picks a workspace (name, slug or id), default is the active
 one; `--home DIR` overrides the data root. Secret above all: `references/addressing.md`.
 
@@ -67,7 +71,7 @@ argv. Everything else belongs to the command.
 
 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error | data error (bad patch/ops JSON, unknown field, bad assertion) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error (including ambiguous name/path; `env create` duplicate name is also 3) | data error (bad patch/ops JSON, unknown field, bad assertion, `check` found a problem — nothing sent, sibling name already exists on create/rename/mv — nothing written) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins. Exit 7 exists only with
@@ -81,23 +85,31 @@ Read the reference before using a group you have not used in this session.
 | Command | Reference |
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
-| `req update --patch` (fields) / `--ops` (incremental headers, params, assertions) | [references/requests.md](references/requests.md) |
-| `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
+| `req update --patch` (fields) / `--body` (whole raw body) / `--ops` (incremental headers, params, assertions) / `--method`, `--url` (just the verb or address) | [references/requests.md](references/requests.md) |
+| `run <path>...` (send one or several requests; a folder path expands to its requests and flows and stops at the first failure unless `--continue-on-error`; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
+| `check [path] [--env NAME]` (read-only static check for undefined variables, dangling flow steps and hooks, missing local body files, broken assertions; sends nothing) | [references/check.md](references/check.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
+| built-in generators `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt:1:100}}`, `{{$pick:A\|B}}` in any request field | [references/generators.md](references/generators.md) |
 | `flow create`, `flow update`, `flow step add/rm/mv`, `flow duplicate`, `flow run`, `run <flow>` | [references/flows.md](references/flows.md) |
 | `env list`, `env show`, `env set`, `env unset`, `env create`, `env rename`, `env duplicate`, `env import`, `env rm --yes`, `env use` | [references/environments.md](references/environments.md) |
 | `hook ls`, `hook add`, `hook rm`, `hook toggle` (request and `--scope workspace`) | [references/hooks.md](references/hooks.md) |
 | `cookies ls`, `cookies rm`, `cookies clear` | [references/cookies.md](references/cookies.md) |
 | `auth status`, `auth token`, OAuth 2.0 config | [references/oauth.md](references/oauth.md) |
-| `import`, `history`, `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use/rename/rm/mv` | [references/io.md](references/io.md) |
+| `import`, `history`, `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use/update/rename/rm/mv` (incl. `--mark` / `--color`) | [references/io.md](references/io.md) |
 | `version changes`, `version snapshots`, `version show`, `version diff`, `version restore` (snapshots, `--force` on a blocked restore) | [references/version.md](references/version.md) |
 
 ## Traps
 
-1. **Do not feed a whole `show --json` node into `req update --patch`.** Only
-   fields `RequestPatch` declares are accepted; `type`, `id`, `order`,
-   `createdAt`, `relPath` make the command fail with exit 4. Pick the fields you
-   actually want to change: `jq '{url: "..."}' node.json > patch.json`.
+1. **A whole `show --json` node can go back through `req update --patch`.**
+   `type`, `id`, `order`, `createdAt` and `relPath` are read-only: they are
+   dropped and named on one stderr line (`已忽略只读字段：…`), never written.
+   Change the one field you want in the dump and feed it back unchanged. A
+   patch carrying only read-only fields, with no `--method`/`--url`, has
+   nothing to write: exit 4 (`没有可写字段`), nothing written. `req create
+   --patch` takes the same shape and still builds the default request. Other
+   unknown fields (a typo like `urls`) still exit 4 naming the field. Changing
+   just the URL or method needs no patch at all: `req update "A/B" --url "..."
+   --method POST`.
 2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
@@ -123,9 +135,13 @@ Read the reference before using a group you have not used in this session.
 6. **Destructive commands refuse without `--yes`** (`ws rm`, `env rm`,
    `history clear`) and exit 3, naming what would go. They never prompt — pass
    the flag.
-7. **`rename` does not reject a duplicate display name.** Storage uniquifies the
-   file, so two nodes can share a name and later lookups answer `Ambiguous
-   name`. Pick distinct names.
+7. **Create, rename and mv refuse a duplicate display name.** A sibling with
+   the same name in the target folder makes `folder create`, `flow create`,
+   `req create`, `rename` and `mv` exit 4 with `already exists: <path> (<id>);
+   rename it first` and write nothing; `req duplicate` / `flow duplicate` are
+   exempt and auto-number their default names (`{name} copy`, `{name} copy 2`,
+   …). Renaming a node to its own name is a no-op that succeeds. If older data
+   already has two same-name siblings, address them by id.
 8. **A hook path means request scope; the global hooks need `--scope
    workspace`.** `hook ls` with neither is exit 3, and `hook rm`/`toggle` take
    the selector **before** the path: `hook rm pre "Orders/Create"`.

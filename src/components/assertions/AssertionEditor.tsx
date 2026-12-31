@@ -9,6 +9,7 @@ import {
 } from '../../lib/assertions';
 import { Modal, Switch } from '../ui';
 import { useExitPresence } from '../../hooks/useExitPresence';
+import { useApp } from '../../store';
 import { useT } from '../../i18n';
 import {
   BUILTIN_EXPRESSIONS,
@@ -112,6 +113,7 @@ export function AssertionEditor({
   onSave,
   onDelete,
 }: AssertionEditorProps) {
+  const openHelp = useApp((state) => state.openHelp);
   const t = useT();
   const [draft, setDraft] = useState<Assertion | null>(assertion);
   const [mode, setMode] = useState<'component' | 'expression'>('component');
@@ -491,7 +493,6 @@ export function AssertionEditor({
                 <code>expr := value | length(value)</code>
                 <code>value := status | duration | size | contentType</code>
                 <code>       | text | header("Name") | json("$.path")</code>
-                <p>{t('assertions.syntaxNote')}</p>
               </div>
             </div>
             <div className="assertion-insert-panel">
@@ -590,6 +591,13 @@ export function AssertionEditor({
         <div className="assertion-purity-note">
           <Info size={13} />
           <span>{t('assertions.purityNote')}</span>
+          <button
+            type="button"
+            className="assertion-docs-link"
+            onClick={() => openHelp('assertions')}
+          >
+            {t('help.entry.assertions')}
+          </button>
         </div>
       </div>
     </Modal>

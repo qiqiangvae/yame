@@ -986,9 +986,13 @@ fn worktree_entities(root: &Path) -> Result<Vec<(RawChange, ChangeEntity)>, Stri
 /* public: changes + sensitive scan                                    */
 /* ------------------------------------------------------------------ */
 
-pub fn changes(state: &AppState, workspace_id: &str) -> Result<Vec<ChangeEntity>, String> {
+pub fn changes(
+    state: &AppState,
+    workspace_id: &str,
+    rel: Option<&str>,
+) -> Result<Vec<ChangeEntity>, String> {
     let root = ensure_ready(state, workspace_id)?;
-    let raw = status_changes(&root, None)?;
+    let raw = status_changes(&root, rel)?;
     // `git show HEAD:...` already fails gracefully on an unborn branch, so a
     // separate `rev-parse` probe is not needed.
     Ok(map_changes(
@@ -2094,6 +2098,7 @@ pub fn snapshot_detail(
     state: &AppState,
     workspace_id: &str,
     hash: &str,
+    rel: Option<&str>,
 ) -> Result<Vec<ChangeEntity>, String> {
     let root = ensure_ready(state, workspace_id)?;
     let resolved = git_ok(
@@ -2110,7 +2115,7 @@ pub fn snapshot_detail(
     .ok()
     .filter(|output| output.status.success())
     .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
-    let raw = diff_changes(&root, parent.as_deref(), &resolved, None)?;
+    let raw = diff_changes(&root, parent.as_deref(), &resolved, rel)?;
     Ok(map_changes(
         &root,
         parent.map(Side::Commit),
@@ -3271,7 +3276,7 @@ mod tests {
         );
         fs::remove_dir_all(root.join("workspaces/test/tree/legacy")).unwrap();
 
-        let changes = changes(&state, "ws_test").unwrap();
+        let changes = changes(&state, "ws_test", None).unwrap();
         let request = changes
             .iter()
             .find(|entity| entity.name == "Get invoices v2")
@@ -3304,7 +3309,7 @@ mod tests {
         assert!(forced.committed);
         let hash = forced.commit.as_ref().unwrap().hash.clone();
 
-        let detail = snapshot_detail(&state, "ws_test", &hash).unwrap();
+        let detail = snapshot_detail(&state, "ws_test", &hash, None).unwrap();
         assert!(detail.iter().any(|entity| entity.name == "Create refund"));
 
         let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
@@ -3322,7 +3327,7 @@ mod tests {
             "id: flow_1\nname: Checkout\nsteps:\n  - requestId: req_1\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
 
-        let added = changes(&state, "ws_test").unwrap();
+        let added = changes(&state, "ws_test", None).unwrap();
         let entity = added
             .iter()
             .find(|entity| entity.id == format!("flow:{flow}"))
@@ -3339,7 +3344,7 @@ mod tests {
             &format!("workspaces/test/{flow}"),
             "id: flow_1\nname: Checkout\nsteps:\n  - requestId: req_2\n  - requestId: req_1\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\n",
         );
-        let modified = changes(&state, "ws_test").unwrap();
+        let modified = changes(&state, "ws_test", None).unwrap();
         assert_eq!(modified[0].kind, "mod");
 
         run(&ws, &["add", "-A"]);
@@ -3348,7 +3353,7 @@ mod tests {
         fs::rename(ws.join(flow), ws.join(renamed)).unwrap();
         run(&ws, &["add", "-A"]);
 
-        let entries = changes(&state, "ws_test").unwrap();
+        let entries = changes(&state, "ws_test", None).unwrap();
         let old = entries
             .iter()
             .find(|entity| entity.id == format!("flow:{flow}"))
@@ -3364,7 +3369,7 @@ mod tests {
 
         run(&ws, &["commit", "-m", "rename flow"]);
         fs::remove_file(ws.join(renamed)).unwrap();
-        let deleted = changes(&state, "ws_test").unwrap();
+        let deleted = changes(&state, "ws_test", None).unwrap();
         let entity = deleted
             .iter()
             .find(|entity| entity.id == format!("flow:{renamed}"))
@@ -3401,7 +3406,7 @@ mod tests {
         fs::remove_dir_all(root.join("workspaces/test/tree/legacy")).unwrap();
         fs::remove_dir_all(root.join("workspaces/test/tree/billing/legacy")).unwrap();
 
-        let changes = changes(&state, "ws_test").unwrap();
+        let changes = changes(&state, "ws_test", None).unwrap();
         let deleted: Vec<&ChangeEntity> = changes
             .iter()
             .filter(|entity| entity.kind == "del" && entity.level == "folder")
@@ -3527,7 +3532,7 @@ mod tests {
             "id: req_1\nname: Get invoices v2\nmethod: POST\nurl: https://example.com/invoices?limit=50\norder: 1\ncreatedAt: 2026-01-01T00:00:00Z\nparams:\n  - {key: limit, value: \"50\", enabled: true}\nheaders:\n  - {key: Authorization, value: \"Bearer sk_live_123\", enabled: true}\n",
         );
 
-        let changes = changes(&state, "ws_test").unwrap();
+        let changes = changes(&state, "ws_test", None).unwrap();
         let entity = changes
             .iter()
             .find(|entity| entity.name == "Get invoices v2")
@@ -3616,7 +3621,7 @@ mod tests {
             "workspaces/test/environments/production.yaml",
             "id: env_1\nname: Production\norder: 1\nvariables:\n  - {key: API_KEY, value: \"{{apiKey}}\", enabled: true, secret: true}\n  - {key: REGION, value: us-east-1, enabled: true, secret: false}\n",
         );
-        let changes = changes(&state, "ws_test").unwrap();
+        let changes = changes(&state, "ws_test", None).unwrap();
         let entity = changes
             .iter()
             .find(|entity| entity.name == "Production")
@@ -3644,7 +3649,7 @@ mod tests {
         commit(&state, "ws_test", "change invoices", true).unwrap();
         let snapshots = snapshots(&state, "ws_test", 10, None).unwrap();
         let hash = snapshots[0].hash.clone();
-        let detail = snapshot_detail(&state, "ws_test", &hash).unwrap();
+        let detail = snapshot_detail(&state, "ws_test", &hash, None).unwrap();
         let entity = detail
             .iter()
             .find(|entity| entity.name == "Get invoices v2")
@@ -4054,9 +4059,9 @@ mod remote_tests {
         run(&other, &["add", "-A"]);
         run(&other, &["commit", "-m", "other initial"]);
 
-        let test_changes = changes(&fixture.state, "ws_test").unwrap();
+        let test_changes = changes(&fixture.state, "ws_test", None).unwrap();
         assert!(test_changes.is_empty());
-        let other_changes = changes(&fixture.state, "ws_other").unwrap();
+        let other_changes = changes(&fixture.state, "ws_other", None).unwrap();
         assert!(other_changes.is_empty());
 
         let test_snapshots = snapshots(&fixture.state, "ws_test", 10, None).unwrap();

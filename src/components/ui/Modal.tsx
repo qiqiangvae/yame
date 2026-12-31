@@ -43,6 +43,10 @@ export function Modal({
     }, 20);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Another sheet (the help panel) can sit on top and own focus; its
+        // Escape must not close this modal underneath.
+        const panel = panelRef.current;
+        if (panel && event.target instanceof Node && !panel.contains(event.target)) return;
         event.stopPropagation();
         onCloseRef.current();
       }

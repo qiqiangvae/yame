@@ -55,6 +55,7 @@
 ## 4. Body 展示
 
 - `bodyText`：
+  - 来源：`Content-Type` 为文本型，或响应没有 `Content-Type` 但 body 是合法 UTF-8 且不含 NUL（部分网关的错误响应省略该头，见 [模块 02 · HTTP 引擎](02-http-engine.md)）。
   - content-type 为 JSON 或文本可 parse JSON → Pretty 用格式化 JSON（2 空格）+ 高亮；Raw 显示原文。超过 1 MB 的文本不做 Pretty（同步 parse/stringify 会阻塞界面），只显示 Raw。
   - 文本：plain `<pre>`（CodeArea 只读模式，行号可关闭）。
   - XML/HTML：按文本显示（不做高亮，v1）。
