@@ -1,6 +1,6 @@
 [package]
 name = "yame"
-version = "0.8.20"
+version = "0.9.0"
 description = "Yame — a local-first, liquid-glass REST workspace"
 authors = ["Yame"]
 license = "MIT"
