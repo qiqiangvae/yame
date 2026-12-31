@@ -101,8 +101,10 @@
 
 - Rail 玻璃：`backdrop-filter: blur(38px) saturate(1.7)`，深色 rgba(255,255,255,.06)，浅色 rgba(255,255,255,.6)。
 - Sidebar：玻璃 30px；与 main 之间 1px 发丝线。
-- 树行高 29–30px；选中渐变 `rgba(accent1,.22) → transparent`；左侧 2px 光条。渐变本身不可过渡，所以它画在行内伪元素 `::after` 覆盖层上（`z-index: -1` + 行上 `isolation: isolate`），选中时只把这一层的透明度拉到 1（`--dur-instant`），因此点选仍是即时响应，只是换行时不再硬切。
-- 展开/折叠：grid-template-rows 或 height 动画 180ms；reduce motion 直接切换。
+- 树行高 26px；选中渐变 `rgba(accent1,.22) → transparent`；左侧 2px 光条。渐变本身不可过渡，所以它画在行内伪元素 `::after` 覆盖层上（`z-index: -1` + 行上 `isolation: isolate`），选中时只把这一层的透明度拉到 1（`--dur-instant`），因此点选仍是即时响应，只是换行时不再硬切。
+- 折叠箭头只有一个图标（`ChevronRight`），`aria-expanded='true'` 时转 90°（`--dur-fast`，与子层轨道同长），不再换成第二个字形；固定区表头同理。
+- 树首帧之后才挂上的行（新建、从磁盘同步进来）淡入 90ms：`.tree.is-live` 这个类在挂载后一帧加，所以切工作区、重载时整棵树不会一起淡。搜索态的结果行不参与（`.search-row` 排除）。
+- 展开/折叠：`grid-template-rows` 0fr → 1fr，`--dur-fast`（150ms）；reduce motion 直接切换。
 - 方法徽标颜色使用 `--method-get/post/put/patch/delete` token。
 - 搜索 + Segmented 浮在内容区上方（`.sidebar-chrome`，绝对定位、`z-index: 3`、无底色）；树列表 `.tree-scroll` 与历史列表 `.history-list` 占满整块高度，用 `padding-top` 让出头部（`--sidebar-chrome-h: 82px`），并以 `mask-image` 从顶部渐隐到头部下沿 10px 处（0 → .07@26 → .17@54 → .36@82 → 1@93），底部 18px 渐隐；空状态加同样的顶部内边距保持视觉居中。
 - 侧栏 hover 才显示 `···`；键盘 focus 时也显示。

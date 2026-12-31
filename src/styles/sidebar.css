@@ -822,6 +822,13 @@
   display: grid;
   place-items: center;
   color: var(--text-3);
+  /* One icon, rotated when open: it turns in step with the 150ms track slide
+     instead of swapping to a second glyph. */
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.tree-row[aria-expanded='true'] .tree-chevron {
+  transform: rotate(90deg);
 }
 
 .tree-node-icon {
@@ -935,6 +942,11 @@
   flex: none;
   width: 12px;
   height: 12px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.pinned-head[aria-expanded='true'] .pinned-chev {
+  transform: rotate(90deg);
 }
 
 .pinned-head .tree-count {
@@ -1081,6 +1093,19 @@
 
 .tree-row.is-active {
   color: var(--text);
+}
+
+/* Rows that mount after the tree's first paint (created here, or synced in
+   from disk) fade in instead of popping. The class is added a frame after
+   mount so a workspace switch does not fade the whole tree. */
+.tree.is-live .tree-row:not(.search-row) {
+  animation: tree-row-in var(--dur-instant) var(--ease-out);
+}
+
+@keyframes tree-row-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* A gradient cannot be transitioned, so the selected row's fill lives on an
