@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-variant="now" data-reduced="0">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 三处交互的动效对比</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/shell.css" />
+<link rel="stylesheet" href="../src/styles/sidebar.css" />
+<link rel="stylesheet" href="../src/styles/request.css" />
+<link rel="stylesheet" href="../src/styles/response.css" />
+<link rel="stylesheet" href="../src/styles/flow.css" />
+<style>
+  /* ── prototype chrome (不是产品样式) ───────────────────────────── */
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(110% 70% at 12% -10%, rgba(96, 74, 220, 0.20), transparent 62%),
+      radial-gradient(90% 60% at 94% 0%, rgba(40, 120, 220, 0.13), transparent 58%),
+      #0b0b14;
+    color: var(--text);
+    font-family: var(--font-ui);
+  }
+  [data-theme='light'] body {
+    background:
+      radial-gradient(110% 70% at 8% -10%, rgba(120, 95, 255, 0.14), transparent 62%),
+      radial-gradient(90% 60% at 95% 0%, rgba(80, 150, 255, 0.13), transparent 58%),
+      #eceef7;
+  }
+
+  .bar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 20px;
+    background: rgba(9, 9, 16, 0.94);
+    backdrop-filter: blur(18px) saturate(1.4);
+    border-bottom: 1px solid var(--line);
+  }
+  [data-theme='light'] .bar { background: rgba(246, 246, 251, 0.95); }
+  .bar h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .01em; }
+  .bar h1 span { font-weight: 450; color: var(--text-3); margin-left: 8px; }
+  .bar .spacer { flex: 1; }
+
+  .switch { flex: none; display: inline-flex; padding: 2px; border-radius: 8px; background: rgba(0,0,0,.24); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  [data-theme='light'] .switch { background: rgba(20,20,50,.05); }
+  .switch button {
+    flex: none; height: 24px; padding: 0 9px; white-space: nowrap; border-radius: 6px; border: 0; background: transparent;
+    color: var(--text-3); font: inherit; font-size: 11.5px; font-weight: 550; cursor: pointer;
+    transition: color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  }
+  .switch button:hover { color: var(--text-2); }
+  .switch button.on { color: var(--text); background: rgba(255,255,255,.1); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  [data-theme='light'] .switch button.on { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.1); }
+  .switch-label { font-size: 10.5px; color: var(--text-3); letter-spacing: .02em; white-space: nowrap; }
+
+  main { display: grid; gap: 18px; padding: 18px 20px 60px; max-width: 1180px; }
+  .scene {
+    border-radius: var(--radius-lg);
+    background: linear-gradient(180deg, rgba(30,30,48,.62), rgba(16,16,28,.72));
+    box-shadow: inset 0 0 0 1px var(--line), 0 24px 60px rgba(0,0,0,.34);
+    overflow: hidden;
+  }
+  [data-theme='light'] .scene {
+    background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(247,246,253,.94));
+    box-shadow: inset 0 0 0 1px var(--line), 0 18px 44px rgba(30,30,80,.12);
+  }
+  .scene-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line-faint); }
+  .scene-head h2 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
+  .scene-head p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+  .scene-head code { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); }
+  .stage { position: relative; padding: 22px; display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+
+  .hint { font-size: 10.5px; color: var(--text-3); line-height: 1.6; }
+  .hint kbd {
+    font-family: var(--font-mono); font-size: 9.5px; padding: 1px 5px; border-radius: 4px;
+    background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  [data-theme='light'] .hint kbd { background: rgba(20,20,50,.06); }
+
+  /* ── 场景 1：分段控件 ─────────────────────────────────────────── */
+  .mock-panel {
+    width: 300px; padding: 10px 12px; border-radius: var(--radius-md);
+    background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px var(--line-faint);
+    display: flex; align-items: center; gap: 10px;
+  }
+  [data-theme='light'] .mock-panel { background: rgba(20,20,50,.04); }
+  .mock-panel .seg-spacer { flex: 1; }
+
+  /* 方案：一整块指示片在选项之间滑动（宽度随目标改变）。 */
+  [data-variant='next'] .segmented { position: relative; }
+  .segmented-ind {
+    position: absolute; top: 2px; left: 0; height: calc(100% - 4px);
+    border-radius: var(--radius-2xs);
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    pointer-events: none; opacity: 0;
+    transition: transform 220ms var(--ease-out), width 220ms var(--ease-out), opacity 120ms linear;
+  }
+  [data-theme='light'] .segmented-ind { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.1); }
+  [data-variant='next'] .segmented-ind.is-on { opacity: 1; }
+  [data-variant='next'] .segmented button.on { background: none; box-shadow: none; }
+  [data-variant='now'] .segmented-ind { display: none; }
+
+  /* ── 场景 2：侧栏树 ───────────────────────────────────────────── */
+  .sidebar-stage {
+    width: 248px; height: 300px; border-radius: var(--radius-md);
+    background: rgba(0,0,0,.24); box-shadow: inset 0 0 0 1px var(--line-faint);
+    padding: 10px 8px; overflow: hidden;
+  }
+  [data-theme='light'] .sidebar-stage { background: rgba(20,20,50,.04); }
+  .sidebar-stage .tree { position: relative; height: 100%; overflow-y: auto; padding-bottom: 8px; outline: none; }
+  .sidebar-stage .tree-chevron.is-closed { transform: rotate(-90deg); }
+
+  /* 方案：整棵树只多一个绝对定位的选中层，位移是瞬时的，只有透明度做 90ms 过渡。
+     这样渐变背景（无法直接 transition）也能淡入，而且不给每行加节点。 */
+  .tree-sel-layer {
+    position: absolute; left: 0; right: 0; height: 26px; border-radius: var(--radius-2xs);
+    background: linear-gradient(90deg, var(--accent-soft), var(--accent-2-soft) 62%, transparent 100%);
+    box-shadow: inset 0 0 0 1px var(--line-faint), inset 0 1px 0 var(--glass-highlight);
+    pointer-events: none; opacity: 0;
+    transition: opacity 90ms var(--ease-out);
+  }
+  .tree-sel-layer.is-on { opacity: 1; }
+  [data-variant='next'] .tree-row.is-active {
+    background: none; box-shadow: none;
+  }
+  [data-variant='next'] .tree-row.is-active::before {
+    opacity: 1;
+    transition: opacity 90ms var(--ease-out);
+  }
+  [data-variant='now'] .tree-sel-layer { display: none; }
+
+  /* ── 场景 3：批量运行 dock ───────────────────────────────────── */
+  .dock-stage {
+    position: relative; width: 384px; height: 356px; border-radius: var(--radius-md);
+    background: rgba(0,0,0,.2); box-shadow: inset 0 0 0 1px var(--line-faint); overflow: hidden;
+  }
+  [data-theme='light'] .dock-stage { background: rgba(20,20,50,.035); }
+  /* 真实 .batch-dock 是 position:fixed，这里只是让它落在卡片里 */
+  .dock-stage .batch-dock { position: absolute; right: 10px; top: 10px; bottom: auto; width: 364px; max-height: none; }
+  .dock-stage .batch-list { max-height: 250px; }
+
+  /* 方案：完成瞬间行背景闪一次、勾进入时有一个 120ms 的落定。 */
+  [data-variant='next'] .batch-row { transition: background 150ms var(--ease-out), color 150ms var(--ease-out); }
+  [data-variant='next'] .batch-row.just-settled { background: rgba(80, 230, 150, 0.10); }
+  [data-variant='next'] .batch-dot .icon-ok,
+  [data-variant='next'] .batch-dot .icon-failed {
+    animation: dotSettle 140ms var(--ease-emphasized) both;
+  }
+  @keyframes dotSettle {
+    from { opacity: 0; transform: scale(.6); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  /* 方案：运行中的那一行有一个 4.4s 的呼吸（用的是同一个 --dur-breath）。 */
+  [data-variant='next'] .batch-dot.running { animation: breath 4.4s var(--ease-in-out) infinite; }
+  @keyframes breath { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  /* 方案：进度条上有一段缓慢流动的高光，只有"还在跑"时才亮。 */
+  [data-variant='next'] .batch-bar.running .batch-bar-fill { position: relative; overflow: hidden; }
+  [data-variant='next'] .batch-bar.running .batch-bar-fill::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.42), transparent);
+    animation: barSweep 1.4s var(--ease-linear) infinite;
+  }
+  @keyframes barSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+  .dock-actions { display: flex; flex-direction: column; gap: 8px; }
+  .btn.proto {
+    height: 28px; padding: 0 12px; border-radius: 7px; font-size: 11.5px; font-weight: 550;
+    color: var(--text); background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px var(--line);
+    border: 0; cursor: pointer; font-family: inherit;
+  }
+  .btn.proto:hover { background: rgba(255,255,255,.11); }
+  [data-theme='light'] .btn.proto { background: rgba(20,20,50,.05); }
+  [data-theme='light'] .btn.proto:hover { background: rgba(20,20,50,.08); }
+
+  /* ── 减少动态效果 ─────────────────────────────────────────────── */
+  [data-reduced='1'] .segmented-ind,
+  [data-reduced='1'] .tree-sel-layer,
+  [data-reduced='1'] .batch-row,
+  [data-reduced='1'] .batch-bar-fill { transition: none !important; }
+  [data-reduced='1'] .batch-dot .icon-ok,
+  [data-reduced='1'] .batch-dot .icon-failed,
+  [data-reduced='1'] .batch-dot.running,
+  [data-reduced='1'] .batch-bar.running .batch-bar-fill::after { animation: none !important; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>三处交互的动效对比<span>真实样式表 + 真实类名</span></h1>
+  <div class="spacer"></div>
+  <span class="switch-label">方案</span>
+  <div class="switch" id="swVariant" role="group" aria-label="方案">
+    <button type="button" data-v="now" class="on" aria-pressed="true">现状</button>
+    <button type="button" data-v="next" aria-pressed="false">加强</button>
+  </div>
+  <span class="switch-label">主题</span>
+  <div class="switch" id="swTheme" role="group" aria-label="主题">
+    <button type="button" data-v="dark" class="on" aria-pressed="true">深色</button>
+    <button type="button" data-v="light" aria-pressed="false">浅色</button>
+  </div>
+  <span class="switch-label">动效</span>
+  <div class="switch" id="swReduced" role="group" aria-label="减少动态效果">
+    <button type="button" data-v="0" class="on" aria-pressed="true">关</button>
+    <button type="button" data-v="1" aria-pressed="false">开</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── 1 分段控件 ───────────────────────────────────────────── -->
+  <section class="scene">
+    <div class="scene-head">
+      <h2>1 · 分段控件 <code>src/components/ui/Segmented.tsx</code></h2>
+      <p>现状：<code>on</code> 的背景块在两个按钮之间瞬移，只有文字色是过渡的。加强：整块指示片滑动过去（220ms），宽度也跟着变。</p>
+    </div>
+    <div class="stage">
+      <div class="mock-panel">
+        <div class="segmented" role="group" aria-label="响应视图">
+          <span class="segmented-ind" aria-hidden="true"></span>
+          <button type="button" class="on" aria-pressed="true">Body</button>
+          <button type="button" aria-pressed="false">Headers</button>
+          <button type="button" aria-pressed="false">Raw</button>
+        </div>
+        <span class="seg-spacer"></span>
+        <div class="segmented" role="group" aria-label="面板" id="seg2">
+          <span class="segmented-ind" aria-hidden="true"></span>
+          <button type="button" class="on" aria-pressed="true">请求</button>
+          <button type="button" aria-pressed="false">响应</button>
+        </div>
+      </div>
+      <div class="hint">
+        点上面两组切换看差别。<br />
+        只有 <kbd>on</kbd> 的那一格会变。
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 2 树的选中行 ─────────────────────────────────────────── -->
+  <section class="scene">
+    <div class="scene-head">
+      <h2>2 · 树的选中行 <code>src/styles/sidebar.css · .tree-row.is-active</code></h2>
+      <p>现状：渐变背景 + 左侧 2px 竖条，跟着选中瞬移。加强：渐变本身没法 transition，所以整棵树只多一个绝对定位的选中层，它的位移仍是瞬时的，只有透明度做 90ms 淡入——点下去依旧即时，但不会硬跳。</p>
+    </div>
+    <div class="stage">
+      <div class="sidebar-stage">
+        <div class="tree" id="tree" tabindex="0" role="tree" aria-label="请求树">
+          <span class="tree-sel-layer" aria-hidden="true"></span>
+          <div class="tree-row folder" role="treeitem" tabindex="-1" aria-expanded="true">
+            <span class="tree-chevron" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+            <span class="tree-name">订单服务</span>
+            <span class="tree-meta">4</span>
+          </div>
+          <div class="tree-row request" role="treeitem" tabindex="-1">
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <span class="method-badge get xs tree-method">GET</span>
+            <span class="tree-name">列出订单</span>
+          </div>
+          <div class="tree-row request is-active" role="treeitem" tabindex="-1" aria-selected="true">
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <span class="method-badge post xs tree-method">POST</span>
+            <span class="tree-name">创建订单</span>
+          </div>
+          <div class="tree-row request" role="treeitem" tabindex="-1">
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <span class="method-badge patch xs tree-method">PATCH</span>
+            <span class="tree-name">更新订单状态</span>
+          </div>
+          <div class="tree-row flow" role="treeitem" tabindex="-1">
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <span class="tree-name">下单并支付</span>
+          </div>
+          <div class="tree-row folder" role="treeitem" tabindex="-1" aria-expanded="false">
+            <span class="tree-chevron is-closed" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+            <span class="tree-name">退款</span>
+            <span class="tree-meta">2</span>
+          </div>
+          <div class="tree-row request" role="treeitem" tabindex="-1">
+            <span class="tree-chevron" aria-hidden="true"></span>
+            <span class="method-badge delete xs tree-method">DELETE</span>
+            <span class="tree-name">删除退款单</span>
+          </div>
+        </div>
+      </div>
+      <div class="hint">
+        点行，或者先点一下树再按 <kbd>↑</kbd><kbd>↓</kbd>。<br />
+        现状会整块硬跳，加强是 90ms 淡入。<br />
+        注意：这层只是视觉，选中本身仍然是瞬时的。
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 3 批量运行的状态推进 ──────────────────────────────────── -->
+  <section class="scene">
+    <div class="scene-head">
+      <h2>3 · 批量运行 <code>src/components/flow/BatchRunDock.tsx</code></h2>
+      <p>现状：状态图标直接换掉，进度条只有宽度在动。加强：跑完的那一行闪一下绿色再退掉、勾子 140ms 落定、运行中的那一行用 4.4s 呼吸、进度条上有一段流动的高光。</p>
+    </div>
+    <div class="stage">
+      <div class="dock-stage">
+        <aside class="batch-dock" aria-label="批量运行 · 订单服务">
+          <header class="batch-head">
+            <span class="batch-head-icon stop" aria-hidden="true" id="dockIcon"></span>
+            <span class="batch-head-main">
+              <span class="batch-head-title"><b>批量运行</b><span class="batch-head-name">订单服务</span></span>
+              <span class="batch-head-sub">
+                <span class="batch-mode">失败即停</span>
+                <span class="batch-progress-text" id="dockProgress">0 / 5</span>
+                <span class="batch-elapsed" id="dockElapsed">0 ms</span>
+              </span>
+            </span>
+          </header>
+          <div class="batch-bar" id="dockBar" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+            <span class="batch-bar-fill" id="dockFill" style="width:0%"></span>
+          </div>
+          <div class="batch-list" id="dockList"></div>
+        </aside>
+      </div>
+      <div class="dock-actions">
+        <button type="button" class="btn proto" id="btnReplay">重放一次运行</button>
+        <div class="hint">
+          5 条用例，第 3 条失败。<br />
+          「失败即停」下第 4、5 条是跳过。
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var html = document.documentElement;
+  var reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (reducedQuery.matches) html.dataset.reduced = '1';
+
+  /* ── 顶栏开关 ─────────────────────────────────────────────── */
+  function wireSwitch(id, apply) {
+    var group = document.getElementById(id);
+    group.addEventListener('click', function (event) {
+      var button = event.target.closest('button[data-v]');
+      if (!button) return;
+      Array.prototype.forEach.call(group.querySelectorAll('button'), function (item) {
+        var on = item === button;
+        item.classList.toggle('on', on);
+        item.setAttribute('aria-pressed', String(on));
+      });
+      apply(button.dataset.v);
+    });
+  }
+
+  wireSwitch('swVariant', function (value) {
+    html.dataset.variant = value;
+    // 换方案后要把两个指示片重新量一遍（next 才需要）
+    paintSegment(document.querySelector('.mock-panel .segmented'));
+    paintSegment(document.getElementById('seg2'));
+    if (value === 'next') placeSelection(true);
+  });
+  wireSwitch('swTheme', function (value) { html.dataset.theme = value; });
+  wireSwitch('swReduced', function (value) { html.dataset.reduced = value; });
+
+  /* ── 1 分段控件：指示片跟着 on 那一格走 ─────────────────────── */
+  function paintSegment(seg) {
+    if (!seg) return;
+    var ind = seg.querySelector('.segmented-ind');
+    var on = seg.querySelector('button.on');
+    if (!ind || !on) return;
+    // button 的 offsetLeft 已经含了 .segmented 的 2px 内边距，指示片靠 translateX 定位
+    ind.classList.add('is-on');
+    ind.style.width = on.offsetWidth + 'px';
+    ind.style.transform = 'translateX(' + on.offsetLeft + 'px)';
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.segmented'), function (seg) {
+    paintSegment(seg);
+    seg.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      if (!button) return;
+      Array.prototype.forEach.call(seg.querySelectorAll('button'), function (item) {
+        var on = item === button;
+        item.classList.toggle('on', on);
+        item.setAttribute('aria-pressed', String(on));
+      });
+      paintSegment(seg);
+    });
+  });
+
+  /* ── 2 树：一个选中层，位置瞬时、透明度过渡 ─────────────────── */
+  var tree = document.getElementById('tree');
+  var layer = tree.querySelector('.tree-sel-layer');
+  var rows = Array.prototype.slice.call(tree.querySelectorAll('.tree-row'));
+
+  function placeSelection(show) {
+    var row = tree.querySelector('.tree-row.is-active');
+    if (!row) { layer.classList.remove('is-on'); return; }
+    // 选中层是 .tree 的子节点，随内容一起滚动，所以直接用 offsetTop，不减 scrollTop。
+    layer.style.height = row.offsetHeight + 'px';
+    layer.style.transform = 'translateY(' + row.offsetTop + 'px)';
+    if (show) layer.classList.add('is-on');
+  }
+
+  function select(row) {
+    rows.forEach(function (item) {
+      var on = item === row;
+      item.classList.toggle('is-active', on);
+      if (on) item.setAttribute('aria-selected', 'true');
+      else item.removeAttribute('aria-selected');
+    });
+    placeSelection(true);
+  }
+
+  rows.forEach(function (row) {
+    row.addEventListener('click', function () { select(row); });
+  });
+
+  tree.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    var index = rows.indexOf(tree.querySelector('.tree-row.is-active'));
+    var next = index + (event.key === 'ArrowDown' ? 1 : -1);
+    if (next < 0 || next >= rows.length) return;
+    select(rows[next]);
+    rows[next].scrollIntoView({ block: 'nearest' });
+  });
+
+  window.addEventListener('resize', function () {
+    paintSegment(document.querySelector('.mock-panel .segmented'));
+    paintSegment(document.getElementById('seg2'));
+    placeSelection(false);
+  });
+
+  /* ── 3 批量运行：一步步推进状态 ─────────────────────────────── */
+  var ICONS = {
+    ok: '<svg class="icon-ok" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    failed: '<svg class="icon-failed" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>',
+    skipped: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
+    pending: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>',
+    running: '<span class="spinner" style="width:12px;height:12px"></span>'
+  };
+  var LABELS = { ok: '通过', failed: '失败', skipped: '跳过', pending: '等待', running: '运行中' };
+  var FLOWS = [
+    ['登录并拿 token', '登录 / 拿 token.yaml'],
+    ['列出订单', '订单 / 列出订单.yaml'],
+    ['创建订单', '订单 / 创建订单.yaml'],
+    ['更新订单状态', '订单 / 更新状态.yaml'],
+    ['删除退款单', '退款 / 删除.yaml']
+  ];
+
+  var dockList = document.getElementById('dockList');
+  var dockFill = document.getElementById('dockFill');
+  var dockBar = document.getElementById('dockBar');
+  var dockIcon = document.getElementById('dockIcon');
+  var dockProgress = document.getElementById('dockProgress');
+  var dockElapsed = document.getElementById('dockElapsed');
+  var replayButton = document.getElementById('btnReplay');
+  var timers = [];
+  var reduced = function () { return html.dataset.reduced === '1'; };
+
+  function clearTimers() {
+    timers.forEach(function (id) { window.clearTimeout(id); });
+    timers = [];
+  }
+
+  function later(fn, ms) { timers.push(window.setTimeout(fn, ms)); }
+
+  function buildDock() {
+    dockList.innerHTML = '';
+    FLOWS.forEach(function (flow, index) {
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'batch-row pending';
+      row.dataset.index = String(index);
+      row.innerHTML =
+        '<span class="batch-dot pending" aria-hidden="true">' + ICONS.pending + '</span>' +
+        '<span class="batch-row-main">' +
+          '<span class="batch-row-top">' +
+            '<span class="batch-row-name">' + flow[0] + '</span>' +
+            '<span class="batch-row-time"></span>' +
+          '</span>' +
+          '<span class="batch-row-path">' + flow[1] + '</span>' +
+        '</span>' +
+        '<span class="batch-row-state">' + LABELS.pending + '</span>';
+      dockList.appendChild(row);
+    });
+    dockFill.style.width = '0%';
+    dockBar.className = 'batch-bar';
+    dockBar.setAttribute('aria-valuenow', '0');
+    dockIcon.innerHTML = ICONS.ok;
+    dockProgress.textContent = '0 / ' + FLOWS.length;
+    dockElapsed.textContent = '0 ms';
+  }
+
+  function setRow(index, status, ms) {
+    var row = dockList.children[index];
+    if (!row) return;
+    row.className = 'batch-row ' + status + (status === 'ok' ? ' just-settled' : '');
+    row.querySelector('.batch-dot').className = 'batch-dot ' + status;
+    row.querySelector('.batch-dot').innerHTML = ICONS[status];
+    row.querySelector('.batch-row-state').textContent = LABELS[status];
+    row.querySelector('.batch-row-time').textContent = ms === undefined ? '' : ms + ' ms';
+    if (status === 'ok' && !reduced()) {
+      later(function () { row.classList.remove('just-settled'); }, 420);
+    }
+  }
+
+  function settle(index, count, elapsed) {
+    var percent = Math.round(((index + 1) / FLOWS.length) * 100);
+    dockFill.style.width = percent + '%';
+    dockBar.setAttribute('aria-valuenow', String(index + 1));
+    dockProgress.textContent = (index + 1) + ' / ' + FLOWS.length;
+    dockElapsed.textContent = elapsed + ' ms';
+    void count;
+  }
+
+  function replay() {
+    clearTimers();
+    buildDock();
+    dockIcon.innerHTML = '<span class="spinner" style="width:13px;height:13px"></span>';
+    dockBar.className = 'batch-bar running';
+
+    var elapsed = 0;
+    var step = 620;
+    var STEP_MS = [142, 96, 288];
+
+    [0, 1, 2].forEach(function (index) {
+      later(function () {
+        setRow(index, 'running');
+        dockBar.className = 'batch-bar running';
+      }, index * step);
+      later(function () {
+        var ms = STEP_MS[index];
+        elapsed += ms;
+        setRow(index, index === 2 ? 'failed' : 'ok', ms);
+        settle(index, 0, elapsed);
+        if (index === 2) {
+          dockBar.className = 'batch-bar stopped';
+          dockIcon.innerHTML = ICONS.failed;
+          later(function () {
+            setRow(3, 'skipped');
+            setRow(4, 'skipped');
+            // 真实实现里 skipped 也算 settled，所以进度条会走满
+            dockFill.style.width = '100%';
+            dockProgress.textContent = '5 / 5';
+            dockBar.setAttribute('aria-valuenow', '5');
+          }, 220);
+        }
+      }, index * step + 460);
+    });
+  }
+
+  replayButton.addEventListener('click', replay);
+  buildDock();
+  // 首屏停在"跑完第 2 条"的中间态，方便直接看呼吸和高光
+  later(function () {
+    setRow(0, 'ok', 142);
+    setRow(1, 'running');
+    dockIcon.innerHTML = '<span class="spinner" style="width:13px;height:13px"></span>';
+    dockBar.className = 'batch-bar running';
+    dockFill.style.width = '40%';
+    dockBar.setAttribute('aria-valuenow', '2');
+    dockProgress.textContent = '2 / 5';
+    dockElapsed.textContent = '238 ms';
+  }, 60);
+
+  /* ── 首屏：把两处指示片量准 ─────────────────────────────────── */
+  placeSelection(false);
+  later(function () { placeSelection(true); }, 80);
+})();
+</script>
+</body>
+</html>
