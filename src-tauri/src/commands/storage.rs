@@ -42,6 +42,21 @@ pub fn rename_workspace(
 }
 
 #[tauri::command(async)]
+pub fn update_workspace_style(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    mark: Option<String>,
+    color: Option<String>,
+) -> Result<WorkspaceMeta, String> {
+    storage::update_workspace_style(
+        &state,
+        &workspace_id,
+        mark.as_deref(),
+        color.as_deref(),
+    )
+}
+
+#[tauri::command(async)]
 pub fn delete_workspace(
     state: State<'_, AppState>,
     workspace_id: String,

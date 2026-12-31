@@ -49,6 +49,7 @@ regex = "1"
 ring = "0.17"
 rquickjs = "0.15"
 semver = "1"
+unicode-segmentation = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

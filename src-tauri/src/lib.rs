@@ -320,6 +320,7 @@ pub fn run() {
             commands::storage::load_workspace,
             commands::storage::create_workspace,
             commands::storage::rename_workspace,
+            commands::storage::update_workspace_style,
             commands::storage::delete_workspace,
             commands::storage::move_workspace,
             commands::storage::set_active_workspace,

@@ -5172,6 +5172,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "tokio-util",
+ "unicode-segmentation",
  "url",
  "uuid",
 ]

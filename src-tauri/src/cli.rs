@@ -7987,6 +7987,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 created_at: String::new(),
                 active_environment_id: None,
                 color: String::new(),
+                mark: String::new(),
             },
             tree: vec![TreeNode::Folder(crate::models::FolderNode {
                 id: "dir_1".into(),
@@ -8725,6 +8726,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 created_at: String::new(),
                 active_environment_id: None,
                 color: String::new(),
+                mark: String::new(),
             },
             tree: Vec::new(),
             environments: Vec::new(),
