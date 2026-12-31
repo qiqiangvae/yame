@@ -14,10 +14,13 @@
 ## 2. Rail（68px）
 
 - 顶部 52px 让位原生红绿灯。
-- 工作空间按钮：40×40，圆角 13；字母/首字；每个工作空间固定色相（violet / mint / amber / ocean… 按索引）。
-- 当前工作空间：左侧 3px 发光竖条 + 外圈高亮 + `aria-current="page"`。
+- 工作空间按钮：未选中 36×36（圆角 11）、hover 38×38、选中 44×44（圆角 13）；rail 宽 56，所以选中态左右各留 6px，hover 与选中之间只差 6px，点下去没有跳跃。`+` 新建按钮固定 36×36，跟未选中态对齐。
+- 标记（`workspaces/<slug>/workspace.yaml` 的 `mark`）：1–2 个字素，留空回退到名字首字。渲染规则只有一处（`src/components/sidebar/WorkspaceMark.tsx`）：单字素 15px、双字素 12.5px、单个 emoji 19px（rail 44 的选中态用同一组值），侧栏头部 28px 方块里是 13 / 11 / 16px；字号写在 `src/styles/sidebar.css` 的容器规则里，组件不写魔法数字。
+- 当前工作空间的三层信号：**尺寸**（36 → 44）、**亮度**（未选中 `opacity .72` + `saturate(.85)`，hover 与选中回满 + 外发光）、**连接灯**（`left: -6px` 的 8×18 圆角灯，一半压在图标左边缘上，落在 rail 的 x 0..8 内）。为什么不是只留竖条：原来的 3px 竖条贴在 rail 最外缘，图标本身是渐变 + 内高光 + 彩色投影，白环和光晕都被吃掉，余光里分不出哪个是当前；尺寸与亮度是余光也能读到的量，连接灯负责把「这条接上了」说清楚。
+- 色相：创建时按索引分配（violet / mint / amber / ocean / rose），之后可在外观面板里改，存在 `workspace.yaml` 的 `color`。
 - `+` 新建工作空间：打开轻量 Dialog（输入名称，Create / Cancel），创建后自动切换并聚焦。
-- 工作空间按钮右键（或 ContextMenu 键 / ⇧F10）：`Switch to workspace`（仅非当前工作空间）+ `Rename`；不含删除，删除统一走项目设置危险区。
+- 工作空间按钮右键（或 ContextMenu 键 / ⇧F10）：`Switch to workspace`（仅非当前工作空间）+ `Rename` + `Appearance…`（外观面板：名字 / 标记 / 颜色）；不含删除，删除统一走项目设置危险区。
+- 外观面板：`position: fixed`，贴着被点图标的右下角弹出（用该按钮的 `getBoundingClientRect()`；rail 是滚动容器，绝对定位会被裁掉），点外部或 Esc 关闭；同一组字段（标记 + 颜色）也放在工作区设置 → 常规里，共用 `WorkspaceMarkField` / `WorkspaceColorField`，没有第二份表单。
 - 底部：主题切换按钮（Sun/Moon）、Settings（打开系统设置）、用户头像占位（Yame 首字母），间距 8。
 - 每个按钮 `title` + `aria-label`；键盘可聚焦。
 - Rail 为玻璃材质，顶部 `data-tauri-drag-region`（仅空白区域）。

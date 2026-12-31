@@ -21,7 +21,7 @@
   workspaces/<ws-slug>/
     .git/                    # 该工作区独享的仓库
     .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、**/.cookies.yaml、*.tmp、.DS_Store
-    workspace.yaml           # id, name, createdAt, order, color, hooks
+    workspace.yaml           # id, name, createdAt, order, color, hooks, mark（可空）
     history.yaml             # history: [HistoryEntry]
     snapshots/<hist-id>.json # 已解析请求 + 完整响应（永不进 Git，500MB 上限）
     .secrets.yaml            # envId -> { variableKey: plainValue }；另有 oauth2:<hash> -> token 缓存（永不进 Git）
@@ -118,6 +118,14 @@ ui:
 `ui.editorWrap` 按代码区记录换行开关，key 固定为 `requestBody`、`responseBody`、`historyBody`、`flowRequestBody`、`flowResponseBody`（定义见 [模块 15 · UI 设计](15-ui-design.md) 4.9）；某个 key 没有记录时用该面板自己的默认（只有历史快照默认开）。
 
 读取时与默认值深合并；未知字段保留（向前兼容）。`patch_config` 接收任意 JSON，深合并后写回。`activeEnvironmentIds` 以整张表写回，删除工作区或环境时对应条目会从磁盘移除。
+
+`workspace.yaml` 的 `mark`（可选，字符串）是 rail 上显示的自定义标记：
+
+- 归一化在存储层做一次（`storage.rs::normalize_mark`）：trim、去掉控制字符、按**字素簇**取前 2 个 —— 一个 emoji ZWJ 组合（`👨‍👩‍👧`）或一面国旗（`🇯🇵`）算一个，不会被切成半个。超过 2 个的在写入前就截断，磁盘上不存在更长的值。
+- 空串就是「没有标记」，序列化时整个键消失；因此清空标记会把旧文件里的 `mark:` 行去掉，而没有标记的文件永远不会被加上这个键。
+- 旧 `workspace.yaml` 没有该字段时读成空串，加载不会触发重写，旧文件一个字节都不变。
+- `color` 起先在创建时按索引分配（violet / mint / amber / ocean / rose），现在可以通过 `update_workspace_style` 改成这五个里的任意一个；不在枚举里的一律报错，不做大小写或别名的兼容。
+- 两者都由 `update_workspace_style(state, id, mark, color)` 写：标记与颜色是工作区身份的一部分（随 Git 同步），不放进本机配置；改名不走这条路径，它移动的是目录。
 
 当前环境属于本机选择：每个使用者可以不同，因此只存在 `config.yaml`，不写 `workspace.yaml`。`WorkspaceMeta.activeEnvironmentId` 由存储层从 `config.yaml` 注入，对外接口保持不变。旧版本 `workspace.yaml` 里的 `activeEnvironmentId` 仅作兼容读取，启动时迁移进 `config.yaml`，之后写 `workspace.yaml` 不再输出该字段。该迁移与其他历史迁移的移除条件见 [模块 19 · 历史迁移与兼容逻辑清单](19-migrations.md)。
 
