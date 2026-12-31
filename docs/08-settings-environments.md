@@ -51,9 +51,8 @@
 
 ### About
 - 顶部关于卡片之后是「更新」分区：`自动下载更新` 开关（`config.updates.autoDownload`）与「当前版本」一行（行为见下面 Updates）。
-- Yame 当前版本（构建时从 `package.json` 注入 `__APP_VERSION__`）、Tauri 2、Rust/React 版本（可静态）。
-- 数据目录、项目主页占位（不链外网）。
-- “All data stays on this Mac.”。
+- 「详情」分区只有四行：运行时 Tauri 2、界面 React 19、后端 Rust、平台（静态），不再写说明小字；当前版本只出现在顶部关于卡片（`__APP_VERSION__`，构建时从 `package.json` 注入）。
+- 页尾一行隐私说明“所有数据都保存在这台 Mac 上…”。数据目录卡片只在 General 出现，这里不重复；没有项目主页占位行。
 
 #### Updates
 - 检查：启动时与每 6 小时请求 GitHub Releases 列表，按 SemVer 比较当前版本（包含 `-beta` 等预发布版本，`0.6.1-beta < 0.6.1`）；只有存在匹配当前架构（aarch64 / x86_64 / universal）的 `.dmg` 且带 `.dmg.sig` 签名的 Release 才纳入候选。`update_check` 同时带回该 release 的 markdown 正文（`notes`），供更新日志与下载复用。

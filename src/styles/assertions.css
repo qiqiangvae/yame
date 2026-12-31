@@ -289,12 +289,6 @@
   color: var(--text);
 }
 
-.assertions-aside-hint {
-  margin: 5px 0 8px;
-  font-size: 9.5px;
-  line-height: 1.5;
-  color: var(--text-4);
-}
 
 .assertions-builtin-list {
   display: flex;
@@ -329,23 +323,7 @@
   white-space: nowrap;
 }
 
-.assertions-aside-note {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-faint);
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 9.5px;
-  line-height: 1.55;
-  color: var(--text-4);
-}
 
-.assertions-aside-note svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--accent-1);
-}
 
 /* ---------------- assertion editor ---------------- */
 
@@ -740,10 +718,6 @@
   flex: 1;
 }
 
-.assertion-summary-note {
-  font-size: 9.5px;
-  color: var(--text-4);
-}
 
 .assertion-run-list {
   display: flex;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Info, KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
+import { ChevronDown, Info, KeyRound, RefreshCw } from 'lucide-react';
 import type {
   AuthConfig,
   AuthType,
@@ -11,7 +11,7 @@ import type {
 } from '../../types';
 import { api } from '../../api';
 import { useApp } from '../../store';
-import { Dropdown, EmptyState, Segmented, Spinner } from '../ui';
+import { Dropdown, Segmented, Spinner } from '../ui';
 import { defaultOAuth2Config, defaultOAuthRedirectUri } from '../../lib/auth';
 import { resolveOAuthAuthInput } from '../../lib/wire';
 import {
@@ -41,7 +41,7 @@ function authNote(auth: AuthConfig): ReactNode {
       ? t('auth.note.apiKeyQuery', { key })
       : t('auth.note.apiKeyHeader', { key });
   }
-  return t('auth.note.none');
+  return '';
 }
 
 function errorMessage(error: unknown): string {
@@ -545,14 +545,7 @@ export function AuthEditor({ auth, env, update, workspaceId }: AuthEditorProps) 
         scroll
       />
 
-      {auth.type === 'none' ? (
-        <EmptyState
-          compact
-          icon={<ShieldOff size={20} />}
-          title={t('auth.noAuth.title')}
-          description={t('auth.noAuth.desc')}
-        />
-      ) : (
+      {auth.type === 'none' ? null : (
         <div className={`auth-fields ${auth.type === 'oauth2' ? 'oauth-fields' : ''}`}>
           {auth.type === 'bearer' ? (
             <SecretField

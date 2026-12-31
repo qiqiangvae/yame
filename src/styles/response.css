@@ -2203,15 +2203,6 @@ body.response-details-resizing * {
   align-items: center;
 }
 
-.temp-vars-foot-hint {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10.5px;
-  color: var(--text-3);
-}
 
 .temp-vars-modal .modal-foot .temp-vars-clear-btn {
   margin-right: 2px;

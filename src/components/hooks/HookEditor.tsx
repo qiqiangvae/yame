@@ -396,9 +396,6 @@ export function HookEditor({
               <span className="hook-delay-convert">= {delayEquivalent}</span>
               <span className="hook-delay-max">{t('hooks.delayMax')}</span>
             </div>
-            <small className="hook-field-hint">
-              {draft.timing === 'post' ? t('hooks.delayPostHint') : t('hooks.delayPreHint')}
-            </small>
           </div>
         ) : null}
 

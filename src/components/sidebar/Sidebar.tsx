@@ -150,9 +150,7 @@ function SidebarFooter() {
     {
       id: '__temp',
       label: t('tempVars.title'),
-      hint: tempVariables.length
-        ? `${tempVariables.length} · ${t('tempVars.menuHint')}`
-        : t('tempVars.menuHint'),
+      hint: tempVariables.length ? String(tempVariables.length) : undefined,
       icon: <Braces size={13} />,
       onSelect: () => setTempModalOpen(true),
     },

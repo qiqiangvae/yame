@@ -769,9 +769,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
                       </span>
                     ) : null}
                     <span className="assertion-summary-spacer" />
-                    <span className="assertion-summary-note">
-                      {t('response.assertionsNote')}
-                    </span>
                   </div>
                   <AssertionRunList
                     runs={assertionRuns}
@@ -844,11 +841,6 @@ function IdlePanel({
       <div className="response-idle-intro">
         <div className="response-idle-intro-text">
           <h3>{hasRequest ? t('response.empty.request') : t('response.empty.noRequest')}</h3>
-          <p>
-            {hasRequest
-              ? t('response.empty.description')
-              : t('response.empty.noRequestDesc')}
-          </p>
         </div>
         <div className="response-idle-hint">
           <span>{t('response.press')}</span>

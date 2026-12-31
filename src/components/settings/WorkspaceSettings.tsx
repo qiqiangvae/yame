@@ -250,7 +250,6 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
   return (
     <div className="project-section-view">
       <h2>{t('wsettings.general.title')}</h2>
-      <p className="project-desc">{t('wsettings.general.desc')}</p>
 
       <div className="project-field">
         <label htmlFor="workspace-name">{t('wsettings.general.name')}</label>
@@ -1723,7 +1722,6 @@ function DangerZoneSection({
   return (
     <div className="project-section-view">
       <h2>{t('wsettings.danger.title')}</h2>
-      <p className="project-desc">{t('wsettings.danger.desc')}</p>
 
       <div className="project-danger-card">
         <div>
