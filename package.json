@@ -31,6 +31,7 @@
     "test:docs": "node scripts/check-docs.mjs",
     "test:curl": "node scripts/curl-test.mjs",
     "test:urlquery": "node scripts/url-query-test.mjs",
+    "test:testmode": "node scripts/test-mode-test.mjs",
     "test:kvpaste": "node scripts/kv-paste-test.mjs",
     "test:dotenv": "node scripts/dotenv-test.mjs",
     "test:notes": "node scripts/release-notes-test.mjs"

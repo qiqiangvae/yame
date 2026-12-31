@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowRightLeft,
   Check,
+  CodeXml,
   Loader2,
   Moon,
   PanelLeftClose,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Settings,
+  SquareCheck,
   Sun,
 } from 'lucide-react';
 import { useApp } from '../../store';
@@ -44,6 +46,8 @@ export function WorkspaceRail() {
   const toggleTheme = useApp((state) => state.toggleTheme);
   const sidebarCollapsed = useApp((state) => state.config.ui.sidebarCollapsed);
   const toggleSidebar = useApp((state) => state.toggleSidebar);
+  const appMode = useApp((state) => state.mode);
+  const setMode = useApp((state) => state.setMode);
   const update = useApp((state) => state.update);
   const downloadUpdate = useApp((state) => state.downloadUpdate);
   const installUpdate = useApp((state) => state.installUpdate);
@@ -290,6 +294,15 @@ export function WorkspaceRail() {
         <div className="rail-divider" aria-hidden="true" />
         <div className="rail-spacer" data-tauri-drag-region="" aria-hidden="true" />
         <div className="rail-actions">
+          {/* One slot for both modes: the button shows where you are and its
+              label says where a click takes you. */}
+          <IconButton
+            className={`rail-btn rail-mode-toggle ${appMode === 'test' ? 'is-test' : ''}`}
+            label={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
+            title={t(appMode === 'test' ? 'testMode.switchToDebug' : 'testMode.switchToTest')}
+            icon={appMode === 'test' ? <SquareCheck size={16} /> : <CodeXml size={16} />}
+            onClick={() => setMode(appMode === 'test' ? 'debug' : 'test')}
+          />
           {update.phase === 'available' ||
           update.phase === 'downloading' ||
           update.phase === 'downloaded' ? (

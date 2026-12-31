@@ -36,6 +36,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../store';
 import {
+  findContainer,
+  findFlow,
   findNode,
   findParentId,
   isContainer,
@@ -44,6 +46,7 @@ import {
   rootFolders,
   type HiddenCaseState,
 } from '../../lib/tree';
+import { countFlowsByFolder, pruneToCases } from '../../lib/testMode';
 import type { FlowNode, FolderNode, RequestNode, TreeNode } from '../../types';
 import { EmptyState, MethodBadge } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
@@ -426,6 +429,9 @@ interface TreeContextValue {
   counts: Map<string, number>;
   hidden: HiddenCaseState;
   pinned: Set<string>;
+  /** Test mode: rows are cases, so requests are gone and drag is off. */
+  testMode: boolean;
+  scopeId: string | null;
 }
 
 function MoreButton({
@@ -476,6 +482,8 @@ const ContainerRow = memo(function ContainerRow({
   const visibleChildren = hideRequests
     ? node.children.filter((child) => child.type !== 'request')
     : node.children;
+  const testMode = ctx.testMode;
+  const flowCount = ctx.counts.get(node.id) ?? 0;
   return (
     <Fragment>
       <div
@@ -483,7 +491,9 @@ const ContainerRow = memo(function ContainerRow({
           ctx.dragNodeId === node.id ? 'is-dragging' : ''
         } ${drop === 'inside' ? 'is-drop-target' : ''} ${
           drop === 'before' ? 'is-drop-before' : ''
-        } ${drop === 'after' ? 'is-drop-after' : ''}`}
+        } ${drop === 'after' ? 'is-drop-after' : ''} ${
+          testMode && ctx.scopeId === node.id ? 'is-scope' : ''
+        }`}
         style={{ '--depth': depth } as CSSProperties}
         role="treeitem"
         aria-level={depth + 1}
@@ -493,14 +503,14 @@ const ContainerRow = memo(function ContainerRow({
         data-tree-row
         data-node-id={node.id}
         title={node.name}
-        draggable={!isEditing}
+        draggable={!isEditing && !testMode}
         onClick={(event) => ctx.callbacks.containerClick(event, node, open)}
         onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
         onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node, open)}
-        onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
-        onDragEnd={ctx.callbacks.dragEnd}
-        onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
-        onDrop={ctx.callbacks.drop}
+        onDragStart={testMode ? undefined : (event) => ctx.callbacks.dragStart(event, node)}
+        onDragEnd={testMode ? undefined : ctx.callbacks.dragEnd}
+        onDragOver={testMode ? undefined : (event) => ctx.callbacks.dragOver(event, node)}
+        onDrop={testMode ? undefined : ctx.callbacks.drop}
       >
         <span className="tree-chevron" aria-hidden="true">
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -520,10 +530,19 @@ const ContainerRow = memo(function ContainerRow({
             {node.name}
           </span>
         )}
-        {hideRequests ? null : (
+        {testMode ? (
+          flowCount ? (
+            <span
+              className="tree-meta tree-case-count"
+              title={t('testMode.folderCases', { count: flowCount })}
+            >
+              {flowCount}
+            </span>
+          ) : null
+        ) : hideRequests ? null : (
           <span className="tree-meta">{ctx.counts.get(node.id) ?? 0}</span>
         )}
-        {hiddenCount > 0 ? (
+        {!testMode && hiddenCount > 0 ? (
           <span
             className="tree-hidden-badge"
             role="img"
@@ -537,9 +556,9 @@ const ContainerRow = memo(function ContainerRow({
       </div>
       <TreeGroup
         open={open}
-        hasRows={visibleChildren.length > 0 || hiddenDirect > 0}
+        hasRows={visibleChildren.length > 0 || (!testMode && hiddenDirect > 0)}
       >
-        {visibleChildren.length || hiddenDirect > 0 ? (
+        {visibleChildren.length || (!testMode && hiddenDirect > 0) ? (
           <>
             {visibleChildren.map((child) =>
               child.type === 'request' ? (
@@ -550,7 +569,7 @@ const ContainerRow = memo(function ContainerRow({
                 <ContainerRow key={child.id} node={child} depth={depth + 1} ctx={ctx} />
               ),
             )}
-            {hiddenDirect > 0 ? (
+            {!testMode && hiddenDirect > 0 ? (
               <div
                 className="tree-hidden-hint"
                 style={{ '--depth': depth + 1 } as CSSProperties}
@@ -692,16 +711,18 @@ const FlowRow = memo(function FlowRow({ node, depth, ctx }: FlowRowProps) {
       data-tree-row
       data-node-id={node.id}
       title={node.name}
-      draggable={!isEditing}
+      draggable={!isEditing && !ctx.testMode}
       onClick={() => {
         if (!isEditing) ctx.callbacks.openRequest(node.id);
       }}
       onContextMenu={(event) => ctx.callbacks.openRowMenu(event, node)}
       onKeyDown={(event) => ctx.callbacks.rowKeyDown(event, node)}
-      onDragStart={(event) => ctx.callbacks.dragStart(event, node)}
-      onDragEnd={ctx.callbacks.dragEnd}
-      onDragOver={(event) => ctx.callbacks.dragOver(event, node)}
-      onDrop={ctx.callbacks.drop}
+      onDragStart={
+        ctx.testMode ? undefined : (event) => ctx.callbacks.dragStart(event, node)
+      }
+      onDragEnd={ctx.testMode ? undefined : ctx.callbacks.dragEnd}
+      onDragOver={ctx.testMode ? undefined : (event) => ctx.callbacks.dragOver(event, node)}
+      onDrop={ctx.testMode ? undefined : ctx.callbacks.drop}
     >
       <Workflow size={13} className="tree-node-icon tree-flow-icon" aria-hidden="true" />
       {isEditing ? (
@@ -917,6 +938,10 @@ export function Tree({ active = true }: { active?: boolean }) {
   const togglePinnedNode = useApp((state) => state.togglePinnedNode);
   const setPinnedCollapsed = useApp((state) => state.setPinnedCollapsed);
   const patchConfig = useApp((state) => state.patchConfig);
+  const testMode = useApp((state) => state.mode === 'test');
+  const testScopeId = useApp((state) => state.testScopeId);
+  const setTestScope = useApp((state) => state.setTestScope);
+  const openTestCase = useApp((state) => state.openTestCase);
 
   const hasTree = Boolean(tree);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -942,11 +967,30 @@ export function Tree({ active = true }: { active?: boolean }) {
   // stable; that is what lets memoized rows skip work on every keystroke.
   const editingRef = useRef(editing);
   editingRef.current = editing;
+  const testModeRef = useRef(testMode);
+  testModeRef.current = testMode;
   const dragNodeRef = useRef(dragNodeId);
   dragNodeRef.current = dragNodeId;
   const treeRef = useRef(tree);
   treeRef.current = tree;
   const dropPlanRef = useRef<DropPlan | null>(null);
+
+  // Test mode renders the same tree with requests pruned and folders without
+  // flows dropped; everything else (order, expansion, keys) is untouched.
+  const rows = useMemo(
+    () => (testMode ? pruneToCases(tree ?? []) : (tree ?? [])),
+    [testMode, tree],
+  );
+  // The scope the run view is showing, read without duplicating its fallback
+  // chain: an explicit id wins, then the active tab's folder.
+  const scopeId = useMemo(() => {
+    if (!testMode || !tree) return null;
+    if (testScopeId && findContainer(tree, testScopeId)) return testScopeId;
+    if (activeTabId && findFlow(tree, activeTabId)) {
+      return findParentId(tree, activeTabId);
+    }
+    return null;
+  }, [activeTabId, testMode, testScopeId, tree]);
 
   const query = searchQuery.trim();
   const searchMode = query.length > 0;
@@ -956,8 +1000,8 @@ export function Tree({ active = true }: { active?: boolean }) {
     setRovingId(null);
   }, [workspaceId, query]);
   const searchHits = useMemo(
-    () => (tree && searchMode ? collectSearchHits(tree, query.toLowerCase()) : []),
-    [tree, query, searchMode],
+    () => (searchMode ? collectSearchHits(rows, query.toLowerCase()) : []),
+    [rows, query, searchMode],
   );
   const countsRef = useRef<Map<string, number>>(new Map());
   const counts = useMemo(() => {
@@ -977,6 +1021,10 @@ export function Tree({ active = true }: { active?: boolean }) {
   }, [tree]);
 
   const flowCounts = useMemo(() => collectFlowCounts(tree ?? []), [tree]);
+  const caseCounts = useMemo(
+    () => (testMode ? countFlowsByFolder(rows) : flowCounts),
+    [flowCounts, rows, testMode],
+  );
 
   const pinnedFlaggedIds = pinnedNodeIds?.[workspaceId] ?? EMPTY_IDS;
   const pinnedSet = useMemo(() => new Set(pinnedFlaggedIds), [pinnedFlaggedIds]);
@@ -1299,13 +1347,18 @@ export function Tree({ active = true }: { active?: boolean }) {
           disabled: batchDisabled,
           onSelect: () => void runFolderFlows(node.id, 'continue'),
         },
-        {
-          id: 'toggle-hidden',
-          label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
-          icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
-          separator: true,
-          onSelect: () => setFolderHidden(node.id, !folderHidden),
-        },
+        // Requests are not cases, so hiding them has no meaning in test mode.
+        ...(testMode
+          ? []
+          : [
+              {
+                id: 'toggle-hidden',
+                label: folderHidden ? t('tree.showCases') : t('tree.hideCases'),
+                icon: folderHidden ? <Eye size={14} /> : <EyeOff size={14} />,
+                separator: true,
+                onSelect: () => setFolderHidden(node.id, !folderHidden),
+              } satisfies ContextMenuItem,
+            ]),
         {
           id: 'rename',
           label: t('tree.rename'),
@@ -1334,6 +1387,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       duplicateNode,
       flowCounts,
       hidden.effectiveFolders,
+      testMode,
       openCurlPaste,
       openVersionPanel,
       removeNode,
@@ -1406,8 +1460,10 @@ export function Tree({ active = true }: { active?: boolean }) {
         case 'Enter':
         case ' ':
           event.preventDefault();
-          if (isContainer(node)) setNodeOpen(node.id, !open);
-          else openRequest(node.id);
+          if (isContainer(node)) {
+            setNodeOpen(node.id, !open);
+            if (testModeRef.current) setTestScope(node.id);
+          } else openRequest(node.id);
           break;
         case 'F2':
           event.preventDefault();
@@ -1439,11 +1495,15 @@ export function Tree({ active = true }: { active?: boolean }) {
           break;
       }
     },
-    [buildMenu, focusRelativeRow, openRequest, setNodeOpen, startRename],
+    [buildMenu, focusRelativeRow, openRequest, setNodeOpen, setTestScope, startRename],
   );
 
   const dragStart = useCallback(
     (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
+      if (testModeRef.current) {
+        event.preventDefault();
+        return;
+      }
       if (editingRef.current?.id === node.id) {
         event.preventDefault();
         return;
@@ -1470,7 +1530,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     (event: DragEvent<HTMLDivElement>, node: TreeNode) => {
       const draggedId = dragNodeRef.current;
       const currentTree = treeRef.current;
-      if (!draggedId || !currentTree) return;
+      if (!draggedId || !currentTree || testModeRef.current) return;
       const dragged = findNode(currentTree, draggedId);
       if (!dragged) return;
       const plan = planDrop(
@@ -1512,12 +1572,24 @@ export function Tree({ active = true }: { active?: boolean }) {
 
   const containerClick = useCallback(
     (event: MouseEvent<HTMLDivElement>, node: ContainerNode, open: boolean) => {
+      // In test mode a folder is the suite: the row picks the range and the
+      // chevron keeps owning expand/collapse.
+      if (testModeRef.current) {
+        if (editingRef.current?.id === node.id || event.detail > 1) return;
+        if ((event.target as HTMLElement).closest('.tree-chevron')) {
+          setNodeOpen(node.id, !open);
+          return;
+        }
+        setTestScope(node.id);
+        setNodeOpen(node.id, true);
+        return;
+      }
       // Ignore the second click of a double-click, which starts a rename.
       if (editingRef.current?.id === node.id || event.detail > 1) return;
       lastClickToggle.current = { id: node.id, open };
       setNodeOpen(node.id, !open);
     },
-    [setNodeOpen],
+    [setNodeOpen, setTestScope],
   );
 
   const containerNameDoubleClick = useCallback(
@@ -1533,9 +1605,19 @@ export function Tree({ active = true }: { active?: boolean }) {
     [setNodeOpen, startRename],
   );
 
+  // Test mode picks a case; the flow panel replaces the run list, so the tab
+  // machinery (and the request editor) is never involved.
+  const openRow = useCallback(
+    (id: string) => {
+      if (testModeRef.current) openTestCase(id);
+      else openRequest(id);
+    },
+    [openRequest, openTestCase],
+  );
+
   const callbacks = useMemo<TreeCallbacks>(
     () => ({
-      openRequest,
+      openRequest: openRow,
       toggleNode: setNodeOpen,
       showHiddenCases,
       startRename,
@@ -1561,7 +1643,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       dragStart,
       drop,
       openMoreMenu,
-      openRequest,
+      openRow,
       openRowMenu,
       rowKeyDown,
       setNodeOpen,
@@ -1576,7 +1658,7 @@ export function Tree({ active = true }: { active?: boolean }) {
       ? rovingId
       : activeInTree
         ? activeTabId
-        : (tree?.[0]?.id ?? null);
+        : (rows[0]?.id ?? null);
 
   // An active request inside a collapsed folder owns the tab stop on paper but
   // has no row on screen; hand the stop to the first row that does exist.
@@ -1592,20 +1674,25 @@ export function Tree({ active = true }: { active?: boolean }) {
       callbacks,
       rovingTarget,
       setRoving: setRovingId,
-      activeTabId,
+      // A flow opened as a case is not a tab, so the tab highlight would mark
+      // a row the test view is not showing.
+      activeTabId: testMode ? null : activeTabId,
       editing,
       dragNodeId,
       dropTarget,
       expanded,
-      counts,
+      counts: testMode ? caseCounts : counts,
       hidden,
       pinned: pinnedSet,
+      testMode,
+      scopeId,
       // Search replaces the tree wholesale, so the pinned block is off screen then.
       pinnedVisible: !searchMode && pinnedHits.length > 0 && !pinnedCollapsed,
     }),
     [
       activeTabId,
       callbacks,
+      caseCounts,
       counts,
       dragNodeId,
       dropTarget,
@@ -1616,7 +1703,9 @@ export function Tree({ active = true }: { active?: boolean }) {
       pinnedHits,
       pinnedSet,
       rovingTarget,
+      scopeId,
       searchMode,
+      testMode,
     ],
   );
 
@@ -1669,7 +1758,18 @@ export function Tree({ active = true }: { active?: boolean }) {
     );
   }
 
-  if (!searchMode && rootFolders(tree ?? []).length === 0) {
+  if (!searchMode && rootFolders(rows).length === 0) {
+    // Test mode has nothing to create: a case is a flow, and flows are made in
+    // debug mode, so the empty state only explains where they went.
+    if (testMode) {
+      return (
+        <EmptyState
+          icon={<Workflow size={19} />}
+          title={t('testMode.emptyTitle')}
+          description={t('testMode.emptyBody')}
+        />
+      );
+    }
     return (
       <EmptyState
         icon={<FolderPlus size={19} />}
@@ -1715,14 +1815,20 @@ export function Tree({ active = true }: { active?: boolean }) {
             ))}
           </div>
         ) : (
-          <div className="tree" role="tree" aria-label={t('tree.folders')}>
-            <PinnedBlock
-              hits={pinnedHits}
-              collapsed={pinnedCollapsed}
-              ctx={ctx}
-              onToggleCollapsed={() => setPinnedCollapsed(!pinnedCollapsed)}
-            />
-            {rootFolders(tree ?? []).map((node) => (
+          <div
+            className={`tree ${testMode ? 'is-test' : ''}`}
+            role="tree"
+            aria-label={t(testMode ? 'testMode.treeAria' : 'tree.folders')}
+          >
+            {testMode ? null : (
+              <PinnedBlock
+                hits={pinnedHits}
+                collapsed={pinnedCollapsed}
+                ctx={ctx}
+                onToggleCollapsed={() => setPinnedCollapsed(!pinnedCollapsed)}
+              />
+            )}
+            {rootFolders(rows).map((node) => (
               <ContainerRow key={node.id} node={node} depth={0} ctx={ctx} />
             ))}
           </div>

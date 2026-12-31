@@ -629,11 +629,35 @@
   flex-direction: column;
 }
 
-.flow-detail-panes {
+/* One tab strip plus the single panel it shows. */
+.flow-detail-tabs {
   flex: 1;
   min-height: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   margin-top: 8px;
+}
+
+.flow-tabpanel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* A panel block that fills the panel: the hook log. */
+.flow-tab-fill {
+  flex: 1;
+  min-height: 0;
+}
+
+/* A panel block that scrolls on its own: the assertion list. */
+.flow-tab-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .flow-hook-pane {
@@ -645,15 +669,6 @@
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.02);
   box-shadow: inset 0 0 0 1px var(--line-faint);
-}
-
-.flow-detail-panes > .flow-split {
-  margin-top: 0;
-  min-height: 0;
-}
-
-.flow-detail-panes > .flow-hook-pane + .flow-split {
-  margin-top: 8px;
 }
 
 .flow-detail-head {
@@ -763,44 +778,6 @@
   color: var(--danger);
 }
 
-.flow-hooks-toggle {
-  flex: none;
-  width: 100%;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 9px;
-  text-align: left;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--text-3);
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.flow-hooks-toggle:hover {
-  color: var(--text-2);
-}
-
-.flow-hooks-toggle svg {
-  color: var(--text-4);
-}
-
-.flow-hooks-spacer {
-  flex: 1;
-  min-width: 6px;
-}
-
-.flow-hooks-issue {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 500;
-  color: var(--danger);
-}
-
 .flow-hook-none {
   margin-top: 12px;
   font-size: 10px;
@@ -810,106 +787,6 @@
 .flow-hook-pane .flow-hook-none {
   margin-top: 0;
   padding: 4px 12px 12px;
-}
-
-.flow-sublabel {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 14px 0 6px;
-  font-size: 9.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-4);
-}
-
-.flow-sublabel span {
-  margin-left: auto;
-  letter-spacing: 0;
-  text-transform: none;
-  font-weight: 400;
-  color: var(--text-4);
-}
-
-.flow-split {
-  flex: 1 1 260px;
-  min-height: 220px;
-  display: grid;
-  margin-top: 8px;
-}
-
-.flow-split-pane {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.flow-split-pane .flow-sublabel {
-  flex: none;
-  margin-top: 0;
-}
-
-.flow-pane-tabs {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 28px;
-  border-bottom: 1px solid var(--line-faint);
-}
-
-.flow-pane-tablist {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 100%;
-  min-width: 0;
-}
-
-.flow-pane-tab {
-  position: relative;
-  height: 28px;
-  padding: 0 9px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 550;
-  color: var(--text-3);
-  white-space: nowrap;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.flow-pane-tab:hover {
-  color: var(--text-2);
-}
-
-.flow-pane-tab.on {
-  color: var(--text);
-}
-
-.flow-pane-tab.on::after {
-  content: '';
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent-1);
-}
-
-.flow-pane-spacer {
-  flex: 1;
-  min-width: 6px;
-}
-
-.flow-pane-tabs .icon-btn {
-  flex: none;
-  margin-right: 2px;
 }
 
 .flow-request-view,
@@ -1034,55 +911,6 @@
   box-shadow: inset 0 0 0 1px var(--line-faint);
 }
 
-.flow-split-handle {
-  position: relative;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.flow-split-handle::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 1px;
-  background: linear-gradient(
-    180deg,
-    transparent,
-    var(--accent-1) 18%,
-    var(--accent-2) 82%,
-    transparent
-  );
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.flow-split-handle.horizontal::before {
-  top: 3px;
-  bottom: auto;
-  left: 0;
-  right: 0;
-  width: auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--accent-1) 18%,
-    var(--accent-2) 82%,
-    transparent
-  );
-}
-
-.flow-split-handle:hover::before,
-.flow-split-handle:active::before {
-  opacity: 0.9;
-}
-
-.flow-split-handle.horizontal {
-  cursor: row-resize;
-}
-
 .flow-response-body-wrap {
   flex: 1;
   min-height: 0;
@@ -1123,48 +951,6 @@
   display: block;
   font-size: 10.5px;
   line-height: 1.5;
-}
-
-.flow-var-grid {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding-right: 2px;
-}
-
-.flow-var {
-  display: grid;
-  grid-template-columns: minmax(80px, 38%) minmax(0, 1fr);
-  gap: 10px;
-  align-items: baseline;
-  padding: 3px 8px;
-  border-radius: var(--radius-xs);
-  background: rgba(255, 255, 255, 0.028);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.flow-var .k {
-  color: var(--text-3);
-  word-break: break-all;
-}
-
-.flow-var .v {
-  color: #9be7c4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-[data-theme='light'] .flow-var .v {
-  color: var(--success);
-}
-
-.flow-var .v.muted {
-  color: var(--text-4);
 }
 
 .flow-run-btn:disabled {
@@ -1218,18 +1004,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.flow-var .v {
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-}
-
-.flow-var .v .var-render {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .flow-request-header {
@@ -1572,4 +1346,35 @@
   .batch-bar-fill {
     transition: none;
   }
+}
+
+
+/* One line of run history for this flow (only once it has run at least once). */
+.flow-last-run {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 6px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.flow-last-run-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+
+.flow-last-run-delta {
+  color: var(--text-3);
+}
+
+.flow-last-run-delta.ok {
+  color: var(--success);
+}
+
+.flow-last-run-delta.bad {
+  color: var(--danger);
 }

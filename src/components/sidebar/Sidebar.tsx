@@ -346,8 +346,12 @@ export function Sidebar() {
       ? findRequest(state.data.tree, state.activeTabId)
       : null,
   );
-  const sidebarMode = useApp((state) => state.sidebarMode);
+  const storedSidebarMode = useApp((state) => state.sidebarMode);
   const setSidebarMode = useApp((state) => state.setSidebarMode);
+  // Test mode has one list to show: the case tree. History stays off screen
+  // (and keeps its remembered tab for when the user goes back to debug).
+  const testMode = useApp((state) => state.mode === 'test');
+  const sidebarMode = testMode ? 'requests' : storedSidebarMode;
   const historyScoped = sidebarMode === 'history' && historyScopeRequest !== null;
   const switchWorkspace = useApp((state) => state.switchWorkspace);
   const setNewWorkspaceOpen = useApp((state) => state.setNewWorkspaceOpen);
@@ -364,7 +368,7 @@ export function Sidebar() {
   const color = workspaceColor(Math.max(0, activeIndex));
   const workspaceName = workspaceNameRaw || t('sidebar.noWorkspace');
   const showNewFolder =
-    sidebarMode === 'requests' && searchQuery.trim().length === 0;
+    sidebarMode === 'requests' && !testMode && searchQuery.trim().length === 0;
 
   const clearHistoryWithConfirm = async () => {
     if (!historyCount || clearingHistory) return;
@@ -455,7 +459,7 @@ export function Sidebar() {
                 className="sidebar-search"
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder={t('sidebar.search')}
+                placeholder={t(testMode ? 'testMode.search' : 'sidebar.search')}
                 inputRef={searchRef}
                 clearLabel={t('sidebar.clearSearch')}
                 onClear={() => {
@@ -484,17 +488,19 @@ export function Sidebar() {
                       <SidebarTabUnderline layoutId="sidebar-tab-underline" />
                     ) : null}
                   </button>
-                  <button
-                    type="button"
-                    className={sidebarMode === 'history' ? 'on' : ''}
-                    aria-pressed={sidebarMode === 'history'}
-                    onClick={() => setSidebarMode('history')}
-                  >
-                    <span>{t('sidebar.history')}</span>
-                    {sidebarMode === 'history' ? (
-                      <SidebarTabUnderline layoutId="sidebar-tab-underline" />
-                    ) : null}
-                  </button>
+                  {testMode ? null : (
+                    <button
+                      type="button"
+                      className={sidebarMode === 'history' ? 'on' : ''}
+                      aria-pressed={sidebarMode === 'history'}
+                      onClick={() => setSidebarMode('history')}
+                    >
+                      <span>{t('sidebar.history')}</span>
+                      {sidebarMode === 'history' ? (
+                        <SidebarTabUnderline layoutId="sidebar-tab-underline" />
+                      ) : null}
+                    </button>
+                  )}
                 </div>
                 {sidebarMode === 'requests' ? (
                   showNewFolder ? (

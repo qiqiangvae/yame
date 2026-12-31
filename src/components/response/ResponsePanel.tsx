@@ -35,7 +35,7 @@ import {
   statusClass,
   statusLabel,
 } from '../../lib/format';
-import { EmptyState, IconButton, Kbd, MethodBadge, Pill, Spinner } from '../ui';
+import { EmptyState, IconButton, Kbd, MethodBadge, Pill, Spinner, TabGroup } from '../ui';
 import { ResponseBody } from './ResponseBody';
 import { ResponseCookies } from './ResponseCookies';
 import { ResponseDetails } from './ResponseDetails';
@@ -583,84 +583,24 @@ function ResponseView({ tabId }: { tabId: string | null }) {
         />
       ) : status === 'success' && response ? (
         <div className="response-result" key={`result-${arrival}`}>
-          <div className="response-tabs">
-            <div
-              className="response-tablist"
-              role="tablist"
-              aria-label={t('response.sections')}
-            >
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-body"
-                aria-selected={tab === 'body'}
-                aria-controls="response-panel-body"
-                className={`response-tab ${tab === 'body' ? 'on' : ''}`}
-                onClick={() => setTab('body')}
-              >
-                {t('response.tabs.body')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-cookies"
-                aria-selected={tab === 'cookies'}
-                aria-controls="response-panel-cookies"
-                className={`response-tab ${tab === 'cookies' ? 'on' : ''}`}
-                onClick={() => setTab('cookies')}
-              >
-                {t('response.tabs.cookies')}
-                <span className="response-tab-count count-pill">{cookies.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-timing"
-                aria-selected={tab === 'timing'}
-                aria-controls="response-panel-timing"
-                className={`response-tab ${tab === 'timing' ? 'on' : ''}`}
-                onClick={() => setTab('timing')}
-              >
-                {t('response.tabs.timing')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-hooks"
-                aria-selected={tab === 'hooks'}
-                aria-controls="response-panel-hooks"
-                className={`response-tab ${tab === 'hooks' ? 'on' : ''}`}
-                onClick={() => setTab('hooks')}
-              >
-                {t('response.tabs.hooks')}
-                <span className="response-tab-count count-pill">{hookRuns.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-assertions"
-                aria-selected={tab === 'assertions'}
-                aria-controls="response-panel-assertions"
-                className={`response-tab ${tab === 'assertions' ? 'on' : ''}`}
-                onClick={() => setTab('assertions')}
-              >
-                {t('response.tabs.assertions')}
-                <span className="response-tab-count count-pill">{assertionRuns.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="response-tab-temp"
-                aria-selected={tab === 'temp'}
-                aria-controls="response-panel-temp"
-                className={`response-tab ${tab === 'temp' ? 'on' : ''}`}
-                onClick={() => setTab('temp')}
-              >
-                {t('response.tabs.temp')}
-                <span className="response-tab-count count-pill">{tempVariableCount}</span>
-              </button>
-            </div>
-          </div>
+          <TabGroup
+            className="response-tabs"
+            ariaLabel={t('response.sections')}
+            value={tab}
+            onChange={(id) => setTab(id as ResponseTab)}
+            items={[
+              { id: 'body', label: t('response.tabs.body') },
+              { id: 'cookies', label: t('response.tabs.cookies'), count: cookies.length },
+              { id: 'timing', label: t('response.tabs.timing') },
+              { id: 'hooks', label: t('response.tabs.hooks'), count: hookRuns.length },
+              { id: 'assertions', label: t('response.tabs.assertions'), count: assertionRuns.length },
+              { id: 'temp', label: t('response.tabs.temp'), count: tempVariableCount },
+            ].map((item) => ({
+              ...item,
+              domId: `response-tab-${item.id}`,
+              controls: `response-panel-${item.id}`,
+            }))}
+          />
 
           <div
             className={`response-body ${details.closing ? 'is-details-closing' : ''}`}
@@ -752,27 +692,6 @@ function ResponseView({ tabId }: { tabId: string | null }) {
             {tab === 'assertions' ? (
               assertionRuns.length ? (
                 <div className="response-assertions-pane">
-                  <div className="assertion-summary-row">
-                    <b>{t('response.assertionsTitle')}</b>
-                    <span>
-                      {t('response.assertionsSummary', {
-                        enabled: assertionSummary.enabled,
-                        passed: assertionSummary.passed,
-                        failed: assertionSummary.failed,
-                      })}
-                    </span>
-                    {assertionSummary.skipped > 0 ? (
-                      <span className="assertion-skip-chip">
-                        {t('response.assertionsSkipped', {
-                          count: assertionSummary.skipped,
-                        })}
-                      </span>
-                    ) : null}
-                    <span className="assertion-summary-spacer" />
-                    <span className="assertion-summary-note">
-                      {t('response.assertionsNote')}
-                    </span>
-                  </div>
                   <AssertionRunList
                     runs={assertionRuns}
                     ctx={secretCtx}

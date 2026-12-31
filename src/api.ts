@@ -33,6 +33,7 @@ import type {
   Hook,
   ImportSummary,
   FlowPatch,
+  KnownIssue,
   MoveNodeInput,
   OAuthRequestInput,
   OAuthToken,
@@ -40,6 +41,7 @@ import type {
   SendRequestInput,
   SendResult,
   SetEnvironmentVariablesInput,
+  TestRunRecord,
   TreeNode,
   WorkspaceData,
   WorkspaceMeta,
@@ -117,6 +119,34 @@ export const api = {
   clearHistory: (workspaceId: string) => invoke<void>('clear_history', { workspaceId }),
   importProject: (workspaceId: string, path: string) =>
     invoke<ImportSummary>('import_project', { workspaceId, path }),
+
+  // Test-mode run records live under `<root>/test-runs/<workspaceId>/`, outside
+  // the workspace repository. They are their own files, not workspace entities:
+  // no command below touches the workspace tree.
+  saveTestRun: (workspaceId: string, record: TestRunRecord) =>
+    invoke<TestRunRecord[]>('save_test_run_cmd', { workspaceId, record }),
+  listTestRuns: (workspaceId: string) =>
+    invoke<TestRunRecord[]>('list_test_runs_cmd', { workspaceId }),
+  clearTestRuns: (workspaceId: string) =>
+    invoke<void>('clear_test_runs_cmd', { workspaceId }),
+
+  // The failures the user already knows about, in `known.json` beside the
+  // records. Marking is per scope + flow + case + root-cause signature.
+  listKnownIssues: (workspaceId: string) =>
+    invoke<KnownIssue[]>('list_known_issues_cmd', { workspaceId }),
+  saveKnownIssue: (workspaceId: string, issue: KnownIssue) =>
+    invoke<KnownIssue[]>('save_known_issue_cmd', { workspaceId, issue }),
+  removeKnownIssue: (
+    workspaceId: string,
+    issue: Pick<KnownIssue, 'scopeId' | 'flowId' | 'caseId' | 'signature'>,
+  ) =>
+    invoke<KnownIssue[]>('remove_known_issue_cmd', {
+      workspaceId,
+      scopeId: issue.scopeId,
+      flowId: issue.flowId,
+      caseId: issue.caseId,
+      signature: issue.signature,
+    }),
 
   listCookies: (workspaceId: string) =>
     invoke<CookieRecord[]>('list_cookies', { workspaceId }),

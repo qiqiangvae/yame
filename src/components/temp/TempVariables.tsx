@@ -1,15 +1,16 @@
+import { type ReactNode } from 'react';
 import { Check, Download, Eye, EyeOff, X } from 'lucide-react';
 import { MASK } from '../../lib/mask';
 import { useApp } from '../../store';
 import { useT } from '../../i18n';
-import { Modal } from '../ui';
+import { Modal, VariableList, type VariableRow } from '../ui';
 
 /**
- * Shared rows for the response temp-variables tab and the env-menu modal.
- * Save / remove / reveal stay hidden until the row is hovered or focused:
- * they are low-frequency actions and the keys themselves are what matters.
+ * The store's temp variables as shared rows. Save / remove / reveal stay
+ * hidden until the row is hovered or focused: they are low-frequency actions
+ * and the keys themselves are what matters.
  */
-function TempVariableRows() {
+function useTempVariableRows(): { rows: VariableRow[]; empty: ReactNode } {
   const t = useT();
   const rows = useApp((state) => state.tempVariables);
   const revealed = useApp((state) => state.revealedSecrets);
@@ -18,70 +19,65 @@ function TempVariableRows() {
   const removeTempVariable = useApp((state) => state.removeTempVariable);
   const envId = useApp((state) => state.data?.workspace.activeEnvironmentId ?? '');
 
-  if (!rows.length) {
-    return (
-      <div className="temp-vars-empty">
-        <span>{t('tempVars.empty')}</span>
-        <span>{t('tempVars.emptyHint')}</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="temp-vars-rows">
-      {rows.map((row) => {
-        const isRevealed = Boolean(revealed[`${envId}:${row.key}`]);
-        const masked = row.secret && !isRevealed;
-        return (
-          <div className="temp-var-row" key={row.key} data-key={row.key}>
-            <span className="k" title={row.key}>
-              {row.key}
-            </span>
-            <span className={masked ? 'v masked' : 'v'}>{masked ? MASK : row.value}</span>
-            {row.saved ? (
-              <span className="saved-mark" title={t('tempVars.saved')}>
-                <Check size={11} aria-hidden="true" />
-                {t('tempVars.saved')}
-              </span>
-            ) : null}
-            <span className="temp-var-actions">
-              {row.secret ? (
-                <button
-                  type="button"
-                  className="row-icon"
-                  aria-label={isRevealed ? t('tempVars.hideValue') : t('tempVars.showValue')}
-                  title={isRevealed ? t('tempVars.hideValue') : t('tempVars.showValue')}
-                  onClick={() => toggleReveal(envId, row.key)}
-                >
-                  {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
-                </button>
-              ) : null}
-              {row.saved ? null : (
-                <button
-                  type="button"
-                  className="row-icon"
-                  aria-label={t('tempVars.saveToEnvironment')}
-                  title={t('tempVars.saveToEnvironment')}
-                  onClick={() => void saveTempVariable(row.key)}
-                >
-                  <Download size={13} />
-                </button>
-              )}
+  return {
+    rows: rows.map((row) => {
+      const isRevealed = Boolean(revealed[`${envId}:${row.key}`]);
+      const masked = row.secret && !isRevealed;
+      return {
+        key: row.key,
+        value: masked ? MASK : row.value,
+        masked,
+        valueTitle: masked ? undefined : row.value,
+        badge: row.saved ? (
+          <span className="var-row-badge" title={t('tempVars.saved')}>
+            <Check size={11} aria-hidden="true" />
+            {t('tempVars.saved')}
+          </span>
+        ) : undefined,
+        actions: (
+          <>
+            {row.secret ? (
               <button
                 type="button"
-                className="row-icon danger"
-                aria-label={`${t('tempVars.remove')} ${row.key}`}
-                title={t('tempVars.remove')}
-                onClick={() => removeTempVariable(row.key)}
+                className="row-icon"
+                aria-label={isRevealed ? t('tempVars.hideValue') : t('tempVars.showValue')}
+                title={isRevealed ? t('tempVars.hideValue') : t('tempVars.showValue')}
+                onClick={() => toggleReveal(envId, row.key)}
               >
-                <X size={12} />
+                {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
+            ) : null}
+            {row.saved ? null : (
+              <button
+                type="button"
+                className="row-icon"
+                aria-label={t('tempVars.saveToEnvironment')}
+                title={t('tempVars.saveToEnvironment')}
+                onClick={() => void saveTempVariable(row.key)}
+              >
+                <Download size={13} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="row-icon danger"
+              aria-label={`${t('tempVars.remove')} ${row.key}`}
+              title={t('tempVars.remove')}
+              onClick={() => removeTempVariable(row.key)}
+            >
+              <X size={12} />
+            </button>
+          </>
+        ),
+      };
+    }),
+    empty: (
+      <>
+        <span>{t('tempVars.empty')}</span>
+        <span>{t('tempVars.emptyHint')}</span>
+      </>
+    ),
+  };
 }
 
 /** Response panel tab: the temp variables written by single-request hooks. */
@@ -89,18 +85,21 @@ export function TempVariablesPane() {
   const t = useT();
   const count = useApp((state) => state.tempVariables.length);
   const clearTempVariables = useApp((state) => state.clearTempVariables);
+  const { rows, empty } = useTempVariableRows();
   return (
     <div className="temp-vars-pane">
-      <div className="temp-vars-head">
-        <span className="temp-vars-note">{t('tempVars.note')}</span>
-        <span className="spacer" />
-        {count ? (
-          <button type="button" className="temp-vars-clear" onClick={clearTempVariables}>
-            {t('tempVars.clear')}
-          </button>
-        ) : null}
-      </div>
-      <TempVariableRows />
+      <VariableList
+        note={t('tempVars.note')}
+        actions={
+          count ? (
+            <button type="button" className="temp-vars-clear" onClick={clearTempVariables}>
+              {t('tempVars.clear')}
+            </button>
+          ) : null
+        }
+        rows={rows}
+        empty={empty}
+      />
     </div>
   );
 }
@@ -116,6 +115,7 @@ export function TempVariablesModal({
   const t = useT();
   const count = useApp((state) => state.tempVariables.length);
   const clearTempVariables = useApp((state) => state.clearTempVariables);
+  const { rows, empty } = useTempVariableRows();
   return (
     <Modal
       open={open}
@@ -141,12 +141,7 @@ export function TempVariablesModal({
         </>
       }
     >
-      <div className="temp-vars-cols" aria-hidden="true">
-        <span className="col-k">{t('tempVars.colKey')}</span>
-        <span className="col-v">{t('tempVars.colValue')}</span>
-        <span className="col-a">{t('tempVars.colActions')}</span>
-      </div>
-      <TempVariableRows />
+      <VariableList rows={rows} empty={empty} />
     </Modal>
   );
 }

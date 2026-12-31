@@ -197,6 +197,7 @@ repository inside each workspace; snapshots and backups never mix workspaces.
 - [Legacy migrations](docs/19-migrations.md)
 - [Branches & merges](docs/20-branching.md)
 - [Design doc audit](docs/21-doc-audit.md)
+- [Test mode](docs/22-test-mode.md)
 
 ## Local QA API
 

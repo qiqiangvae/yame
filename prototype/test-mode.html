@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 测试模式原型</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --text: #f5f5fb;
+    --text-2: rgba(238,238,250,.74);
+    --text-3: rgba(238,238,250,.52);
+    --text-4: rgba(238,238,250,.36);
+    --line: rgba(255,255,255,.085);
+    --line-strong: rgba(255,255,255,.14);
+    --line-faint: rgba(255,255,255,.045);
+    --glass: rgba(18,18,30,.62);
+    --field: rgba(4,4,10,.3);
+    --accent-1: #8b7bff;
+    --accent-2: #5fd8ff;
+    --accent-soft: rgba(139,123,255,.16);
+    --accent-faint: rgba(139,123,255,.09);
+    --success: #7ee7a8; --success-bg: rgba(80,230,150,.11); --success-line: rgba(80,230,150,.2);
+    --danger: #ff8fa3; --danger-bg: rgba(255,105,125,.12); --danger-line: rgba(255,105,125,.24);
+    --warning: #ffd47e; --warning-bg: rgba(255,200,80,.12);
+    --info: #7fe6ff; --info-bg: rgba(56,217,255,.11);
+  }
+  html[data-theme="light"] {
+    --text: #14131e; --text-2: rgba(20,19,29,.72); --text-3: rgba(20,19,29,.54); --text-4: rgba(20,19,29,.38);
+    --line: rgba(20,18,40,.1); --line-strong: rgba(20,18,40,.16); --line-faint: rgba(20,18,40,.055);
+    --glass: rgba(255,255,255,.72); --field: rgba(255,255,255,.62);
+    --accent-soft: rgba(139,123,255,.14); --accent-faint: rgba(139,123,255,.08);
+    --success: #0c7f4e; --success-bg: rgba(12,150,90,.11); --success-line: rgba(12,150,90,.2);
+    --danger: #b02238; --danger-bg: rgba(200,40,60,.1); --danger-line: rgba(200,40,60,.22);
+    --warning: #9a6300; --warning-bg: rgba(200,140,0,.12);
+    --info: #067b9c; --info-bg: rgba(6,140,180,.1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    padding: 74px 22px 40px; background: #07070d; color: #f5f5fb;
+    font-family: var(--font-ui); -webkit-font-smoothing: antialiased;
+  }
+  html[data-theme="light"] body { background: #eef0f6; color: #14131e; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+  svg { flex: none; display: block; }
+
+  /* ---------------- prototype chrome (not part of the app) ---------------- */
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 3px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.8); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.4);
+  }
+  .proto-bar button { height: 28px; padding: 0 11px; border-radius: 9px; font-size: 12px; color: rgba(238,238,250,.52); }
+  .proto-bar button.on { color: #f5f5fb; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: rgba(238,238,250,.4); padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.62);
+  }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1180px; height: 720px; margin: 0 auto; overflow: hidden;
+    display: grid; grid-template-columns: 60px 252px minmax(0,1fr);
+    border-radius: 16px; background: var(--glass); color: var(--text); font-size: 12px;
+    box-shadow: 0 34px 80px rgba(20,18,60,.34), inset 0 0 0 1px var(--line-strong);
+    -webkit-backdrop-filter: blur(30px) saturate(1.4); backdrop-filter: blur(30px) saturate(1.4);
+  }
+  .bg {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(160,140,255,.42), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(92,74,220,.34), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(120,92,255,.24), transparent 68%);
+  }
+  html[data-theme="light"] .bg {
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(176,158,255,.5), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(150,190,255,.45), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(255,190,230,.3), transparent 68%);
+  }
+  .lights { position: absolute; top: 14px; left: 14px; z-index: 20; display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; }
+  .lights i:nth-child(3) { background: #28c840; }
+
+  /* ---------------- mode transition ---------------- */
+  .veil {
+    position: absolute; inset: 0; z-index: 40; pointer-events: none; opacity: 0;
+    display: grid; place-items: center;
+    background:
+      radial-gradient(640px 460px at 18% 12%, rgba(160,140,255,.5), transparent 68%),
+      radial-gradient(720px 520px at 84% 88%, rgba(95,216,255,.34), transparent 70%),
+      rgba(10,10,18,.76);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  }
+  html[data-theme="light"] .veil {
+    background:
+      radial-gradient(640px 460px at 18% 12%, rgba(176,158,255,.5), transparent 68%),
+      radial-gradient(720px 520px at 84% 88%, rgba(150,200,255,.4), transparent 70%),
+      rgba(255,255,255,.84);
+  }
+  .veil .mark {
+    display: grid; place-items: center; gap: 12px; color: var(--text);
+    opacity: 0; transform: scale(.92);
+  }
+  .veil .mark .glyph {
+    width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center;
+    background: linear-gradient(140deg, rgba(139,123,255,.36), rgba(95,216,255,.22));
+    box-shadow: inset 0 0 0 1px rgba(170,160,255,.4), 0 12px 40px rgba(110,80,255,.35);
+  }
+  .veil .mark .glyph svg { width: 25px; height: 25px; }
+  .veil .mark .lbl { font-size: 12px; letter-spacing: .04em; color: var(--text-2); }
+
+  @keyframes veilInOut {
+    0% { opacity: 0; }
+    38% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @keyframes markInOut {
+    0% { opacity: 0; transform: scale(.9) translateY(6px); }
+    38% { opacity: 1; transform: scale(1) translateY(0); }
+    100% { opacity: 0; transform: scale(1.06) translateY(-4px); }
+  }
+  @keyframes panelInRight {
+    from { opacity: 0; transform: translateX(14px) scale(.994); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes panelInLeft {
+    from { opacity: 0; transform: translateX(-14px) scale(.994); }
+    to { opacity: 1; transform: none; }
+  }
+  .window.swapping .veil { animation: veilInOut .44s cubic-bezier(.4,0,.2,1) both; }
+  .window.swapping .veil .mark { animation: markInOut .44s cubic-bezier(.4,0,.2,1) both; }
+  .window.enter-right .side, .window.enter-right .main { animation: panelInRight .34s cubic-bezier(.2,.7,.3,1) both; }
+  .window.enter-left .side, .window.enter-left .main { animation: panelInLeft .34s cubic-bezier(.2,.7,.3,1) both; }
+  @media (prefers-reduced-motion: reduce) {
+    .window.swapping .veil, .window.swapping .veil .mark,
+    .window.enter-right .side, .window.enter-right .main,
+    .window.enter-left .side, .window.enter-left .main { animation: none; }
+  }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 52px 0 12px; border-right: 1px solid var(--line); background: rgba(255,255,255,.02);
+  }
+  .rail .ws {
+    width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+    font-weight: 700; font-size: 12.5px; color: #0a0a14;
+    background: linear-gradient(140deg, #cfc4ff, #9de9ff);
+  }
+  .rail .ws.dim { background: rgba(255,255,255,.09); color: var(--text-3); font-weight: 600; }
+  .rail .spacer { flex: 1; }
+  .rail .sep { width: 24px; height: 1px; background: var(--line-strong); margin: 2px 0; }
+  .rail-btn {
+    width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px;
+    color: var(--text-3); position: relative;
+    transition: background .18s ease, color .18s ease, transform .18s cubic-bezier(.2,.7,.3,1), box-shadow .18s ease;
+  }
+  .rail-btn:active { transform: scale(.94); }
+  .rail-btn.on { transform: scale(1.04); }
+  .rail-btn svg { width: 17px; height: 17px; }
+  .mode-toggle { overflow: hidden; transform: none !important; }
+  .mode-toggle .ico {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    transition: transform .3s cubic-bezier(.2,.7,.3,1), opacity .22s ease;
+  }
+  .mode-toggle .ico.test { transform: translateY(0); opacity: 1; }
+  .mode-toggle .ico.debug { transform: translateY(120%); opacity: 0; }
+  body[data-mode="debug"] .mode-toggle .ico.test { transform: translateY(-120%); opacity: 0; }
+  body[data-mode="debug"] .mode-toggle .ico.debug { transform: translateY(0); opacity: 1; }
+  .rail-btn:hover { background: rgba(255,255,255,.06); color: var(--text); }
+  html[data-theme="light"] .rail-btn:hover { background: rgba(20,18,40,.05); }
+  .rail-btn.on {
+    color: var(--text); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(160,150,255,.4);
+  }
+  .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn::after {
+    content: attr(data-tip); position: absolute; left: 42px; top: 50%; transform: translateY(-50%);
+    padding: 3px 7px; border-radius: 6px; font-size: 10.5px; white-space: nowrap;
+    background: rgba(14,14,24,.94); color: #f5f5fb; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+    opacity: 0; pointer-events: none; transition: opacity .12s ease;
+  }
+  .rail-btn:hover::after { opacity: 1; }
+
+  /* ---------------- sidebar ---------------- */
+  .side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: rgba(18,16,34,.18); }
+  html[data-theme="light"] .side { background: rgba(255,255,255,.3); }
+  .side-head { flex: none; padding: 52px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .ws-line { display: flex; align-items: center; gap: 7px; padding: 0 4px; }
+  .ws-line .eye { width: 22px; height: 22px; color: --text-4; }
+  body[data-mode="test"] .ws-line .eye { display: none; }
+  .ws-line b { font-size: 12.5px; font-weight: 650; }
+  .ws-line .sw { margin-left: auto; color: var(--text-3); font-size: 9px; }
+  .search {
+    display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px; border-radius: 7px;
+    background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint);
+    font-size: 11px; color: --text-4;
+  }
+  .search svg { width: 11px; height: 11px; }
+  .tree { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 20px; }
+  .trow {
+    display: flex; align-items: center; gap: 6px; width: 100%; height: 27px; padding: 0 8px;
+    border-radius: 6px; color: var(--text-2); text-align: left; white-space: nowrap;
+  }
+  .trow:hover { background: rgba(255,255,255,.05); color: var(--text); }
+  html[data-theme="light"] .trow:hover { background: rgba(20,18,40,.045); }
+  .trow.on { background: rgba(255,255,255,.08); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  html[data-theme="light"] .trow.on { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.1); }
+  .trow .chev { width: 10px; color: --text-4; font-size: 9px; display: grid; place-items: center; }
+  .trow .ico { width: 13px; height: 13px; display: grid; place-items: center; color: --text-4; flex: none; }
+  .trow .ico.flow { color: var(--accent-2); }
+  .trow .ico.req { color: var(--text-3); }
+  .trow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .trow .badge { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: --text-4; }
+  .trow .dot { width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; flex: none; }
+  .dot.ok { background: var(--success); }
+  .dot.bad { background: var(--danger); }
+  .dot.skip { background: var(--warning); }
+  .dot.pending { background: rgba(238,238,250,.22); }
+  .dot.spin { border: 1.5px solid var(--line-strong); border-top-color: var(--accent-2); background: none; animation: spin .7s linear infinite; width: 8px; height: 8px; }
+  .trow.lvl1 { padding-left: 22px; }
+  .trow.lvl2 { padding-left: 36px; }
+  .trow.lvl3 { padding-left: 50px; }
+  .trow.scope { box-shadow: inset 0 0 0 1px rgba(95,216,255,.32); background: rgba(95,216,255,.1); color: var(--text); }
+  body[data-mode="debug"] .trow.scope { box-shadow: none; background: none; color: var(--text-2); }
+  body[data-mode="debug"] .trow .badge { display: none; }
+  .side-foot {
+    flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px;
+    border-top: 1px solid var(--line); font-size: 10px; color: --text-4;
+  }
+  .side-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------------- main ---------------- */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .tabbar {
+    flex: none; display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 10px 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border-radius: 7px;
+    font-size: 11.5px; color: var(--text-3); max-width: 220px;
+  }
+  .tab .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab:hover { background: rgba(255,255,255,.05); }
+  .tab.on { color: var(--text); background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  html[data-theme="light"] .tab.on { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.12); }
+  .tab svg { width: 12px; height: 12px; }
+  .tab .x { color: --text-4; font-size: 10px; margin-left: 2px; }
+  .tabbar .grow { flex: 1; }
+  .env-chip {
+    display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 9px; border-radius: 7px;
+    font-size: 11px; color: var(--text-2); background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .env-chip .d { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  .env-chip .caret { color: var(--text-3); font-size: 9px; }
+  .icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
+  .icon-btn:hover { background: rgba(255,255,255,.07); color: var(--text); }
+
+  /* run view */
+  .runbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 11px 16px 9px; }
+  .runbar .rng { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .runbar .rng b { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+  .runbar .rng span { font-size: 10.5px; color: var(--text-3); }
+  .runbar .grow { flex: 1; }
+  .summary-line { display: flex; align-items: center; gap: 9px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .summary-line .ok { color: var(--success); }
+  .summary-line .bad { color: var(--danger); }
+  .summary-line .warn { color: var(--warning); }
+  .summary-line i { width: 1px; height: 11px; background: var(--line-strong); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 11px; border-radius: 8px;
+    font-size: 11.5px; font-weight: 550; color: var(--text-2); background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .btn:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .btn.primary {
+    color: var(--text); background: linear-gradient(140deg, rgba(139,123,255,.32), rgba(95,216,255,.2));
+    box-shadow: inset 0 0 0 1px rgba(160,150,255,.42), 0 3px 12px rgba(110,80,255,.24);
+  }
+  .btn.danger { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  kbd {
+    font-family: var(--font-mono); font-size: 9.5px; padding: 1px 4px; border-radius: 4px;
+    color: --text-4; box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  [hidden] { display: none !important; }
+
+  .progress { flex: none; height: 2px; background: var(--line-faint); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); transition: width .3s ease; }
+
+  .baseline {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 16px;
+    font-size: 11px; color: var(--text-3); border-top: 1px solid var(--line-faint);
+  }
+  .baseline .pick {
+    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px;
+    background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint); color: var(--text-2);
+    font-family: var(--font-mono); font-size: 10px;
+  }
+  .baseline .grow { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; font-weight: 600; }
+  .pill.bad { color: var(--danger); background: var(--danger-bg); }
+  .pill.ok { color: var(--success); background: var(--success-bg); }
+  .pill.warn { color: var(--warning); background: var(--warning-bg); }
+  .pill.neutral { color: var(--text-3); background: rgba(255,255,255,.06); }
+
+  .content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 336px; border-top: 1px solid var(--line); }
+  .results { min-width: 0; overflow: auto; padding-bottom: 20px; }
+  .res-head {
+    display: grid; grid-template-columns: 16px minmax(0,1fr) 54px 66px 14px; gap: 10px;
+    padding: 7px 16px 6px; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+    color: --text-4; border-bottom: 1px solid var(--line-faint);
+  }
+  .res-head span:nth-child(3), .res-head span:nth-child(4) { text-align: right; }
+  .res-row {
+    display: grid; grid-template-columns: 16px minmax(0,1fr) 54px 66px 14px; gap: 10px; align-items: center;
+    width: 100%; padding: 9px 16px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.03);
+  }
+  html[data-theme="light"] .res-row { border-bottom-color: rgba(20,18,40,.04); }
+  .res-row:hover { background: rgba(255,255,255,.035); }
+  html[data-theme="light"] .res-row:hover { background: rgba(20,18,40,.025); }
+  .res-row.on { background: var(--accent-faint); box-shadow: inset 2px 0 0 var(--accent-1); }
+  .rname { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rname small { display: block; font-family: var(--font-mono); font-size: 9.5px; color: --text-4; margin-top: 2px; }
+  .rname .msg { display: block; font-family: var(--font-mono); font-size: 9.5px; color: var(--danger); margin-top: 2px; }
+  .res-row.pending .rname { color: --text-4; }
+  .num { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); text-align: right; }
+  .chev-s { color: --text-4; font-size: 9px; text-align: center; }
+  .st { width: 14px; height: 14px; display: grid; place-items: center; }
+  .st svg { width: 13px; height: 13px; }
+  .st.ok { color: var(--success); }
+  .st.bad { color: var(--danger); }
+  .st.pending { color: --text-4; }
+  .spin { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent-2); animation: spin .7s linear infinite; }
+  .delta { font-size: 9px; font-weight: 600; padding: 1px 5px; border-radius: 5px; white-space: nowrap; }
+  .delta.new { color: var(--danger); background: var(--danger-bg); }
+  .delta.fixed { color: var(--success); background: var(--success-bg); }
+  .delta.still { color: var(--warning); background: var(--warning-bg); }
+
+  .state-block { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; min-height: 300px; padding: 30px; text-align: center; }
+  .state-block .glyph { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--accent-faint); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .state-block h3 { margin: 2px 0 0; font-size: 13px; font-weight: 600; }
+  .state-block p { margin: 0; max-width: 330px; font-size: 11.5px; line-height: 1.6; color: var(--text-3); }
+  .state-block .hint { font-family: var(--font-mono); font-size: 10px; color: --text-4; }
+  .okbanner {
+    display: flex; align-items: center; gap: 8px; margin: 9px 16px 3px; padding: 8px 10px; border-radius: 9px;
+    font-size: 11.5px; color: var(--text-2); background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line);
+  }
+  .okbanner .g { color: var(--success); display: grid; place-items: center; }
+
+  /* inspector */
+  .inspector { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: rgba(12,12,22,.28); }
+  html[data-theme="light"] .inspector { background: rgba(255,255,255,.34); }
+  .insp-head { flex: none; padding: 12px 13px 9px; border-bottom: 1px solid var(--line); }
+  .insp-head .top { display: flex; align-items: center; gap: 8px; }
+  .insp-head b { font-size: 12.5px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .insp-head .badge { margin-left: auto; }
+  .insp-head .path { margin-top: 4px; font-family: var(--font-mono); font-size: 9.5px; color: --text-4; }
+  .insp-tabs { display: flex; gap: 2px; padding: 7px 11px 0; border-bottom: 1px solid var(--line); }
+  .insp-tabs button { height: 26px; padding: 0 9px; border-radius: 7px 7px 0 0; font-size: 11px; color: var(--text-3); border-bottom: 2px solid transparent; }
+  .insp-tabs button.on { color: var(--text); border-bottom-color: var(--accent-1); }
+  .insp-tabs .n { font-family: var(--font-mono); font-size: 9px; color: --text-4; margin-left: 4px; }
+  .insp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 11px 16px; }
+  .expect-list { display: flex; flex-direction: column; gap: 6px; }
+  .expect { padding: 8px 9px; border-radius: 9px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .expect.bad { box-shadow: inset 0 0 0 1px var(--danger-line); background: var(--danger-bg); }
+  .expect .ex-top { display: flex; align-items: center; gap: 7px; }
+  .expect .ex-name { font-size: 11px; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .expect .ex-state { margin-left: auto; font-size: 9px; font-family: var(--font-mono); color: var(--text-3); }
+  .expect.bad .ex-state { color: var(--danger); }
+  .expect .ex-state.ok { color: var(--success); }
+  .expect .expr { margin-top: 5px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+  .diff { margin-top: 7px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; border-radius: 6px; background: var(--line); }
+  .diff > div { padding: 5px 7px; background: rgba(0,0,0,.22); font-family: var(--font-mono); font-size: 10px; }
+  html[data-theme="light"] .diff > div { background: rgba(255,255,255,.7); }
+  .diff .lbl { display: block; font-family: var(--font-ui); font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; color: --text-4; margin-bottom: 2px; }
+  .diff .exp-val { color: var(--success); }
+  .diff .act-val { color: var(--danger); }
+  .evidence { margin-top: 9px; border-radius: 9px; overflow: hidden; background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .evidence .ev-head { display: flex; align-items: center; gap: 7px; padding: 8px 9px; font-size: 10.5px; color: var(--text-3); }
+  .evidence .ev-head .mono { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .evidence pre { margin: 0; padding: 8px 10px 10px; font-family: var(--font-mono); font-size: 9.5px; line-height: 1.65; color: var(--text-2); max-height: 130px; overflow: auto; border-top: 1px solid var(--line-faint); white-space: pre-wrap; word-break: break-all; }
+  .insp-actions { display: flex; gap: 6px; margin-top: 10px; }
+  .insp-actions .btn { height: 25px; font-size: 11px; }
+
+  .statusbar {
+    flex: none; display: flex; align-items: center; gap: 14px; height: 27px; padding: 0 14px;
+    border-top: 1px solid var(--line); font-size: 10px; color: --text-4; background: rgba(255,255,255,.015);
+  }
+  .statusbar #hints { display: flex; align-items: center; gap: 14px; }
+  .statusbar .grow { flex: 1; }
+  .statusbar kbd { margin-right: 4px; }
+
+  .detailview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .step {
+    display: grid; grid-template-columns: 16px minmax(0,1fr) 56px 14px; gap: 10px; align-items: center;
+    width: 100%; padding: 9px 16px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.03);
+  }
+  html[data-theme="light"] .step { border-bottom-color: rgba(20,18,40,.04); }
+  .step:hover { background: rgba(255,255,255,.035); }
+  .step.on { background: var(--danger-bg); box-shadow: inset 2px 0 0 var(--danger); }
+  .step-head {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); font-size: 12px;
+  }
+  .step-head b { font-weight: 650; }
+  .step-head .grow { flex: 1; }
+  .step-head .mono { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+  .steps { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+  .steps-body { min-height: 0; overflow: auto; padding: 11px 13px 18px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* ---------------- debug (contrast) ---------------- */
+  .runview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .dbg { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  body[data-mode="debug"] .runview { display: none; }
+  body[data-mode="debug"] .dbg { display: flex; }
+  .dbg-req { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .dbg-url { flex: 1; height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint); font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .dbg-tabs { flex: none; display: flex; gap: 2px; padding: 7px 12px 0; border-bottom: 1px solid var(--line); }
+  .dbg-tabs button { height: 26px; padding: 0 9px; border-radius: 7px 7px 0 0; font-size: 11px; color: var(--text-3); border-bottom: 2px solid transparent; }
+  .dbg-tabs button:first-child { color: var(--text); border-bottom-color: var(--accent-1); }
+  .dbg-tabs .n { font-family: var(--font-mono); font-size: 9px; color: --text-4; }
+  .dbg-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+  .dbg-pane { min-height: 0; padding: 12px 15px; overflow: auto; }
+  .dbg-pane + .dbg-pane { border-left: 1px solid var(--line); }
+  .dbg-pane h4 { margin: 0 0 8px; font-size: 10px; font-weight: 700; letter-spacing: .07em; color: --text-4; }
+  .dbg-pane .line { font-family: var(--font-mono); font-size: 10px; line-height: 1.95; color: var(--text-3); }
+  .dbg-pane .line em { font-style: normal; color: var(--text-2); }
+  .dbg-status { flex: none; height: 26px; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-top: 1px solid var(--line); font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .dbg-status .ok { color: var(--success); }
+</style>
+</head>
+<body data-mode="test" data-scene="empty">
+
+<div class="proto-bar" id="sceneSwitch">
+  <button data-scene="empty" class="on">空态</button>
+  <button data-scene="running">运行中</button>
+  <button data-scene="failed">有失败</button>
+  <button data-scene="ok">全绿</button>
+  <button data-scene="baseline">基线对比</button>
+  <button data-scene="detail">用例详情</button>
+  <span class="sep"></span>
+  <button data-mode="debug">调试模式（对照）</button>
+  <span class="sep"></span>
+  <button id="themeBtn">浅色</button>
+</div>
+<div class="proto-note">原型 · 场景切换在页面内 · 左下角 rail 上可以切「调试 / 测试」</div>
+
+<div class="window">
+  <div class="bg"></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+  <div class="veil" id="veil">
+    <div class="mark">
+      <span class="glyph" id="veilGlyph"></span>
+      <span class="lbl" id="veilLabel"></span>
+    </div>
+  </div>
+
+  <!-- rail -->
+  <div class="rail">
+    <div class="ws">P</div>
+    <div class="ws dim">A</div>
+    <div class="spacer"></div>
+    <button class="rail-btn on mode-toggle" id="modeToggle" data-tip="切换到调试模式 ⌘1" title="切换到调试模式">
+      <span class="ico test"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8.5 6.2 12 13 4.5"/></svg></span>
+      <span class="ico debug"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 3.5 2 8l3 4.5M11 3.5 14 8l-3 4.5"/></svg></span>
+    </button>
+    <div class="sep"></div>
+    <button class="rail-btn" data-tip="设置">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
+    </button>
+  </div>
+
+  <!-- sidebar: same tree as today -->
+  <div class="side">
+    <div class="side-head">
+      <div class="ws-line">
+        <b>Playground</b><span class="sw">▾</span>
+        <span class="grow" style="flex:1"></span>
+        <button class="icon-btn eye" id="eyeBtn" title="隐藏接口用例" data-tip="隐藏接口用例">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/></svg>
+        </button>
+      </div>
+      <div class="search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 14 14"/></svg>
+        搜索请求、流程
+      </div>
+    </div>
+    <div class="tree" id="tree"></div>
+    <div class="side-foot"><span class="dot"></span><span id="sideFoot">Staging · 上次运行 12-29 21:04</span></div>
+  </div>
+
+  <!-- main -->
+  <div class="main">
+    <div class="tabbar">
+      <div id="tabs" style="display:flex;gap:4px;min-width:0"></div>
+      <div class="grow"></div>
+      <div class="env-chip"><span class="d"></span>Staging<span class="caret">▾</span></div>
+      <button class="icon-btn" title="设置">⚙</button>
+    </div>
+
+    <!-- test mode: run view -->
+    <div class="runview" id="runView">
+      <div class="runbar">
+        <div class="rng">
+          <b>E2E 回归</b>
+          <span id="rangeSub">7 个用例 · 还没有运行记录</span>
+        </div>
+        <div class="grow"></div>
+        <div class="summary-line" id="summary"></div>
+        <button class="btn" id="rerunFailed" hidden>重跑失败</button>
+        <button class="btn primary" id="runBtn">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>
+          运行 <kbd>⌘R</kbd>
+        </button>
+      </div>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="baseline" id="baselineBar" hidden>
+        <span>基线</span>
+        <button class="pick">12-29 21:04 · 4/6 通过 ▾</button>
+        <span class="grow"></span>
+        <span class="pill bad">新失败 1</span>
+        <span class="pill ok">已恢复 1</span>
+        <span class="pill warn">仍在失败 1</span>
+      </div>
+
+      <div class="content">
+        <div class="results" id="results"></div>
+        <div class="inspector">
+          <div class="insp-head">
+            <div class="top">
+              <b id="inspName">没有选中的用例</b>
+              <span class="badge" id="inspBadge"></span>
+            </div>
+            <div class="path" id="inspPath">选中树里的流程或结果行，查看断言与上次结果</div>
+          </div>
+          <div class="insp-tabs" id="inspTabs" style="visibility:hidden">
+            <button class="on" data-tab="assert">断言<span class="n" id="assertCount">4</span></button>
+            <button data-tab="req">请求</button>
+            <button data-tab="res">响应</button>
+          </div>
+          <div class="insp-body" id="inspBody"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- test mode: one case drilled open (the flow panel, inside the run) -->
+    <div class="detailview" id="detailView" hidden>
+      <div class="runbar">
+        <div class="rng">
+          <b>下单 → 支付</b>
+          <span>6 步 · 4 条断言 · 本次运行第 6 步失败</span>
+        </div>
+        <div class="grow"></div>
+        <span class="pill bad">失败</span>
+        <button class="btn">只重跑这一步</button>
+        <button class="btn" id="openFlowBtn">在调试模式打开流程</button>
+      </div>
+      <div class="content" style="grid-template-columns:290px minmax(0,1fr)">
+        <div class="results" style="padding-bottom:10px">
+          <div class="res-head" style="grid-template-columns:16px minmax(0,1fr) 56px 14px"><span></span><span>步骤</span><span>耗时</span><span></span></div>
+          <div class="step"><span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span><span class="rname">登录<small>POST · 4 条断言</small></span><span class="num">0.8 s</span><span class="chev-s"></span></div>
+          <div class="step"><span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span><span class="rname">创建订单<small>POST · 4 条断言</small></span><span class="num">0.4 s</span><span class="chev-s"></span></div>
+          <div class="step"><span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span><span class="rname">查询库存<small>GET · 2 条断言</small></span><span class="num">0.2 s</span><span class="chev-s"></span></div>
+          <div class="step"><span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span><span class="rname">加购物车<small>POST · 3 条断言</small></span><span class="num">0.3 s</span><span class="chev-s"></span></div>
+          <div class="step"><span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span><span class="rname">支付前校验<small>POST · 2 条断言</small></span><span class="num">0.5 s</span><span class="chev-s"></span></div>
+          <div class="step on"><span class="st bad"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg></span><span class="rname">支付<small>POST · 4 条断言</small><span class="msg">code equals 0 · 实际 5003</span></span><span class="num">2.1 s</span><span class="chev-s">›</span></div>
+        </div>
+        <div class="steps">
+          <div class="step-head">
+            <b>第 6 步 · 支付</b>
+            <span class="pill bad">失败</span>
+            <span class="grow"></span>
+            <span class="mono">2140 ms</span>
+          </div>
+          <div class="steps-body">
+            <div class="expect bad">
+              <div class="ex-top"><span class="ex-name">下单成功</span><span class="ex-state">failed</span></div>
+              <div class="expr">json("$.code") equals 0</div>
+              <div class="diff">
+                <div><span class="lbl">期望</span><span class="exp-val">0</span></div>
+                <div><span class="lbl">实际</span><span class="act-val">5003</span></div>
+              </div>
+            </div>
+            <div class="expect"><div class="ex-top"><span class="ex-name">HTTP 2xx</span><span class="ex-state ok">ok</span></div><div class="expr">status gte 200</div></div>
+            <div class="expect"><div class="ex-top"><span class="ex-name">返回订单号</span><span class="ex-state ok">ok</span></div><div class="expr">json("$.data.orderId") exists</div></div>
+            <div class="expect"><div class="ex-top"><span class="ex-name">响应够快</span><span class="ex-state ok">ok</span></div><div class="expr">duration lt 2000</div></div>
+            <div class="evidence">
+              <div class="ev-head"><span>最终 URL</span><span class="mono">POST https://api.staging.example.com/v1/pay</span></div>
+            </div>
+            <div class="evidence">
+              <div class="ev-head"><span>响应</span><span class="mono">200 OK · 1.2 KB · 已脱敏</span><span style="margin-left:auto">折叠</span></div>
+              <pre>{
+  "code": 5003,
+  "message": "库存不足",
+  "data": { "orderId": null }
+}</pre>
+            </div>
+            <div class="insp-actions">
+              <button class="btn primary">用实际值</button>
+              <button class="btn">只重跑这一步</button>
+              <button class="btn">复制 cURL</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- debug mode: request editor (contrast) -->
+    <div class="dbg">
+      <div class="dbg-req">
+        <span class="pill neutral">POST</span>
+        <div class="dbg-url">https://api.staging.example.com/v1/orders</div>
+        <button class="btn primary">发送 <kbd>⌘↵</kbd></button>
+      </div>
+      <div class="dbg-tabs">
+        <button>Params</button><button>Headers</button><button>Body</button>
+        <button>认证</button><button>钩子 <span class="n">2</span></button><button>断言 <span class="n">9</span></button>
+      </div>
+      <div class="dbg-cols">
+        <div class="dbg-pane">
+          <h4>请求 · 变量已解析</h4>
+          <div class="line">params&nbsp;&nbsp; <em>page=1</em>, <em>limit=20</em></div>
+          <div class="line">headers <em>Authorization: {{token}}</em></div>
+          <div class="line">body&nbsp;&nbsp;&nbsp;&nbsp; { "sku": "A-102", "qty": 1 }</div>
+          <div class="line">hooks&nbsp;&nbsp;&nbsp; 2 个</div>
+          <div class="line">断言&nbsp;&nbsp;&nbsp;&nbsp; 9 条</div>
+          <div class="line" style="margin-top:18px;color:var(--text-3);font-family:var(--font-ui);line-height:1.65">调试模式的主体是请求本身：改一下、发一次、看响应。结果随看随走，没有「这次运行」这个概念。</div>
+        </div>
+        <div class="dbg-pane">
+          <h4>响应</h4>
+          <div class="line">200 OK · 486 ms · 1.2 KB</div>
+          <div class="line" style="margin-top:10px">{</div>
+          <div class="line">&nbsp;&nbsp;"code": <em>0</em>,</div>
+          <div class="line">&nbsp;&nbsp;"data": { "orderId": <em>"ord_8812"</em> }</div>
+          <div class="line">}</div>
+        </div>
+      </div>
+      <div class="dbg-status">
+        <span class="ok">200 OK</span><span>486 ms</span><span>1.2 KB</span>
+        <span style="margin-left:auto">断言 9/9</span>
+      </div>
+    </div>
+
+    <div class="statusbar">
+      <span id="hints"></span>
+      <span class="grow"></span>
+      <span id="statusRight">Staging · 0 运行记录</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (sel) => document.querySelector(sel);
+  const html = document.documentElement;
+  const body = document.body;
+
+  const cases = [
+    { id: 'login',  name: '登录',        path: 'E2E 回归 / 账号', steps: 3, assertions: 4, dur: 812 },
+    { id: 'order',  name: '下单 → 支付', path: 'E2E 回归 / 交易', steps: 6, assertions: 4, dur: 2140 },
+    { id: 'refund', name: '退款',        path: 'E2E 回归 / 交易', steps: 4, assertions: 5, dur: 1180 },
+    { id: 'import', name: '批量导入',    path: 'E2E 回归 / 商品', steps: 7, assertions: 6, dur: 3260 },
+    { id: 'coupon', name: '优惠券核销',  path: 'E2E 回归 / 营销', steps: 5, assertions: 4, dur: 1420 },
+    { id: 'export', name: '对账导出',    path: 'E2E 回归 / 财务', steps: 3, assertions: 3, dur: 690 },
+  ];
+
+  const ICON = {
+    ok: '<span class="st ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.2 8.6 6.2 12 12.8 4.6"/></svg></span>',
+    bad: '<span class="st bad"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg></span>',
+    pending: '<span class="st pending"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="4.6"/></svg></span>',
+    running: '<span class="st"><span class="spin"></span></span>',
+  };
+
+  const failures = {
+    order: 'code equals 0 · 实际 5003',
+    coupon: 'status equals 200 · 实际 429',
+  };
+
+  const failureAssertions = {
+    order: [
+      { name: '下单成功', expr: 'json("$.code") equals 0', state: 'failed', expected: '0', actual: '5003' },
+      { name: 'HTTP 2xx', expr: 'status gte 200', state: 'ok' },
+      { name: '返回订单号', expr: 'json("$.data.orderId") exists', state: 'ok' },
+      { name: '响应够快', expr: 'duration lt 2000', state: 'ok' },
+    ],
+    coupon: [
+      { name: '核销成功', expr: 'status equals 200', state: 'failed', expected: '200', actual: '429' },
+      { name: '返回剩余额度', expr: 'json("$.data.left") exists', state: 'ok' },
+      { name: '响应够快', expr: 'duration lt 1500', state: 'ok' },
+      { name: '带限流头', expr: 'header("Retry-After") exists', state: 'ok' },
+    ],
+  };
+
+  const scenes = {
+    empty: {
+      range: '6 个用例 · 还没有运行记录',
+      statuses: {}, filter: 'all', selected: null,
+      running: false, baseline: false, rerunFailed: false,
+    },
+    running: {
+      range: '6 个用例 · 正在运行',
+      summary: '<span class="ok">3 通过</span><i></i><span>2 运行中</span><i></i><span>1 待运行</span>',
+      statuses: { login: 'ok', export: 'ok', order: 'running', coupon: 'running', refund: 'ok' },
+      filter: 'all', selected: 'order', showAll: true,
+      running: true, baseline: false, rerunFailed: false,
+    },
+    failed: {
+      range: '6 个用例 · 用时 12.4 s · 刚刚',
+      summary: '<span class="ok">4 通过</span><i></i><span class="bad">2 失败</span><i></i><span>12.4 s</span>',
+      statuses: { login: 'ok', order: 'bad', refund: 'ok', import: 'ok', coupon: 'bad', export: 'ok' },
+      filter: 'all', selected: 'order',
+      running: false, baseline: false, rerunFailed: true,
+    },
+    ok: {
+      range: '6 个用例 · 用时 11.8 s · 刚刚',
+      summary: '<span class="ok">6 通过</span><i></i><span>0 失败</span><i></i><span>11.8 s</span>',
+      statuses: { login: 'ok', order: 'ok', refund: 'ok', import: 'ok', coupon: 'ok', export: 'ok' },
+      filter: 'all', selected: 'coupon',
+      running: false, baseline: false, rerunFailed: false,
+      note: '全部通过 · 比上次快 1.4 s · 与 12-29 21:04 的基线相比没有新失败',
+    },
+    baseline: {
+      range: '6 个用例 · 用时 13.1 s · 刚刚',
+      summary: '<span class="ok">4 通过</span><i></i><span class="bad">2 失败</span><i></i><span>13.1 s</span>',
+      statuses: { login: 'ok', order: 'bad', refund: 'ok', import: 'ok', coupon: 'bad', export: 'ok' },
+      deltas: { order: 'new', refund: 'fixed', coupon: 'still' },
+      filter: 'all', selected: 'order',
+      running: false, baseline: true, rerunFailed: true,
+    },
+  };
+
+  // tree: folders, flows (cases) and plain requests
+  const tree = [
+    { kind: 'folder', name: 'E2E 回归', lvl: 0, open: true, case: 'scope' },
+    { kind: 'folder', name: '账号', lvl: 1, open: true },
+    { kind: 'flow', name: '登录', lvl: 2, id: 'login' },
+    { kind: 'req', name: '用户资料', lvl: 2 },
+    { kind: 'folder', name: '交易', lvl: 1, open: true },
+    { kind: 'req', name: '下单', lvl: 2 },
+    { kind: 'req', name: '支付', lvl: 2 },
+    { kind: 'flow', name: '下单 → 支付', lvl: 2, id: 'order' },
+    { kind: 'flow', name: '退款', lvl: 2, id: 'refund' },
+    { kind: 'folder', name: '商品', lvl: 1, open: true },
+    { kind: 'req', name: '库存查询', lvl: 2 },
+    { kind: 'flow', name: '批量导入', lvl: 2, id: 'import' },
+    { kind: 'folder', name: '营销', lvl: 1, open: true },
+    { kind: 'flow', name: '优惠券核销', lvl: 2, id: 'coupon' },
+    { kind: 'folder', name: '财务', lvl: 1, open: true },
+    { kind: 'flow', name: '对账导出', lvl: 2, id: 'export' },
+    { kind: 'folder', name: '临时', lvl: 0, open: true },
+    { kind: 'req', name: '探针', lvl: 1 },
+    { kind: 'req', name: '调试', lvl: 1 },
+  ];
+
+  let currentTab = 'assert';
+
+  function dotFor(st) {
+    if (st === 'running') return '<span class="dot spin"></span>';
+    if (st === 'ok') return '<span class="dot ok"></span>';
+    if (st === 'bad') return '<span class="dot bad"></span>';
+    if (st === 'skip') return '<span class="dot skip"></span>';
+    return '<span class="dot pending"></span>';
+  }
+
+  let debugHideRequests = false;
+
+  /** Flows inside a folder at `index` (flat list, children are the rows below with a deeper level). */
+  function flowsInFolder(list, index) {
+    const lvl = list[index].lvl;
+    const flows = [];
+    for (let j = index + 1; j < list.length && list[j].lvl > lvl; j += 1) {
+      if (list[j].kind === 'flow') flows.push(list[j]);
+    }
+    return flows;
+  }
+
+  /** Test mode: requests are not cases, and a folder with no flow is not a suite. */
+  function treeForMode(mode) {
+    if (mode === 'debug') return debugHideRequests ? tree.filter((n) => n.kind !== 'req') : tree;
+    const out = [];
+    tree.forEach((n, index) => {
+      if (n.kind === 'req') return;
+      if (n.kind === 'folder' && flowsInFolder(tree, index).length === 0) return;
+      out.push(n);
+    });
+    return out;
+  }
+
+  function folderStatus(scene, flows) {
+    let any = false;
+    let bad = false;
+    let running = false;
+    let allOk = true;
+    for (const f of flows) {
+      const st = scene.statuses[f.id];
+      if (!st) { allOk = false; continue; }
+      any = true;
+      if (st === 'bad') bad = true;
+      if (st === 'running') running = true;
+      if (st !== 'ok') allOk = false;
+    }
+    if (bad) return 'bad';
+    if (running) return 'running';
+    if (any && allOk) return 'ok';
+    return 'pending';
+  }
+
+  function renderTree(scene) {
+    const list = treeForMode(body.dataset.mode);
+    $('#tree').innerHTML = list
+      .map((n, index) => {
+        const lvl = `lvl${n.lvl}`;
+        const scope = n.case === 'scope' ? 'scope' : '';
+        if (n.kind === 'folder') {
+          const flows = flowsInFolder(list, index);
+          const count = body.dataset.mode === 'test' ? flows.length : null;
+          return `<button class="trow ${lvl} ${scope}">
+            <span class="chev">${n.open ? '▾' : '▸'}</span>
+            <span class="ico">▣</span>
+            <span class="nm">${n.name}</span>
+            ${count ? `<span class="badge">${count}</span>` : ''}
+            ${body.dataset.mode === 'test' ? dotFor(folderStatus(scene, flows)) : ''}
+          </button>`;
+        }
+        if (n.kind === 'flow') {
+          const st = scene.statuses[n.id];
+          return `<button class="trow ${lvl}" data-id="${n.id}">
+            <span class="chev"></span>
+            <span class="ico flow"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.2 13.8 8 8 13.8 2.2 8z"/></svg></span>
+            <span class="nm">${n.name}</span>
+            ${body.dataset.mode === 'test' ? dotFor(st) : ''}
+          </button>`;
+        }
+        return `<button class="trow ${lvl}">
+          <span class="chev"></span>
+          <span class="ico req"><span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:block"></span></span>
+          <span class="nm">${n.name}</span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  function visibleCases(scene) {
+    const filter = scene.filter || 'all';
+    if (filter === 'failed') return cases.filter((c) => scene.statuses[c.id] === 'bad');
+    if (filter === 'norun') return cases.filter((c) => !scene.statuses[c.id]);
+    return cases;
+  }
+
+  function renderResults(scene) {
+    if (body.dataset.scene === 'empty') {
+      $('#results').innerHTML = `
+        <div class="state-block">
+          <div class="glyph"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 3v10l8.5-5z"/></svg></div>
+          <h3>还没有运行过</h3>
+          <p>测试模式把「一次运行」当成一个对象：逐条结果、失败证据、与基线的差异，都留在这里。</p>
+          <div class="hint">⌘R 跑一遍「E2E 回归」</div>
+        </div>`;
+      return;
+    }
+    const list = (scene.showAll ? cases : cases.filter((c) => scene.statuses[c.id])).filter((c) =>
+      visibleCases(scene).includes(c),
+    );
+    if (!list.length) {
+      $('#results').innerHTML = '<div class="state-block" style="min-height:240px"><p>这个筛选下没有用例</p><div class="hint">换回「全部」看看</div></div>';
+      return;
+    }
+    const rows = list
+      .map((c) => {
+        const st = scene.statuses[c.id];
+        const failed = st === 'bad';
+        const pending = !st;
+        const delta = scene.deltas && scene.deltas[c.id];
+        const deltaBadge = delta
+          ? `<span class="delta ${delta}">${delta === 'new' ? '新失败' : delta === 'fixed' ? '已恢复' : '仍在失败'}</span>`
+          : '';
+        const icon = st === 'running' ? ICON.running : failed ? ICON.bad : pending ? ICON.pending : ICON.ok;
+        const msg = failed && failures[c.id] ? `<span class="msg">${failures[c.id]}</span>` : '';
+        const folder = c.path.split(' / ').pop();
+        return `<button class="res-row ${failed ? 'failed' : ''} ${pending ? 'pending' : ''} ${scene.selected === c.id ? 'on' : ''}" data-id="${c.id}">
+          ${icon}
+          <span class="rname">${c.name} ${deltaBadge}<small>${folder} · ${c.steps} 步</small>${msg}</span>
+          <span class="num">${c.assertions}</span>
+          <span class="num">${st === 'running' || pending ? '—' : (c.dur / 1000).toFixed(1) + ' s'}</span>
+          <span class="chev-s">›</span>
+        </button>`;
+      })
+      .join('');
+    const banner = scene.note
+      ? `<div class="okbanner"><span class="g"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.6 8.6 6 12 13.4 4.4"/></svg></span><span>${scene.note}</span></div>`
+      : '';
+    $('#results').innerHTML = `
+      ${banner}
+      <div class="res-head"><span></span><span>用例</span><span>断言</span><span>耗时</span><span></span></div>
+      ${rows}`;
+  }
+
+  function renderInspector(scene) {
+    const target = scene.selected ? cases.find((c) => c.id === scene.selected) : null;
+    if (!target) {
+      $('#inspName').textContent = '没有选中的用例';
+      $('#inspBadge').innerHTML = '';
+      $('#inspPath').textContent = '选中树里的流程或结果行，查看断言与上次结果';
+      $('#inspTabs').style.visibility = 'hidden';
+      $('#inspBody').innerHTML = `
+        <div class="state-block" style="min-height:220px;padding:16px">
+          <div class="glyph"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.5h5l3 3v8H4z"/><path d="M6 8h4M6 10.5h4"/></svg></div>
+          <p>检查器用来定期望：断言清单、失败时的期望与实际、当时的请求与响应。</p>
+        </div>`;
+      return;
+    }
+    $('#inspTabs').style.visibility = 'visible';
+    $('#inspName').textContent = target.name;
+    $('#inspPath').textContent = `${target.path} · ${target.steps} 步 · ${target.assertions} 条断言`;
+
+    const st = scene.statuses[target.id];
+    const failed = st === 'bad';
+    const running = st === 'running';
+    const pending = !st || running;
+    $('#inspBadge').innerHTML = running
+      ? '<span class="pill neutral">运行中</span>'
+      : failed
+        ? '<span class="pill bad">失败</span>'
+        : pending
+          ? '<span class="pill neutral">未运行</span>'
+          : '<span class="pill ok">通过</span>';
+
+    const assertions = failed && failureAssertions[target.id]
+      ? failureAssertions[target.id]
+      : [
+          { name: 'HTTP 2xx', expr: 'status gte 200', state: pending ? 'pending' : 'ok' },
+          { name: '业务码为 0', expr: 'json("$.code") equals 0', state: pending ? 'pending' : 'ok' },
+          { name: '返回 ID', expr: 'json("$.data.id") exists', state: pending ? 'pending' : 'ok' },
+          { name: '响应够快', expr: 'duration lt 2000', state: pending ? 'pending' : 'ok' },
+        ];
+    $('#assertCount').textContent = target.assertions;
+
+    if (currentTab === 'req') {
+      $('#inspBody').innerHTML = `
+        <div class="expect-list">
+          <div class="expect">
+            <div class="ex-top"><span class="ex-name">最终 URL</span></div>
+            <div class="diff" style="grid-template-columns:1fr">
+              <div><span class="lbl">第 ${target.steps} 步</span>POST https://api.staging.example.com/v1/orders</div>
+            </div>
+          </div>
+          <div class="evidence">
+            <div class="ev-head"><span class="mono">Authorization: ********</span><span style="margin-left:auto">脱敏</span></div>
+            <pre>{
+  "sku": "A-102",
+  "qty": 1,
+  "coupon": "CPN-30"
+}</pre>
+          </div>
+          <div class="insp-actions">
+            <button class="btn">复制 cURL</button>
+            <button class="btn">打开这条请求</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (currentTab === 'res') {
+      $('#inspBody').innerHTML = `
+        <div class="evidence">
+          <div class="ev-head"><span class="mono">200 OK · 1.2 KB · ${target.dur} ms</span></div>
+          <pre>{
+  "code": 5003,
+  "message": "库存不足",
+  "data": { "orderId": null }
+}</pre>
+        </div>
+        <div class="insp-actions">
+          <button class="btn">只重跑这一步</button>
+          <button class="btn">复制响应</button>
+        </div>`;
+      return;
+    }
+
+    $('#inspBody').innerHTML = `
+      <div class="expect-list">
+        ${assertions
+          .map((a) => {
+            const bad = a.state === 'failed';
+            const ok = a.state === 'ok';
+            return `<div class="expect ${bad ? 'bad' : ''}">
+              <div class="ex-top">
+                <span class="ex-name">${a.name}</span>
+                <span class="ex-state ${ok ? 'ok' : ''}">${bad ? 'failed' : ok ? 'ok' : '—'}</span>
+              </div>
+              <div class="expr">${a.expr}</div>
+              ${bad ? `<div class="diff">
+                  <div><span class="lbl">期望</span><span class="exp-val">${a.expected}</span></div>
+                  <div><span class="lbl">实际</span><span class="act-val">${a.actual}</span></div>
+                </div>` : ''}
+            </div>`;
+          })
+          .join('')}
+      </div>
+      ${failed ? `<div class="insp-actions">
+          <button class="btn primary">用实际值</button>
+          <button class="btn" id="openCaseBtn">打开用例</button>
+        </div>
+        <div class="evidence">
+          <div class="ev-head"><span>失败步骤</span><span class="mono">第 ${target.steps} 步</span><span style="margin-left:auto">${target.dur} ms</span></div>
+        </div>` : ''}
+    `;
+  }
+
+  const TAB_ICON = {
+    play: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.8v10.4l8.4-5.2z"/></svg>',
+    flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.2 13.8 8 8 13.8 2.2 8z"/></svg>',
+    req: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="3"/></svg>',
+  };
+
+  function renderTabs() {
+    const mode = body.dataset.mode;
+    const sceneName = body.dataset.scene;
+    let tabs;
+    if (mode === 'test') {
+      tabs = [{ id: 'run', label: '运行 · E2E 回归', ico: 'play', on: sceneName !== 'detail' }];
+      if (sceneName === 'detail') tabs.push({ id: 'case', label: '下单 → 支付', ico: 'flow', on: true });
+    } else {
+      tabs = [
+        { id: 'req1', label: '下单', ico: 'req', on: false },
+        { id: 'req2', label: '下单 → 支付', ico: 'req', on: false },
+        { id: 'req3', label: '支付', ico: 'req', on: true },
+      ];
+    }
+    $('#tabs').innerHTML = tabs
+      .map((t) => `<div class="tab ${t.on ? 'on' : ''}" data-tab="${t.id}">
+        ${TAB_ICON[t.ico]}<span class="nm">${t.label}</span>${mode === 'debug' ? '<span class="x">✕</span>' : ''}
+      </div>`)
+      .join('');
+  }
+
+  function showView() {
+    const debug = body.dataset.mode === 'debug';
+    const detail = body.dataset.scene === 'detail';
+    $('#runView').style.display = debug || detail ? 'none' : 'flex';
+    $('#detailView').hidden = debug || !detail;
+  }
+
+  function applyScene(name) {
+    body.dataset.scene = name;
+    if (name === 'detail') {
+      showView();
+      renderTabs();
+      renderTree(scenes.failed);
+      $('#sideFoot').textContent = 'Staging · 本次运行';
+      $('#statusRight').textContent = 'Staging · 本次运行 · 第 6 步失败';
+      return;
+    }
+    showView();
+    renderTabs();
+    const scene = scenes[name];
+    if (!scene) return;
+    $('#rangeSub').textContent = scene.range;
+    $('#summary').innerHTML = scene.summary || '';
+    $('#rerunFailed').hidden = !scene.rerunFailed;
+    $('#baselineBar').hidden = !scene.baseline;
+    $('#runBtn').innerHTML = scene.running
+      ? '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/></svg> 停止 <kbd>⌘.</kbd>'
+      : '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg> 运行 <kbd>⌘R</kbd>';
+    $('#progressBar').style.width = scene.running ? '50%' : name === 'empty' ? '0' : '100%';
+    renderTree(scene);
+    renderResults(scene);
+    renderInspector(scene);
+    $('#sideFoot').textContent = name === 'empty' ? 'Staging · 还没有运行记录' : 'Staging · 上次运行 12-29 21:04';
+    $('#statusRight').textContent = scene.running
+      ? 'Staging · 运行中 3/6'
+      : name === 'empty'
+        ? 'Staging · 0 运行记录'
+        : `Staging · 6 个用例 · ${name === 'baseline' ? '基线 12-29 21:04' : '1 条运行记录'}`;
+  }
+
+  function renderHints(mode) {
+    $('#hints').innerHTML =
+      mode === 'debug'
+        ? '<span><kbd>⌘↵</kbd>发送</span><span><kbd>⌘S</kbd>保存</span><span><kbd>⌘F</kbd>查找</span><span><kbd>⇧⌘T</kbd>重开标签</span>'
+        : '<span><kbd>⌘R</kbd>运行</span><span><kbd>⌘.</kbd>停止</span><span><kbd>j</kbd><kbd>k</kbd>移动</span><span><kbd>↵</kbd>钻取</span>';
+  }
+
+  function setMode(mode) {
+    body.dataset.mode = mode;
+    const tip = mode === 'test' ? '切换到调试模式 ⌘1' : '切换到测试模式 ⌘2';
+    $('#modeToggle').dataset.tip = tip;
+    $('#modeToggle').title = tip;
+    renderHints(mode);
+    if (mode === 'debug') {
+      showView();
+      renderTabs();
+      renderTree(scenes[body.dataset.scene] || scenes.empty);
+      $('#statusRight').textContent = 'Playground · 调试模式';
+    } else {
+      applyScene(body.dataset.scene);
+    }
+  }
+
+  const MODE_MARKS = {
+    debug: {
+      label: '调试模式',
+      icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3.5 2 8l3 4.5M11 3.5 14 8l-3 4.5"/></svg>',
+    },
+    test: {
+      label: '测试模式',
+      icon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5 6.2 12 13 4.5"/></svg>',
+    },
+  };
+
+  let switching = false;
+  function switchMode(mode) {
+    if (switching || body.dataset.mode === mode) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMode(mode);
+      return;
+    }
+    const win = $('.window');
+    switching = true;
+    const enter = mode === 'test' ? 'enter-right' : 'enter-left';
+    $('#veilGlyph').innerHTML = MODE_MARKS[mode].icon;
+    $('#veilLabel').textContent = MODE_MARKS[mode].label;
+    win.classList.add('swapping');
+    setTimeout(() => {
+      setMode(mode);
+      win.classList.add(enter);
+    }, 175);
+    setTimeout(() => {
+      win.classList.remove('swapping', 'enter-right', 'enter-left');
+      switching = false;
+    }, 570);
+  }
+
+  // scene buttons (prototype chrome)
+  for (const btn of document.querySelectorAll('#sceneSwitch button[data-scene]')) {
+    btn.addEventListener('click', () => {
+      for (const b of document.querySelectorAll('#sceneSwitch button[data-scene]')) b.classList.toggle('on', b === btn);
+      setMode('test');
+      applyScene(btn.dataset.scene);
+    });
+  }
+  $('#modeToggle').addEventListener('click', () =>
+    switchMode(body.dataset.mode === 'test' ? 'debug' : 'test'),
+  );
+  document.querySelector('#sceneSwitch button[data-mode="debug"]').addEventListener('click', () => {
+    switchMode('debug');
+    for (const b of document.querySelectorAll('#sceneSwitch button[data-scene]')) b.classList.remove('on');
+  });
+
+  // run / stop demo
+  $('#runBtn').addEventListener('click', () => {
+    setMode('test');
+    const next = body.dataset.scene === 'running' ? 'empty' : 'running';
+    for (const b of document.querySelectorAll('#sceneSwitch button[data-scene]')) b.classList.toggle('on', b.dataset.scene === next);
+    applyScene(next);
+  });
+
+  // select a case from the tree or the results
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.res-row .chev-s')) {
+      applyScene('detail');
+      return;
+    }
+    const row = event.target.closest('.trow[data-id], .res-row[data-id]');
+    if (!row || body.dataset.mode !== 'test') return;
+    const scene = scenes[body.dataset.scene];
+    if (!scene) return;
+    scene.selected = row.dataset.id;
+    renderTree(scene);
+    renderResults(scene);
+    renderInspector(scene);
+  });
+
+  // inspector tabs
+  for (const b of document.querySelectorAll('#inspTabs button')) {
+    b.addEventListener('click', () => {
+      currentTab = b.dataset.tab;
+      for (const x of document.querySelectorAll('#inspTabs button')) x.classList.toggle('on', x === b);
+      renderInspector(scenes[body.dataset.scene]);
+    });
+  }
+
+  // theme
+  $('#themeBtn').addEventListener('click', () => {
+    const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+    html.dataset.theme = next;
+    $('#themeBtn').textContent = next === 'dark' ? '浅色' : '深色';
+  });
+
+  document.addEventListener('click', (event) => {
+    const tab = event.target.closest('#tabs .tab');
+    if (!tab) return;
+    if (tab.dataset.tab === 'run') applyScene('failed');
+    if (tab.dataset.tab === 'case') applyScene('detail');
+  });
+  $('#openFlowBtn').addEventListener('click', () => switchMode('debug'));
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#openCaseBtn')) applyScene('detail');
+  });
+
+  $('#eyeBtn').addEventListener('click', () => {
+    debugHideRequests = !debugHideRequests;
+    $('#eyeBtn').classList.toggle('on', debugHideRequests);
+    if (body.dataset.mode === 'debug') renderTree(scenes[body.dataset.scene] || scenes.empty);
+  });
+
+  setMode('test');
+  applyScene('empty');
+</script>
+</body>
+</html>

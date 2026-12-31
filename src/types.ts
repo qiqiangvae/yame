@@ -46,6 +46,8 @@ export interface TabState {
 }
 
 export interface UiConfig {
+  /** `debug` or `test`; absent or unknown falls back to `debug`. */
+  mode?: 'debug' | 'test' | null;
   sidebarWidth: number;
   /** When true the request sidebar collapses to the workspace rail. */
   sidebarCollapsed: boolean;
@@ -465,6 +467,121 @@ export interface BatchRunItem {
   /** First failure reported by the flow run, when `status` is `failed`. */
   error?: string;
   durationMs?: number;
+}
+
+/**
+ * Why one case failed, in the classes the run can already tell apart. The
+ * message is the run's own summary, never a body, header or variable value.
+ */
+export type TestRunFailureKind =
+  | 'transport'
+  | 'assertion'
+  | 'hook'
+  | 'missing'
+  | 'cancelled';
+
+export interface TestRunFailure {
+  kind: TestRunFailureKind;
+  /** Failure summary, truncated to {@link TEST_RUN_MESSAGE_LIMIT} characters. */
+  message: string;
+}
+
+/** Verdict of one assertion inside a persisted case. */
+export interface TestRunAssertion {
+  name: string;
+  /** Full display form, e.g. `status equals 200`. */
+  expression: string;
+  status: AssertionStatus;
+  /** Truncated to {@link TEST_RUN_VALUE_LIMIT} characters. */
+  expected?: string;
+  /** Truncated to {@link TEST_RUN_VALUE_LIMIT} characters. */
+  actual?: string;
+  /** Truncated to {@link TEST_RUN_MESSAGE_LIMIT} characters. */
+  message?: string;
+}
+
+/**
+ * Why one case (a request inside a flow) did not pass: its own assertions
+ * failed, the request itself failed, or it never ran.
+ */
+export type TestRunCaseFailureKind = 'assertion' | 'request' | 'notRun';
+
+export type TestRunCaseStatus = 'ok' | 'failed' | 'notRun';
+
+/**
+ * One case of a run: a request plus the verdicts of its own assertions.
+ * Identity is `caseId` (the request id), so a rename keeps it.
+ */
+export interface TestRunCase {
+  caseId: string;
+  name: string;
+  status: TestRunCaseStatus;
+  durationMs: number;
+  failureKind?: TestRunCaseFailureKind;
+  /** The request's own error, truncated to {@link TEST_RUN_MESSAGE_LIMIT}. */
+  error?: string;
+  assertions: TestRunAssertion[];
+}
+
+/** One case inside a persisted run. Identity is `flowId`: a rename keeps it. */
+export interface TestRunItem {
+  flowId: string;
+  name: string;
+  path: string;
+  status: 'ok' | 'failed' | 'skipped';
+  durationMs?: number;
+  failure?: TestRunFailure;
+  /** Case-level results; empty on a record written before they existed. */
+  cases: TestRunCase[];
+}
+
+/**
+ * A failure the user already knows about, kept next to the run records in
+ * `<data root>/test-runs/<workspaceId>/known.json`. Identity is the four
+ * fields together: scope, flow, case and the root-cause signature.
+ */
+export interface KnownIssue {
+  scopeId: string;
+  flowId: string;
+  caseId: string;
+  /** Root-cause signature, see `caseSignature` in `lib/testMode`. */
+  signature: string;
+  note?: string;
+  /** Milliseconds since the Unix epoch. */
+  createdAt: number;
+}
+
+export type TestRunScopeKind = 'folder' | 'flow';
+
+export interface TestRunSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+}
+
+/**
+ * One run as stored in `<workspace>/runs/<id>.json`. Workspace-private and
+ * deliberately narrow: no headers, bodies, variables, cookies or URLs.
+ */
+export interface TestRunRecord {
+  /** Schema version, currently 1. */
+  version: number;
+  id: string;
+  /** A folder run is a suite; a flow run is one case. Compared only within a kind. */
+  scopeKind: TestRunScopeKind;
+  scopeId: string;
+  scopeName: string;
+  scopePath: string;
+  envId: string | null;
+  envName: string | null;
+  /** The batch's run mode, `stop` or `continue`. */
+  mode: FlowRunMode;
+  /** Milliseconds since the Unix epoch. */
+  startedAt: number;
+  finishedAt: number;
+  items: TestRunItem[];
+  summary: TestRunSummary;
 }
 
 /** A sequential run of every flow under one tree container. */

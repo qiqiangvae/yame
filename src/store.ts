@@ -12,6 +12,7 @@ import {
   firstRequest,
   isContainer,
   mergeTree,
+  nodePathNames,
   rootFolders,
   sameJson,
   updateNodeInTree,
@@ -36,6 +37,13 @@ import {
   signatureOfWireInput,
 } from './lib/responseStaleness';
 import { applyTheme, nextThemeMode } from './lib/theme';
+import {
+  modeFromConfig,
+  newestRuns,
+  toFlowRunRecord,
+  toTestRunRecord,
+  type AppMode,
+} from './lib/testMode';
 import { isWriteConflict } from './lib/writeConflict';
 import { applyLanguage, t } from './i18n';
 import type {
@@ -59,6 +67,7 @@ import type {
   HookRun,
   ImportSummary,
   HttpResponse,
+  KnownIssue,
   RequestNode,
   RequestPatch,
   ResponseState,
@@ -71,6 +80,8 @@ import type {
   TabState,
   ThemeConfig,
   TempVariable,
+  TestRunFailureKind,
+  TestRunRecord,
   ToastItem,
   TreeNode,
   UpdateProgress,
@@ -119,6 +130,7 @@ const defaultConfig: AppConfig = {
   history: { limit: 150 },
   agent: { skillsDir: '~/.agents/skills' },
   ui: {
+    mode: null,
     sidebarWidth: 260,
     sidebarCollapsed: false,
     split: 0.46,
@@ -164,6 +176,12 @@ let batchRunToken = 0;
 let compareSequence = 0;
 /** The flow a batch was awaiting when it was stopped, so its row can settle. */
 let batchStoppedFlowId: string | null = null;
+/**
+ * How many finished runs stay in memory per workspace. Rust keeps the newest
+ * 20 on disk; memory holds the newest few of those, which is enough to pick an
+ * earlier baseline without carrying every record into every render.
+ */
+const TEST_RUN_HISTORY = 10;
 const editVersions = new Map<string, number>();
 const bodySizes = new Map<string, number>();
 let configTimer: ReturnType<typeof setTimeout> | null = null;
@@ -333,6 +351,25 @@ export interface AppStoreState {
   flowRuns: Record<string, FlowRunState>;
   /** The folder batch run shown in the dock, if any. */
   batchRun: BatchRunState | null;
+  /**
+   * The last few finished runs of the open workspace, newest first. Loaded from
+   * `<data root>/test-runs/<workspaceId>/` at boot and on every workspace
+   * switch, and refreshed after each save; the disk copy is the truth, this is
+   * the slice the UI reads. Dropped (then reloaded) when the workspace changes.
+   */
+  testRuns: TestRunRecord[];
+  /**
+   * The failures this workspace already knows about, read from
+   * `<data root>/test-runs/<workspaceId>/known.json`. Marking one is the user's
+   * own verdict, so it outlives the run that raised it.
+   */
+  knownIssues: KnownIssue[];
+  /**
+   * Flows switched off in the case library. Memory only, like `mode`: a
+   * disabled flow is skipped by the next run and nothing is written to the
+   * workspace.
+   */
+  disabledFlowIds: string[];
     versionOpen: boolean;
   versionTab: VersionTab;
   versionFilter: VersionFilter | null;
@@ -343,6 +380,16 @@ export interface AppStoreState {
   versionLoading: boolean;
   versionDetail: { hash: string; entities: ChangeEntity[] } | null;
   sidebarMode: SidebarTab;
+  /**
+   * Which half of the app the window shows. Test mode is a view switch over
+   * the same workspace, not a second mode of storage: memory only, never
+   * written to `config`.
+   */
+  mode: AppMode;
+  /** Folder whose flows the test run covers; `null` means "pick one". */
+  testScopeId: string | null;
+  /** Flow (case) opened from the run results, shown instead of the list. */
+  testCaseId: string | null;
   /** Session-only: the history pane lists only the active request's entries. */
   historyOnlyCurrent: boolean;
   searchQuery: string;
@@ -411,12 +458,30 @@ export interface AppStoreActions {
   sendRequest: (id: string) => Promise<void>;
   cancelRequest: (id: string) => void;
   updateFlow: (id: string, patch: FlowPatch) => Promise<void>;
-  runFlow: (id: string, mode?: FlowRunMode, fromIndex?: number) => Promise<void>;
+  runFlow: (id: string, mode?: FlowRunMode, fromIndex?: number, remember?: boolean) => Promise<void>;
   stopFlow: (id: string) => void;
-  /** Runs every flow under a folder, one after another. */
-  runFolderFlows: (containerId: string, mode: FlowRunMode) => Promise<void>;
+  /**
+   * Runs every enabled flow under a folder, one after another. `only` narrows
+   * the batch to those flow ids (a retry of one root cause, or of the failed
+   * flows); the batch itself is otherwise the same run.
+   */
+  runFolderFlows: (containerId: string, mode: FlowRunMode, only?: string[]) => Promise<void>;
   stopBatchRun: () => void;
   dismissBatchRun: () => void;
+  /** Reads this workspace's saved runs into `testRuns`; a failure leaves them. */
+  loadTestRuns: (workspaceId?: string) => Promise<void>;
+  /** Deletes this workspace's saved runs, then clears `testRuns`. */
+  clearTestRuns: () => Promise<void>;
+  /** Reads this workspace's known issues; a failure leaves them. */
+  loadKnownIssues: (workspaceId?: string) => Promise<void>;
+  /** Marks one failure as known (or updates its note) and refreshes the list. */
+  markKnownIssue: (issue: Omit<KnownIssue, 'createdAt'>) => Promise<void>;
+  /** Un-marks one failure and refreshes the list. */
+  unmarkKnownIssue: (
+    issue: Pick<KnownIssue, 'scopeId' | 'flowId' | 'caseId' | 'signature'>,
+  ) => Promise<void>;
+  /** Switches one flow off (or back on) for the next run. Memory only. */
+  setFlowEnabled: (flowId: string, enabled: boolean) => void;
   clearResponse: (id: string) => void;
   /** Folds or unfolds the response panel of one tab (memory only). */
   setResponseCollapsed: (id: string, collapsed: boolean) => void;
@@ -473,6 +538,10 @@ export interface AppStoreActions {
   resolveConfirm: (value: boolean) => void;
 
   setSidebarMode: (mode: SidebarTab) => void;
+  setMode: (mode: AppMode) => void;
+  setTestScope: (id: string | null) => void;
+  openTestCase: (id: string) => void;
+  closeTestCase: () => void;
   setHistoryOnlyCurrent: (value: boolean) => void;
   setSearchQuery: (query: string) => void;
   toggleSidebar: () => void;
@@ -601,6 +670,115 @@ function queueGitRefresh(get: () => AppStore) {
     gitTimer = null;
     void get().refreshGit();
   }, 2600);
+}
+
+/**
+ * Turns the just-finished batch into a run record, shows it at the front of
+ * `testRuns` and writes it to this workspace's record directory. The record is
+ * derived from the batch the dock already shows; the batch itself is untouched.
+ *
+ * Memory is updated first so the result list and the baseline picker are right
+ * the moment the run ends, then the disk copy lands. A save that fails only
+ * toasts: the run the user just watched is not invalidated by a file error.
+ */
+/**
+ * Saves a finished single-flow run. Same store, same schema as the folder run;
+ * `scopeKind: 'flow'` keeps the two histories apart, so a one-case run can
+ * never be compared against a six-case suite.
+ */
+function rememberFlowRun(
+  get: () => AppStore,
+  flowId: string,
+  startedAt: number,
+  finishedAt: number,
+) {
+  const state = get();
+  const data = state.data;
+  const run = state.flowRuns[flowId];
+  if (!data || !run) return;
+  const flow = findFlow(data.tree, flowId);
+  if (!flow || run.status === 'running') return;
+  const envId = data.workspace.activeEnvironmentId;
+  const env = (data.environments ?? []).find((entry) => entry.id === envId) ?? null;
+  const record = toFlowRunRecord({
+    flowId,
+    flowRun: run,
+    name: flow.name,
+    path: [...nodePathNames(data.tree, flowId), flow.name].join(' / '),
+    envId,
+    envName: env?.name ?? null,
+    startedAt,
+    finishedAt,
+  });
+  const runs = [record, ...state.testRuns.filter((entry) => entry.id !== record.id)].slice(
+    0,
+    TEST_RUN_HISTORY,
+  );
+  setTestRuns(runs);
+  const workspaceId = data.workspace.id;
+  api
+    .saveTestRun(workspaceId, record)
+    .then((saved) => {
+      if (get().data?.workspace.id !== workspaceId) return;
+      setTestRuns(saved.slice(0, TEST_RUN_HISTORY));
+    })
+    .catch((error: unknown) => {
+      get().toast('error', t('toast.saveTestRun', { error: String(error) }));
+    });
+}
+
+function rememberRun(
+  get: () => AppStore,
+  runId: string,
+  hint?: (item: BatchRunItem) => TestRunFailureKind | undefined,
+) {
+  const state = get();
+  const run = state.batchRun;
+  if (!run || run.id !== runId) return;
+  const data = state.data;
+  if (!data) return;
+  const scope = data.tree ? findContainer(data.tree, run.containerId) : null;
+  const envId = data.workspace.activeEnvironmentId;
+  const env = (data.environments ?? []).find((entry) => entry.id === envId) ?? null;
+  const record = toTestRunRecord(run, {
+    scopeId: run.containerId,
+    scopeKind: 'folder',
+    scopeName: run.containerName,
+    // The folder trail down to the suite, so a renamed or moved suite still
+    // reads as what it was when the run happened.
+    scopePath: scope
+      ? [...nodePathNames(data.tree, scope.id), scope.name].join(' / ')
+      : run.containerName,
+    envId,
+    envName: env?.name ?? null,
+    flowRun: (flowId) => state.flowRuns[flowId],
+    hint,
+  });
+  const runs = [record, ...state.testRuns.filter((entry) => entry.id !== record.id)].slice(
+    0,
+    TEST_RUN_HISTORY,
+  );
+  // A workspace switch replaces `testRuns`; never write the old one back.
+  if (get().data !== data) return;
+  setTestRuns(runs);
+
+  const workspaceId = data.workspace.id;
+  api
+    .saveTestRun(workspaceId, record)
+    // The command answers with the newest records on disk, so the list shown is
+    // what this workspace actually remembers (and reflects the prune).
+    .then((saved) => {
+      if (get().data?.workspace.id !== workspaceId) return;
+      setTestRuns(newestRuns(saved, TEST_RUN_HISTORY));
+    })
+    .catch((error) => {
+      get().toast('error', t('toast.saveTestRun', { error: String(error) }));
+    });
+}
+
+/** Writes the run list through the store's own setter. */
+function setTestRuns(runs: TestRunRecord[]) {
+  useApp.setState({ testRuns: runs });
 }
 
 function scheduleRequestSave(get: () => AppStore, id: string, delayMs = 600) {
@@ -890,6 +1068,9 @@ export const useApp = create<AppStore>((set, get) => ({
   assertionRuns: {},
   flowRuns: {},
   batchRun: null,
+  testRuns: [],
+  knownIssues: [],
+  disabledFlowIds: [],
     versionOpen: false,
   versionTab: 'changes',
   versionFilter: null,
@@ -900,6 +1081,9 @@ export const useApp = create<AppStore>((set, get) => ({
   versionLoading: false,
   versionDetail: null,
   sidebarMode: 'requests',
+  mode: 'debug',
+  testScopeId: null,
+  testCaseId: null,
   historyOnlyCurrent: false,
   searchQuery: '',
   newFolderSignal: 0,
@@ -970,8 +1154,13 @@ export const useApp = create<AppStore>((set, get) => ({
         sending: {},
         dirty: {},
         saving: {},
+        mode: modeFromConfig(config.ui.mode),
       });
       if (ws) indexBodySizes(ws.tree);
+      // Saved runs outlive the session: load them so the first suite opened has
+      // its previous run as a baseline.
+      if (ws) void get().loadTestRuns(ws.workspace.id);
+      if (ws) void get().loadKnownIssues(ws.workspace.id);
       if (ws && resolved.active && resolved.historyTabs[resolved.active]) {
         void get().loadHistorySnapshot(resolved.active);
       }
@@ -1091,6 +1280,9 @@ export const useApp = create<AppStore>((set, get) => ({
         flowRuns: {},
         // The batch belongs to the workspace that started it.
         batchRun: null,
+        testRuns: [],
+        knownIssues: [],
+        disabledFlowIds: [],
         sending: {},
         dirty: {},
         saving: {},
@@ -1104,8 +1296,14 @@ export const useApp = create<AppStore>((set, get) => ({
         versionSnapshots: [],
         versionRemote: null,
         versionDetail: null,
+        // Scope ids and case ids belong to the workspace being left.
+        testScopeId: null,
+        testCaseId: null,
       }));
       indexBodySizes(data.tree);
+      // Runs are per workspace, so the list above was cleared: read the new one.
+      void get().loadTestRuns(data.workspace.id);
+      void get().loadKnownIssues(data.workspace.id);
       if (resolved.active && resolved.historyTabs[resolved.active]) {
         void get().loadHistorySnapshot(resolved.active);
       }
@@ -1985,7 +2183,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  async runFlow(id, mode = 'stop', fromIndex = 0) {
+  async runFlow(id, mode = 'stop', fromIndex = 0, remember = true) {
     const state = get();
     const data = state.data;
     if (!data) return;
@@ -2039,12 +2237,14 @@ export const useApp = create<AppStore>((set, get) => ({
         isCancelled: () => cancelledFlows.has(id),
       });
       cancelledFlows.delete(id);
+      const finishedAt = Date.now();
       set((current) => ({
         flowRuns: {
           ...current.flowRuns,
-          [id]: { ...result, startedAt, finishedAt: Date.now() },
+          [id]: { ...result, startedAt, finishedAt },
         },
       }));
+      if (remember) rememberFlowRun(get, id, startedAt, finishedAt);
     } catch (error) {
       cancelledFlows.delete(id);
       const message = error instanceof Error ? error.message : String(error);
@@ -2063,12 +2263,17 @@ export const useApp = create<AppStore>((set, get) => ({
     cancelledFlows.add(id);
   },
 
-  async runFolderFlows(containerId, mode) {
+  async runFolderFlows(containerId, mode, only) {
     const state = get();
     const container = state.data ? findContainer(state.data.tree, containerId) : null;
     // One batch at a time: a second request never replaces a live run.
     if (!container || state.batchRun?.status === 'running') return;
-    const flows = walkFlows(container.children);
+    const disabled = new Set(state.disabledFlowIds);
+    // A flow switched off in the case library sits this run out; `only` narrows
+    // the batch further (a retry of one root cause, or of the failed flows).
+    const flows = walkFlows(container.children).filter(
+      ({ flow }) => !disabled.has(flow.id) && (!only || only.includes(flow.id)),
+    );
     if (!flows.length) return;
     const containerName = container.name;
     const runId = crypto.randomUUID();
@@ -2136,7 +2341,7 @@ export const useApp = create<AppStore>((set, get) => ({
       // runFlow reports its own failure through a toast; a rejected promise
       // must not abandon the rest of the batch.
       try {
-        await get().runFlow(item.flowId, mode);
+        await get().runFlow(item.flowId, mode, 0, false);
       } catch {
         // Handled below through the flow run state.
       }
@@ -2226,11 +2431,13 @@ export const useApp = create<AppStore>((set, get) => ({
     }
 
     if (!fresh()) return;
+    const finishedAt = Date.now();
     set((current) =>
       current.batchRun?.id === runId
-        ? { batchRun: { ...current.batchRun, status: 'done', finishedAt: Date.now() } }
+        ? { batchRun: { ...current.batchRun, status: 'done', finishedAt } }
         : current,
     );
+    rememberRun(get, runId);
   },
 
   stopBatchRun() {
@@ -2240,21 +2447,113 @@ export const useApp = create<AppStore>((set, get) => ({
     const active = run.items.find((item) => item.status === 'running');
     batchStoppedFlowId = active?.flowId ?? null;
     if (active) get().stopFlow(active.flowId);
+    // A stop names the row it interrupted, so that row is a cancellation even
+    // though the flow itself reports it as a plain failure.
+    const cancelledFlowId = active?.flowId ?? null;
+    const finishedAt = Date.now();
     set({
       batchRun: {
         ...run,
         status: 'stopped',
-        finishedAt: Date.now(),
+        finishedAt,
         items: run.items.map((item) =>
           item.status === 'pending' ? { ...item, status: 'skipped' } : item,
         ),
       },
     });
+    rememberRun(get, run.id, (item) =>
+      item.flowId === cancelledFlowId ? 'cancelled' : undefined,
+    );
   },
 
   dismissBatchRun() {
     if (get().batchRun?.status === 'running') return;
     set({ batchRun: null });
+  },
+
+  async loadTestRuns(workspaceId) {
+    const id = workspaceId ?? get().data?.workspace.id;
+    if (!id) {
+      set({ testRuns: [] });
+      return;
+    }
+    try {
+      const runs = await api.listTestRuns(id);
+      // A switch during the read makes this answer belong to the workspace we
+      // already left; drop it instead of showing the wrong suite's history.
+      if (get().data?.workspace.id !== id) return;
+      setTestRuns(newestRuns(runs, TEST_RUN_HISTORY));
+    } catch {
+      // History is a convenience: a workspace whose records cannot be read
+      // still opens, it just has no baseline to compare against.
+      if (get().data?.workspace.id === id) setTestRuns([]);
+    }
+  },
+
+  async clearTestRuns() {
+    const workspaceId = get().data?.workspace.id;
+    setTestRuns([]);
+    if (!workspaceId) return;
+    try {
+      await api.clearTestRuns(workspaceId);
+      get().toast('success', t('testMode.runsCleared'));
+    } catch (error) {
+      get().toast('error', t('toast.clearTestRuns', { error: String(error) }));
+      // The files are still there, so show what the workspace remembers.
+      void get().loadTestRuns(workspaceId);
+    }
+  },
+
+  async loadKnownIssues(workspaceId) {
+    const id = workspaceId ?? get().data?.workspace.id;
+    if (!id) {
+      set({ knownIssues: [] });
+      return;
+    }
+    try {
+      const issues = await api.listKnownIssues(id);
+      if (get().data?.workspace.id !== id) return;
+      set({ knownIssues: issues });
+    } catch {
+      // Same rule as the runs: a workspace whose known list cannot be read
+      // still opens, it just shows every failure as new.
+      if (get().data?.workspace.id === id) set({ knownIssues: [] });
+    }
+  },
+
+  async markKnownIssue(issue) {
+    const workspaceId = get().data?.workspace.id;
+    if (!workspaceId) return;
+    const entry: KnownIssue = { ...issue, createdAt: Date.now() };
+    try {
+      const issues = await api.saveKnownIssue(workspaceId, entry);
+      if (get().data?.workspace.id !== workspaceId) return;
+      // No toast: marking a whole root cause marks every case in it, and the
+      // card moving to the known section is the feedback.
+      set({ knownIssues: issues });
+    } catch (error) {
+      get().toast('error', t('toast.saveKnownIssue', { error: String(error) }));
+    }
+  },
+
+  async unmarkKnownIssue(issue) {
+    const workspaceId = get().data?.workspace.id;
+    if (!workspaceId) return;
+    try {
+      const issues = await api.removeKnownIssue(workspaceId, issue);
+      if (get().data?.workspace.id !== workspaceId) return;
+      set({ knownIssues: issues });
+    } catch (error) {
+      get().toast('error', t('toast.removeKnownIssue', { error: String(error) }));
+    }
+  },
+
+  setFlowEnabled(flowId, enabled) {
+    set((current) => ({
+      disabledFlowIds: enabled
+        ? current.disabledFlowIds.filter((id) => id !== flowId)
+        : [...new Set([...current.disabledFlowIds, flowId])],
+    }));
   },
 
   cancelRequest(id) {
@@ -3118,6 +3417,25 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSidebarMode(mode) {
     set({ sidebarMode: mode, searchQuery: '' });
+  },
+
+  setMode(mode) {
+    // Each mode keeps its own selection; leaving test mode just hides the
+    // drilled-in case so coming back lands on the run list.
+    set({ mode, testCaseId: null });
+    get().patchConfig({ ui: { mode } });
+  },
+
+  setTestScope(id) {
+    set({ testScopeId: id, testCaseId: null });
+  },
+
+  openTestCase(id) {
+    set({ testCaseId: id });
+  },
+
+  closeTestCase() {
+    set({ testCaseId: null });
   },
 
   setHistoryOnlyCurrent(value) {

@@ -167,6 +167,7 @@ macOS 应用包输出到 `~/.cache/cargo-target/release/bundle/macos/Yame.app`�
 - [历史迁移与兼容逻辑](docs/19-migrations.md)
 - [分支与合并](docs/20-branching.md)
 - [设计文档巡检](docs/21-doc-audit.md)
+- [测试模式](docs/22-test-mode.md)
 
 ## 本地 QA API
 

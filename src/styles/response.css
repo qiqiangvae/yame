@@ -164,80 +164,14 @@
 
 /* ---------------- tabs ---------------- */
 
+/* The strip itself is TabGroup (src/styles/ui.css); this only keeps the
+   response panel's own padding, height and hairline. */
 .response-tabs {
   flex: 0 0 28px;
   height: 28px;
-  display: flex;
-  align-items: center;
+  min-width: 0;
   padding: 0 10px;
-  border-bottom: 1px solid var(--line-faint);
-  min-width: 0;
-}
-
-.response-tablist {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 100%;
-  min-width: 0;
-}
-
-.response-tab {
-  position: relative;
-  height: 28px;
-  padding: 0 9px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-3);
-  transition:
-    color var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
-}
-
-.response-tab:hover {
-  color: var(--text-2);
-}
-
-.response-tab:active {
-  background-color: var(--press-bg);
-}
-
-.response-tab.on {
-  color: var(--text);
-}
-
-/* Always in the tree so the marker can fade instead of popping. */
-.response-tab::after {
-  content: '';
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent-1);
-  opacity: 0;
-  transform: scaleX(0.6);
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.response-tab.on::after {
-  opacity: 1;
-  transform: none;
-}
-
-.response-tab.on .count-pill {
-  color: #c9c2ff;
-  background: rgba(139, 123, 255, 0.14);
-}
-
-[data-theme='light'] .response-tab.on .count-pill {
-  color: #5747c9;
-  background: rgba(120, 95, 255, 0.12);
+  border-bottom-color: var(--line-faint);
 }
 
 /* ---------------- body shell ---------------- */
@@ -1965,28 +1899,6 @@ body.response-details-resizing * {
   padding: 10px 12px 12px;
 }
 
-.temp-vars-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px 8px;
-  border-bottom: 1px solid var(--line-faint);
-}
-
-.temp-vars-note {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-
-.temp-vars-head .spacer {
-  flex: 1;
-}
-
 .temp-vars-clear {
   flex: none;
   padding: 2px 6px;
@@ -2001,140 +1913,10 @@ body.response-details-resizing * {
   background: var(--danger-bg);
 }
 
-.temp-vars-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-height: 0;
-  overflow: auto;
-}
+/* Table, mask styling and the note strip come from the shared VariableList
+   (src/styles/ui.css); only the modal's roomier geometry is local. */
 
-.temp-vars-pane .temp-vars-rows {
-  flex: 1;
-  margin-top: 6px;
-}
-
-.temp-vars-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 12px 8px;
-  text-align: center;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-
-.temp-vars-pane .temp-vars-empty {
-  flex: 1;
-}
-
-.temp-var-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 3px 8px;
-  border-radius: 7px;
-}
-
-.temp-var-row:hover {
-  background: rgba(255, 255, 255, 0.055);
-}
-
-[data-theme='light'] .temp-var-row:hover {
-  background: rgba(20, 18, 40, 0.05);
-}
-
-.temp-var-row .k {
-  flex: none;
-  max-width: 170px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--syn-key);
-}
-
-.temp-var-row .v {
-  flex: 1;
-  min-width: 0;
-  padding-right: 62px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--syn-str);
-}
-
-.temp-var-row .v.masked {
-  color: var(--text-3);
-  letter-spacing: 0.06em;
-}
-
-.temp-var-actions {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-left: 18px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.055) 22%);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-[data-theme='light'] .temp-var-actions {
-  background: linear-gradient(90deg, transparent, rgba(20, 18, 40, 0.05) 22%);
-}
-
-.temp-var-row:hover .temp-var-actions,
-.temp-var-row:focus-within .temp-var-actions {
-  opacity: 1;
-}
-
-.temp-var-actions .row-icon {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--text-3);
-  cursor: pointer;
-}
-
-.temp-var-actions .row-icon:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.09);
-}
-
-[data-theme='light'] .temp-var-actions .row-icon:hover {
-  background: rgba(20, 18, 40, 0.08);
-}
-
-.temp-var-actions .row-icon.danger:hover {
-  color: var(--danger);
-  background: var(--danger-bg);
-}
-
-.temp-var-row .saved-mark {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 4px;
-  font-size: 10px;
-  color: var(--success);
-}
-
-/* the env-menu modal reuses the same rows */
+/* the env-menu modal reuses the same table */
 .temp-vars-modal .modal-body {
   padding: 0;
   overflow: hidden;
@@ -2142,59 +1924,21 @@ body.response-details-resizing * {
   flex-direction: column;
 }
 
-.temp-vars-cols {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 14px 6px 18px;
-  font-size: 9px;
-  font-weight: 620;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-.temp-vars-cols .col-k {
-  width: 176px;
-  flex: none;
-}
-
-.temp-vars-cols .col-v {
-  flex: 1;
-}
-
-.temp-vars-cols .col-a {
-  width: 52px;
-  flex: none;
-  text-align: right;
-}
-
-.temp-vars-modal .temp-vars-rows {
-  padding: 0 8px 8px;
+.temp-vars-modal .var-table {
+  margin-top: 0;
+  padding: 6px 8px 8px;
   max-height: 292px;
 }
 
-.temp-vars-modal .temp-var-row {
+.temp-vars-modal .var-row {
   min-height: 38px;
-  padding: 4px 8px;
 }
 
-.temp-vars-modal .temp-var-row .k {
-  width: 176px;
-  max-width: none;
+.temp-vars-modal .var-cell {
   font-size: 11px;
 }
 
-.temp-vars-modal .temp-var-row .v {
-  font-size: 11px;
-}
-
-.temp-vars-modal .temp-var-actions {
-  right: 6px;
-}
-
-.temp-vars-modal .temp-vars-empty {
+.temp-vars-modal .var-empty {
   padding: 28px 16px 34px;
 }
 

@@ -1,0 +1,1418 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 流程面板统一原型 · 调试与测试共用一套布局</title>
+<!-- 真实样式表：顺序与 src/main.tsx 的 import 一致（tokens → base → ui） -->
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<style>
+  /* ============================ 原型专用 ============================
+     这里只放原型自己的东西：窗口骨架、场景条、面板内间距、变量别名。
+     · 不重新声明 tokens：颜色 / 字体 / 圆角 / 动效全部来自 ../src/styles/tokens.css
+     · 不重新声明 .tab-group / .tab-group-item / .count-pill / .tab-group-underline：
+       tab 组直接吃 ui.css，DOM 与类名照抄 src/components/ui/TabGroup.tsx
+     标了「覆盖」「扩展」的两处是必须补的，原因写在注释里。 */
+
+  /* 原型沿用的变量名 → 接到真实 tokens.css。
+     这几个名字 tokens.css 里并不存在，所以不会覆盖任何真实 token。 */
+  :root {
+    --ink4: var(--text-4); /* 真实 tokens 里最弱的一档文字色 */
+    --glass: var(--glass-bg);
+    --field: var(--field-bg);
+    --warning-line: color-mix(in srgb, var(--warning) 26%, transparent);
+    --info-line: color-mix(in srgb, var(--info) 26%, transparent);
+  }
+
+  /* 覆盖 base.css：body 被设成 height:100% + overflow:hidden，原型要在页面里滚动看整窗 */
+  html, body { height: auto; min-height: 100%; }
+  body {
+    padding: 74px 22px 40px; background: #07070d; color: var(--text); font-size: 12px;
+    font-family: var(--font-ui); -webkit-font-smoothing: antialiased; overflow: auto;
+  }
+  html[data-theme="light"] body { background: #eef0f6; }
+  svg { flex: none; display: block; }
+  .grow { flex: 1; min-width: 0; }
+  [hidden] { display: none !important; }
+  .mono { font-family: var(--font-mono); }
+  .dim { color: var(--ink4); }
+
+  /* ---------------- prototype chrome ---------------- */
+  .proto-bar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 2px; padding: 5px;
+    border-radius: 14px; background: rgba(18,18,30,.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 16px 40px rgba(0,0,0,.4);
+  }
+  .proto-bar button { height: 28px; padding: 0 10px; border-radius: 9px; font-size: 12px; color: rgba(238,238,250,.52); white-space: nowrap; }
+  .proto-bar button.on { color: #f5f5fb; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: rgba(255,255,255,.12); }
+  .proto-note {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
+    font-size: 11px; color: rgba(238,238,250,.4); padding: 4px 10px; border-radius: 8px; background: rgba(10,10,18,.62);
+    white-space: nowrap;
+  }
+
+  /* ---------------- window ---------------- */
+  .window {
+    position: relative; width: 1180px; height: 720px; margin: 0 auto; overflow: hidden;
+    display: grid; grid-template-columns: 60px 252px minmax(0,1fr);
+    border-radius: 16px; background: var(--glass); color: var(--text); font-size: 12px;
+    box-shadow: 0 34px 80px rgba(20,18,60,.34), inset 0 0 0 1px var(--line-strong);
+    -webkit-backdrop-filter: blur(30px) saturate(1.4); backdrop-filter: blur(30px) saturate(1.4);
+  }
+  .window.cmp { grid-template-columns: 60px minmax(0,1fr); }
+  .window.cmp .side { display: none; }
+  .bg {
+    position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(160,140,255,.42), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(92,74,220,.34), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(120,92,255,.24), transparent 68%);
+  }
+  html[data-theme="light"] .bg {
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(176,158,255,.5), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(150,190,255,.45), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(255,190,230,.3), transparent 68%);
+  }
+  .lights { position: absolute; top: 14px; left: 14px; z-index: 20; display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; }
+  .lights i:nth-child(3) { background: #28c840; }
+
+  /* ---------------- rail ---------------- */
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 52px 0 12px; border-right: 1px solid var(--line); background: rgba(255,255,255,.02);
+  }
+  .rail .ws {
+    width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+    font-weight: 700; font-size: 12.5px; color: #0a0a14;
+    background: linear-gradient(140deg, #cfc4ff, #9de9ff);
+  }
+  .rail .ws.dim { background: rgba(255,255,255,.09); color: var(--text-3); font-weight: 600; }
+  .rail .spacer { flex: 1; }
+  .rail .sep { width: 24px; height: 1px; background: var(--line-strong); margin: 2px 0; }
+  .rail-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--text-3); }
+  .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn.on { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(160,150,255,.4); }
+
+  /* ---------------- sidebar（一条流程列表） ---------------- */
+  .side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: rgba(18,16,34,.18); }
+  html[data-theme="light"] .side { background: rgba(255,255,255,.3); }
+  .side-head { flex: none; padding: 52px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .ws-line { display: flex; align-items: center; gap: 7px; padding: 0 4px; }
+  .ws-line b { font-size: 12.5px; font-weight: 650; }
+  .ws-line .sw { margin-left: auto; color: var(--text-3); font-size: 9px; }
+  .search {
+    display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px; border-radius: 7px;
+    background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint);
+    font-size: 11px; color: var(--ink4);
+  }
+  .search svg { width: 11px; height: 11px; }
+  .tree { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 20px; }
+  .trow {
+    display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 8px;
+    border-radius: 6px; color: var(--text-2); text-align: left; white-space: nowrap;
+  }
+  .trow:hover { background: rgba(255,255,255,.05); color: var(--text); }
+  html[data-theme="light"] .trow:hover { background: rgba(20,18,40,.045); }
+  .trow.on { background: rgba(255,255,255,.08); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  html[data-theme="light"] .trow.on { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.1); }
+  .trow .ico { width: 13px; height: 13px; display: grid; place-items: center; color: var(--ink4); flex: none; }
+  .trow .ico.flow { color: var(--accent-2); }
+  .trow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .trow .no { font-family: var(--font-mono); font-size: 8.5px; color: var(--ink4); }
+  .trow .badge { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: var(--ink4); }
+  .trow .dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; flex: none; }
+  .dot.ok { background: var(--success); }
+  .dot.bad { background: var(--danger); }
+  .dot.skip { background: rgba(238,238,250,.22); }
+  .tree-sep { display: flex; align-items: center; gap: 6px; margin: 12px 8px 4px; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink4); }
+  .tree-sep span { flex: 1; height: 1px; background: var(--line-faint); }
+  .side-foot {
+    flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px;
+    border-top: 1px solid var(--line); font-size: 10px; color: var(--ink4);
+  }
+  .side-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); margin: 0; }
+
+  /* ---------------- main ---------------- */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .tabbar {
+    flex: none; display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 10px 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border-radius: 7px;
+    font-size: 11.5px; color: var(--text-3); white-space: nowrap;
+  }
+  .tab.on { color: var(--text); background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  html[data-theme="light"] .tab.on { background: #fff; box-shadow: 0 1px 3px rgba(20,20,50,.12); }
+  .tab svg { width: 12px; height: 12px; }
+  .tab .x { color: var(--ink4); font-size: 10px; margin-left: 2px; }
+  .p-icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* ---------------- shared atoms ---------------- */
+  /* 原型自己的按钮 / 药丸：改名成 p-*，避免吃到 ui.css 的 .btn / .pill / .icon-btn */
+  .p-btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 11px; border-radius: 8px;
+    font-size: 11.5px; font-weight: 550; color: var(--text-2); background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--line-faint); white-space: nowrap;
+  }
+  .p-btn:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .p-btn.primary {
+    color: var(--text); background: linear-gradient(140deg, rgba(139,123,255,.32), rgba(95,216,255,.2));
+    box-shadow: inset 0 0 0 1px rgba(160,150,255,.42), 0 3px 12px rgba(110,80,255,.24);
+  }
+  .p-btn.danger { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .p-btn .dim { font-weight: 500; }
+  kbd {
+    font-family: var(--font-mono); font-size: 9.5px; padding: 1px 4px; border-radius: 4px;
+    color: var(--ink4); box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .p-pill { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; font-weight: 600; white-space: nowrap; }
+  .p-pill.bad { color: var(--danger); background: var(--danger-bg); }
+  .p-pill.ok { color: var(--success); background: var(--success-bg); }
+  .p-pill.warn { color: var(--warning); background: var(--warning-bg); }
+  .p-pill.info { color: var(--info); background: var(--info-bg); }
+  .p-pill.neutral { color: var(--text-3); background: rgba(255,255,255,.06); }
+  html[data-theme="light"] .p-pill.neutral { background: rgba(20,18,40,.06); }
+  .p-pill.line { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .mb { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 31px; padding: 2px 0; border-radius: 4px; font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: .03em; }
+  .mb.get { color: var(--method-get); background: var(--method-get-bg); }
+  .mb.post { color: var(--method-post); background: var(--method-post-bg); }
+  .st { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
+  .st svg { width: 11px; height: 11px; }
+  .st.ok { color: var(--success); }
+  .st.bad { color: var(--danger); }
+  .st.wait { color: var(--accent-2); }
+  .st.idle { color: var(--ink4); }
+  .st.wait svg { animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sw { width: 22px; height: 13px; border-radius: 7px; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px var(--line-faint); position: relative; display: block; flex: none; }
+  html[data-theme="light"] .sw { background: rgba(20,18,40,.12); }
+  .sw i { position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); display: block; }
+  .sw.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(160,150,255,.42); }
+  .sw.on i { left: 11px; background: var(--accent-2); }
+  .inp {
+    height: 21px; min-width: 0; padding: 0 6px; border-radius: 5px; border: 0; outline: 0;
+    background: var(--field); box-shadow: inset 0 0 0 1px var(--line-strong);
+    font-family: var(--font-mono); font-size: 10px; color: var(--text);
+  }
+  .inp:focus { box-shadow: inset 0 0 0 1px rgba(160,150,255,.6); }
+  .code {
+    margin: 0; padding: 8px 10px; border-radius: 8px; font-family: var(--font-mono); font-size: 10px; line-height: 1.6;
+    color: var(--text-2); background: rgba(2,2,7,.35); box-shadow: inset 0 0 0 1px var(--line-faint);
+    white-space: pre; overflow: auto;
+  }
+  html[data-theme="light"] .code { background: rgba(20,20,50,.045); }
+  .syn-key { color: var(--syn-key); } .syn-str { color: var(--syn-str); } .syn-num { color: var(--syn-num); } .syn-punc { color: var(--syn-punc); }
+
+  /* ================================================================
+     统一流程面板：调试模式与测试模式共用下面这一整套骨架与组件
+     ================================================================ */
+  .fp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* 顶栏 */
+  .fp-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px 8px; }
+  .fp-title { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+  .fp-title .nm { font-size: 14px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .fp-title .nm.edit { padding: 2px 6px; margin-left: -6px; border-radius: 6px; box-shadow: inset 0 0 0 1px transparent; }
+  .fp-title .nm.edit:hover { box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--field); }
+  .fp-title .pen { color: var(--ink4); align-self: center; }
+  .fp-title .path { font-family: var(--font-mono); font-size: 10px; color: var(--ink4); white-space: nowrap; }
+  .fp-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+
+  /* 运行条：两行。
+     第一行 = 运行元信息（标签 · 状态 pill · 环境 · 开始 · 模式 · 耗时），右侧一句结论。
+     第二行 = 分段进度条独占一整行，横跨整个面板宽度（不是只在右栏）。 */
+  .fp-run {
+    flex: none; display: flex; flex-direction: column; gap: 7px; margin: 0 16px 8px; padding: 7px 11px 8px;
+    border-radius: 10px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint);
+    font-size: 10.5px; color: var(--text-3);
+  }
+  .fp-run .rb-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .fp-run .rb-lab { flex: none; white-space: nowrap; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink4); }
+  .fp-run .p-pill { flex: none; }
+  .fp-run .rb-meta { display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; overflow: hidden; }
+  .fp-run .rb-meta .opt { display: inline-flex; align-items: center; gap: 7px; }
+  .fp-run .rb-meta b { color: var(--text-2); font-weight: 600; font-family: var(--font-mono); }
+  .fp-run .rb-meta i { width: 3px; height: 3px; border-radius: 50%; background: var(--ink4); display: block; }
+  .fp-run .rb-note { white-space: nowrap; color: var(--ink4); flex: none; }
+
+  /* 分段进度条：一段 = 一步。几何与配色照 src/styles/flow.css 的 .flow-rail-*（那段标注方式：
+     段下面一行居中的等宽耗时 + 悬停 title「序号. 名称 · 耗时」）。
+     这里没有引 flow.css（原型只引 tokens / base / ui），所以用 rb- 前缀复刻同一套画法。 */
+  .rb-bar { display: flex; align-items: flex-start; gap: 3px; min-width: 0; }
+  .rb-col {
+    flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .rb-col:focus { outline: none; }
+  .rb-col:focus-visible .rb-seg { outline: 1px solid rgba(139,123,255,.8); outline-offset: 1px; }
+  /* 当前选中的那一步在进度条上也标出来：条与左列列表是同一个选中态 */
+  .rb-col.is-sel .rb-seg { box-shadow: 0 0 0 1px rgba(139,123,255,.62); }
+  .rb-seg { height: 8px; border-radius: 3px; background: rgba(238,238,250,.12); transition: background var(--dur-fast) var(--ease-out); }
+  .rb-ms {
+    height: 10px; overflow: hidden; text-align: center; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 8.5px; line-height: 10px; color: var(--ink4);
+  }
+  .rb-col.ok .rb-seg { background: linear-gradient(90deg, rgba(80,230,150,.55), rgba(126,231,168,.9)); }
+  .rb-col.bad .rb-seg { background: linear-gradient(90deg, rgba(255,105,125,.55), rgba(255,143,163,.9)); }
+  .rb-col.run .rb-seg { background: linear-gradient(90deg, rgba(95,216,255,.5), rgba(95,216,255,.9)); }
+  .rb-col:hover .rb-seg { filter: brightness(1.18); }
+  /* 段太窄放不下耗时时（几十步）：段继续变窄铺满一行，标注收起来改由悬停提示承担 —— 不换行、不横向滚动 */
+  .rb-bar.is-dense { gap: 2px; }
+  .rb-bar.is-dense .rb-ms { display: none; }
+
+  html[data-theme="light"] .rb-seg { background: rgba(20,18,40,.1); }
+  html[data-theme="light"] .rb-col.ok .rb-seg { background: linear-gradient(90deg, rgba(12,150,90,.5), rgba(12,150,90,.9)); }
+  html[data-theme="light"] .rb-col.bad .rb-seg { background: linear-gradient(90deg, rgba(200,40,60,.5), rgba(190,35,58,.9)); }
+  html[data-theme="light"] .rb-col.run .rb-seg { background: linear-gradient(90deg, rgba(20,150,190,.5), rgba(20,170,210,.92)); }
+
+  /* 悬停提示：挂在 .window 上用绝对定位，避开左右两栏的 overflow 裁剪 */
+  .rb-tip {
+    position: absolute; z-index: 40; pointer-events: none; max-width: 300px;
+    padding: 4px 8px; border-radius: 7px; font-size: 10.5px; line-height: 1.5; color: var(--text); white-space: nowrap;
+    background: rgba(14,14,24,.94); box-shadow: inset 0 0 0 1px var(--line-strong), 0 8px 22px rgba(0,0,0,.38);
+  }
+  html[data-theme="light"] .rb-tip { background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong), 0 8px 22px rgba(20,20,50,.16); }
+  .rb-tip .t-no { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink4); }
+  .rb-tip .t-ms { font-family: var(--font-mono); color: var(--text-2); }
+  .rb-tip .t-st { font-weight: 600; }
+  .rb-tip .t-st.ok { color: var(--success); }
+  .rb-tip .t-st.bad { color: var(--danger); }
+  .rb-tip .t-st.run { color: var(--accent-2); }
+  .rb-tip .t-st.norun { color: var(--ink4); }
+
+  /* ---------------- 主体两栏：左列步骤（纵向列表，内部滚动）· 右栏步骤详情 ---------------- */
+  .fp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0,1fr); border-top: 1px solid var(--line-faint); }
+  .fp-steps { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line-faint); }
+  .steps-head {
+    flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 10px 6px 12px;
+    font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink4);
+  }
+  .steps-head .lab { flex: none; }
+  .steps-head .n { flex: none; font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); white-space: nowrap; }
+  .steps-head .n.filtered { color: var(--accent-2); }
+  .steps-filter { display: flex; align-items: center; gap: 5px; flex: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 7px;
+    font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .chip.on { color: var(--text); box-shadow: inset 0 0 0 1px rgba(160,150,255,.44); background: var(--accent-faint); }
+  .steps-hint { flex: none; padding: 0 12px 6px; font-size: 9.5px; color: var(--ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps-scroll {
+    flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 10px 10px 12px;
+    scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent;
+  }
+  .steps-scroll::-webkit-scrollbar { width: 6px; }
+  .steps-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 3px; }
+  .steps-scroll::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+  .steps-foot { flex: none; padding: 6px 10px 8px 12px; border-top: 1px solid var(--line-faint); }
+
+  /* 一个步骤块：三行 —— 序号/名称/状态 · 方法/路径 · 断言通过比/耗时（调试模式再加编辑控件）。
+     纵向列表里每步一个块，几十步也照样用：块本身不换行、不横向滚动，名字与路径靠省略号收尾。 */
+  .step {
+    position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0;
+    padding: 7px 8px 6px; margin-bottom: 4px; border-radius: 9px; text-align: left; cursor: pointer;
+    background: rgba(255,255,255,.024); box-shadow: inset 0 0 0 1px var(--line-faint);
+  }
+  .step:hover { background: rgba(255,255,255,.045); }
+  .step:focus { outline: none; }
+  .step:focus-visible { outline: 1px solid rgba(139,123,255,.7); outline-offset: 1px; }
+  /* 选中用左侧一条 accent 线，失败用红色描边 —— 两者叠在一起也分得清 */
+  .step.sel { background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(139,123,255,.5), inset 2px 0 0 var(--accent-1); }
+  .step.stat-fail { background: rgba(255,105,125,.05); box-shadow: inset 0 0 0 1px rgba(255,105,125,.18); }
+  .step.stat-fail.sel { box-shadow: inset 0 0 0 1px rgba(255,105,125,.5), inset 2px 0 0 var(--accent-1); }
+  .step.stat-norun { opacity: .55; }
+  .step .s-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .step .handle { color: var(--ink4); display: grid; place-items: center; flex: none; cursor: grab; }
+  .step .no { font-family: var(--font-mono); font-size: 9px; color: var(--ink4); flex: none; }
+  .step .s-name { font-size: 11.5px; font-weight: 550; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step.sel .s-name { color: var(--text); }
+  .step .s-sub { display: flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 9px; color: var(--ink4); min-width: 0; }
+  .step .s-sub .url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step .s-foot { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .step .s-foot .ratio.ok { color: var(--success); }
+  .step .s-foot .ratio.bad { color: var(--danger); }
+  .step .s-foot .dur { color: var(--ink4); white-space: nowrap; }
+  .step .s-ctl { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+  .step .s-ctl .x { color: var(--ink4); display: grid; place-items: center; }
+  .step .s-ctl .x:hover { color: var(--danger); }
+  .add-step {
+    width: 100%; height: 28px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 10.5px; color: var(--ink4);
+  }
+  .add-step:hover { color: var(--text-2); box-shadow: inset 0 0 0 1px rgba(139,123,255,.4); }
+  .steps-empty { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px; font-size: 10.5px; color: var(--text-3); background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .steps-empty svg { color: var(--ink4); }
+
+  /* 详情回到右栏宽度（不再整行铺满，所以不需要最大宽度夹住） */
+  .detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 8px 14px 0; }
+  .d-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; font-size: 11px; color: var(--text-3); }
+  .d-head .ttl { font-size: 12.5px; font-weight: 650; color: var(--text); white-space: nowrap; }
+  .d-head .no { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink4); flex: none; white-space: nowrap; }
+  .d-head .url { font-family: var(--font-mono); font-size: 10px; color: var(--ink4); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-head .dur { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); flex: none; white-space: nowrap; }
+  /* 步骤头右侧的极短判定摘要：切到别的 tab 时失败也不会被藏起来 */
+  .vsum {
+    display: inline-flex; align-items: center; gap: 5px; height: 19px; padding: 0 7px; border-radius: 6px; flex: none;
+    font-family: var(--font-mono); font-size: 10px; white-space: nowrap;
+  }
+  .vsum.bad { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .vsum.ok { color: var(--success); background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .vsum.wait { color: var(--info); background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--info-line); }
+
+  /* tab 栏：结构与样式全部来自 ui.css 的 .tab-group，DOM 与类名照抄 TabGroup.tsx。
+     原型只给布局 —— 跟 request.css 的 .request-subtabs 一样，call site 只管间距。 */
+  .p-dtabs { flex: none; }
+
+  /* 覆盖 ui.css：.tab-group-dot 的基础几何规则选择器是坏的
+     （.tab-group-item.on [data-theme='light'] [data-theme='light'] .tab-group-item.on .tab-group-dot
+      这种后代链永远匹配不到），圆点没有宽高会整个消失。
+     这里按它本来想写的值补一份几何，ui.css 修好之后整段可以删掉。 */
+  .tab-group-dot {
+    width: 4px; height: 4px; flex: none; border-radius: 50%;
+    background: var(--accent-2); box-shadow: 0 0 6px rgba(95, 216, 255, 0.8);
+  }
+
+  /* 扩展 TabGroup：组件现在只有 accent / success 两种 dot，失败态需要新增 is-danger。
+     落地时要同时改 src/components/ui/TabGroup.tsx（dot 的联合类型）与 src/styles/ui.css。 */
+  .tab-group-dot.is-danger { background: var(--danger); box-shadow: 0 0 6px rgba(255, 105, 125, 0.75); }
+
+  .dpanel { flex: 1; min-height: 0; overflow: auto; padding: 8px 2px 14px; }
+  .p-line { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 9.5px; color: var(--ink4); }
+
+  /* 断言判定区（两种模式同一位置） */
+  .assert-sum {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 7px; padding: 6px 9px; border-radius: 8px;
+    font-size: 11px; color: var(--text-2); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line);
+  }
+  .assert-sum.ok { background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .assert-sum.wait { background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--info-line); }
+  .assert-sum.idle { background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .assert-sum b { font-weight: 650; }
+  .assert-sum .sub { color: var(--text-3); font-size: 10px; }
+  .acard { border-radius: 9px; padding: 6px 9px; background: rgba(255,255,255,.028); box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .acard + .acard { margin-top: 4px; }
+  .acard.bad { background: rgba(255,105,125,.055); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .acard.idle { opacity: .62; }
+  .a-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .a-top .nm { font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .a-top .expr { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-top .inp { flex: 1; min-width: 90px; }
+  .a-top .lab { font-size: 9px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink4); flex: none; }
+  .a-top .a-act { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 10px; color: var(--text-2); flex: none; }
+  .a-top .a-act code { color: var(--success); }
+  .a-top .a-state { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; flex: none; }
+  .a-top .a-state.ok { color: var(--success); }
+  .a-top .a-state.bad { color: var(--danger); }
+  .a-top .a-state.wait { color: var(--accent-2); }
+  .a-top .a-state.idle { color: var(--ink4); }
+  .a-top .a-ctl { display: flex; align-items: center; gap: 6px; flex: none; }
+  .a-top .a-ctl .x { color: var(--ink4); display: grid; place-items: center; }
+  .a-top .a-ctl .x:hover { color: var(--danger); }
+  .a-diff { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px; margin-top: 7px; }
+  .dcell { position: relative; border-radius: 8px; padding: 6px 9px; min-width: 0; }
+  .dcell .lab { display: block; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .dcell .val { display: block; margin-top: 3px; font-family: var(--font-mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dcell .inp { margin-top: 4px; width: 100%; }
+  .dcell.exp { background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .dcell.exp .lab { color: var(--success); }
+  .dcell.act { background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .dcell.act .lab { color: var(--danger); }
+  .dcell .hl-e { background: rgba(80,230,150,.3); border-radius: 3px; padding: 0 2px; }
+  .dcell .hl-a { background: rgba(255,105,125,.34); border-radius: 3px; padding: 0 2px; }
+  .a-foot { margin-top: 6px; font-size: 9.5px; color: var(--ink4); display: flex; align-items: center; gap: 6px; }
+  .a-foot code { font-family: var(--font-mono); color: var(--text-3); }
+  .pen-btn { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 4px; color: var(--ink4); flex: none; }
+  .pen-btn:hover { color: var(--accent-2); background: rgba(255,255,255,.07); }
+  .dcell .pen-btn { position: absolute; top: 5px; right: 6px; }
+  .add-assert {
+    width: 100%; height: 26px; margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 10.5px; color: var(--ink4);
+  }
+  .add-assert:hover { color: var(--text-2); box-shadow: inset 0 0 0 1px rgba(139,123,255,.4); }
+
+  /* 请求 / 响应（证据） */
+  .rr-line { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+  .rr-line .url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rr-line .code { flex: none; }
+  .status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; flex: none; }
+  .status-pill.g { color: var(--success); background: var(--success-bg); }
+  .status-pill.r { color: var(--danger); background: var(--danger-bg); }
+  .kv { display: grid; grid-template-columns: 132px minmax(0,1fr); gap: 8px; padding: 4px 8px; border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px; }
+  .kv + .kv { margin-top: 2px; }
+  .kv:nth-child(odd) { background: rgba(255,255,255,.028); }
+  .kv .k { color: var(--text-3); }
+  .kv .v { color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-box {
+    display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border-radius: 8px;
+    font-size: 10.5px; line-height: 1.6; color: var(--text-2); background: var(--warning-bg); box-shadow: inset 0 0 0 1px var(--warning-line);
+  }
+  .note-box svg { color: var(--warning); margin-top: 1px; }
+  .note-box.plain { background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px var(--line-faint); color: var(--text-3); }
+  .note-box.plain svg { color: var(--ink4); }
+
+  /* 钩子 */
+  .hook-row { display: grid; grid-template-columns: 14px 172px minmax(0,1fr) 44px 46px; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 7px; background: rgba(255,255,255,.028); }
+  .hook-row + .hook-row { margin-top: 3px; }
+  .hook-row .nm { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hook-row .msg { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink4); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hook-row .when { font-size: 9.5px; color: var(--text-3); text-align: right; white-space: nowrap; }
+  .hook-row .ms { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); text-align: right; white-space: nowrap; }
+  .tag { flex: none; padding: 1px 5px; border-radius: 4px; font-size: 8px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #b3a7ff; background: rgba(139,123,255,.15); }
+  .tag.ext { color: var(--accent-2); background: var(--info-bg); }
+
+  /* 变量快照 */
+  .var-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 5px; }
+  .var { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; background: rgba(255,255,255,.028); font-family: var(--font-mono); font-size: 9.5px; box-shadow: inset 0 0 0 1px var(--line-faint); }
+  .var .k { color: var(--text-3); }
+  .var .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9be7c4; }
+  .var .src { flex: none; font-family: var(--font-ui); font-size: 8px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink4); }
+  .var.flow { box-shadow: inset 0 0 0 1px rgba(139,123,255,.22); }
+  .var.flow .src { color: #b3a7ff; }
+  .var.missing .v { color: var(--warning); }
+
+  /* ---------------- 对照视图 ---------------- */
+  .cmp-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; padding: 10px 12px 12px; }
+  .cmp-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line-strong); background: rgba(255,255,255,.02); }
+  .cmp-cap { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line-faint); font-size: 10.5px; color: var(--text-3); }
+  .cmp-cap .cap-t { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink4); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-col .fp { min-height: 0; }
+  .mini .fp-head { padding: 8px 10px 6px; }
+  .mini .fp-title .nm { font-size: 12.5px; }
+  .mini .fp-title .path { display: none; }
+  .mini .fp-run { margin: 0 10px 6px; padding: 6px 8px 7px; gap: 6px; }
+  .mini .fp-run .rb-meta .opt { display: none; }
+  /* 半窗里左列收窄到 176：步骤块照样三行，只是名字与路径更早省略 */
+  .mini .fp-body { grid-template-columns: 176px minmax(0,1fr); }
+  .mini .steps-head { gap: 5px; padding: 6px 8px 5px 10px; }
+  .mini .steps-head .lab { display: none; }
+  .mini .steps-hint { display: none; }
+  .mini .steps-scroll { padding: 2px 8px 8px 10px; }
+  .mini .steps-foot { padding: 5px 8px 7px 10px; }
+  .mini .step { padding: 6px 7px 5px; gap: 3px; }
+  .mini .add-step { height: 26px; font-size: 10px; }
+  .mini .detail { padding: 8px 8px 0; }
+  /* 对照视图里五个 tab 加步骤头要挤进半窗：URL 让位，判定摘要保留 */
+  .mini .d-head .url { display: none; }
+  .mini .d-head { gap: 6px; }
+  .mini .vsum { height: 18px; padding: 0 6px; font-size: 9.5px; }
+  .mini .p-dtabs .tab-group-item { padding: 0 7px; gap: 5px; font-size: 11.5px; }
+  .mini .rr-line { flex-wrap: wrap; row-gap: 3px; }
+  .mini .a-top { gap: 5px; }
+  .mini .a-top .lab { display: none; }
+  .mini .a-top .a-act .lab { display: none; }
+  .mini .a-top .inp { min-width: 60px; }
+  .mini .assert-sum .sub { display: none; }
+  .mini .p-line { font-size: 9px; }
+  .mini .p-btn { height: 24px; padding: 0 8px; font-size: 10.5px; }
+
+  /* ---------------- 差异清单 ---------------- */
+  .diff-head { flex: none; padding: 12px 16px 8px; }
+  .diff-head b { font-size: 13.5px; font-weight: 650; }
+  .diff-head p { margin: 5px 0 0; font-size: 10.5px; line-height: 1.7; color: var(--text-3); }
+  .diff-head p b { font-size: 10.5px; color: var(--text-2); }
+  .diff-grid { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 12px; }
+  .drow { display: grid; grid-template-columns: 150px minmax(0,1fr) minmax(0,1fr) 132px; gap: 10px; align-items: center; padding: 3px 10px; border-radius: 8px; font-size: 10.5px; }
+  .drow + .drow { margin-top: 2px; }
+  .drow.head { font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink4); padding-bottom: 4px; }
+  .drow:not(.head):nth-child(odd) { background: rgba(255,255,255,.028); }
+  .drow .pos { color: var(--text-2); font-weight: 600; }
+  .drow .dbg { color: var(--text-3); }
+  .drow .tst { color: var(--text-3); }
+  .drow .dbg b, .drow .tst b { color: var(--text-2); font-weight: 600; }
+  .drow .where { display: flex; gap: 4px; justify-content: flex-end; }
+  .drow .where button { height: 19px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; color: var(--text-3); background: var(--field); box-shadow: inset 0 0 0 1px var(--line-faint); white-space: nowrap; }
+  .drow .where button:hover { color: var(--text); box-shadow: inset 0 0 0 1px rgba(160,150,255,.44); }
+  .diff-foot { flex: none; margin: 0 16px 12px; padding: 8px 11px; border-radius: 10px; font-size: 10.5px; line-height: 1.7; color: var(--text-3); background: var(--accent-faint); box-shadow: inset 0 0 0 1px rgba(160,150,255,.26); }
+  .diff-foot b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------------- status bar ---------------- */
+  .statusbar {
+    flex: none; display: flex; align-items: center; gap: 14px; height: 27px; padding: 0 14px;
+    border-top: 1px solid var(--line); font-size: 10px; color: var(--ink4); background: rgba(255,255,255,.015);
+  }
+  .statusbar #hints { display: flex; align-items: center; gap: 14px; }
+  .statusbar #hints span { display: inline-flex; align-items: center; white-space: nowrap; }
+  .statusbar kbd { margin-right: 4px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar" id="sceneSwitch">
+  <button data-scene="debug-edit">调试 · 编辑中</button>
+  <button data-scene="debug-ran">调试 · 刚跑完</button>
+  <span class="sep"></span>
+  <button data-scene="test-fail" class="on">测试 · 失败判定</button>
+  <button data-scene="test-pass">测试 · 通过</button>
+  <button data-scene="test-record">测试 · 只有记录</button>
+  <button data-scene="test-running">测试 · 运行中</button>
+  <span class="sep"></span>
+  <button data-scene="diff">差异清单</button>
+  <button data-scene="compare">对照</button>
+  <span class="sep"></span>
+  <button data-scene="big-24">24 步</button>
+  <span class="sep"></span>
+  <button id="themeBtn">浅色</button>
+</div>
+<div class="proto-note">统一后的流程面板：调试与测试共用同一套骨架，模式只决定能力是否可见、默认停在哪个 tab、文案与动作</div>
+
+<div class="window" id="win">
+  <div class="bg"></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+
+  <!-- rail -->
+  <div class="rail">
+    <div class="ws">P</div>
+    <div class="ws dim">A</div>
+    <div class="spacer"></div>
+    <button class="rail-btn on" title="流程面板">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 3h3v3H4zM9 10h3v3H9z"/><path d="M5.5 6v2.5a1.5 1.5 0 0 0 1.5 1.5H9"/></svg>
+    </button>
+    <div class="sep"></div>
+    <button class="rail-btn" title="设置">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
+    </button>
+  </div>
+
+  <!-- sidebar：左树简化为一条流程列表 -->
+  <div class="side">
+    <div class="side-head">
+      <div class="ws-line"><b>Playground</b><span class="sw">▾</span></div>
+      <div class="search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 14 14"/></svg>
+        搜索流程
+      </div>
+    </div>
+    <div class="tree" id="tree"></div>
+    <div class="side-foot"><span class="dot"></span><span>环境 Staging · 已连接</span></div>
+  </div>
+
+  <!-- main -->
+  <div class="main">
+    <div class="tabbar">
+      <div class="tab on">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 3h3v3H4zM9 10h3v3H9z"/><path d="M5.5 6v2.5a1.5 1.5 0 0 0 1.5 1.5H9"/></svg>
+        登录链路<span class="x">✕</span>
+      </div>
+      <span class="grow"></span>
+      <span id="modePill"></span>
+    </div>
+    <div class="view" id="view"></div>
+    <div class="statusbar">
+      <span id="hints"></span>
+      <span class="grow"></span>
+      <span id="statusRight"></span>
+    </div>
+  </div>
+
+  <!-- 进度条悬停提示：挂在 .window 上，避开两栏自己的 overflow 裁剪 -->
+  <div class="rb-tip" id="rbTip" hidden></div>
+</div>
+
+<script>
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ================================================================== icons */
+  const I = {
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 5 5L20 7"/></svg>',
+    bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    wait: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9"/></svg>',
+    idle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 12h12"/></svg>',
+    grip: '<svg width="9" height="12" viewBox="0 0 9 12" fill="currentColor"><circle cx="2.5" cy="2" r="1.1"/><circle cx="6.5" cy="2" r="1.1"/><circle cx="2.5" cy="6" r="1.1"/><circle cx="6.5" cy="6" r="1.1"/><circle cx="2.5" cy="10" r="1.1"/><circle cx="6.5" cy="10" r="1.1"/></svg>',
+    x: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    plus: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>',
+    play: '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>',
+    stop: '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    back: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M14 5l-7 7 7 7"/></svg>',
+    rerun: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>',
+    star: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8-4.3-4.1 5.9-.8z"/></svg>',
+    caret: '<svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 3l2.5 2.5L6.5 3"/></svg>',
+    pen: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    info: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>',
+    flow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 3h3v3H4zM9 10h3v3H9z"/><path d="M5.5 6v2.5a1.5 1.5 0 0 0 1.5 1.5H9"/></svg>'
+  };
+
+  /* ================================================================== data
+     一条流程 · 4 条用例 · 8 条断言。失败场景里 2 条断言失败：
+       第 2 条「登录」 status == 200 → 实际 500
+       第 3 条「校验用户」 json $.user.id == 4821 → 实际 null
+     act/st  = 本次运行（12-30 09:42）
+     pact    = 上一次全通过运行（12-30 09:20），测试 · 通过场景复用这批数据
+     rst/ract= 运行中场景里已经落位的断言                                       */
+
+  const FLOW = { no: 'TC-001', name: '登录链路', path: 'Auth / 流程' };
+
+  const BASE_STEPS = [
+    { name: '建会话', m: 'POST', p: '/v1/session', dur: 412, pdur: 380, size: '412 B', code: 200,
+      req: { hdr: [['Content-Type', 'application/json'], ['X-Client', 'yame 1.4']], body: '{\n  "device": "web",\n  "locale": "zh-CN"\n}' },
+      res: { body: '{\n  "sessionId": "sess-7f21c0",\n  "expiresIn": 1800\n}' },
+      pres: { body: '{\n  "sessionId": "sess-7f21c0",\n  "expiresIn": 1800\n}' },
+      hooks: [
+        { nm: '生成设备指纹', type: '脚本', when: '请求前', st: 'ok', ms: 6, msg: '写入 deviceId' },
+        { nm: '提取 sessionId', type: '提取', when: '响应后', st: 'ok', ms: 1, msg: '$.sessionId → sessionId' }
+      ],
+      asserts: [
+        { nm: '会话创建成功', expr: 'status == 200', exp: '200', act: '200', st: 'pass', pact: '200' },
+        { nm: '拿到会话 ID', expr: 'json $.sessionId exists', exp: '存在', act: '"sess-7f21c0"', st: 'pass', pact: '"sess-7f21c0"' }
+      ] },
+    { name: '登录', m: 'POST', p: '/v1/login', dur: 620, pdur: 540, size: '612 B', code: 500, pcode: 200,
+      req: { hdr: [['Content-Type', 'application/json'], ['X-Session', '{sessionId}']], body: '{\n  "username": "demo",\n  "password": "••••••••"\n}' },
+      res: { body: '{\n  "code": 50201,\n  "message": "upstream login service unavailable"\n}' },
+      pres: { body: '{\n  "token": "tok-9f31-c2ab",\n  "user": { "id": 4821 }\n}' },
+      hooks: [
+        { nm: '注入会话头', type: '脚本', when: '请求前', st: 'ok', ms: 3, msg: 'X-Session: {sessionId}' },
+        { nm: '提取 authToken', type: '提取', when: '响应后', st: 'warn', ms: 1, msg: '响应里没有 token 字段，未写入', pst: 'ok', pmsg: '$.token → authToken' }
+      ],
+      asserts: [
+        { nm: '登录成功', expr: 'status == 200', exp: '200', act: '500', st: 'fail', pact: '200' },
+        { nm: '响应够快', expr: 'time < 1500', exp: '< 1500 ms', act: '620 ms', st: 'pass', pact: '540 ms' },
+        { nm: '响应是 JSON', expr: 'header Content-Type contains json', exp: '包含 json', act: 'application/json', st: 'pass', pact: 'application/json' }
+      ] },
+    { name: '校验用户', m: 'GET', p: '/v1/me', dur: 288, pdur: 262, size: '184 B', code: 200,
+      req: { hdr: [['X-Session', '{sessionId}']], body: '' },
+      res: { body: '{\n  "user": null,\n  "session": "sess-7f21c0"\n}' },
+      pres: { body: '{\n  "user": { "id": 4821, "name": "demo" },\n  "session": "sess-7f21c0"\n}' },
+      hooks: [
+        { nm: '注入会话头', type: '脚本', when: '请求前', st: 'ok', ms: 2, msg: 'X-Session: {sessionId}' },
+        { nm: '提取 userId', type: '提取', when: '响应后', st: 'warn', ms: 1, msg: 'user 为 null，未写入', pst: 'ok', pmsg: '$.user.id → userId' }
+      ],
+      asserts: [
+        { nm: '鉴权通过', expr: 'status == 200', exp: '200', act: '200', st: 'pass', pact: '200', rst: 'pass', ract: '200' },
+        { nm: '用户 ID 匹配', expr: 'json $.user.id == 4821', exp: '4821', act: 'null', st: 'fail', pact: '4821' }
+      ] },
+    { name: '拉取列表', m: 'GET', p: '/v1/orders', dur: 196, pdur: 188, size: '96 B', code: 200,
+      req: { hdr: [['X-Session', '{sessionId}']], body: '' },
+      res: { body: '{\n  "items": [],\n  "total": 0\n}' },
+      pres: { body: '{\n  "items": [ { "id": "ord_1024" } ],\n  "total": 1\n}' },
+      hooks: [ { nm: '注入会话头', type: '脚本', when: '请求前', st: 'ok', ms: 2, msg: 'X-Session: {sessionId}' } ],
+      asserts: [
+        { nm: '列表接口可用', expr: 'status == 200', exp: '200', act: '200', st: 'pass', pact: '200' }
+      ] }
+  ];
+
+  const BASE_TOTAL = BASE_STEPS.reduce((n, s) => n + s.asserts.length, 0); /* 8 */
+
+  /* 当前场景用哪一批步骤：默认是上面 4 条；「24 步」场景换成一整条长流程（见 makeBigFlow）。
+     只换数据，骨架 / 步骤列表 / tab 组 / 进度条一行代码都不用改。 */
+  let STEPS = BASE_STEPS;
+  let TOTAL_ASSERTS = BASE_TOTAL;
+
+  const RUNS = {
+    cur:     { label: '本次运行', at: '12-30 09:42', env: 'Staging', mode: '失败继续', total: '1.5 s', recorded: false },
+    last:    { label: '上次运行', at: '12-30 09:20', env: 'Staging', mode: '失败继续', total: '1.4 s', recorded: false },
+    record:  { label: '记录',     at: '12-29 21:07', env: 'Staging', mode: '失败继续', total: '1.5 s', recorded: true },
+    running: { label: '运行中',   at: '12-30 09:42', env: 'Staging', mode: '失败继续', total: '已用 1.1 s', recorded: false },
+    big:     { label: '本次运行', at: '12-30 09:42', env: 'Staging', mode: '失败继续', total: '9.8 s', recorded: false }
+  };
+
+  const VARS = {
+    cur:     [['baseUrl', 'https://api.staging.example.com', 'env'], ['deviceId', 'dev-3f9a21', 'env'], ['sessionId', 'sess-7f21c0', 'flow', '第 1 条'], ['authToken', '未写入', 'flow', '第 2 条', 1], ['userId', '未写入', 'flow', '第 3 条', 1]],
+    last:    [['baseUrl', 'https://api.staging.example.com', 'env'], ['deviceId', 'dev-3f9a21', 'env'], ['sessionId', 'sess-7f21c0', 'flow', '第 1 条'], ['authToken', 'tok-9f31-c2ab', 'flow', '第 2 条'], ['userId', '4821', 'flow', '第 3 条']],
+    running: [['baseUrl', 'https://api.staging.example.com', 'env'], ['deviceId', 'dev-3f9a21', 'env'], ['sessionId', 'sess-7f21c0', 'flow', '第 1 条'], ['authToken', '未写入', 'flow', '第 2 条', 1], ['userId', '待写入', 'flow', '第 3 条', 1]]
+  };
+  VARS.record = VARS.cur;
+  VARS.big = [
+    ['baseUrl', 'https://api.staging.example.com', 'env'],
+    ['deviceId', 'dev-3f9a21', 'env'],
+    ['sessionId', 'sess-7f21c0', 'flow', '第 1 条'],
+    ['authToken', 'tok-9f31-c2ab', 'flow', '第 2 条'],
+    ['cartId', 'cart_2048', 'flow', '第 4 条'],
+    ['orderId', '未写入', 'flow', '第 11 条', 1]
+  ];
+
+  /* 压力场景：一条 24 步的订单链路。数据是生成的（不随机，截图可复现），
+     只为验证「几十步」时左列纵向滚动、进度条 24 段一行铺满仍然成立 —— 骨架与组件一行代码都不改。
+     失败分布：第 3 条状态码 200 但字段对不上；第 11、19 条 500。 */
+  function makeBigFlow() {
+    const rows = [
+      ['建会话', 'POST', '/v1/session', 412, 200],
+      ['登录', 'POST', '/v1/login', 620, 200],
+      ['校验用户', 'GET', '/v1/me', 288, 200],
+      ['拉取购物车', 'GET', '/v1/cart', 196, 200],
+      ['加入商品', 'POST', '/v1/cart/items', 254, 200],
+      ['更新数量', 'PATCH', '/v1/cart/items/1', 173, 200],
+      ['删除商品', 'DELETE', '/v1/cart/items/2', 164, 200],
+      ['查询优惠券', 'GET', '/v1/coupons', 221, 200],
+      ['试算运费', 'POST', '/v1/shipping/quote', 337, 200],
+      ['锁库存', 'POST', '/v1/inventory/lock', 405, 200],
+      ['创建订单', 'POST', '/v1/orders', 512, 500],
+      ['支付预授权', 'POST', '/v1/payments/preauth', 448, 200],
+      ['支付确认', 'POST', '/v1/payments/confirm', 386, 200],
+      ['查询支付', 'GET', '/v1/payments/1', 152, 200],
+      ['取消订单', 'POST', '/v1/orders/1/cancel', 233, 200],
+      ['发货', 'POST', '/v1/shipments', 301, 200],
+      ['物流跟踪', 'GET', '/v1/shipments/1/track', 189, 200],
+      ['签收', 'POST', '/v1/shipments/1/sign', 214, 200],
+      ['申请退款', 'POST', '/v1/refunds', 466, 500],
+      ['退款审核', 'POST', '/v1/refunds/1/review', 278, 200],
+      ['退款到账', 'GET', '/v1/refunds/1/settle', 245, 200],
+      ['发票申请', 'POST', '/v1/invoices', 312, 200],
+      ['发票下载', 'GET', '/v1/invoices/1/pdf', 176, 200],
+      ['登出', 'POST', '/v1/logout', 141, 200]
+    ];
+    return rows.map((r, i) => {
+      const name = r[0], m = r[1], p = r[2], dur = r[3], code = r[4];
+      const bad = code !== 200;
+      const jsonFail = i === 2;
+      const id = 'ord_' + (1000 + i);
+      const noId = bad || jsonFail;
+      return {
+        name: name, m: m, p: p, dur: dur, pdur: dur - 24, size: (180 + (i * 37) % 400) + ' B', code: code, pcode: 200,
+        req: {
+          hdr: [['Content-Type', 'application/json'], ['X-Session', '{sessionId}']],
+          body: m === 'GET' || m === 'DELETE' ? '' : '{\n  "orderId": "' + id + '"\n}'
+        },
+        res: { body: bad ? '{\n  "code": 50201,\n  "message": "upstream service unavailable"\n}'
+          : jsonFail ? '{\n  "user": null,\n  "session": "sess-7f21c0"\n}'
+            : '{\n  "ok": true,\n  "id": "' + id + '"\n}' },
+        pres: { body: '{\n  "ok": true,\n  "id": "' + id + '"\n}' },
+        hooks: [
+          { nm: '注入会话头', type: '脚本', when: '请求前', st: 'ok', ms: 2, msg: 'X-Session: {sessionId}' },
+          { nm: '提取结果 ID', type: '提取', when: '响应后', st: noId ? 'warn' : 'ok', ms: 1,
+            msg: noId ? '响应里没有 id 字段，未写入' : '$.id → lastId' }
+        ],
+        asserts: [
+          { nm: '状态码正确', expr: 'status == 200', exp: '200', act: String(code), st: bad ? 'fail' : 'pass', pact: '200' },
+          jsonFail
+            ? { nm: '用户 ID 匹配', expr: 'json $.user.id == 4821', exp: '4821', act: 'null', st: 'fail', pact: '4821' }
+            : { nm: '响应够快', expr: 'time < 1500', exp: '< 1500 ms', act: dur + ' ms', st: 'pass', pact: (dur - 24) + ' ms' }
+        ]
+      };
+    });
+  }
+  const BIG_STEPS = makeBigFlow();
+  const BIG_TOTAL = BIG_STEPS.reduce((n, s) => n + s.asserts.length, 0); /* 48 */
+
+  /* dtab = 打开这个场景时默认停在哪个 tab
+     （as 断言判定 / req 请求 / res 响应 / hk 钩子 / vr 变量）
+     调试默认停在「响应」，测试默认停在「断言判定」 */
+  const SCENES = {
+    'debug-edit':   { mode: 'debug', runKey: 'last',    sel: 1, dtab: 'res', editing: true },
+    'debug-ran':    { mode: 'debug', runKey: 'cur',     sel: 1, dtab: 'res' },
+    'test-fail':    { mode: 'test',  runKey: 'cur',     sel: 1, dtab: 'as' },
+    'test-pass':    { mode: 'test',  runKey: 'last',    sel: 1, dtab: 'as', runLabel: '本次运行' },
+    'test-record':  { mode: 'test',  runKey: 'record',  sel: 1, dtab: 'as' },
+    'test-running': { mode: 'test',  runKey: 'running', sel: 2, dtab: 'as' },
+    /* 压力场景：24 步。只换数据（STEPS / TOTAL_ASSERTS / RUNS.big / VARS.big），骨架与组件不变 */
+    'big-24':       { mode: 'debug', runKey: 'big',     sel: 10, dtab: 'res' }
+  };
+
+  const DIFFS = [
+    ['顶栏 · 流程名', '可改名（点标题直接编辑）', '只读文本', 'debug-edit', 'test-fail'],
+    ['顶栏 · 动作位', '运行模式菜单 · 收藏 · <b>运行</b>', '<b>返回分诊台</b> · 在调试模式编辑 · <b>重跑这条流程</b>', 'debug-edit', 'test-fail'],
+    ['运行条 · 第一行', '运行元信息：本次运行 · 状态 pill · 环境 · 开始 · 模式 · 耗时，右侧一句结论（编辑中时显示上次运行）', '同一行、同一批元信息；没有实时结果时显示记录并注明', 'debug-ran', 'test-record'],
+    ['运行条 · 第二行', '分段进度条独占一整行、横跨整个面板宽度：每段一步，段下标耗时，悬停出「序号 · 名称 · 耗时 · 状态」', '同一行、同一套标注；几十步时段继续变窄铺满一行，标注改由悬停提示承担', 'debug-ran', 'test-fail'],
+    ['步骤列表 · 位置', '左列纵向列表（264px），内部纵向滚动；步骤详情在右栏', '同一位置、同一宽度、同样的滚动', 'debug-ran', 'test-fail'],
+    ['步骤列表 · 形态', '一步一个三行紧凑块，几十步也照样用（名称与路径省略号收尾，不换行、不横向滚动）', '同一套；没有「展开全部」这类形态切换', 'debug-ran', 'test-fail'],
+    ['步骤列表 · 头部', '步骤数与当前范围（过滤后写成「2 / 4 条」）· 全部 / 仅失败', '同一行、同一套过滤；不出现编辑提示', 'debug-edit', 'test-fail'],
+    ['步骤列表 · 块内', '序号 · 名称 · 方法徽标 · 路径 · 状态 · 断言通过比 · 耗时；调试模式另有拖拽手柄 · 启用开关 · 删除', '同一批信息，同一尺寸的块，不出现任何编辑控件', 'debug-edit', 'test-fail'],
+    ['步骤列表 · 末尾', '「添加步骤」固定在列表底部（不随滚动走）', '无', 'debug-edit', 'test-fail'],
+    ['步骤列表 · 状态来源', '本次或上次运行', '这次运行；只有记录时来自记录', 'debug-ran', 'test-record'],
+    ['详情 · tab 组', '钩子 / 断言判定 / 请求 / 响应 / 变量（五个平级 tab，没有子切换）', '同一套 tab 组、同一顺序，一次只显示一个', 'debug-ran', 'test-fail'],
+    ['详情 · tab 组实现', '标准 TabGroup：.tab-group / .tab-group-item / .count-pill / .tab-group-underline', '同一套；<b>失败圆点需要给 TabGroup 加 is-danger 扩展</b>（组件现在只有 accent / success 两种 dot）', 'debug-ran', 'test-fail'],
+    ['详情 · 默认 tab', '停在「响应」', '停在「断言判定」；运行中也停在断言判定', 'debug-ran', 'test-fail'],
+    ['详情 · 失败可见性', '断言 tab 带红色圆点（is-danger）+ 断言数', '同一套；另在步骤头右侧常驻「2/3 断言 · 1 失败」', 'debug-ran', 'test-fail'],
+    ['详情 · 空 tab', '「钩子 0」「变量 0」变淡（muted）但仍可点', '同一套；只有记录时钩子与变量都没有数据', 'debug-ran', 'test-record'],
+    ['断言 tab · 顶部', '「断言 · 3 条」+ 添加断言', '一句汇总「3 条断言 · 1 失败」', 'debug-edit', 'test-fail'],
+    ['断言 tab · 行内', '表达式、期望值点铅笔即改 · 启用开关 · 删除', '全部只读，表达式与期望值是纯文本', 'debug-edit', 'test-fail'],
+    ['断言 tab · 结果', '通过给实际值；失败展开期望/实际并排 diff', '同一位置、同一形态，失败项默认展开', 'debug-ran', 'test-fail'],
+    ['请求 tab · 缺数据', '无（调试模式总有实时结果）', '只有记录时写明「记录里不保存请求」', 'debug-edit', 'test-record'],
+    ['响应 tab · 缺数据', '无（调试模式总有实时结果）', '只有记录时写明「响应体不落盘」', 'debug-edit', 'test-record'],
+    ['钩子 · 变量 tab', '本次运行，实时', '本次运行；只有记录时注明记录未保存', 'debug-ran', 'test-record'],
+    ['默认选中', '上一次停留的步骤', '打开时自动落到第一条失败用例', 'debug-ran', 'test-fail'],
+    ['右侧判定面板', '无', '无 —— 断言判定只在步骤详情的断言 tab 里出现一次', 'debug-ran', 'test-fail']
+  ];
+
+  /* ================================================================== state */
+  const state = { scene: 'test-fail', sel: 1, dtab: 'as', cmp: { l: 'res', r: 'as' }, onlyFail: false };
+
+  /* ================================================================== results */
+  function stepStat(i, runKey) {
+    if (runKey === 'last') return 'ok';
+    if (runKey === 'running') return i < 2 ? (STEPS[i].asserts.some((a) => a.st === 'fail') ? 'fail' : 'ok') : i === 2 ? 'run' : 'norun';
+    return STEPS[i].asserts.some((a) => a.st === 'fail') ? 'fail' : 'ok';
+  }
+  function aRes(a, si, runKey) {
+    if (runKey === 'last') return { st: 'pass', act: a.pact };
+    if (runKey === 'running') {
+      if (si < 2) return { st: a.st, act: a.act };
+      if (si === 2) return a.rst ? { st: a.rst, act: a.ract } : { st: 'wait' };
+      return { st: 'norun' };
+    }
+    return { st: a.st, act: a.act }; /* cur / record */
+  }
+  function tally(runKey) {
+    let pass = 0, fail = 0, wait = 0;
+    STEPS.forEach((s, si) => s.asserts.forEach((a) => {
+      const r = aRes(a, si, runKey);
+      if (r.st === 'pass') pass++; else if (r.st === 'fail') fail++; else wait++;
+    }));
+    return { pass, fail, wait, tot: TOTAL_ASSERTS };
+  }
+  function stepRatio(i, runKey) {
+    const rs = STEPS[i].asserts.map((a) => aRes(a, i, runKey));
+    const done = rs.filter((r) => r.st === 'pass' || r.st === 'fail');
+    if (!done.length) return null;
+    return { pass: done.filter((r) => r.st === 'pass').length, tot: rs.length, anyFail: done.some((r) => r.st === 'fail') };
+  }
+  function stepDur(i, runKey) {
+    if (runKey === 'last') return STEPS[i].pdur + ' ms';
+    if (runKey === 'running') return i < 2 ? STEPS[i].dur + ' ms' : i === 2 ? '…' : '—';
+    return STEPS[i].dur + ' ms';
+  }
+
+  /* 字符级差异：公共前后缀之外的部分高亮 */
+  function diffParts(exp, act) {
+    let p = 0;
+    while (p < exp.length && p < act.length && exp[p] === act[p]) p++;
+    let s = 0;
+    while (s < exp.length - p && s < act.length - p && exp[exp.length - 1 - s] === act[act.length - 1 - s]) s++;
+    return {
+      e: [exp.slice(0, p), exp.slice(p, exp.length - s), exp.slice(exp.length - s)],
+      a: [act.slice(0, p), act.slice(p, act.length - s), act.slice(act.length - s)]
+    };
+  }
+  function hl(val, parts, cls) {
+    return esc(parts[0]) + (parts[1] ? '<span class="' + cls + '">' + esc(parts[1]) + '</span>' : '') + esc(parts[2]);
+  }
+
+  /* ================================================================== panel parts */
+  function head(cfg) {
+    const dbg = cfg.mode === 'debug';
+    const running = cfg.runKey === 'running';
+    const name = dbg
+      ? '<span class="nm edit" title="点击改名">' + FLOW.name + '</span><span class="pen">' + I.pen + '</span>'
+      : '<span class="nm">' + FLOW.name + '</span>';
+    let actions;
+    if (dbg) {
+      actions = '<button class="p-btn">运行模式 <span class="dim">失败继续</span>' + I.caret + '</button>' +
+        '<button class="p-btn" title="收藏">' + I.star + '</button>' +
+        '<button class="p-btn primary">' + I.play + '运行</button>';
+    } else if (running) {
+      actions = '<button class="p-btn">' + I.back + '返回分诊台</button>' +
+        '<button class="p-btn">在调试模式编辑</button>' +
+        '<button class="p-btn danger">' + I.stop + '停止</button>';
+    } else {
+      actions = '<button class="p-btn">' + I.back + '返回分诊台</button>' +
+        '<button class="p-btn">在调试模式编辑</button>' +
+        '<button class="p-btn primary">' + I.rerun + '重跑这条流程</button>';
+    }
+    return '<div class="fp-head"><div class="fp-title">' + name +
+      '<span class="path">' + FLOW.path + ' · ' + FLOW.no + '</span></div>' +
+      '<span class="grow"></span><div class="fp-actions">' + actions + '</div></div>';
+  }
+
+  /* 运行条两行：第一行元信息 + 右侧一句结论；第二行分段进度条独占一整行（横跨面板宽度）。
+     进度条一段 = 一步：段下标耗时，悬停 / 聚焦出「序号 · 名称 · 耗时 · 状态」，点一下选中这一步。 */
+  function runbar(cfg) {
+    const run = RUNS[cfg.runKey];
+    const t = tally(cfg.runKey);
+    const label = cfg.runLabel || run.label;
+    let pill;
+    if (cfg.runKey === 'running') pill = '<span class="p-pill info">运行中 · 第 3/4 条</span>';
+    else if (t.fail) pill = '<span class="p-pill bad">' + t.fail + ' 条断言失败</span>';
+    else pill = '<span class="p-pill ok">全部通过</span>';
+    const stWord = { ok: '通过', fail: '失败', run: '运行中', norun: '未运行' };
+    const segs = STEPS.map((s, i) => {
+      const st = stepStat(i, cfg.runKey);
+      const cls = st === 'ok' ? 'ok' : st === 'fail' ? 'bad' : st === 'run' ? 'run' : 'norun';
+      const dur = st === 'norun' ? '未运行' : st === 'run' ? '运行中' : stepDur(i, cfg.runKey);
+      const ms = st === 'ok' || st === 'fail' ? stepDur(i, cfg.runKey) : '';
+      return '<button type="button" class="rb-col ' + cls + (i === cfg.sel ? ' is-sel' : '') + '" data-step="' + i + '"' +
+        ' data-tip="' + (i + 1) + '" data-tip-name="' + esc(s.name) + '" data-tip-ms="' + dur + '" data-tip-st="' + stWord[st] + '"' +
+        ' aria-label="第 ' + (i + 1) + ' 条 ' + esc(s.name) + ' · ' + dur + ' · ' + stWord[st] + '">' +
+        '<span class="rb-seg"></span><span class="rb-ms">' + ms + '</span></button>';
+    }).join('');
+    let note;
+    if (cfg.scene === 'debug-edit') note = '编辑中 · 还没有运行，下面是上次运行的结果';
+    else if (run.recorded) note = '没有实时结果 · 显示记录里的结果';
+    else if (cfg.runKey === 'running') note = '断言逐条落位 · 可停止';
+    else note = t.pass + ' / ' + t.tot + ' 条断言通过';
+    return '<div class="fp-run">' +
+      '<div class="rb-top"><span class="rb-lab">' + label + '</span>' + pill +
+      '<span class="rb-meta">环境 <b>' + run.env + '</b><i></i>开始 <b>' + run.at + '</b>' +
+      '<span class="opt"><i></i>模式 <b>' + run.mode + '</b><i></i>耗时 <b>' + run.total + '</b></span>' +
+      '</span>' +
+      '<span class="grow"></span><span class="rb-note">' + note + '</span></div>' +
+      '<div class="rb-bar" data-bar>' + segs + '</div>' +
+      '</div>';
+  }
+
+  /* 一个步骤块：三行 —— 序号/名称/状态 · 方法/路径 · 断言通过比/耗时（调试模式再加编辑控件） */
+  function stepBlock(i, cfg) {
+    const s = STEPS[i];
+    const dbg = cfg.mode === 'debug';
+    const st = stepStat(i, cfg.runKey);
+    const ratio = stepRatio(i, cfg.runKey);
+    const icon = { ok: I.ok, fail: I.bad, run: I.wait, norun: I.idle }[st];
+    const cls = { ok: 'ok', fail: 'bad', run: 'wait', norun: 'idle' }[st];
+    const ctl = dbg
+      ? '<span class="s-ctl"><span class="sw on" title="启用这一步"><i></i></span><button class="x" title="删除步骤">' + I.x + '</button></span>'
+      : '';
+    return '<div class="step stat-' + st + (i === cfg.sel ? ' sel' : '') + '" data-step="' + i + '" role="button" tabindex="0">' +
+      '<span class="s-top">' + (dbg ? '<span class="handle" title="拖拽排序">' + I.grip + '</span>' : '') +
+      '<span class="no">' + (i + 1) + '</span><span class="s-name">' + esc(s.name) + '</span>' +
+      '<span class="grow"></span><span class="st ' + cls + '">' + icon + '</span></span>' +
+      '<span class="s-sub"><span class="mb ' + s.m.toLowerCase() + '">' + s.m + '</span><span class="url">' + esc(s.p) + '</span></span>' +
+      '<span class="s-foot"><span class="ratio ' + (ratio ? (ratio.anyFail ? 'bad' : 'ok') : '') + '" title="断言通过 / 总数">' +
+      (ratio ? ratio.pass + '/' + ratio.tot : '—') + '</span><span class="dur">' + stepDur(i, cfg.runKey) + '</span>' + ctl + '</span></div>';
+  }
+
+  /* 左列步骤列表：头部一行（步骤数与当前范围 · 全部 / 仅失败）· 列表内部纵向滚动 · 底部固定「添加步骤」。
+     几十步也照样用：列表自己滚，块本身不换行、不横向滚动。 */
+  function stepsCol(cfg) {
+    const dbg = cfg.mode === 'debug';
+    const rows = STEPS.map((s, i) => i).filter((i) => !state.onlyFail || stepStat(i, cfg.runKey) === 'fail');
+    const t = tally(cfg.runKey);
+    const scope = state.onlyFail ? rows.length + ' / ' + STEPS.length + ' 条' : STEPS.length + ' 条';
+    return '<div class="fp-steps">' +
+      '<div class="steps-head"><span class="lab">步骤</span>' +
+      '<span class="n' + (state.onlyFail ? ' filtered' : '') + '">' + scope + '</span>' +
+      '<span class="grow"></span>' +
+      '<span class="steps-filter">' +
+      '<button class="chip' + (state.onlyFail ? '' : ' on') + '" data-filter="all">全部</button>' +
+      '<button class="chip' + (state.onlyFail ? ' on' : '') + '" data-filter="fail">仅失败 ' + t.fail + '</button></span>' +
+      '</div>' +
+      (dbg ? '<div class="steps-hint">可拖拽排序 · 开关启用 · 删除</div>' : '') +
+      '<div class="steps-scroll" data-track>' +
+      (rows.length ? rows.map((i) => stepBlock(i, cfg)).join('')
+        : '<div class="steps-empty">' + I.info + '<span>没有失败的用例</span></div>') +
+      '</div>' +
+      (dbg ? '<div class="steps-foot"><button class="add-step">' + I.plus + '添加步骤</button></div>' : '') +
+      '</div>';
+  }
+
+  /* 选中块滚进视野（自己算 scrollTop，不碰外层滚动容器，页面不会跟着跳） */
+  function revealSelected(track) {
+    const sel = track.querySelector('.step.sel');
+    if (!sel) return;
+    const top = sel.offsetTop, bottom = top + sel.offsetHeight;
+    if (top < track.scrollTop + 6) track.scrollTop = Math.max(0, top - 6);
+    else if (bottom > track.scrollTop + track.clientHeight - 6) track.scrollTop = bottom - track.clientHeight + 6;
+  }
+
+  /* 进度条：段宽放得下耗时就标在段下面，放不下（几十步）就整行收掉标注、只留悬停提示。
+     段本身永远 flex:1 铺满一行，不换行、不横向滚动。
+     标注宽度按字符数估（8.5px 等宽 ≈ 5.1px/字），不读 layout，重复调用不会来回抖。 */
+  function syncBars() {
+    document.querySelectorAll('#view [data-bar]').forEach((bar) => {
+      const cols = bar.children.length;
+      if (!cols) return;
+      let len = 0;
+      bar.querySelectorAll('.rb-ms').forEach((el) => { len = Math.max(len, el.textContent.length); });
+      const need = len ? len * 5.2 + 4 : 0;
+      const colW = (bar.clientWidth - 3 * (cols - 1)) / cols;
+      bar.classList.toggle('is-dense', colW < need);
+    });
+  }
+
+  function wirePanels() {
+    document.querySelectorAll('#view [data-track]').forEach((track) => revealSelected(track));
+    syncBars();
+  }
+
+  /* 悬停 / 聚焦提示：挂在 .window 上，避开两栏自己的 overflow 裁剪 */
+  const tipEl = $('#rbTip');
+  function showTip(col) {
+    if (!tipEl) return;
+    const st = col.dataset.tipSt;
+    const cls = { '通过': 'ok', '失败': 'bad', '运行中': 'run', '未运行': 'norun' }[st] || 'norun';
+    tipEl.innerHTML = '<span class="t-no">' + esc(col.dataset.tip) + '</span> ' + esc(col.dataset.tipName) +
+      ' · <span class="t-ms">' + esc(col.dataset.tipMs) + '</span>' +
+      ' · <span class="t-st ' + cls + '">' + esc(st) + '</span>';
+    tipEl.hidden = false;
+    const wr = $('#win').getBoundingClientRect();
+    const r = col.getBoundingClientRect();
+    const tw = tipEl.offsetWidth;
+    let left = r.left - wr.left + r.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, wr.width - tw - 8));
+    tipEl.style.left = left + 'px';
+    tipEl.style.bottom = (wr.bottom - r.top + 7) + 'px';
+  }
+  function hideTip() { if (tipEl) tipEl.hidden = true; }
+
+  function acard(a, si, cfg) {
+    const dbg = cfg.mode === 'debug';
+    const editing = !!cfg.editing;
+    const pen = dbg && !editing ? '<button class="pen-btn" title="编辑">' + I.pen + '</button>' : '';
+    const r = aRes(a, si, cfg.runKey);
+    const cls = { pass: 'ok', fail: 'bad', wait: 'wait', norun: 'idle' }[r.st];
+    const stateTxt = { pass: '通过', fail: '失败', wait: '判定中', norun: '未执行' }[r.st];
+    const ctl = dbg
+      ? '<span class="a-ctl"><span class="sw on" title="启用这条断言"><i></i></span><button class="x" title="删除断言">' + I.x + '</button></span>'
+      : '<span class="a-ctl"></span>';
+    const expr = editing
+      ? '<span class="lab">表达式</span><input class="inp" value="' + esc(a.expr) + '">'
+      : '<span class="lab">表达式</span><span class="expr">' + esc(a.expr) + '</span>' + pen;
+    let mid = '';
+    if (r.st === 'pass') {
+      mid = '<span class="a-act"><span class="lab">' + (cfg.runKey === 'last' && cfg.mode === 'debug' ? '上次实际值' : '实际值') + '</span><code>' + esc(r.act) + '</code></span>';
+    }
+    let body = '';
+    if (r.st === 'fail') {
+      const d = diffParts(a.exp, r.act);
+      body = '<div class="a-diff">' +
+        '<div class="dcell exp"><span class="lab">期望</span>' +
+        (editing ? '<input class="inp" value="' + esc(a.exp) + '">' : '<span class="val">' + hl(a.exp, d.e, 'hl-e') + '</span>') + pen +
+        '</div>' +
+        '<div class="dcell act"><span class="lab">实际</span><span class="val">' + hl(r.act, d.a, 'hl-a') + '</span></div>' +
+        '</div>' +
+        '<div class="a-foot">判定于响应后 · 不一致的部分已高亮</div>';
+    } else if (r.st === 'wait') {
+      body = '<div class="a-foot">响应已返回，断言排队判定中</div>';
+    } else if (r.st === 'norun') {
+      body = '<div class="a-foot">这一步还没有执行，断言未判定</div>';
+    }
+    return '<div class="acard ' + (r.st === 'fail' ? 'bad' : r.st === 'norun' ? 'idle' : '') + '">' +
+      '<div class="a-top"><span class="st ' + cls + '">' + ({ ok: I.ok, bad: I.bad, wait: I.wait, idle: I.idle }[cls]) + '</span>' +
+      '<span class="nm">' + esc(a.nm) + '</span>' + expr + '<span class="grow"></span>' + mid +
+      '<span class="a-state ' + cls + '">' + stateTxt + '</span>' + ctl + '</div>' + body + '</div>';
+  }
+
+  function assertBody(cfg) {
+    const dbg = cfg.mode === 'debug';
+    const s = STEPS[cfg.sel];
+    const rs = s.asserts.map((a) => aRes(a, cfg.sel, cfg.runKey));
+    const fail = rs.filter((r) => r.st === 'fail').length;
+    const wait = rs.filter((r) => r.st === 'wait').length;
+    const norun = rs.filter((r) => r.st === 'norun').length;
+    const sumTxt = s.asserts.length + ' 条断言 · ' + (fail ? fail + ' 失败' : wait ? '判定中' : norun === rs.length ? '未执行' : '全部通过');
+    const line = dbg
+      ? '<div class="p-line"><span>断言 · ' + s.asserts.length + ' 条</span><span class="grow"></span>' +
+        '<span>' + (cfg.editing ? '编辑中 · 表达式与期望值可直接改' : '点铅笔编辑 · 失败项已展开期望 / 实际') + '</span></div>'
+      : '';
+    const sum = dbg ? '' :
+      '<div class="assert-sum' + (fail ? '' : wait ? ' wait' : norun === rs.length ? ' idle' : ' ok') + '"><b>' + sumTxt + '</b>' +
+      '<span class="sub">' + (fail ? '下面每条断言都带表达式；失败项并排给出期望与实际' : wait ? '响应已返回，断言正在逐条落位' : norun === rs.length ? '这一步还没有执行，断言未判定' : '每条断言都给出实际值') + '</span></div>';
+    return line + sum + s.asserts.map((a) => acard(a, cfg.sel, cfg)).join('') +
+      (dbg ? '<button class="add-assert">' + I.plus + '添加断言</button>' : '');
+  }
+
+  function jsonHTML(src) {
+    return esc(src)
+      .replace(/&quot;([a-zA-Z_]+)&quot;:/g, '<span class="syn-key">"$1"</span><span class="syn-punc">:</span>')
+      .replace(/: (&quot;[^&]*&quot;)/g, ': <span class="syn-str">$1</span>')
+      .replace(/: (\d+)/g, ': <span class="syn-num">$1</span>')
+      .replace(/: (null|true|false)/g, ': <span class="syn-num">$1</span>');
+  }
+
+  /* 请求 tab 与响应 tab 是两个平级 tab，各自只讲自己那一份证据 */
+  function rrMeta(cfg) {
+    const s = STEPS[cfg.sel];
+    const run = RUNS[cfg.runKey];
+    const isPass = cfg.runKey === 'last';
+    return {
+      s: s,
+      st: stepStat(cfg.sel, cfg.runKey),
+      dbg: cfg.mode === 'debug',
+      recorded: run.recorded,
+      code: isPass ? s.pcode : s.code,
+      dur: isPass ? s.pdur : s.dur,
+      url: 'https://api.staging.example.com' + s.p,
+      rlabel: cfg.runLabel || run.label,
+      body: isPass ? s.pres.body : s.res.body
+    };
+  }
+
+  function reqBody(cfg) {
+    const m = rrMeta(cfg);
+    const s = m.s;
+    if (m.st === 'norun') {
+      return '<div class="note-box plain">' + I.info + '<span>这一步还没有发出请求，所以没有请求内容。</span></div>';
+    }
+    const head = '<div class="p-line"><span>' + m.rlabel + (m.dbg ? '' : ' · 作为证据') + '</span><span class="grow"></span><span>请求头与请求体</span></div>';
+    const line = '<div class="rr-line"><span class="mb ' + s.m.toLowerCase() + '">' + s.m + '</span><span class="url">' + m.url + '</span></div>';
+    if (m.recorded) {
+      return head + line +
+        '<div class="note-box">' + I.info + '<span><b>记录里不保存请求。</b>记录只保存断言判定、状态码与耗时；要看完整请求请重跑这条流程。</span></div>';
+    }
+    return head + line +
+      '<div>' + s.req.hdr.map((h) => '<div class="kv"><span class="k">' + esc(h[0]) + '</span><span class="v">' + esc(h[1]) + '</span></div>').join('') + '</div>' +
+      (s.req.body
+        ? '<pre class="code" style="margin-top:6px">' + jsonHTML(s.req.body) + '</pre>'
+        : '<div class="note-box plain" style="margin-top:6px">' + I.info + '<span>这一步没有请求体</span></div>');
+  }
+
+  function resBody(cfg) {
+    const m = rrMeta(cfg);
+    const s = m.s;
+    if (m.st === 'norun') {
+      return '<div class="note-box plain">' + I.info + '<span>这一步还没有发出请求，所以没有响应。</span></div>';
+    }
+    const head = '<div class="p-line"><span>' + m.rlabel + (m.dbg ? '' : ' · 作为证据') + '</span><span class="grow"></span><span>状态码 · 耗时 · 响应体</span></div>';
+    const line = '<div class="rr-line"><span class="mb ' + s.m.toLowerCase() + '">' + s.m + '</span><span class="url">' + m.url + '</span>' +
+      '<span class="grow"></span><span class="status-pill ' + (m.code >= 400 ? 'r' : 'g') + '">' + m.code +
+      (m.recorded ? '' : m.code === 200 ? ' OK' : ' Bad Gateway') + '</span>' +
+      '<span class="dim">' + m.dur + ' ms' + (m.recorded ? '' : ' · ' + s.size) + '</span></div>';
+    if (m.recorded) {
+      return head + line +
+        '<div class="note-box">' + I.info + '<span><b>响应体不落盘。</b>记录里只保存断言判定、状态码与耗时；要看完整响应请重跑这条流程。</span></div>';
+    }
+    return head + line + '<pre class="code">' + jsonHTML(m.body) + '</pre>';
+  }
+
+  function hooksBody(cfg) {
+    const s = STEPS[cfg.sel];
+    const recorded = RUNS[cfg.runKey].recorded;
+    const st = stepStat(cfg.sel, cfg.runKey);
+    const passRun = cfg.runKey === 'last';
+    if (recorded) {
+      return '<div class="note-box plain">' + I.info + '<span><b>记录未保存。</b>记录里不保存钩子日志，只保存断言判定；重跑后可查看本次运行的钩子。</span></div>';
+    }
+    if (st === 'norun') {
+      return '<div class="note-box plain">' + I.info + '<span>这一步还没有执行，钩子未运行。</span></div>';
+    }
+    return '<div class="p-line"><span>' + s.hooks.length + ' 个钩子</span><span class="grow"></span><span>请求前 / 响应后</span></div>' +
+      s.hooks.map((h) => {
+        const hs = passRun && h.pst ? h.pst : h.st;
+        const msg = passRun && h.pmsg ? h.pmsg : h.msg;
+        return '<div class="hook-row"><span class="st ' + (hs === 'ok' ? 'ok' : 'idle') + '">' + (hs === 'ok' ? I.ok : I.idle) + '</span>' +
+          '<span class="nm">' + esc(h.nm) + '<span class="tag' + (h.type === '提取' ? ' ext' : '') + '" style="margin-left:6px">' + h.type + '</span></span>' +
+          '<span class="msg">' + esc(msg) + '</span><span class="when">' + h.when + '</span><span class="ms">' + h.ms + ' ms</span></div>';
+      }).join('');
+  }
+
+  function varRows(cfg) {
+    return RUNS[cfg.runKey].recorded ? [] : VARS[cfg.runKey];
+  }
+
+  function varsBody(cfg) {
+    const recorded = RUNS[cfg.runKey].recorded;
+    const live = cfg.runKey === 'running';
+    if (recorded) {
+      return '<div class="note-box plain">' + I.info + '<span><b>记录未保存。</b>记录里不保存变量快照，运行后才有；重跑这条流程后可查看本次运行的变量。</span></div>';
+    }
+    const rows = varRows(cfg);
+    const rlabel = cfg.runLabel || RUNS[cfg.runKey].label;
+    return '<div class="p-line"><span>' + rlabel + ' · ' + rows.length + ' 项</span><span class="grow"></span>' +
+      '<span>' + (live ? '运行中，实时' : '运行结束后丢弃') + '</span></div>' +
+      '<div class="var-grid">' + rows.map((v) => '<div class="var' + (v[2] === 'flow' ? ' flow' : '') + (v[4] ? ' missing' : '') + '">' +
+        '<span class="k">' + v[0] + '</span><span class="v">' + esc(v[1]) + '</span><span class="src">' + (v[3] || (v[2] === 'flow' ? 'flow' : '环境')) + '</span></div>').join('') + '</div>';
+  }
+
+  /* tab 栏：五个平级 tab，顺序固定 钩子 → 断言判定 → 请求 → 响应 → 变量，两种模式同一套。
+     DOM 与类名照抄 src/components/ui/TabGroup.tsx：
+       .tab-group > button.tab-group-item(.on/.is-muted) > [.tab-group-dot] + span + [.count-pill] + [.tab-group-underline]
+     组件现在只有 accent / success 两种 dot，失败态的 .tab-group-dot.is-danger 是需要新增的扩展。 */
+  function dtabs(cfg) {
+    const s = STEPS[cfg.sel];
+    const rs = s.asserts.map((a) => aRes(a, cfg.sel, cfg.runKey));
+    const fail = rs.filter((r) => r.st === 'fail').length;
+    const vars = varRows(cfg);
+    /* 徽标 = 这个 tab 里真能看到的条数；一条都没有就 0 + muted（变淡但仍可点进去看原因） */
+    const hookRows = RUNS[cfg.runKey].recorded || stepStat(cfg.sel, cfg.runKey) === 'norun' ? 0 : s.hooks.length;
+    const col = cfg.col ? ' data-col="' + cfg.col + '"' : '';
+    const item = (id, label, o) => {
+      o = o || {};
+      const on = cfg.dtab === id;
+      return '<button type="button" role="tab" aria-selected="' + on + '" class="tab-group-item' +
+        (on ? ' on' : '') + (o.muted ? ' is-muted' : '') + '" data-dtab="' + id + '"' + col + '>' +
+        (o.dot ? '<span class="tab-group-dot ' + o.dot + '" aria-label="' + o.dotLabel + '"></span>' : '') +
+        '<span>' + label + '</span>' +
+        (o.count !== undefined ? '<span class="count-pill">' + o.count + '</span>' : '') +
+        (on ? '<span class="tab-group-underline"></span>' : '') +
+        '</button>';
+    };
+    return '<div class="tab-group p-dtabs" role="tablist" aria-label="步骤详情">' +
+      item('hk', '钩子', { count: hookRows, muted: !hookRows }) +
+      item('as', '断言判定', { count: s.asserts.length, dot: fail ? 'is-danger' : '', dotLabel: fail + ' 条断言失败' }) +
+      item('req', '请求') +
+      item('res', '响应') +
+      item('vr', '变量', { count: vars.length, muted: !vars.length }) +
+      '</div>';
+  }
+
+  function detail(cfg) {
+    const s = STEPS[cfg.sel];
+    const st = stepStat(cfg.sel, cfg.runKey);
+    const ratio = stepRatio(cfg.sel, cfg.runKey);
+    const rs = s.asserts.map((a) => aRes(a, cfg.sel, cfg.runKey));
+    const fail = rs.filter((r) => r.st === 'fail').length;
+    const wait = rs.filter((r) => r.st === 'wait').length;
+    const code = cfg.runKey === 'last' ? s.pcode : s.code;
+    const status = st === 'norun'
+      ? '<span class="p-pill neutral">未执行</span>'
+      : '<span class="status-pill ' + (code >= 400 ? 'r' : 'g') + '">' + code + '</span>';
+    let vsum = '';
+    if (ratio) {
+      const txt = fail ? ratio.pass + '/' + ratio.tot + ' 断言 · ' + fail + ' 失败'
+        : wait ? ratio.pass + '/' + ratio.tot + ' 断言 · 判定中'
+          : ratio.pass + '/' + ratio.tot + ' 断言';
+      vsum = '<span class="vsum ' + (fail ? 'bad' : wait ? 'wait' : 'ok') + '" title="断言判定摘要">' + txt + '</span>';
+    }
+    const body = cfg.dtab === 'as' ? assertBody(cfg)
+      : cfg.dtab === 'req' ? reqBody(cfg)
+        : cfg.dtab === 'res' ? resBody(cfg)
+          : cfg.dtab === 'hk' ? hooksBody(cfg) : varsBody(cfg);
+    return '<div class="detail">' +
+      '<div class="d-head"><span class="no">第 ' + (cfg.sel + 1) + ' 条</span><span class="ttl">' + s.name + '</span>' +
+      '<span class="mb ' + s.m.toLowerCase() + '">' + s.m + '</span><span class="url">' + s.p + '</span>' +
+      '<span class="grow"></span>' + status + '<span class="dur">' + stepDur(cfg.sel, cfg.runKey) + '</span>' + vsum + '</div>' +
+      dtabs(cfg) +
+      '<div class="dpanel" role="tabpanel">' + body + '</div></div>';
+  }
+
+  function panel(cfg) {
+    return '<div class="fp' + (cfg.mini ? ' mini' : '') + '">' + head(cfg) + runbar(cfg) +
+      '<div class="fp-body">' + stepsCol(cfg) + detail(cfg) + '</div></div>';
+  }
+
+  /* ================================================================== views */
+  function treeHTML() {
+    const test = SCENES[state.scene] && SCENES[state.scene].mode === 'test';
+    const rows = [
+      { no: 'TC-001', nm: '登录链路', n: 4, dot: 'bad', on: true },
+      { no: 'TC-002', nm: '订单链路', n: 6, dot: 'ok' },
+      { no: 'TC-003', nm: '库存同步', n: 3, dot: 'ok' },
+      { no: 'TC-004', nm: '退款链路', n: 5, dot: 'skip' },
+      { no: 'TC-005', nm: '对账导出', n: 4, dot: 'ok' }
+    ];
+    return '<div class="tree-sep">流程<span></span></div>' + rows.map((r) =>
+      '<button class="trow' + (r.on ? ' on' : '') + '"><span class="ico flow">' + I.flow + '</span>' +
+      '<span class="no">' + r.no + '</span><span class="nm">' + r.nm + '</span>' +
+      '<span class="badge">' + r.n + '</span>' + (test ? '<span class="dot ' + r.dot + '"></span>' : '') + '</button>').join('');
+  }
+
+  function diffView() {
+    const rows = DIFFS.map((d) => '<div class="drow">' +
+      '<span class="pos">' + d[0] + '</span>' +
+      '<span class="dbg">' + d[1] + '</span>' +
+      '<span class="tst">' + d[2] + '</span>' +
+      '<span class="where"><button data-goto="' + d[3] + '">' + sceneName(d[3]) + '</button>' +
+      '<button data-goto="' + d[4] + '">' + sceneName(d[4]) + '</button></span></div>').join('');
+    return '<div class="diff-head"><b>差异清单 · 同一套布局，模式只切三件事</b>' +
+      '<p>骨架完全相同：<b>顶栏 → 运行条（第一行元信息 · 第二行分段进度条独占一整行）→ 主体两栏：左列步骤纵向列表（内部滚动）+ 右栏步骤详情（步骤头 + tab 栏 + 内容区）</b>，宽度、组件、位置一致。模式只决定：① <b>能力是否可见</b>（编辑类控件在测试模式隐藏）② <b>默认停在哪个 tab</b>（调试停在「响应」，测试停在「断言判定」；五个 tab 的顺序固定为 钩子 / 断言判定 / 请求 / 响应 / 变量，两种模式相同）③ <b>文案与动作</b>。每一条都能在右侧两个场景里点到。</p></div>' +
+      '<div class="diff-grid"><div class="drow head"><span>位置</span><span>调试模式</span><span>测试模式</span><span style="text-align:right">对应场景</span></div>' + rows + '</div>' +
+      '<div class="diff-foot"><b>不再有右侧判定面板。</b>断言判定只出现在步骤详情的「断言判定」tab 里，两种模式同一个位置、只出现一次；失败项展开成期望 / 实际并排，调试模式同一形态但可编辑。失败不会被藏在别的 tab 后面：断言 tab 带红色圆点，测试模式步骤头右侧常驻一条判定摘要。<br>' +
+      '<b>需要给 TabGroup 加一条扩展：</b>组件现在只有 <b>accent / success</b> 两种 dot，失败态要新增 <b>.tab-group-dot.is-danger</b>（TabGroup.tsx 的 dot 联合类型加 \'danger\'，ui.css 补一条与 .is-success 并列的规则）。原型里已经按这个类名画出来了，落地时不要另造类名。</div>';
+  }
+
+  function sceneName(k) {
+    return { 'debug-edit': '1 编辑中', 'debug-ran': '2 刚跑完', 'test-fail': '3 失败判定', 'test-pass': '4 通过', 'test-record': '5 只有记录', 'test-running': '6 运行中', 'big-24': '24 步' }[k];
+  }
+
+  function compareView() {
+    const left = { scene: 'debug-ran', mode: 'debug', runKey: 'cur', sel: state.sel, dtab: state.cmp.l, col: 'l', mini: true };
+    const right = { scene: 'test-fail', mode: 'test', runKey: 'cur', sel: state.sel, dtab: state.cmp.r, col: 'r', mini: true };
+    return '<div class="cmp-wrap">' +
+      '<div class="cmp-col"><div class="cmp-cap"><span class="p-pill line">调试模式</span>' +
+      '<span class="cap-t">默认 tab：响应</span></div>' + panel(left) + '</div>' +
+      '<div class="cmp-col"><div class="cmp-cap"><span class="p-pill line">测试模式</span>' +
+      '<span class="cap-t">默认 tab：断言判定</span></div>' + panel(right) + '</div>' +
+      '</div>';
+  }
+
+  function render() {
+    const win = $('#win');
+    const isCmp = state.scene === 'compare';
+    const isDiff = state.scene === 'diff';
+    win.classList.toggle('cmp', isCmp);
+    $('#tree').innerHTML = treeHTML();
+    hideTip();
+
+    if (isDiff) {
+      $('#view').innerHTML = diffView();
+      $('#modePill').innerHTML = '<span class="p-pill neutral">差异清单</span>';
+      $('#hints').innerHTML = '<span>点右侧场景按钮可跳到对应位置</span>';
+      $('#statusRight').textContent = DIFFS.length + ' 条差异 · 全部对应到具体场景';
+      return;
+    }
+    if (isCmp) {
+      $('#view').innerHTML = compareView();
+      $('#modePill').innerHTML = '<span class="p-pill neutral">对照 · 同一条用例（第 ' + (state.sel + 1) + ' 条 · ' + STEPS[state.sel].name + '）的两种模式</span>';
+      $('#hints').innerHTML = '<span>左右是同一套 tab 组：默认 tab 不同，能力可见性与文案不同</span>';
+      $('#statusRight').textContent = '左树在对照视图里收起';
+      wirePanels();
+      return;
+    }
+
+    const sc = SCENES[state.scene];
+    const cfg = { scene: state.scene, mode: sc.mode, runKey: sc.runKey, runLabel: sc.runLabel, editing: sc.editing, sel: state.sel, dtab: state.dtab };
+    $('#view').innerHTML = panel(cfg);
+    $('#modePill').innerHTML = sc.mode === 'debug'
+      ? '<span class="p-pill info">调试模式 · 可编辑</span>'
+      : '<span class="p-pill warn">测试模式 · 只读</span>';
+    const hints = {
+      'debug-edit': '<span><kbd>⌘↵</kbd>运行</span><span><kbd>⌘S</kbd>保存</span><span>拖拽步骤排序</span>',
+      'debug-ran': '<span><kbd>⌘↵</kbd>再跑一次</span><span>点步骤切换详情 · 默认停在响应</span>',
+      'test-fail': '<span><kbd>J</kbd><kbd>K</kbd>切换用例</span><span><kbd>R</kbd>重跑这条流程</span><span><kbd>⌘E</kbd>在调试模式编辑</span>',
+      'test-pass': '<span><kbd>J</kbd><kbd>K</kbd>切换用例</span><span>默认停在断言判定；请求与响应各占一个 tab</span>',
+      'test-record': '<span>没有实时结果 · 只看记录</span><span><kbd>R</kbd>重跑这条流程补齐证据</span>',
+      'test-running': '<span>断言随响应逐条落位</span><span><kbd>⌘.</kbd>停止</span>',
+      'big-24': '<span>24 步压力场景 · 左列内部滚动</span><span>进度条 24 段一行铺满 · 悬停出提示</span>'
+    }[state.scene];
+    $('#hints').innerHTML = hints;
+    const t = tally(sc.runKey);
+    $('#statusRight').textContent = STEPS.length + ' 条用例 · ' + TOTAL_ASSERTS + ' 条断言 · 通过 ' + t.pass + (t.fail ? ' · 失败 ' + t.fail : '');
+    wirePanels();
+  }
+
+  /* ================================================================== wiring */
+  function setScene(k) {
+    state.scene = k;
+    /* 压力场景换数据；其它场景（含对照 / 差异清单）回到 4 条用例 */
+    if (k === 'big-24') { STEPS = BIG_STEPS; TOTAL_ASSERTS = BIG_TOTAL; }
+    else { STEPS = BASE_STEPS; TOTAL_ASSERTS = BASE_TOTAL; }
+    const sc = SCENES[k];
+    if (sc) { state.sel = sc.sel; state.dtab = sc.dtab; state.onlyFail = false; }
+    if (k === 'compare') { state.sel = 1; state.cmp = { l: 'res', r: 'as' }; }
+    document.querySelectorAll('#sceneSwitch [data-scene]').forEach((b) => b.classList.toggle('on', b.dataset.scene === k));
+    render();
+  }
+
+  document.querySelectorAll('#sceneSwitch [data-scene]').forEach((b) => {
+    b.addEventListener('click', () => setScene(b.dataset.scene));
+  });
+  $('#themeBtn').addEventListener('click', (e) => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    e.currentTarget.textContent = light ? '深色' : '浅色';
+  });
+
+  $('#view').addEventListener('click', (e) => {
+    const step = e.target.closest('[data-step]');
+    if (step) { state.sel = Number(step.dataset.step); render(); return; }
+    const dtab = e.target.closest('[data-dtab]');
+    if (dtab) {
+      if (dtab.dataset.col) state.cmp[dtab.dataset.col] = dtab.dataset.dtab;
+      else state.dtab = dtab.dataset.dtab;
+      render();
+      return;
+    }
+    const filter = e.target.closest('[data-filter]');
+    if (filter) { state.onlyFail = filter.dataset.filter === 'fail'; render(); return; }
+    const goto = e.target.closest('[data-goto]');
+    if (goto) { setScene(goto.dataset.goto); return; }
+  });
+
+  /* 进度条悬停 / 聚焦提示（mouseover 走事件委托，段是每次重绘生成的） */
+  $('#view').addEventListener('mouseover', (e) => {
+    const col = e.target.closest('[data-tip]');
+    if (col) showTip(col);
+  });
+  $('#view').addEventListener('mouseout', (e) => {
+    const col = e.target.closest('[data-tip]');
+    if (col) hideTip();
+  });
+  $('#view').addEventListener('focusin', (e) => {
+    const col = e.target.closest('[data-tip]');
+    if (col) showTip(col);
+  });
+  $('#view').addEventListener('focusout', () => hideTip());
+  window.addEventListener('resize', () => { hideTip(); syncBars(); });
+
+  render();
+</script>
+</body>
+</html>

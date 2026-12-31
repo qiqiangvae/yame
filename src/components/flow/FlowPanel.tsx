@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -39,8 +39,10 @@ import {
 import { enabledSecretKeys, enabledVariables } from '../../lib/wire';
 import { AssertionRunList } from '../assertions/AssertionRunList';
 import { assertionStats } from '../../lib/assertions';
-import { CodeSurface, IconButton, MethodBadge, PinButton, SearchField, Spinner } from '../ui';
+import { CodeSurface, IconButton, MethodBadge, PinButton, SearchField, Spinner, TabGroup, VariableList } from '../ui';
+import type { TabGroupItem, VariableRow } from '../ui';
 import { useT } from '../../i18n';
+import { latestRunForScope } from '../../lib/testMode';
 import {
   ContextMenu,
   type ContextMenuState,
@@ -71,18 +73,82 @@ function formatDuration(value: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }
 
-function useStoredRatio(key: string, initial: number) {
-  const [value, setValue] = useState(() => {
-    const raw = Number(window.localStorage.getItem(key));
-    return raw > 0 && raw < 1 ? raw : initial;
-  });
-  useEffect(() => {
-    window.localStorage.setItem(key, String(value));
-  }, [key, value]);
-  return [value, setValue] as const;
+/** The sections of a step's detail area, in tab order. */
+type FlowDetailTab = 'hooks' | 'assertions' | 'request' | 'response' | 'variables';
+
+/**
+ * One line of history for a single flow: when it last ran, whether it passed,
+ * and how this run compares. Reads the same run records the test mode writes;
+ * a folder run never shows up here because the scopes are kept apart.
+ */
+function LastRunBar({ flow }: { flow: FlowNode }) {
+  const t = useT();
+  const runs = useApp((state) => state.testRuns);
+  const run = useApp((state) => state.flowRuns[flow.id]);
+  const previous = useMemo(() => latestRunForScope(runs, flow.id, 'flow'), [runs, flow.id]);
+  if (!previous) return null;
+  const last = previous.items[0];
+  const finished = run && run.status !== 'running';
+  const now = finished ? (run.status === 'ok' ? 'ok' : 'failed') : null;
+
+  let compare: string | null = null;
+  let tone: 'ok' | 'bad' | 'flat' = 'flat';
+  if (now && last) {
+    if (now === 'failed' && last.status === 'ok') {
+      compare = t('flow.compareNewFailure');
+      tone = 'bad';
+    } else if (now === 'ok' && last.status === 'failed') {
+      compare = t('flow.compareRecovered');
+      tone = 'ok';
+    } else if (last.durationMs && finished && run.startedAt !== undefined) {
+      const delta = (run.finishedAt ?? Date.now()) - run.startedAt - last.durationMs;
+      if (Math.abs(delta) >= 100) {
+        compare = t(delta < 0 ? 'flow.compareFaster' : 'flow.compareSlower', {
+          duration: formatDuration(Math.abs(delta)),
+        });
+      } else {
+        compare = t('flow.compareSame');
+      }
+    }
+  }
+
+  const when = new Date(previous.startedAt);
+  const clock = `${when.getMonth() + 1}-${when.getDate()} ${String(when.getHours()).padStart(2, '0')}:${String(
+    when.getMinutes(),
+  ).padStart(2, '0')}`;
+
+  return (
+    <div className="flow-last-run">
+      <span className="flow-last-run-dot" aria-hidden="true" />
+      <span>
+        {t('flow.lastRun', {
+          time: clock,
+          result: t(last?.status === 'failed' ? 'flow.lastRunFailed' : 'flow.lastRunPassed'),
+        })}
+      </span>
+      {compare ? <span className={`flow-last-run-delta ${tone}`}>{compare}</span> : null}
+    </div>
+  );
 }
 
-export function FlowPanel({ flow }: { flow: FlowNode }) {
+export interface FlowPanelProps {
+  flow: FlowNode;
+  readOnly?: boolean;
+  /**
+   * Controlled step selection, for a host that shows something else about the
+   * selected step (test mode's evidence page). Leave both out and the panel
+   * keeps its own selection, exactly as before.
+   */
+  selectedIndex?: number;
+  onSelectIndex?: (index: number) => void;
+}
+
+export function FlowPanel({
+  flow,
+  readOnly = false,
+  selectedIndex,
+  onSelectIndex,
+}: FlowPanelProps) {
   const t = useT();
   const data = useApp((state) => state.data);
   const run = useApp((state) => state.flowRuns[flow.id]);
@@ -134,20 +200,18 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     revealedSecrets,
     toggleReveal,
   ]);
-  const [selected, setSelected] = useState(0);
-  const [paneTab, setPaneTab] = useState<'request' | 'response'>('response');
+  const [ownSelected, setOwnSelected] = useState(0);
+  const selected = selectedIndex ?? ownSelected;
+  const setSelected = onSelectIndex ?? setOwnSelected;
+  // Debugging reads the response first; a read-only case page is about verdicts.
+  const [detailTab, setDetailTab] = useState<FlowDetailTab>(
+    readOnly ? 'assertions' : 'response',
+  );
+  const tabIdBase = useId();
   const [requestHeadersOpen, setRequestHeadersOpen] = useState(false);
   const [responseHeadersOpen, setResponseHeadersOpen] = useState(false);
-  const [hooksCollapsed, setHooksCollapsed] = useState(() => {
-    const raw = window.localStorage.getItem('yame.flow.hooksCollapsed');
-    return raw === null ? true : raw === '1';
-  });
   const [nameDraft, setNameDraft] = useState(flow.name);
   const [now, setNow] = useState(() => Date.now());
-  const [split, setSplit] = useStoredRatio('yame.flow.split', 0.62);
-  const splitRef = useRef<HTMLDivElement>(null);
-  const [hookRatio, setHookRatio] = useStoredRatio('yame.flow.hookRatio', 0.45);
-  const detailRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState('');
   const [assertOnly, setAssertOnly] = useState(false);
   // Step reordering is a drag, the same one the sidebar tree uses: the index
@@ -155,12 +219,15 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   // sits under that row).
   const [dragStep, setDragStep] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<{ index: number; after: boolean } | null>(null);
-  const [assertCollapsed, setAssertCollapsed] = useState(true);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const [stepMenu, setStepMenu] = useState<ContextMenuState | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
   const runSplitRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setDetailTab(readOnly ? 'assertions' : 'response');
+  }, [readOnly]);
 
   useEffect(() => {
     setNameDraft(flow.name);
@@ -193,13 +260,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
       document.removeEventListener('keydown', onKey);
     };
   }, [runMenuOpen]);
-
-  useEffect(() => {
-    window.localStorage.setItem(
-      'yame.flow.hooksCollapsed',
-      hooksCollapsed ? '1' : '0',
-    );
-  }, [hooksCollapsed]);
 
   useEffect(() => {
     const name = nameDraft.trim();
@@ -269,50 +329,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   useEffect(() => {
     if (selected >= flow.steps.length) setSelected(Math.max(0, flow.steps.length - 1));
   }, [flow.steps.length, selected]);
-
-  const startSplitDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const container = splitRef.current;
-    if (!container) return;
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
-    const rect = container.getBoundingClientRect();
-    const previousSelect = document.body.style.userSelect;
-    document.body.style.userSelect = 'none';
-    const onMove = (move: PointerEvent) => {
-      const ratio = (move.clientX - rect.left) / rect.width;
-      setSplit(Math.min(0.8, Math.max(0.25, ratio)));
-    };
-    const onUp = () => {
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onUp);
-      document.body.style.userSelect = previousSelect;
-    };
-    handle.addEventListener('pointermove', onMove);
-    handle.addEventListener('pointerup', onUp);
-  };
-
-  const startHookDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const container = detailRef.current;
-    if (!container) return;
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
-    const rect = container.getBoundingClientRect();
-    const previousSelect = document.body.style.userSelect;
-    document.body.style.userSelect = 'none';
-    const onMove = (move: PointerEvent) => {
-      const ratio = (move.clientY - rect.top) / rect.height;
-      setHookRatio(Math.min(0.75, Math.max(0.15, ratio)));
-    };
-    const onUp = () => {
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onUp);
-      document.body.style.userSelect = previousSelect;
-    };
-    handle.addEventListener('pointermove', onMove);
-    handle.addEventListener('pointerup', onUp);
-  };
 
   const addStep = (requestId: string) => {
     if (!requestId) return;
@@ -429,9 +445,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const runState = run?.steps ?? [];
   const selectedStep: FlowStepRun | undefined = runState[selected];
   const hookRuns = selectedStep?.hooks ?? [];
-  const hookIssues = hookRuns.filter(
-    (run) => run.status === 'error' || run.status === 'warn',
-  ).length;
   const sentRequest = selectedStep?.sentRequest ?? null;
   const curlCommand = sentRequest ? buildCurlCommand(sentRequest) : null;
   const copyCurl = async () => {
@@ -447,7 +460,6 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
   const selectedRequest = configuredStep
     ? findRequest(data?.tree ?? [], configuredStep.requestId)
     : null;
-  const selectedRuns = selectedStep?.hooks ?? [];
   const selectedAssertions = selectedStep?.assertions ?? [];
   const selectedAssertionStats = assertionStats(selectedAssertions);
   const useActual = (assertion: Assertion, expected: string) => {
@@ -459,14 +471,37 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     });
     toast('success', t('response.useActualSaved', { name: assertion.name }));
   };
-  const assertCollapsedDefault = selectedAssertionStats.failed === 0;
-  const assertFailKey = `${selected}:${assertCollapsedDefault ? 'ok' : 'fail'}`;
-  const assertOpen = !assertCollapsed;
-
-  // 断言盒默认收起，只有出现失败时才自动展开；用户手动收起后保持手动状态。
-  useEffect(() => {
-    setAssertCollapsed(assertCollapsedDefault);
-  }, [assertFailKey, assertCollapsedDefault]);
+  const variableEntries = Object.entries(run?.variables ?? {});
+  const variableRows: VariableRow[] = variableEntries.map(([key, value]) => ({
+    key,
+    value: value ? <VariableText value={`{{${key}}}`} ctx={runCtx} /> : '—',
+    empty: !value,
+  }));
+  const detailTabs: TabGroupItem[] = [
+    {
+      id: 'hooks',
+      label: t('flow.hooks'),
+      count: hookRuns.length,
+      muted: hookRuns.length === 0,
+    },
+    {
+      id: 'assertions',
+      label: t('flow.assertions'),
+      count: selectedAssertions.length,
+      dot: selectedAssertionStats.failed ? 'danger' : undefined,
+      dotLabel: selectedAssertionStats.failed
+        ? t('flow.assertionsFailed', { count: selectedAssertionStats.failed })
+        : undefined,
+    },
+    { id: 'request', label: t('flow.request') },
+    { id: 'response', label: t('flow.response') },
+    {
+      id: 'variables',
+      label: t('flow.tabVariables'),
+      count: variableEntries.length,
+      muted: variableEntries.length === 0,
+    },
+  ];
   const stepStates = flow.steps.map((_, index) => runState[index]?.status ?? 'idle');
   const okCount = stepStates.filter((status) => status === 'ok').length;
   const total = flow.steps.length;
@@ -509,6 +544,9 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
     <section className="flow-panel" data-find-scope="flow">
       <header className="request-head flow-head">
         <div className="request-title">
+          {readOnly ? (
+            <span className="request-name-static">{flow.name}</span>
+          ) : (
           <input
             className="request-name-input"
             style={{ width: `${Math.min(Math.max(nameDraft.length + 1, 16), 40)}ch` }}
@@ -522,16 +560,16 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             spellCheck={false}
             aria-label={t('flow.nameAria')}
           />
+          )}
           {path ? (
             <span className="request-path" title={path}>
               {path}
             </span>
           ) : null}
         </div>
-        <div className="request-head-right">
-          <PinButton id={flow.id} />
-        </div>
+        <div className="request-head-right">{readOnly ? null : <PinButton id={flow.id} />}</div>
       </header>
+      <LastRunBar flow={flow} />
       <div className="request-url-row flow-toolbar">
         <div className="flow-rail">
           <div className="flow-rail-top">
@@ -565,6 +603,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             })}
           </div>
         </div>
+        {readOnly ? null : (
         <div className="flow-run-split" ref={runSplitRef}>
           {running ? (
             <button
@@ -651,6 +690,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
             </>
           )}
         </div>
+        )}
       </div>
 
       <div className="flow-body">
@@ -744,7 +784,7 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                     // A filtered list has gaps in its indices, so a drop line
                     // would not map to a real slot. Dragging stays off until the
                     // list shows every step again.
-                    draggable={!filterActive}
+                    draggable={!filterActive && !readOnly}
                     onDragStart={(event) => {
                       event.dataTransfer.effectAllowed = 'move';
                       event.dataTransfer.setData('text/plain', String(index));
@@ -756,6 +796,10 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                     onDragEnd={endStepDrag}
                     onClick={() => setSelected(index)}
                     onContextMenu={(event) => {
+                      // Read-only (test mode) has nothing to offer a step:
+                      // both menu entries open the request or start a run,
+                      // and neither belongs on an evidence page.
+                      if (readOnly) return;
                       event.preventDefault();
                       setSelected(index);
                       setStepMenu({
@@ -829,20 +873,22 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                           ? formatMs(0)
                           : ''}
                     </span>
-                    <span className="flow-step-actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={t('common.delete')}
-                        title={t('common.delete')}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          removeStep(index);
-                        }}
-                      >
-                        <XCircle size={11} />
-                      </button>
-                    </span>
+                    {readOnly ? null : (
+                      <span className="flow-step-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={t('common.delete')}
+                          title={t('common.delete')}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            removeStep(index);
+                          }}
+                        >
+                          <XCircle size={11} />
+                        </button>
+                      </span>
+                    )}
                   </div>
                 );
               })
@@ -878,14 +924,16 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                 </button>
               </div>
             )}
-            <div className="flow-add-step">
-              <FolderPlus size={12} />
-              <RequestPicker
-                tree={data?.tree ?? []}
-                value={null}
-                onChange={(requestId) => addStep(requestId)}
-              />
-            </div>
+            {readOnly ? null : (
+              <div className="flow-add-step">
+                <FolderPlus size={12} />
+                <RequestPicker
+                  tree={data?.tree ?? []}
+                  value={null}
+                  onChange={(requestId) => addStep(requestId)}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -946,220 +994,102 @@ export function FlowPanel({ flow }: { flow: FlowNode }) {
                       <span>{selectedStep.error}</span>
                     </div>
                   ) : null}
-
-                  {selectedAssertions.length ? (
-                    <div className={`flow-assert-pane ${assertOpen ? '' : 'collapsed'}`}>
-                      <button
-                        type="button"
-                        className="flow-assert-head"
-                        aria-expanded={assertOpen}
-                        title={t('flow.assertionsToggle')}
-                        onClick={() => setAssertCollapsed((value) => !value)}
-                      >
-                        {assertOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                        <span>{t('flow.assertions')}</span>
-                        <span className="flow-pane-count count-pill">{selectedAssertions.length}</span>
-                        <span className="flow-head-spacer" />
-                        <span
-                          className={`flow-assert-pill ${
-                            selectedAssertionStats.failed ? 'bad' : 'ok'
-                          }`}
-                        >
-                          {selectedAssertionStats.failed
-                            ? t('flow.assertionsSummary', {
-                                enabled: selectedAssertionStats.enabled,
-                                passed: selectedAssertionStats.passed,
-                                failed: selectedAssertionStats.failed,
-                              })
-                            : selectedAssertionStats.enabled > 0
-                              ? t('flow.assertionsAllPassed', {
-                                  passed: selectedAssertionStats.passed,
-                                  total: selectedAssertionStats.enabled,
-                                })
-                              : t('flow.assertionsSummary', {
-                                  enabled: selectedAssertionStats.enabled,
-                                  passed: selectedAssertionStats.passed,
-                                  failed: selectedAssertionStats.failed,
-                                })}
-                        </span>
-                      </button>
-                      {assertOpen ? (
-                        <AssertionRunList
-                          runs={selectedAssertions}
-                          ctx={runCtx}
-                          compact
-                          assertions={selectedRequest?.assertions}
-                          onUseActual={useActual}
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
                 </>
               )}
 
-              {(() => {
-                const showHooks = Boolean(
-                  selectedStep &&
-                    selectedStep.status !== 'idle' &&
-                    selectedStep.status !== 'skipped',
-                );
-                const hooksOpen = showHooks && !hooksCollapsed;
-                return (
-                  <div
-                    className="flow-detail-panes"
-                    ref={detailRef}
-                    style={{
-                      gridTemplateRows: !showHooks
-                        ? '1fr'
-                        : hooksCollapsed
-                          ? 'auto 1fr'
-                          : `${hookRatio}fr 7px ${1 - hookRatio}fr`,
-                    }}
-                  >
-                    {showHooks ? (
-                      <>
-                        <div
-                          className={`flow-hook-pane ${hooksCollapsed ? 'collapsed' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="flow-hooks-toggle"
-                            aria-expanded={!hooksCollapsed}
-                            onClick={() => setHooksCollapsed((value) => !value)}
-                          >
-                            {hooksCollapsed ? (
-                              <ChevronRight size={12} />
-                            ) : (
-                              <ChevronDown size={12} />
-                            )}
-                            <span>{t('flow.hooks')}</span>
-                            <span className="flow-pane-count count-pill">{hookRuns.length}</span>
-                            <span className="flow-hooks-spacer" />
-                            {hookIssues > 0 ? (
-                              <span className="flow-hooks-issue">
-                                <TriangleAlert size={11} />
-                                {hookIssues}
-                              </span>
-                            ) : null}
-                          </button>
-                          {hooksOpen ? (
-                            hookRuns.length ? (
-                              <HookRunLog
-                                runs={hookRuns}
-                                requestTimeMs={selectedStep?.response?.timeMs ?? 0}
-                                hooks={allHooks}
-                                ctx={runCtx}
-                              />
-                            ) : (
-                              <div className="flow-hook-none">{t('flow.noHooks')}</div>
-                            )
-                          ) : null}
-                        </div>
-                        {hooksOpen ? (
-                          <div
-                            className="flow-split-handle horizontal"
-                            role="separator"
-                            aria-orientation="horizontal"
-                            onPointerDown={startHookDrag}
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                    <div
-                      className="flow-split"
-                      ref={splitRef}
-                      style={{ gridTemplateColumns: `${split}fr 7px ${1 - split}fr` }}
-                    >
-                      <div className="flow-split-pane">
-                        <div className="flow-pane-tabs">
-                          <div
-                            className="flow-pane-tablist"
-                            role="tablist"
-                            aria-label={t('flow.stepContent')}
-                          >
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={paneTab === 'request'}
-                              className={`flow-pane-tab ${paneTab === 'request' ? 'on' : ''}`}
-                              onClick={() => setPaneTab('request')}
-                            >
-                              {t('flow.request')}
-                            </button>
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={paneTab === 'response'}
-                              className={`flow-pane-tab ${paneTab === 'response' ? 'on' : ''}`}
-                              onClick={() => setPaneTab('response')}
-                            >
-                              {t('flow.response')}
-                            </button>
-                          </div>
-                          <span className="flow-pane-spacer" />
-                          {paneTab === 'request' && curlCommand ? (
-                            <IconButton
-                              size="sm"
-                              label={t('response.copyCurl')}
-                              icon={<Terminal size={13} />}
-                              onClick={() => void copyCurl()}
-                            />
-                          ) : null}
-                        </div>
-                        {paneTab === 'request' ? (
-                          <FlowRequestView
-                            request={sentRequest}
-                            status={selectedStep?.status ?? 'idle'}
-                            toast={toast}
-                            ctx={runCtx}
-                            headersOpen={requestHeadersOpen}
-                            onToggleHeaders={() => setRequestHeadersOpen((value) => !value)}
-                          />
-                        ) : selectedStep?.response ? (
-                          <FlowResponseView
-                            response={selectedStep.response}
-                            toast={toast}
-                            headersOpen={responseHeadersOpen}
-                            onToggleHeaders={() => setResponseHeadersOpen((value) => !value)}
-                          />
-                        ) : (
-                          <div className="flow-split-empty">{t('flow.noResponse')}</div>
-                        )}
-                      </div>
-                      <div
-                        className="flow-split-handle"
-                        role="separator"
-                        aria-orientation="vertical"
-                        onPointerDown={startSplitDrag}
-                      />
-                      <div className="flow-split-pane">
-                        <div className="flow-sublabel">
-                          {t('flow.variables')}
-                          <span>{t('flow.variablesNote')}</span>
-                        </div>
-                        {run && Object.keys(run.variables).length ? (
-                          <div className="flow-var-grid">
-                            {Object.entries(run.variables).map(([key, value]) => (
-                              <div className="flow-var" key={key}>
-                                <span className="k">{key}</span>
-                                <span className={value ? 'v' : 'v muted'}>
-                                  {value ? (
-                                    <VariableText value={`{{${key}}}`} ctx={runCtx} />
-                                  ) : (
-                                    '—'
-                                  )}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="flow-split-empty">{t('flow.noVariables')}</div>
-                        )}
-                      </div>
+              <div className="flow-detail-tabs">
+                <TabGroup
+                  ariaLabel={t('flow.stepContent')}
+                  value={detailTab}
+                  onChange={(id) => setDetailTab(id as FlowDetailTab)}
+                  items={detailTabs.map((item) => ({
+                    ...item,
+                    domId: `${tabIdBase}-tab-${item.id}`,
+                    controls: `${tabIdBase}-panel-${item.id}`,
+                  }))}
+                  extra={
+                    detailTab === 'request' && curlCommand ? (
+                      <span className="tab-group-extra">
+                        <IconButton
+                          size="sm"
+                          label={t('response.copyCurl')}
+                          icon={<Terminal size={13} />}
+                          onClick={() => void copyCurl()}
+                        />
+                      </span>
+                    ) : null
+                  }
+                />
+                <div
+                  className="flow-tabpanel"
+                  role="tabpanel"
+                  id={`${tabIdBase}-panel-${detailTab}`}
+                  aria-labelledby={`${tabIdBase}-tab-${detailTab}`}
+                >
+                  {detailTab === 'hooks' ? (
+                    <div className="flow-hook-pane flow-tab-fill">
+                      {hookRuns.length ? (
+                        <HookRunLog
+                          runs={hookRuns}
+                          requestTimeMs={selectedStep?.response?.timeMs ?? 0}
+                          hooks={allHooks}
+                          ctx={runCtx}
+                        />
+                      ) : (
+                        <div className="flow-hook-none">{t('flow.noHooks')}</div>
+                      )}
                     </div>
-                  </div>
-                );
-              })()}
+                  ) : null}
+
+                  {detailTab === 'assertions' ? (
+                    selectedAssertions.length ? (
+                      <div className="flow-tab-scroll">
+                        <AssertionRunList
+                          runs={selectedAssertions}
+                          ctx={runCtx}
+                          assertions={readOnly ? undefined : selectedRequest?.assertions}
+                          onUseActual={readOnly ? undefined : useActual}
+                        />
+                      </div>
+                    ) : (
+                      <div className="flow-split-empty">{t('flow.noAssertions')}</div>
+                    )
+                  ) : null}
+
+                  {detailTab === 'request' ? (
+                    <FlowRequestView
+                      request={sentRequest}
+                      status={selectedStep?.status ?? 'idle'}
+                      toast={toast}
+                      ctx={runCtx}
+                      headersOpen={requestHeadersOpen}
+                      onToggleHeaders={() => setRequestHeadersOpen((value) => !value)}
+                    />
+                  ) : null}
+
+                  {detailTab === 'response' ? (
+                    selectedStep?.response ? (
+                      <FlowResponseView
+                        response={selectedStep.response}
+                        toast={toast}
+                        headersOpen={responseHeadersOpen}
+                        onToggleHeaders={() => setResponseHeadersOpen((value) => !value)}
+                      />
+                    ) : (
+                      <div className="flow-split-empty">{t('flow.noResponse')}</div>
+                    )
+                  ) : null}
+
+                  {detailTab === 'variables' ? (
+                    <VariableList
+                      label={t('flow.variables')}
+                      note={t('flow.variablesNote')}
+                      rows={variableRows}
+                      empty={t('flow.noVariables')}
+                    />
+                  ) : null}
+                </div>
+              </div>
             </>
           )}
         </div>

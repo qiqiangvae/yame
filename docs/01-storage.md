@@ -18,6 +18,7 @@
   config.yaml
   README.md
   backgrounds/               # 自定义背景图（bg_<12 hex>.<ext>，见模块 04）
+  test-runs/<ws-id>/         # 测试模式的运行记录 <run-id>.json，每工作区保留 20 条；known.json 是已知问题清单（见模块 22）
   workspaces/<ws-slug>/
     .git/                    # 该工作区独享的仓库
     .gitignore               # 忽略 **/.secrets.yaml、**/history.yaml、**/snapshots/、**/.cookies.yaml、*.tmp、.DS_Store
