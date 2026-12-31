@@ -377,6 +377,11 @@ export interface AppStoreActions {
   switchWorkspace: (id: string) => Promise<void>;
   createWorkspace: (name: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => Promise<void>;
+  /** Rail mark (`''` clears) and identity hue; omitted keys stay untouched. */
+  updateWorkspaceAppearance: (
+    id: string,
+    patch: { mark?: string; color?: string },
+  ) => Promise<void>;
   deleteWorkspace: (id: string) => Promise<void>;
   moveWorkspace: (id: string, index: number) => Promise<void>;
 
@@ -1170,6 +1175,23 @@ export const useApp = create<AppStore>((set, get) => ({
       queueGitRefresh(get);
     } catch (error) {
       get().toast('error', t('toast.renameWorkspace', { error: String(error) }));
+    }
+  },
+
+  // Appearance never moves the directory, so `slug` and `dataDir` stay as they
+  // are; only the two fields the rail and header draw change.
+  async updateWorkspaceAppearance(id, patch) {
+    try {
+      const meta = await api.updateWorkspaceStyle(id, patch.mark, patch.color);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) => (w.id === id ? meta : w)),
+        data: state.data && state.data.workspace.id === id
+          ? { ...state.data, workspace: { ...state.data.workspace, ...meta } }
+          : state.data,
+      }));
+      queueGitRefresh(get);
+    } catch (error) {
+      get().toast('error', t('toast.workspaceAppearance', { error: String(error) }));
     }
   },
 

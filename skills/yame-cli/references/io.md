@@ -9,7 +9,11 @@ importing a spec, checking history or Git, and updating the app.
 $YAME ws list                    # every workspace, * marks the active one
 $YAME ws current                 # the workspace you are operating on
 $YAME ws create "Sandbox"
+$YAME ws create "Sandbox" --mark "🧪" --color mint
 $YAME ws use "Public API Lab"    # writes activeWorkspaceId to config.yaml
+$YAME ws update "Sandbox" --mark SB --color rose   # rail look only
+$YAME ws update "Sandbox" --color "#3aa0ff"        # any hue, stored lowercase
+$YAME ws update "Sandbox" --mark ""               # clears the mark
 $YAME ws rename "Sandbox" "Scratch"   # renames the workspace and its directory slug
 $YAME ws mv "Scratch" 0               # 0-based position in `ws list` order
 $YAME ws rm "Scratch" --yes           # deletes the workspace directory
@@ -18,8 +22,25 @@ $YAME ws rm "Scratch" --yes           # deletes the workspace directory
 `--workspace NAME` (name, slug or id) targets one workspace for a single call
 without changing the active one.
 
+- `ws create <name> [--mark <char>] [--color <hue>]` and
+  `ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]`
+  share the styling flags. `--mark` keeps the first **two grapheme clusters**
+  (an emoji ZWJ sequence or a country flag is one cluster, not several), so
+  `--mark ABC` stores `AB`; `--mark ""` clears it. `--color` takes one of the
+  five names `violet`, `mint`, `amber`, `ocean`, `rose`, or a hex colour
+  `#rrggbb` (case-insensitive; `#rgb` is accepted and expanded). Storage
+  normalises before writing: names are kept as written, hex becomes lowercase
+  six digits, so `--color "#3AA0FF"` reads back `#3aa0ff` and `--color "#abc"`
+  reads back `#aabbcc`. Anything else — a colour word such as `purple`, `#12`,
+  six digits without the `#` — exits 3, and the message names both accepted
+  forms. `ws update` with no flags is a usage error.
+- Every workspace object (`ws list --json`, `ws current --json`, `ws create`,
+  `ws update`, `bootstrap`) carries `mark` (string, `""` when unset) and
+  `color`. `ws list` in text mode prints the mark in its own column between
+  name and id.
 - `ws rename <old> <new>` keeps the workspace id; only the name and the
-  directory slug change. Address it by the new name afterwards.
+  directory slug change. Address it by the new name afterwards. It is the same
+  operation as `ws update <old> --name <new>`.
 - `ws mv <name> <index>` takes a **0-based** position in `ws list` order
   (`0` = first); an index past the end lands on the last slot. It prints the
   new order.

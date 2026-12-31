@@ -27,6 +27,10 @@ export function useOverlayFocus(open: boolean, onClose: () => void) {
       if (event.key === 'Escape') {
         if (document.querySelector('.modal-backdrop')) return;
         if (document.querySelector('.help-overlay')) return;
+        // The colour picker is a popover over this sheet and closes on the
+        // same key; it must take this Escape, not the sheet behind it. An
+        // element still animating out no longer counts.
+        if (document.querySelector('.ws-color-panel:not(.is-closing)')) return;
         event.preventDefault();
         event.stopPropagation();
         closeRef.current();
@@ -36,6 +40,7 @@ export function useOverlayFocus(open: boolean, onClose: () => void) {
       // A confirm dialog or the help sheet owns focus while it is open.
       if (document.querySelector('.modal-backdrop')) return;
       if (document.querySelector('.help-overlay')) return;
+      if (document.querySelector('.ws-color-panel:not(.is-closing)')) return;
       const panel = panelRef.current;
       if (!panel) return;
       const nodes = [

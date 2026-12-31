@@ -272,6 +272,10 @@ pub struct WorkspaceMeta {
     pub created_at: String,
     pub active_environment_id: Option<String>,
     pub color: String,
+    /// Custom rail mark, empty when the workspace falls back to the first
+    /// grapheme of its name.
+    #[serde(default)]
+    pub mark: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

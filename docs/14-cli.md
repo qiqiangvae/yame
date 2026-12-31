@@ -29,6 +29,7 @@ yame（唯一可执行文件）
 - 工作区选择：`--workspace` 按名称、slug 或 ID 匹配（**单次调用**的覆盖，不写配置）；未指定时用 `config.yaml` 的 `activeWorkspaceId`，只有 `ws use` 会改它。`ws current` 因此输出「覆盖后实际生效」的那个，而不是配置里的 active。
 - `ws rename` 走 `storage::rename_workspace`：改 `workspace.yaml` 的 `name`，目录 slug 跟着新名字走（撞名时 storage 追加 `-2`），`id` 不变；旧名字只在这次调用里作为寻址用 —— 重命名是移动文件，不是加别名。
 - `ws mv` 的 index 是 **0-based**、与 `ws list` 顺序一致，语义等于 `storage::move_workspace`（先取出再插入，超过末尾夹到末尾）；`ws rm` 直通 `storage::delete_workspace`，删整个 `workspaces/<slug>` 目录与 Cookie，删的是 active 时由 storage 换一个、删最后一个时 storage 拒绝 —— 规则属于 storage，CLI 只透传。
+- `ws create --mark/--color` 与 `ws update [--name] [--mark] [--color]` 都落到 `storage::update_workspace_style`，标记与颜色的归一化（字素截断、颜色校验与 hex 规范化）只在存储层实现一次；`ws rename` 保留为 `ws update --name` 的同义入口，因为已有脚本在调它。`--mark ""` 清空标记等价于删掉 `workspace.yaml` 的 `mark` 键，不合法的 `--color`（既不是五个名字也不是 `#rrggbb`）按用法错误退 3（与其它「参数值不在枚举里」一致，不是数据错误），错误文案由存储层给出。两种 `--color` 写法与规范化规则见 `skills/yame-cli/references/io.md`。标记与颜色的字段语义见 [模块 01 · 存储格式](01-storage.md)。
 
 命令形态见 `skills/yame-cli/references/io.md`。
 
@@ -51,7 +52,7 @@ yame（唯一可执行文件）
 
 | 命令组 | 做什么 | 细节见 |
 | --- | --- | --- |
-| `ws list` / `current` / `create` / `use` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、重命名、删除与排序 | `skills/yame-cli/references/io.md` |
+| `ws list` / `current` / `create` / `use` / `update` / `rename` / `rm` / `mv` | 工作区的列举、切换、创建、改外观（`--mark` / `--color`）、改名字、删除与排序 | `skills/yame-cli/references/io.md` |
 | `ls` / `show` | 列举容器子节点（`-r` 递归）、输出单个节点 | `skills/yame-cli/references/addressing.md` |
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求；create/rename/mv 撞同父同名兄弟退 4 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` / `--ops` / `--method` / `--url` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言，或只改方法与 URL | `skills/yame-cli/references/requests.md` |

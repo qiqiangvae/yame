@@ -4240,6 +4240,50 @@ async function main() {
 
     await run([...workspace, 'ws', 'use', 'Sandbox'], { json: false });
     assert.equal((await json(['ws', 'current'])).name, 'Sandbox');
+
+    // Workspace appearance: mark and colour ride along in every meta output,
+    // `ws create` accepts them up front, and `ws update` changes them later.
+    // An empty --mark clears the key from workspace.yaml.
+    const marked = await json(['ws', 'update', 'Sandbox', '--mark', '🧪', '--color', 'rose']);
+    assert.equal(marked.mark, '🧪');
+    assert.equal(marked.color, 'rose');
+    assert.equal((await json(['ws', 'current'])).mark, '🧪');
+    const listedMarked = (await json(['ws', 'list'])).find((item) => item.name === 'Sandbox');
+    assert.equal(listedMarked.mark, '🧪');
+    const sandboxYaml = path.join(env.YAME_HOME, 'workspaces', marked.slug, 'workspace.yaml');
+    assert.match(fs.readFileSync(sandboxYaml, 'utf8'), /mark: 🧪/);
+    assert.equal((await json(['ws', 'update', 'Sandbox', '--mark', ''])).mark, '');
+    assert.doesNotMatch(fs.readFileSync(sandboxYaml, 'utf8'), /^mark:/m);
+    const styled = await json(['ws', 'create', 'Styled', '--mark', 'AP', '--color', 'mint']);
+    assert.equal(styled.mark, 'AP');
+    assert.equal(styled.color, 'mint');
+
+    // Hex is accepted alongside the five names and normalised on the way in:
+    // lowercase six digits, #rgb expanded.
+    const hexed = await json(['ws', 'update', 'Sandbox', '--color', '#3AA0FF']);
+    assert.equal(hexed.color, '#3aa0ff');
+    const listedHex = (await json(['ws', 'list'])).find((item) => item.name === 'Sandbox');
+    assert.equal(listedHex.color, '#3aa0ff');
+    assert.match(fs.readFileSync(sandboxYaml, 'utf8'), /color: ['"]?#3aa0ff/);
+    assert.equal((await json(['ws', 'update', 'Sandbox', '--color', '#abc'])).color, '#aabbcc');
+
+    // No flag at all is a usage error; an unknown colour states both accepted
+    // forms (a name, or #rrggbb) on stderr.
+    await run(['ws', 'update', 'Sandbox'], { expectCode: 3, json: false });
+    const badColor = await run(['ws', 'update', 'Sandbox', '--color', 'purple'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(badColor.stderr, /purple/);
+    assert.match(badColor.stderr, /violet/);
+    assert.match(badColor.stderr, /#rrggbb/);
+    const shortHex = await run(['ws', 'update', 'Sandbox', '--color', '#12'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(shortHex.stderr, /#12/);
+    assert.match(shortHex.stderr, /#rrggbb/);
+
     await json(['ws', 'create', 'EmptyHistory']);
     const emptyLast = await run(
       ['--workspace', 'EmptyHistory', 'history', 'show', 'last'],

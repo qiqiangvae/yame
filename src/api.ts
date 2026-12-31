@@ -62,6 +62,12 @@ export const api = {
   createWorkspace: (name: string) => invoke<WorkspaceMeta>('create_workspace', { name }),
   renameWorkspace: (workspaceId: string, name: string) =>
     invoke<WorkspaceMeta>('rename_workspace', { workspaceId, name }),
+  // `undefined` leaves a field alone; an empty `mark` clears it.
+  updateWorkspaceStyle: (
+    workspaceId: string,
+    mark?: string,
+    color?: string,
+  ) => invoke<WorkspaceMeta>('update_workspace_style', { workspaceId, mark, color }),
   deleteWorkspace: (workspaceId: string) =>
     invoke<void>('delete_workspace', { workspaceId }),
   moveWorkspace: (workspaceId: string, index: number) =>
