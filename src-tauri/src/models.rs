@@ -141,6 +141,9 @@ pub struct UiConfig {
     pub active_environment_ids: HashMap<String, String>,
     /// Word-wrap toggle per code surface key; absent means the panel's default.
     pub editor_wrap: HashMap<String, bool>,
+    /// Which form the app was last in: `debug` or `test`. Local, never synced.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 impl Default for UiConfig {
@@ -159,6 +162,7 @@ impl Default for UiConfig {
             pinned_collapsed: false,
             active_environment_ids: HashMap::new(),
             editor_wrap: HashMap::new(),
+            mode: None,
         }
     }
 }

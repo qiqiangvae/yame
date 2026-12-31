@@ -1,0 +1,1287 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yame — 流程面板 · 步骤详情区「现状 / 改后」对照原型</title>
+
+<!-- 真实样式表。顺序与 src/main.tsx 的 import 一致：
+     tokens → base → ui → request → response → settings → hooks → assertions → flow。
+     · 你点名的六张（tokens / base / ui / flow / request / response）都在里面；
+       flow.css 在 main.tsx 里排在 request / response 之后，这里照抄这个顺序。
+     · 另加三张真实样式表，因为详情区里的组件靠它们：
+       hooks.css（HookRunLog、RequestPicker）、assertions.css（AssertionRunList、.flow-assert-pane）、
+       settings.css（.project-select，「选择请求」触发器的边框来自它）。
+     · 原型没有自己的颜色 / 圆角 / 字体 token，全部吃 tokens.css。 -->
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/base.css" />
+<link rel="stylesheet" href="../src/styles/ui.css" />
+<link rel="stylesheet" href="../src/styles/request.css" />
+<link rel="stylesheet" href="../src/styles/response.css" />
+<link rel="stylesheet" href="../src/styles/settings.css" />
+<link rel="stylesheet" href="../src/styles/hooks.css" />
+<link rel="stylesheet" href="../src/styles/assertions.css" />
+<link rel="stylesheet" href="../src/styles/flow.css" />
+
+<style>
+  /* ====================================================================
+     原型专用样式。只有四类，都在这里说明原因：
+       A. 页面骨架（场景条、窗口尺寸）——原型自己的东西
+       B. 详情区 tab 化需要的三个新类 —— 真实 flow.css 里没有，因为现状是网格分栏
+       C. 断言失败项的「期望 / 实际」并排 diff —— 判定呈现升级的新 UI
+       D. TabGroup 的 .tab-group-dot.is-danger 扩展 —— 见下方注释，ui.css 现在是坏的
+     不覆盖任何真实规则的颜色 / 间距 / 圆角；需要动真实类名的地方只有一处（.win > .flow-panel 的外边距）。
+     ==================================================================== */
+
+  /* ---- A. 页面骨架 ---- */
+
+  /* 覆盖 base.css：body 是 height:100% + overflow:hidden，原型要在页面里滚动看整窗。 */
+  html, body { height: auto; min-height: 100%; }
+  body {
+    overflow: auto;
+    padding: 64px 0 52px;
+    background: #07070d;
+  }
+  html[data-theme='light'] body { background: #eef0f6; }
+
+  /* 覆盖（必要）：base.css 没有 [hidden] 规则，UA 的 [hidden]{display:none} 会被下面
+     .proto-sub 的 display:flex 盖掉，场景 5 的子开关会一直显示。 */
+  [hidden] { display: none !important; }
+
+  .proto-bar {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; align-items: center; gap: 2px; padding: 5px;
+    border-radius: 14px; background: rgba(18, 18, 30, 0.82);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 40px rgba(0, 0, 0, 0.4);
+  }
+  html[data-theme='light'] .proto-bar {
+    background: rgba(255, 255, 255, 0.88);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.1), 0 16px 40px rgba(20, 18, 60, 0.14);
+  }
+  .proto-bar button {
+    height: 28px; padding: 0 10px; border-radius: 9px;
+    font-size: 12px; color: var(--text-3); white-space: nowrap;
+  }
+  .proto-bar button:hover { color: var(--text-2); }
+  .proto-bar button.on {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  html[data-theme='light'] .proto-bar button.on {
+    background: rgba(20, 18, 40, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(20, 18, 40, 0.08);
+  }
+  .proto-bar .sep { width: 1px; height: 16px; margin: 0 4px; background: var(--line-strong); }
+  /* 场景 5 里的「测试模式 / 调试模式」子开关，只在该场景出现 */
+  .proto-sub { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+  html[data-theme='light'] .proto-sub { background: rgba(20, 18, 40, 0.05); }
+  .proto-sub button { height: 24px; }
+
+  .proto-note {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
+    max-width: 1120px; padding: 5px 12px; border-radius: 9px;
+    font-size: 11px; line-height: 1.5; color: var(--text-3);
+    background: rgba(10, 10, 18, 0.7); text-align: center;
+  }
+  html[data-theme='light'] .proto-note { background: rgba(255, 255, 255, 0.86); }
+
+  /* 窗口：1180 × 720，流程面板占满。背景给玻璃拟态一个底。 */
+  .win {
+    position: relative; width: 1180px; height: 720px; margin: 0 auto;
+    display: flex; flex-direction: column; overflow: hidden;
+    border-radius: 16px;
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(160, 140, 255, 0.42), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(92, 74, 220, 0.34), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(120, 92, 255, 0.24), transparent 68%),
+      #0b0b14;
+    box-shadow: 0 34px 80px rgba(20, 18, 60, 0.34), inset 0 0 0 1px var(--line-strong);
+  }
+  html[data-theme='light'] .win {
+    background:
+      radial-gradient(420px 320px at 6% -6%, rgba(176, 158, 255, 0.5), transparent 62%),
+      radial-gradient(560px 420px at 94% 4%, rgba(150, 190, 255, 0.45), transparent 66%),
+      radial-gradient(620px 480px at 58% 108%, rgba(255, 190, 230, 0.3), transparent 68%),
+      #eef0f6;
+  }
+  /* 覆盖 flow.css：.flow-panel 自带 margin:0 0 10px（真实布局里它下面还有别的面板），
+     原型窗口里要它正好占满 720。 */
+  .win > .flow-panel { margin: 0; }
+
+  /* ---- B. 详情区 tab 化需要的三个新类 ----
+     现状的详情区是 .flow-detail-panes 网格（钩子行 + .flow-split 左右分栏）；
+     改后是一个 tab 组 + 一个面板容器，所以需要：
+       .flow-detail-tabs  纵向容器，占满详情区剩余高度
+       .flow-tabpanel    面板容器，行为等同 .flow-split-pane（min-height:0 + 纵向 flex + 裁剪）
+       .flow-tab-fill    需要自己撑满的块（.flow-hook-pane 在原布局里是网格行）
+       .flow-tab-scroll  需要自己滚动的块（断言列表）
+     这四个类在真实样式表里都不存在，不覆盖任何真实规则。 */
+  .flow-detail-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
+  .flow-tabpanel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .flow-tab-fill { flex: 1; min-height: 0; }
+  .flow-tab-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+  /* ---- TabGroup.extra 的靠右动作区（复制 cURL）----
+     真实 TabGroup 的 extra 目前只承诺「非交互内容」，这里放了 IconButton，
+     实现时要么放宽这条约定，要么把按钮放回请求面板里。 */
+  .tab-group-extra { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+
+  /* ---- D. TabGroup 的失败红点（.tab-group-dot.is-danger）----
+     扩展说明（差异清单里也写了）：
+       · TabGroupItem.dot 现在只有 'accent' | 'success' 两档，需要加 'danger'。
+       · ui.css 里 .tab-group-dot 的基础尺寸规则是坏的：
+         `.tab-group-item.on [data-theme='light'] [data-theme='light'] .tab-group-item.on .tab-group-dot`
+         这条选择器永远匹配不到，所以 dot 没有宽高、圆角和底色，success 档也是不可见的。
+       · 原型在这里补最小几何 + is-danger 颜色，只为了让红点能被看见；
+         实现时应该去修 ui.css 的那条选择器，而不是把这段规则搬进产品。 */
+  .tab-group-dot { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--accent-2); }
+  .tab-group-dot.is-danger { background: var(--danger); box-shadow: 0 0 6px rgba(255, 105, 125, 0.75); }
+  html[data-theme='light'] .tab-group-dot.is-danger { box-shadow: none; }
+
+  /* ---- C. 断言失败项的「期望 / 实际」并排 diff ----
+     沿用真实 .assertion-compact-row（行本身不动），只在失败行下面加一块并排对比；
+     .flow-assert-item 是把「行 + diff」包成一组的容器，让 .assertion-compact-list 的 gap 仍然落在组之间。 */
+  .flow-assert-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .flow-assert-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 0 5px 3px 27px; }
+  .flow-assert-diff-cell { min-width: 0; padding: 5px 8px; border-radius: var(--radius-xs); }
+  .flow-assert-diff-cell .lab {
+    display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-3);
+  }
+  .flow-assert-diff-cell .val {
+    display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2);
+  }
+  .flow-assert-diff-cell.exp { background: var(--success-bg); box-shadow: inset 0 0 0 1px var(--success-line); }
+  .flow-assert-diff-cell.exp .lab { color: var(--success); }
+  .flow-assert-diff-cell.act { background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .flow-assert-diff-cell.act .lab { color: var(--danger); }
+  .flow-assert-diff .hl-e { border-radius: 3px; padding: 0 2px; background: rgba(80, 230, 150, 0.28); }
+  .flow-assert-diff .hl-a { border-radius: 3px; padding: 0 2px; background: rgba(255, 105, 125, 0.32); }
+  html[data-theme='light'] .flow-assert-diff .hl-e { background: rgba(12, 150, 90, 0.2); }
+  html[data-theme='light'] .flow-assert-diff .hl-a { background: rgba(200, 40, 60, 0.2); }
+
+  /* ---- 差异清单（场景 6）—— 原型自己的表格，不属于流程面板 ---- */
+  .diff-page { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 20px; }
+  .diff-page h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .diff-page p.lead { margin: 0 0 14px; font-size: 11px; line-height: 1.6; color: var(--text-3); }
+  .diff-table { display: flex; flex-direction: column; gap: 6px; }
+  .diff-row {
+    display: grid; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1fr); gap: 12px;
+    padding: 9px 12px; border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px var(--line-faint);
+    font-size: 11px; line-height: 1.55;
+  }
+  html[data-theme='light'] .diff-row { background: rgba(255, 255, 255, 0.5); }
+  .diff-row.head { background: none; box-shadow: none; padding-bottom: 2px; font-size: 9.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+  .diff-row .where { font-weight: 600; color: var(--text-2); }
+  .diff-row .where code, .diff-row .now code, .diff-row .next code { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+  .diff-row .now { color: var(--text-3); }
+  .diff-row .next { color: var(--text-2); }
+  .diff-row.is-flag { box-shadow: inset 0 0 0 1px var(--danger-line); background: var(--danger-bg); }
+  .diff-row.is-flag .where { color: var(--danger); }
+  .diff-note { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line-faint); font-size: 11px; line-height: 1.7; color: var(--text-3); }
+  .diff-note b { color: var(--text-2); font-weight: 600; }
+  .diff-note ul { margin: 6px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar" id="protoBar">
+  <button type="button" data-scene="current-fail">1 现状 · 失败</button>
+  <button type="button" data-scene="after-fail">2 改后 · 失败</button>
+  <button type="button" data-scene="after-pass">3 改后 · 通过</button>
+  <button type="button" data-scene="after-record">4 改后 · 只有记录</button>
+  <button type="button" data-scene="after-test">5 改后 · 测试模式</button>
+  <button type="button" data-scene="diff">6 差异清单</button>
+  <span class="sep"></span>
+  <span class="proto-sub" id="protoSub" hidden>
+    <button type="button" data-mode5="test">测试模式 · 只读</button>
+    <button type="button" data-mode5="debug">调试模式</button>
+  </span>
+  <span class="sep"></span>
+  <button type="button" data-theme-toggle>浅色</button>
+</div>
+
+<div class="win" id="win"></div>
+<div class="proto-note" id="protoNote"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================== 图标（lucide 原样路径，内联 SVG） ============================== */
+  const ICON = {
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    listFilter: '<path d="M2 5h20"/><path d="M6 12h12"/><path d="M9 19h6"/>',
+    circleCheck: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+    circleX: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    circleMinus: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+    circle: '<circle cx="12" cy="12" r="10"/>',
+    circleSlash: '<circle cx="12" cy="12" r="10"/><line x1="9" x2="15" y1="15" y2="9"/>',
+    send: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/><path d="M20.7 3.3 9.34 14.66"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    triangleAlert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    terminal: '<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>',
+    star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>',
+    folderPlus: '<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    timer: '<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
+    eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    wand: '<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>',
+    wrap: '<path d="m16 16-3 3 3 3"/><path d="M3 12h14.5a1 1 0 0 1 0 7H13"/><path d="M3 19h6"/><path d="M3 5h18"/>',
+  };
+  const icon = (name, size, cls = '') =>
+    `<svg class="lucide lucide-${name}${cls ? ' ' + cls : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+
+  const esc = (value) =>
+    String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+  /* ============================== 数据（4 步 · 8 条断言） ============================== */
+  const MASK = '••••••'; // src/lib/mask.ts
+  const TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODIxIn0';
+  const SESSION_ID = 'sess_9f21c7';
+  const BASE = 'https://api.example.com';
+
+  const REQUESTS = {
+    session: { id: 'r-session', name: '建会话', method: 'POST', url: '{{baseUrl}}/auth/session' },
+    login: { id: 'r-login', name: '登录', method: 'POST', url: '{{baseUrl}}/auth/login' },
+    me: { id: 'r-me', name: '校验用户', method: 'GET', url: '{{baseUrl}}/users/me' },
+    list: { id: 'r-list', name: '拉取列表', method: 'GET', url: '{{baseUrl}}/users?page=1' },
+  };
+  const STEP_KEYS = ['session', 'login', 'me', 'list'];
+  const FLOW = { name: '登录后取列表', path: '用户中心 / 登录后取列表' };
+
+  // 8 条断言：建会话 1、登录 2、校验用户 4、拉取列表 1
+  const ASSERTIONS = {
+    session: [
+      { id: 'a1', name: '状态码', expression: 'status == 201', expected: '201', ok: '201', bad: '201' },
+    ],
+    login: [
+      { id: 'a2', name: '登录成功', expression: 'status == 200', expected: '200', ok: '200', bad: '200' },
+      { id: 'a3', name: '返回令牌', expression: 'json $.token exists', expected: null, ok: '"' + TOKEN + '"', bad: '"' + TOKEN + '"' },
+    ],
+    me: [
+      { id: 'a4', name: '状态码', expression: 'status == 200', expected: '200', ok: '200', bad: '500', fails: true, badMessage: 'expected 200, got 500' },
+      { id: 'a5', name: '用户 ID', expression: 'json $.user.id == 4821', expected: '4821', ok: '4821', bad: 'null', fails: true, badMessage: 'expected 4821, got null' },
+      { id: 'a6', name: '响应耗时', expression: 'time < 800', expected: '< 800', ok: '388 ms', bad: '412 ms' },
+      { id: 'a7', name: '内容类型', expression: 'header content-type contains application/json', expected: 'application/json', ok: 'application/json; charset=utf-8', bad: 'application/json; charset=utf-8' },
+    ],
+    list: [
+      { id: 'a8', name: '列表非空', expression: 'json $.items.length > 0', expected: '> 0', ok: '24', bad: '24' },
+    ],
+  };
+
+  const HOOKS = {
+    session: [
+      { key: 'h1', name: '生成会话 ID', type: 'set', timing: 'pre', status: 'ok', offsetMs: 0, durationMs: 2,
+        writes: [{ key: 'sessionId', value: SESSION_ID }], message: '已写入 sessionId' },
+    ],
+    login: [
+      { key: 'h2', name: '提取令牌', type: 'extract', timing: 'post', status: 'ok', offsetMs: 268, durationMs: 1,
+        writes: [{ key: 'token', value: TOKEN, secret: true }], message: '已写入 token' },
+    ],
+    me: [
+      { key: 'h3', name: '注入会话头', type: 'set', timing: 'pre', status: 'ok', offsetMs: 0, durationMs: 1,
+        writes: [{ key: 'sessionId', value: SESSION_ID }], message: '已写入 sessionId' },
+      { key: 'h4', name: '提取用户 ID', type: 'extract', timing: 'post', status: 'ok', offsetMs: 412, durationMs: 1,
+        writes: [{ key: 'userId', value: '4821' }], message: '已写入 userId', failedMessage: '未找到 $.user.id，未写入' },
+    ],
+    list: [
+      { key: 'h5', name: '注入分页参数', type: 'set', timing: 'pre', status: 'ok', offsetMs: 0, durationMs: 1,
+        writes: [{ key: 'page', value: '1' }], message: '已写入 page' },
+    ],
+  };
+
+  const SENT = {
+    session: {
+      headers: [['content-type', 'application/json'], ['accept', 'application/json'], ['x-client', 'yame/1.4']],
+      body: '{\n  "device": "web",\n  "locale": "zh-CN"\n}',
+      bodyKind: 'json',
+    },
+    login: {
+      headers: [['content-type', 'application/json'], ['accept', 'application/json'], ['x-session-id', SESSION_ID]],
+      body: '{\n  "username": "lin.wei",\n  "grantType": "session"\n}',
+      bodyKind: 'json',
+    },
+    me: {
+      headers: [['authorization', 'Bearer ' + TOKEN], ['accept', 'application/json'], ['x-session-id', SESSION_ID]],
+      body: '',
+      bodyKind: 'none',
+    },
+    list: {
+      headers: [['authorization', 'Bearer ' + TOKEN], ['accept', 'application/json'], ['x-session-id', SESSION_ID]],
+      body: '',
+      bodyKind: 'none',
+    },
+  };
+
+  const responses = {
+    session: {
+      status: 201, statusText: 'Created', timeMs: 128, size: '96 B',
+      finalUrl: BASE + '/auth/session',
+      headers: [['content-type', 'application/json; charset=utf-8'], ['x-request-id', '5b1c9a2e'], ['set-cookie', 'sid=' + SESSION_ID + '; Path=/; HttpOnly']],
+      body: '{\n  "sessionId": "' + SESSION_ID + '",\n  "expiresIn": 1800\n}',
+    },
+    login: {
+      status: 200, statusText: 'OK', timeMs: 268, size: '412 B',
+      finalUrl: BASE + '/auth/login',
+      headers: [['content-type', 'application/json; charset=utf-8'], ['x-request-id', '7f3a41c8'], ['cache-control', 'no-store']],
+      body: '{\n  "token": "' + TOKEN + '",\n  "expiresIn": 3600\n}',
+    },
+    meBad: {
+      status: 500, statusText: 'Internal Server Error', timeMs: 412, size: '182 B',
+      finalUrl: BASE + '/users/me',
+      headers: [['content-type', 'application/json; charset=utf-8'], ['x-request-id', '9c04d7b1'], ['retry-after', '5']],
+      body: '{\n  "error": "upstream_unavailable",\n  "message": "user service timed out"\n}',
+    },
+    meOk: {
+      status: 200, statusText: 'OK', timeMs: 388, size: '1.2 KB',
+      finalUrl: BASE + '/users/me',
+      headers: [['content-type', 'application/json; charset=utf-8'], ['x-request-id', '2a8f6e30'], ['cache-control', 'no-store']],
+      body: '{\n  "user": {\n    "id": 4821,\n    "name": "林蔚",\n    "role": "editor"\n  },\n  "teams": ["core", "api"]\n}',
+    },
+    list: {
+      status: 200, statusText: 'OK', timeMs: 342, size: '8.4 KB',
+      finalUrl: BASE + '/users?page=1',
+      headers: [['content-type', 'application/json; charset=utf-8'], ['x-request-id', 'c71b04aa'], ['x-total-count', '24']],
+      body: '{\n  "items": [\n    { "id": 4821, "name": "林蔚" },\n    { "id": 4822, "name": "周野" }\n  ],\n  "total": 24\n}',
+    },
+  };
+
+  const VARIABLES = { sessionId: SESSION_ID, token: TOKEN, userId: '', page: '1' };
+  const SECRET_KEYS = ['token'];
+
+  /* 把一次运行拼成 FlowRunState 的形状（src/types.ts）。 */
+  function buildRun(kind) {
+    const failed = kind === 'failed';
+    const record = kind === 'record';
+    const steps = STEP_KEYS.map((key, index) => {
+      const asserts = ASSERTIONS[key].map((a) => {
+        const bad = failed && a.fails === true;
+        return {
+          assertionId: a.id,
+          name: a.name,
+          expression: a.expression,
+          status: bad ? 'failed' : 'ok',
+          actual: bad ? a.bad : a.ok,
+          expected: a.expected,
+          message: bad ? (a.badMessage ?? null) : null,
+        };
+      });
+      const hooks = HOOKS[key].map((h) => ({
+        ...h,
+        message: failed && h.failedMessage ? h.failedMessage : h.message,
+        writes: failed && h.failedMessage ? [] : h.writes,
+      }));
+      const isFailedStep = failed && key === 'me';
+      const skipped = failed && key === 'list';
+      const response = record
+        ? null
+        : key === 'me'
+          ? (failed ? responses.meBad : responses.meOk)
+          : responses[key];
+      const firstFailed = asserts.find((a) => a.status === 'failed');
+      return {
+        requestId: REQUESTS[key].id,
+        requestName: REQUESTS[key].name,
+        status: skipped ? 'skipped' : isFailedStep ? 'failed' : 'ok',
+        sentRequest: record || skipped ? null : SENT[key],
+        response,
+        hooks: record ? [] : hooks,
+        assertions: asserts,
+        error: isFailedStep
+          ? `断言「${firstFailed.name}」失败：${firstFailed.message ?? firstFailed.expression}`
+          : skipped
+            ? '前面的步骤失败，流程已停止'
+            : undefined,
+        durationMs: skipped ? 0 : key === 'me' ? (failed ? 412 : 388) : key === 'session' ? 128 : key === 'login' ? 268 : 342,
+      };
+    });
+    return {
+      kind,
+      status: failed ? 'failed' : 'ok',
+      runMode: 'stop',
+      seconds: failed ? '1.8' : '1.6',
+      steps,
+      variables: record ? {} : { ...VARIABLES, userId: failed ? '' : '4821' },
+      secretKeys: SECRET_KEYS,
+      secretValues: [TOKEN],
+      fromRecord: record,
+    };
+  }
+
+  const RUNS = { failed: buildRun('failed'), passed: buildRun('passed'), record: buildRun('record') };
+
+  /* ============================== 小工具 ============================== */
+  const maskSecrets = (text) => (text ? String(text).split(TOKEN).join(MASK) : text);
+  const formatMs = (value) => `${Math.max(0, Math.round(value))} ms`;
+  const formatDuration = (value) => {
+    const ms = Math.max(0, Math.round(value));
+    return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+  };
+  const methodClass = (method) => (method === 'GET' ? 'get' : method === 'POST' ? 'post' : 'other');
+  const methodBadge = (method, size = 'xs') =>
+    `<span class="method-badge ${methodClass(method)} ${size}">${esc(method)}</span>`;
+
+  function jsonTokens(line) {
+    const re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?)|(true|false|null)|([{}\[\],:])/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(line))) {
+      if (m.index > last) out += esc(line.slice(last, m.index));
+      if (m[1] !== undefined) {
+        out += m[2] !== undefined
+          ? `<span class="tok-key">${esc(m[1])}</span><span class="tok-punc">${esc(m[2])}</span>`
+          : `<span class="tok-string">${esc(m[1])}</span>`;
+      } else if (m[3] !== undefined) out += `<span class="tok-number">${esc(m[3])}</span>`;
+      else if (m[4] !== undefined) out += `<span class="tok-bool">${esc(m[4])}</span>`;
+      else out += `<span class="tok-punc">${esc(m[5])}</span>`;
+      last = re.lastIndex;
+    }
+    return out + esc(line.slice(last));
+  }
+
+  /** CodeSurface + CodeArea 的静态等价物（DOM 与类名照抄组件）。 */
+  function codeSurface({ value, wrapClass, codeClass = '', language = 'json', ariaLabel, formatActive = true }) {
+    const lines = value.split('\n');
+    const gutter = lines.map((_, i) => `<span class="ln">${i + 1}</span>`).join('');
+    const pre = lines
+      .map((line, i) => `<span class="code-line">${language === 'json' ? jsonTokens(line) : esc(line)}${i < lines.length - 1 ? '\n' : ''}</span>`)
+      .join('');
+    return `
+      <div class="code-surface ${wrapClass}">
+        <div class="code-surface-tools">
+          <button type="button" class="surface-btn ${formatActive ? 'on' : ''}" aria-pressed="${formatActive}" title="${formatActive ? '查看原始内容' : '格式化'}">${icon('wand', 11)}<span>格式化</span></button>
+          <button type="button" class="surface-btn" aria-pressed="false" title="换行">${icon('wrap', 12)}<span>换行</span></button>
+        </div>
+        <div class="code-area readonly custom-selection ${codeClass}">
+          <div class="code-gutter" aria-hidden="true">${gutter}</div>
+          <div class="code-scroll">
+            <div class="code-selection" aria-hidden="true"></div>
+            <div class="code-links" aria-hidden="true"></div>
+            <pre class="code-pre" aria-hidden="true">${pre}</pre>
+            <textarea class="code-input" readonly spellcheck="false" aria-label="${esc(ariaLabel)}">${esc(value)}</textarea>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /** 变量渲染（VarRender 的静态等价物）：已解析的值，密钥打码。 */
+  const varResolved = (value, secret) =>
+    `<span class="var-render"><span class="url-var-resolved${secret ? ' secret-mask' : ''}">${esc(secret ? MASK : value)}</span></span>` +
+    (secret ? `<button type="button" class="secret-eye-btn" aria-label="显示密钥" title="显示密钥">${icon('eye', 12)}</button>` : '');
+
+  /** 模板态（步骤行里的 URL）：{{name}} 包成 .url-var。 */
+  function templateText(raw) {
+    const parts = raw.split(/(\{\{[^}]+\}\})/);
+    return (
+      '<span class="var-render">' +
+      parts
+        .map((part) =>
+          /^\{\{[^}]+\}\}$/.test(part)
+            ? `<span class="url-var">${esc(part)}</span>`
+            : esc(part),
+        )
+        .join('') +
+      '</span>'
+    );
+  }
+
+  /* ============================== 场景配置 ============================== */
+  const SCENES = {
+    'current-fail': { mode: 'current', run: 'failed', note: '现状：右侧依次是错误提示条、钩子（折叠）、断言盒（失败时自动展开）、请求|响应 tab + 右侧常驻的变量快照。' },
+    'after-fail': { mode: 'tabs', run: 'failed', defaultTab: 'response', note: '改后：详情区只剩一个 tab 组（钩子｜断言｜请求｜响应｜变量），错误提示条仍在步骤头下方。默认停在「响应」（调试模式规则）——点「断言」看失败项的期望 / 实际并排 diff。' },
+    'after-pass': { mode: 'tabs', run: 'passed', defaultTab: 'response', note: '改后 · 通过：布局与失败场景完全相同，断言 tab 里每条都给实际值，没有红点。' },
+    'after-record': { mode: 'tabs', run: 'record', defaultTab: 'assertions', note: '改后 · 只有记录：没有实时运行结果，步骤状态取自运行记录；请求 / 响应说明响应体不落盘，钩子 / 变量注明记录未保存。' },
+    'after-test': { mode: 'tabs', run: 'failed', defaultTab: 'assertions', readOnly: true, note: '改后 · 测试模式（只读）：同一套 tab 组，编辑类控件隐藏，默认停在「断言」；切到调试模式则默认停在「响应」并恢复编辑控件。' },
+    diff: { diff: true, note: '差异清单：改动应当只落在详情区。' },
+  };
+
+  const state = {
+    scene: 'current-fail',
+    theme: 'dark',
+    sel: 2,
+    tab: 'response',
+    pane: 'response',
+    hooksCollapsed: true,
+    assertOpen: null,
+    reqHeadersOpen: false,
+    resHeadersOpen: false,
+    filter: '',
+    assertOnly: false,
+    mode5: 'test',
+  };
+
+  /* ============================== 左侧步骤列表（照抄 FlowPanel） ============================== */
+  function stepStateIcon(status) {
+    if (status === 'ok') return icon('circleCheck', 13);
+    if (status === 'failed') return icon('circleX', 13);
+    if (status === 'skipped') return icon('circleMinus', 13);
+    return icon('circle', 13);
+  }
+
+  function renderSteps(run, cfg) {
+    const readOnly = cfg.readOnly;
+    const tokens = state.filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = STEP_KEYS.map((key, index) => ({ key, index, request: REQUESTS[key] }));
+    const visible = rows.filter(({ key, index, request }) => {
+      if (state.assertOnly) {
+        const assertions = run.steps[index]?.assertions ?? [];
+        if (!assertions.some((a) => a.status === 'failed')) return false;
+      }
+      if (!tokens.length) return true;
+      const haystack = `${request.name} ${request.method} ${request.url}`.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+    const filterActive = tokens.length > 0 || state.assertOnly;
+    const anyFailure = run.steps.some((s) => s.assertions.some((a) => a.status === 'failed'));
+
+    const rowsHtml = visible.length
+      ? visible.map(({ key, index, request }) => {
+          const stepRun = run.steps[index];
+          const status = stepRun?.status ?? 'idle';
+          const sub = stepRun?.status === 'failed'
+            ? (stepRun.error ?? '失败')
+            : stepRun?.status === 'skipped'
+              ? '未执行'
+              : templateText(request.url);
+          return `
+            <div class="flow-step ${status} ${index === state.sel ? 'sel' : ''}" role="button" tabindex="0" data-step="${index}"${readOnly ? '' : ' draggable="true"'}>
+              ${filterActive ? `<span class="flow-step-index">${index + 1}</span>` : ''}
+              <span class="flow-step-state ${status}">${stepStateIcon(status)}</span>
+              <span class="flow-step-main">
+                <span class="flow-step-name">${esc(request.name)}</span>
+                <span class="flow-step-sub">${methodBadge(request.method)}<span class="flow-step-sub-text">${sub}</span></span>
+              </span>
+              <span class="flow-step-time">${stepRun && stepRun.durationMs ? formatMs(stepRun.durationMs) : stepRun?.status === 'ok' ? formatMs(0) : ''}</span>
+              ${readOnly ? '' : `<span class="flow-step-actions"><button type="button" class="icon-btn" aria-label="删除" title="删除">${icon('circleX', 11)}</button></span>`}
+            </div>`;
+        }).join('')
+      : state.assertOnly && !anyFailure
+        ? `<div class="flow-empty"><b>没有断言失败的步骤</b><span>本次运行所有步骤的断言都通过了</span><button type="button" class="flow-empty-action" data-clear-filter>显示全部步骤</button></div>`
+        : `<div class="flow-empty"><b>没有匹配的步骤</b><span>没有步骤匹配“${esc(state.filter.trim())}”，试试请求名、方法或 URL</span><button type="button" class="flow-empty-action" data-clear-filter>清除过滤</button></div>`;
+
+    return `
+      <div class="flow-steps">
+        <div class="flow-steps-top">
+          <div class="flow-steps-head">
+            <span>步骤</span>
+            <b class="${filterActive ? 'filtered' : ''}">${filterActive ? `${visible.length} / ${STEP_KEYS.length} 步` : `${STEP_KEYS.length} 步`}</b>
+          </div>
+          <div class="flow-steps-filter-row">
+            <label class="search-field flow-steps-filter">
+              ${icon('search', 13)}
+              <input type="text" value="${esc(state.filter)}" placeholder="过滤步骤（名称 / 方法 / URL）" aria-label="过滤步骤" autocomplete="off" spellcheck="false" data-filter-input>
+              ${state.filter
+                ? `<button type="button" class="search-field-clear" aria-label="清除过滤" title="清除过滤" data-clear-filter>${icon('x', 12)}</button>`
+                : '<span class="flow-steps-filter-esc">esc</span>'}
+            </label>
+            <button type="button" class="flow-assert-filter-btn ${state.assertOnly ? 'on' : ''}" title="只看断言失败" aria-label="只看断言失败" aria-pressed="${state.assertOnly}" data-assert-only>${icon('listFilter', 14)}</button>
+          </div>
+        </div>
+        <div class="flow-steps-scroll">
+          ${rowsHtml}
+          ${readOnly ? '' : `
+          <div class="flow-add-step">
+            ${icon('folderPlus', 12)}
+            <div class="request-picker">
+              <button type="button" class="project-select request-picker-trigger" aria-haspopup="dialog" aria-expanded="false">
+                <span class="request-picker-placeholder">选择请求</span>
+                ${icon('chevronDown', 13, 'request-picker-chev')}
+              </button>
+            </div>
+          </div>`}
+        </div>
+      </div>`;
+  }
+
+  /* ============================== 顶部：标题行 + 运行条（照抄 FlowPanel） ============================== */
+  function renderHead(cfg) {
+    return `
+      <header class="request-head flow-head">
+        <div class="request-title">
+          ${cfg.readOnly
+            ? `<span class="request-name-static">${esc(FLOW.name)}</span>`
+            : `<input class="request-name-input" style="width: 16ch" value="${esc(FLOW.name)}" aria-label="流程名称" spellcheck="false">`}
+          <span class="request-path" title="${esc(FLOW.path)}">${esc(FLOW.path)}</span>
+        </div>
+        <div class="request-head-right">${cfg.readOnly ? '' : `<button type="button" class="icon-btn" aria-label="收藏" title="收藏" aria-pressed="false">${icon('star', 14)}</button>`}</div>
+      </header>`;
+  }
+
+  function renderLastRun(run) {
+    // LastRunBar：有运行记录才渲染。这里所有场景都有一条上次记录。
+    const failed = run.status === 'failed';
+    const delta = failed
+      ? '<span class="flow-last-run-delta bad">本次新失败</span>'
+      : '<span class="flow-last-run-delta ok">本次已恢复</span>';
+    return `
+      <div class="flow-last-run">
+        <span class="flow-last-run-dot" aria-hidden="true"></span>
+        <span>上次运行 11-24 19:32 · 通过</span>
+        ${run.fromRecord ? '' : delta}
+      </div>`;
+  }
+
+  function renderRail(run) {
+    const states = run.steps.map((s) => s.status);
+    const ok = states.filter((s) => s === 'ok').length;
+    const failedIndex = states.indexOf('failed');
+    const failedCount = states.filter((s) => s === 'failed').length;
+    const title = `通过 ${ok} / ${STEP_KEYS.length}`;
+    let stateText = '全部通过';
+    let bad = false;
+    if (run.status === 'failed') {
+      bad = true;
+      stateText = run.runMode === 'continue'
+        ? `${failedCount} 个步骤失败 · 已继续执行完`
+        : failedIndex >= 0 ? `第 ${failedIndex + 1} 步失败，流程已停止` : '流程失败';
+    }
+    const cols = STEP_KEYS.map((key, index) => {
+      const stepRun = run.steps[index];
+      const showMs = stepRun && (stepRun.status === 'ok' || stepRun.status === 'failed');
+      return `
+        <span class="flow-rail-col" title="${index + 1}. ${esc(REQUESTS[key].name)}${showMs ? ` · ${formatDuration(stepRun.durationMs)}` : ''}">
+          <span class="flow-rail-seg ${states[index]}"></span>
+          <span class="flow-rail-ms">${showMs && stepRun.durationMs > 0 ? formatDuration(stepRun.durationMs) : ''}</span>
+        </span>`;
+    }).join('');
+    return `
+      <div class="flow-rail">
+        <div class="flow-rail-top">
+          <b>${title}</b>
+          <span class="${bad ? 'bad' : ''}">${stateText}</span>
+          <span class="flow-rail-spacer"></span>
+          <span class="flow-rail-time">用时 ${run.seconds} s</span>
+        </div>
+        <div class="flow-rail-bar">${cols}</div>
+      </div>`;
+  }
+
+  function renderToolbar(run, cfg) {
+    return `
+      <div class="request-url-row flow-toolbar">
+        ${renderRail(run)}
+        ${cfg.readOnly ? '' : `
+        <div class="flow-run-split">
+          <button type="button" class="send-btn flow-run-main" title="运行流程" aria-label="运行">${icon('send', 14)}<span>运行</span></button>
+          <button type="button" class="send-btn flow-run-caret" title="选择运行方式" aria-label="选择运行方式" aria-haspopup="menu" aria-expanded="false">${icon('chevronDown', 13)}</button>
+        </div>`}
+      </div>`;
+  }
+
+  /* ============================== 右侧详情区：共用的块 ============================== */
+  function renderResponseLine(stepRun, request) {
+    if (!stepRun.response) return '';
+    const response = stepRun.response;
+    return `
+      <div class="flow-response-line">
+        ${methodBadge(request.method)}
+        <span class="flow-response-url"><span class="var-render">${esc(maskSecrets(response.finalUrl))}</span></span>
+        <span class="flow-head-spacer"></span>
+        <span class="flow-status-pill ${response.error ? 'r' : 'g'}">${response.error ? esc(response.error.message) : `${response.status} ${esc(response.statusText)}`}</span>
+        <span class="flow-response-meta">${formatMs(response.timeMs)}</span>
+      </div>`;
+  }
+
+  function renderError(stepRun) {
+    if (!stepRun.error || stepRun.status === 'skipped') return '';
+    return `<div class="flow-error">${icon('triangleAlert', 13)}<span>${esc(stepRun.error)}</span></div>`;
+  }
+
+  /* AssertionRunList（compact）的静态等价物。失败项下面挂并排 diff。 */
+  function renderAssertionRows(assertions, { readOnly, withDiff }) {
+    return assertions.map((run) => {
+      let values = '';
+      if (run.status === 'skipped') values = '已禁用';
+      else if (run.actual !== null && run.actual !== undefined && run.expected !== null && run.expected !== undefined) {
+        values = `${maskSecrets(run.actual)} ${run.status === 'failed' ? '≠' : '='} ${maskSecrets(run.expected)}`;
+      } else if (run.actual !== null && run.actual !== undefined) values = maskSecrets(run.actual);
+      else values = maskSecrets(run.message) || '';
+
+      const useActual = !readOnly && run.status === 'failed'
+        ? '<button type="button" class="assertion-use-actual" title="把这条断言的期望值写成这次的实际值">用实际值</button>'
+        : '';
+
+      const row = `
+        <div class="assertion-compact-row ${run.status}">
+          <span class="assertion-state ${run.status}">${run.status === 'ok' ? icon('circleCheck', 12) : run.status === 'failed' ? icon('circleX', 12) : icon('circleMinus', 12)}</span>
+          <span class="assertion-compact-name">${esc(run.name)}</span>
+          <span class="assertion-compact-expr">${esc(run.expression)}</span>
+          <span class="assertion-compact-vals">${esc(values)}</span>
+          ${useActual}
+        </div>`;
+
+      if (!withDiff || run.status !== 'failed') return `<div class="flow-assert-item">${row}</div>`;
+
+      const exp = run.expected ?? '';
+      const act = run.actual ?? '';
+      const parts = diffParts(exp, act);
+      return `
+        <div class="flow-assert-item">
+          ${row}
+          <div class="flow-assert-diff">
+            <div class="flow-assert-diff-cell exp"><span class="lab">期望</span><span class="val">${highlight(exp, parts.e, 'hl-e')}</span></div>
+            <div class="flow-assert-diff-cell act"><span class="lab">实际</span><span class="val">${highlight(act, parts.a, 'hl-a')}</span></div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  /* 字符级差异：公共前后缀之外的部分高亮（做法取自 prototype/flow-panel-unified.html）。 */
+  function diffParts(exp, act) {
+    let p = 0;
+    while (p < exp.length && p < act.length && exp[p] === act[p]) p++;
+    let s = 0;
+    while (s < exp.length - p && s < act.length - p && exp[exp.length - 1 - s] === act[act.length - 1 - s]) s++;
+    return {
+      e: [exp.slice(0, p), exp.slice(p, exp.length - s), exp.slice(exp.length - s)],
+      a: [act.slice(0, p), act.slice(p, act.length - s), act.slice(act.length - s)],
+    };
+  }
+  function highlight(value, parts, cls) {
+    return esc(parts[0]) + (parts[1] ? `<span class="${cls}">${esc(parts[1])}</span>` : '') + esc(parts[2]);
+  }
+
+  function assertionStats(assertions) {
+    const enabled = assertions.filter((a) => a.status !== 'skipped').length;
+    const passed = assertions.filter((a) => a.status === 'ok').length;
+    const failed = assertions.filter((a) => a.status === 'failed').length;
+    return { enabled, passed, failed };
+  }
+
+  function renderAssertPane(stepRun, { readOnly }) {
+    if (readOnly || !stepRun.assertions.length) return '';
+    const stats = assertionStats(stepRun.assertions);
+    const open = state.assertOpen === null ? stats.failed > 0 : state.assertOpen;
+    const pill = stats.failed
+      ? `${stats.enabled} 条启用 · ${stats.passed} 通过 · ${stats.failed} 失败`
+      : stats.enabled > 0 ? `${stats.passed}/${stats.enabled} 通过` : `${stats.enabled} 条启用 · ${stats.passed} 通过 · ${stats.failed} 失败`;
+    return `
+      <div class="flow-assert-pane ${open ? '' : 'collapsed'}">
+        <button type="button" class="flow-assert-head" aria-expanded="${open}" title="展开或收起断言详情" data-assert-toggle>
+          ${open ? icon('chevronDown', 12) : icon('chevronRight', 12)}
+          <span>断言</span>
+          <span class="flow-pane-count count-pill">${stepRun.assertions.length}</span>
+          <span class="flow-head-spacer"></span>
+          <span class="flow-assert-pill ${stats.failed ? 'bad' : 'ok'}">${pill}</span>
+        </button>
+        ${open ? `<div class="assertion-compact-list">${renderAssertionRows(stepRun.assertions, { readOnly, withDiff: false })}</div>` : ''}
+      </div>`;
+  }
+
+  function renderHookPane(stepRun, { withToggle }) {
+    const hooks = stepRun.hooks;
+    const issues = hooks.filter((h) => h.status === 'error' || h.status === 'warn').length;
+    const collapsed = withToggle && state.hooksCollapsed;
+    const inner = collapsed ? '' : (hooks.length ? hookLog(stepRun) : '<div class="flow-hook-none">这一步没有钩子</div>');
+    return `
+      <div class="flow-hook-pane ${collapsed ? 'collapsed' : ''}${withToggle ? '' : ' flow-tab-fill'}">
+        ${withToggle ? `
+        <button type="button" class="flow-hooks-toggle" aria-expanded="${!collapsed}" data-hooks-toggle>
+          ${collapsed ? icon('chevronRight', 12) : icon('chevronDown', 12)}
+          <span>钩子</span>
+          <span class="flow-pane-count count-pill">${hooks.length}</span>
+          <span class="flow-hooks-spacer"></span>
+          ${issues ? `<span class="flow-hooks-issue">${icon('triangleAlert', 11)}${issues}</span>` : ''}
+        </button>` : ''}
+        ${inner}
+      </div>`;
+  }
+
+  function hookLog(stepRun) {
+    const runs = stepRun.hooks;
+    const requestTimeMs = stepRun.response?.timeMs ?? 0;
+    const pre = runs.filter((r) => r.timing === 'pre');
+    const post = runs.filter((r) => r.timing === 'post');
+    const preMs = pre.reduce((sum, r) => sum + r.durationMs, 0);
+    const postMs = post.reduce((sum, r) => sum + r.durationMs, 0);
+    const hookMs = preMs + postMs;
+    const total = requestTimeMs + hookMs;
+    const executed = runs.filter((r) => r.status !== 'skipped').length;
+    const selected = runs.find((r) => r.status !== 'skipped') ?? runs[0] ?? null;
+
+    const row = (run, index) => `
+      <button type="button" class="hook-log-row ${run.status} ${selected && selected.key === run.key ? 'sel' : ''}">
+        <span class="hook-log-index">${index + 1}</span>
+        <span class="hook-log-state ${run.status}">${run.status === 'ok' ? icon('circleCheck', 13) : run.status === 'skipped' ? icon('circleMinus', 13) : icon('triangleAlert', 13)}</span>
+        <span class="hook-log-main">
+          <span class="hook-log-name">${esc(run.name)}<span class="hook-tag ${run.type}">${{ set: '设置变量', extract: '提取', script: '脚本', request: '调用用例', delay: '延迟', oauth: 'OAuth 2.0' }[run.type]}</span></span>
+          <span class="hook-log-msg">${esc(maskSecrets(run.status === 'skipped' ? '已对该请求禁用' : (run.error ?? run.message) || '—'))}</span>
+        </span>
+        <span class="hook-log-times">
+          <b>${run.status === 'skipped' ? '—' : formatMs(run.durationMs)}</b>
+          <span>${run.status === 'skipped' ? '未执行' : `第 +${Math.round(run.offsetMs)} ms`}</span>
+        </span>
+      </button>`;
+
+    const detail = selected
+      ? `
+        <div class="hook-log-detail-head"><b>${esc(selected.name)}</b><span class="hook-tag ${selected.type}">${{ set: '设置变量', extract: '提取', script: '脚本', request: '调用用例', delay: '延迟', oauth: 'OAuth 2.0' }[selected.type]}</span></div>
+        <div class="hook-log-detail-sub">${selected.timing === 'pre' ? '请求前' : '响应后'} · ${selected.status === 'skipped' ? '未执行' : formatMs(selected.durationMs)}</div>
+        ${selected.error ? `<div class="hook-log-error">${icon('triangleAlert', 13)}<span>${esc(maskSecrets(selected.error))}</span></div>` : ''}
+        ${selected.writes?.length ? `
+          <div class="hook-log-section">
+            <h5>环境变量写入</h5>
+            ${selected.writes.map((w) => `<div class="hook-log-kv"><span>${esc(w.key)}</span><b>${esc(w.secret ? MASK : maskSecrets(w.value)) || '—'}</b></div>`).join('')}
+          </div>` : ''}
+        ${!selected.error && !selected.writes?.length ? `<p class="hook-log-note">${esc(maskSecrets(selected.message) || '选择一个钩子查看详情。')}</p>` : ''}`
+      : '<p class="hook-log-note">选择一个钩子查看详情。</p>';
+
+    return `
+      <div class="hook-log">
+        <div class="hook-log-summary">
+          <div class="hook-log-summary-top">
+            <span>请求时间线</span>
+            <span class="hook-log-total">${icon('timer', 11)}共 ${Math.round(total)} ms</span>
+          </div>
+          <div class="hook-log-bar" aria-hidden="true">
+            <span class="pre" style="flex: ${Math.max(preMs, 1)}"></span>
+            <span class="req" style="flex: ${Math.max(requestTimeMs, 1)}"></span>
+            <span class="post" style="flex: ${Math.max(postMs, 1)}"></span>
+          </div>
+          <div class="hook-log-legend">
+            <span><i class="pre"></i>请求前钩子 <b>${formatMs(preMs)}</b></span>
+            <span><i class="req"></i>请求 <b>${formatMs(requestTimeMs)}</b></span>
+            <span><i class="post"></i>响应后钩子 <b>${formatMs(postMs)}</b></span>
+            <span class="hook-log-count count-quiet">${executed} 个钩子 · 钩子耗时 ${Math.round(hookMs)}</span>
+          </div>
+        </div>
+        <div class="hook-log-body">
+          <div class="hook-log-timeline">
+            <div class="hook-log-group">请求前</div>
+            ${pre.length ? pre.map((r, i) => row(r, i)).join('') : '<div class="hook-log-none">该请求没有执行钩子。</div>'}
+            <div class="hook-log-divider"><span></span>请求<span></span></div>
+            <div class="hook-log-group">响应后</div>
+            ${post.length ? post.map((r, i) => row(r, pre.length + i)).join('') : '<div class="hook-log-none">该请求没有执行钩子。</div>'}
+          </div>
+          <aside class="hook-log-detail">${detail}</aside>
+        </div>
+      </div>`;
+  }
+
+  function renderRequestView(stepRun, { record }) {
+    const request = stepRun.sentRequest;
+    if (record || !request) {
+      const title = record ? '记录不保存请求' : stepRun.status === 'skipped' ? '未执行' : '请求未发出';
+      const hint = record
+        ? '运行记录只保存每条断言的期望与实际，不保存请求 URL、请求头与请求体。'
+        : stepRun.status === 'skipped' ? '前面的步骤失败，流程已停止' : '前置钩子失败或地址无效，这一步没有发送请求';
+      return `<div class="flow-split-empty"><div><b>${title}</b><span>${hint}</span></div></div>`;
+    }
+    const headers = request.headers.filter((h) => h[0].trim());
+    const open = state.reqHeadersOpen;
+    const bodyLabel = request.bodyKind === 'json' ? 'JSON' : '';
+    const bodyContent = request.body
+      ? codeSurface({ value: request.body, wrapClass: 'flow-request-body-wrap', ariaLabel: '请求体' })
+      : '<div class="flow-request-none">没有请求体</div>';
+    return `
+      <div class="flow-request-view">
+        <div class="flow-request-section flow-request-headers-block ${open ? '' : 'collapsed'}">
+          <button type="button" class="flow-request-section-head flow-section-toggle" aria-expanded="${open}" data-req-headers>
+            ${open ? icon('chevronDown', 12) : icon('chevronRight', 12)}
+            <span>请求头</span>
+            <span class="flow-request-count count-quiet">${headers.length}</span>
+          </button>
+          ${open ? `<div class="flow-request-headers">${headers.map(([k, v]) => `
+            <div role="button" tabindex="0" class="flow-request-header" title="${esc(k)}: ${esc(maskSecrets(v))}">
+              <span class="k">${esc(k)}</span>
+              <span class="v"><span class="var-render">${esc(maskSecrets(v))}</span></span>
+            </div>`).join('')}</div>` : ''}
+        </div>
+        <div class="flow-request-section flow-request-body-block">
+          <div class="flow-request-section-head">
+            <span>请求体</span>
+            ${bodyLabel ? `<span class="flow-request-count count-quiet">${bodyLabel}</span>` : ''}
+          </div>
+          ${bodyContent}
+        </div>
+      </div>`;
+  }
+
+  function renderResponseView(stepRun, { record }) {
+    const response = stepRun.response;
+    if (record) {
+      return `<div class="flow-split-empty"><div><b>响应体不落盘</b><span>这条记录只保存每条断言的期望与实际。</span></div></div>`;
+    }
+    if (!response) {
+      return '<div class="flow-split-empty">没有响应体</div>';
+    }
+    const headers = response.headers;
+    const open = state.resHeadersOpen;
+    return `
+      <div class="flow-response-view">
+        <div class="flow-request-section flow-request-headers-block ${open ? '' : 'collapsed'}">
+          <button type="button" class="flow-request-section-head flow-section-toggle" aria-expanded="${open}" data-res-headers>
+            ${open ? icon('chevronDown', 12) : icon('chevronRight', 12)}
+            <span>响应头</span>
+            <span class="flow-request-count count-quiet">${headers.length}</span>
+          </button>
+          ${open ? `<div class="flow-request-headers">${headers.map(([k, v]) => `
+            <button type="button" class="flow-request-header" title="${esc(k)}: ${esc(maskSecrets(v))}">
+              <span class="k">${esc(k)}</span>
+              <span class="v">${esc(maskSecrets(v)) || '—'}</span>
+            </button>`).join('')}</div>` : ''}
+        </div>
+        <div class="flow-request-section flow-request-body-block">
+          <div class="flow-request-section-head">
+            <span>响应体</span>
+            <span class="flow-request-count count-quiet">${esc(response.size)}</span>
+          </div>
+          <div class="flow-response-body-wrap">
+            <div class="response-main">
+              ${codeSurface({ value: response.body, wrapClass: 'response-code-wrap', codeClass: 'response-code', ariaLabel: '响应正文' })}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderVariables(run) {
+    if (run.fromRecord) {
+      return `<div class="flow-split-empty"><div><b>记录未保存变量</b><span>变量快照只在运行期间存在，运行结束后丢弃，记录里也没有。</span></div></div>`;
+    }
+    const entries = Object.entries(run.variables);
+    if (!entries.length) return '<div class="flow-split-empty">本次运行没有变量</div>';
+    return `
+      <div class="flow-sublabel">变量快照<span>本次运行，结束后丢弃</span></div>
+      <div class="flow-var-grid">
+        ${entries.map(([key, value]) => `
+          <div class="flow-var">
+            <span class="k">${esc(key)}</span>
+            <span class="${value ? 'v' : 'v muted'}">${value ? varResolved(value, run.secretKeys.includes(key)) : '—'}</span>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  /* ============================== 详情区：现状 ============================== */
+  function renderDetailCurrent(run, stepRun, request, cfg) {
+    const showHooks = stepRun && stepRun.status !== 'idle' && stepRun.status !== 'skipped';
+    const hooksOpen = showHooks && !state.hooksCollapsed;
+    const rows = !showHooks ? '1fr' : state.hooksCollapsed ? 'auto 1fr' : '0.45fr 7px 0.55fr';
+    const pane = state.pane;
+    return `
+      <div class="flow-detail-panes" style="grid-template-rows: ${rows}">
+        ${showHooks ? renderHookPane(stepRun, { withToggle: true }) : ''}
+        ${hooksOpen ? '<div class="flow-split-handle horizontal" role="separator" aria-orientation="horizontal"></div>' : ''}
+        <div class="flow-split" style="grid-template-columns: 0.62fr 7px 0.38fr">
+          <div class="flow-split-pane">
+            <div class="flow-pane-tabs">
+              <div class="flow-pane-tablist" role="tablist" aria-label="步骤内容">
+                <button type="button" role="tab" aria-selected="${pane === 'request'}" class="flow-pane-tab ${pane === 'request' ? 'on' : ''}" data-pane="request">请求</button>
+                <button type="button" role="tab" aria-selected="${pane === 'response'}" class="flow-pane-tab ${pane === 'response' ? 'on' : ''}" data-pane="response">响应</button>
+              </div>
+              <span class="flow-pane-spacer"></span>
+              ${pane === 'request' && stepRun.sentRequest ? `<button type="button" class="icon-btn sm" aria-label="复制 cURL" title="复制 cURL">${icon('terminal', 13)}</button>` : ''}
+            </div>
+            ${pane === 'request'
+              ? renderRequestView(stepRun, { record: run.fromRecord })
+              : renderResponseView(stepRun, { record: run.fromRecord })}
+          </div>
+          <div class="flow-split-handle" role="separator" aria-orientation="vertical"></div>
+          <div class="flow-split-pane">
+            ${renderVariables(run)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ============================== 详情区：改后（tab 组） ============================== */
+  function renderDetailTabs(run, stepRun, cfg) {
+    const stats = assertionStats(stepRun.assertions);
+    const hookCount = stepRun.hooks.length;
+    const varCount = Object.keys(run.variables).length;
+    const items = [
+      { id: 'hooks', label: '钩子', count: hookCount, muted: hookCount === 0 },
+      { id: 'assertions', label: '断言', count: stepRun.assertions.length, muted: stepRun.assertions.length === 0, dot: stats.failed ? 'danger' : null },
+      { id: 'request', label: '请求' },
+      { id: 'response', label: '响应' },
+      { id: 'variables', label: '变量', count: varCount, muted: varCount === 0 },
+    ];
+    const tab = items.some((i) => i.id === state.tab) ? state.tab : 'response';
+
+    const tabsHtml = items.map((item) => {
+      const on = item.id === tab;
+      return `
+        <button type="button" role="tab" aria-selected="${on}" class="tab-group-item ${on ? 'on' : ''} ${item.muted ? 'is-muted' : ''}" data-tab="${item.id}">
+          ${item.dot ? `<span class="tab-group-dot is-danger" aria-label="有失败的断言"></span>` : ''}
+          <span>${item.label}</span>
+          ${item.count !== undefined ? `<span class="count-pill">${item.count}</span>` : ''}
+          ${on ? '<span class="tab-group-underline"></span>' : ''}
+        </button>`;
+    }).join('');
+
+    // TabGroup 的 extra：靠右的动作区（复制 cURL 只在请求 tab 出现）
+    const extra = tab === 'request' && stepRun.sentRequest
+      ? `<span class="tab-group-extra"><button type="button" class="icon-btn sm" aria-label="复制 cURL" title="复制 cURL">${icon('terminal', 13)}</button></span>`
+      : '<span class="tab-group-extra"></span>';
+
+    let panel = '';
+    if (tab === 'hooks') {
+      panel = run.fromRecord
+        ? '<div class="flow-split-empty"><div><b>记录未保存钩子</b><span>运行记录只保存每条断言的期望与实际，不保存钩子执行记录。</span></div></div>'
+        : renderHookPane(stepRun, { withToggle: false });
+    } else if (tab === 'assertions') {
+      panel = stepRun.assertions.length
+        ? `<div class="flow-tab-scroll"><div class="assertion-compact-list">${renderAssertionRows(stepRun.assertions, { readOnly: cfg.readOnly, withDiff: true })}</div></div>`
+        : '<div class="flow-split-empty">这一步没有断言</div>';
+    } else if (tab === 'request') {
+      panel = renderRequestView(stepRun, { record: run.fromRecord });
+    } else if (tab === 'response') {
+      panel = renderResponseView(stepRun, { record: run.fromRecord });
+    } else {
+      panel = renderVariables(run);
+    }
+
+    return `
+      <div class="flow-detail-tabs">
+        <div class="tab-group" role="tablist" aria-label="步骤内容">
+          ${tabsHtml}
+          ${extra}
+        </div>
+        <div class="flow-tabpanel">${panel}</div>
+      </div>`;
+  }
+
+  function renderDetail(run, cfg) {
+    const stepRun = run.steps[state.sel];
+    const request = REQUESTS[STEP_KEYS[state.sel]];
+    if (!stepRun) {
+      return `<div class="flow-detail-empty"><b>选择一个步骤</b><span>右侧会显示这一步的响应、钩子与耗时</span></div>`;
+    }
+    const head = `
+      <div class="flow-detail-head">
+        <span class="flow-detail-index">第 ${state.sel + 1} 步</span>
+        <b>${esc(request.name)}</b>
+      </div>`;
+
+    if (stepRun.status === 'idle') {
+      return head + `<div class="flow-detail-empty"><b>还没有运行</b><span>点“运行”按顺序执行每一步</span></div>`;
+    }
+    if (stepRun.status === 'skipped' && cfg.mode === 'current') {
+      return head + `<div class="flow-detail-empty"><b>未执行</b><span>${esc(stepRun.error ?? '前面的步骤失败，流程已停止')}</span></div>`;
+    }
+
+    const top = head + renderResponseLine(stepRun, request) + renderError(stepRun);
+    if (cfg.mode === 'current') {
+      return top + renderAssertPane(stepRun, { readOnly: cfg.readOnly }) + renderDetailCurrent(run, stepRun, request, cfg);
+    }
+    // 改后：错误提示条留在步骤头下方，其余全部进 tab 组
+    return top + renderDetailTabs(run, stepRun, cfg);
+  }
+
+  /* ============================== 面板 ============================== */
+  function renderPanel(cfg) {
+    const run = RUNS[cfg.run];
+    return `
+      <section class="flow-panel" data-find-scope="flow">
+        ${renderHead(cfg)}
+        ${renderLastRun(run)}
+        ${renderToolbar(run, cfg)}
+        <div class="flow-body">
+          ${renderSteps(run, cfg)}
+          <div class="flow-detail">
+            ${renderDetail(run, cfg)}
+          </div>
+        </div>
+      </section>`;
+  }
+
+  /* ============================== 差异清单 ============================== */
+  const DIFF_ROWS = [
+    {
+      where: '详情区 · 区块组织',
+      now: '钩子折叠条、断言盒、请求|响应 tab、变量快照四块叠放（<code>.flow-detail-panes</code> 网格 + <code>.flow-split</code> 左右分栏 + 两条拖拽把手）',
+      next: '一个标准 <code>TabGroup</code>：钩子｜断言｜请求｜响应｜变量，一次只显示一个面板；两条拖拽把手随之消失',
+    },
+    {
+      where: '详情区 · 变量快照',
+      now: '常驻右侧分栏，永远占掉 <code>.flow-split</code> 的 38% 宽',
+      next: '整块搬进「变量」tab（<code>.flow-sublabel</code> + <code>.flow-var-grid</code> 原样保留），不再占固定宽度',
+    },
+    {
+      where: '详情区 · 断言判定',
+      now: '<code>.flow-assert-pane</code> 折叠盒；失败行只有 <code>500 ≠ 200</code> 一行文字，要靠心算比对',
+      next: '断言 tab 内沿用 <code>.assertion-compact-list</code>；失败项在行下展开「期望 / 实际」并排 diff，不一致的部分高亮',
+    },
+    {
+      where: '详情区 · 默认 tab',
+      now: '没有默认 tab：请求与响应并列，变量常驻',
+      next: '调试模式默认「响应」，测试模式（只读）默认「断言」；没有响应体时退到「断言」',
+    },
+    {
+      where: '详情区 · tab 徽标',
+      now: '断言条数在 <code>.flow-assert-head</code> 的 <code>count-pill</code> 里，失败用 <code>.flow-assert-pill</code> 文字表达',
+      next: 'TabGroup 的 <code>count</code> 徽标 + 失败红点 <code>.tab-group-dot.is-danger</code>（TabGroup 需要加 danger 档）；钩子 / 变量为 0 时 <code>is-muted</code>',
+    },
+    {
+      where: '详情区 · 钩子',
+      now: '<code>.flow-hook-pane</code> 折叠条，默认收起，要点一下才看到执行记录',
+      next: '「钩子」tab 里直接是 <code>HookRunLog</code>，去掉折叠按钮（tab 本身就是展开）',
+    },
+    {
+      where: '详情区 · 复制 cURL',
+      now: '<code>.flow-pane-tabs</code> 右侧的 IconButton',
+      next: 'tab 栏右侧（<code>TabGroup.extra</code> 需要允许放交互控件，或把按钮放回请求面板）',
+    },
+    {
+      where: '详情区 · 错误提示条',
+      now: '<code>.flow-error</code> 在步骤头下方',
+      next: '不变：仍然在步骤头下方，不进 tab',
+      flag: false,
+    },
+  ];
+
+  const DIFF_FLAGS = [
+    {
+      where: '溢出详情区 · 场景 4',
+      now: '步骤状态只来自实时运行（<code>flowRuns[flow.id]</code>），没有实时结果时运行条与步骤列表都是「尚未运行」',
+      next: '场景 4 按你的要求让步骤状态取自运行记录——这会改到运行条与步骤列表的状态来源，<b>不在「只动详情区」的最小改动里</b>，需要单独确认要不要做',
+      flag: true,
+    },
+    {
+      where: '与测试模式重复 · 场景 5',
+      now: '只读模式下 FlowPanel 直接不渲染断言盒，因为旁边的 CaseVerdict 面板已经给出断言判定',
+      next: '改后断言 tab 在只读模式也显示（默认就停在它上面），会和 CaseVerdict 重复一遍；要么两边留一处，要么确认这个重复可以接受',
+      flag: true,
+    },
+  ];
+
+  function renderDiff() {
+    const row = (r) => `
+      <div class="diff-row ${r.flag ? 'is-flag' : ''}">
+        <span class="where">${r.where}</span>
+        <span class="now">${r.now}</span>
+        <span class="next">${r.next}</span>
+      </div>`;
+    return `
+      <div class="diff-page">
+        <h2>差异清单 · 现状 → 改后</h2>
+        <p class="lead">预期只有详情区那几行。凡是落在运行条、步骤列表、步骤头、间距配色上的改动都属于改过头，标红的两条是这次原型里我确实越界 / 拿不准的地方。</p>
+        <div class="diff-table">
+          <div class="diff-row head"><span>位置</span><span>现状</span><span>改后</span></div>
+          ${DIFF_ROWS.map(row).join('')}
+          ${DIFF_FLAGS.map(row).join('')}
+        </div>
+        <div class="diff-note">
+          <b>明确没有改的地方</b>
+          <ul>
+            <li>顶部运行条：标题行、<code>.flow-rail</code> 两行（状态文字 + 分段进度条 + 每段耗时）原样。</li>
+            <li>左侧步骤列表：搜索框「过滤步骤」、只看断言失败按钮、步骤卡片、<code>.flow-add-step</code>「选择请求」原样，顺序与间距不变。</li>
+            <li>步骤头 <code>.flow-detail-head</code>、响应行 <code>.flow-response-line</code>、错误提示条 <code>.flow-error</code> 原样。</li>
+            <li>配色、圆角、字号、间距全部来自真实样式表，原型没有新增颜色 token。</li>
+          </ul>
+          <b style="display:block;margin-top:10px">需要给 TabGroup 做什么</b>
+          <ul>
+            <li><code>TabGroupItem.dot</code> 加一档 <code>'danger'</code>，渲染成 <code>.tab-group-dot.is-danger</code>。</li>
+            <li>修 ui.css 里 <code>.tab-group-dot</code> 的基础尺寸规则——现在那条选择器写坏了（<code>.tab-group-item.on [data-theme='light'] [data-theme='light'] …</code>），dot 没有宽高，success 档也是不可见的。</li>
+            <li><code>extra</code> 目前注释写着「非交互内容」，放复制 cURL 按钮需要放宽，或另给一个右侧动作槽。</li>
+          </ul>
+        </div>
+      </div>`;
+  }
+
+  /* ============================== 渲染与事件 ============================== */
+  const win = document.getElementById('win');
+  const note = document.getElementById('protoNote');
+  const bar = document.getElementById('protoBar');
+  const sub = document.getElementById('protoSub');
+
+  function currentCfg() {
+    const cfg = { ...SCENES[state.scene] };
+    if (state.scene === 'after-test') {
+      cfg.readOnly = state.mode5 === 'test';
+      cfg.defaultTab = state.mode5 === 'test' ? 'assertions' : 'response';
+    }
+    return cfg;
+  }
+
+  function render(keepFocus) {
+    const cfg = currentCfg();
+    for (const button of bar.querySelectorAll('[data-scene]')) {
+      button.classList.toggle('on', button.dataset.scene === state.scene);
+    }
+    for (const button of bar.querySelectorAll('[data-mode5]')) {
+      button.classList.toggle('on', button.dataset.mode5 === state.mode5);
+    }
+    sub.hidden = state.scene !== 'after-test';
+    const themeButton = bar.querySelector('[data-theme-toggle]');
+    themeButton.textContent = state.theme === 'dark' ? '浅色' : '深色';
+    document.documentElement.dataset.theme = state.theme;
+
+    note.textContent = cfg.note || '';
+    win.innerHTML = cfg.diff ? renderDiff() : renderPanel(cfg);
+
+    if (keepFocus) {
+      const input = win.querySelector('[data-filter-input]');
+      if (input) {
+        input.focus();
+        const end = input.value.length;
+        input.setSelectionRange(end, end);
+      }
+    }
+  }
+
+  function setScene(scene) {
+    state.scene = scene;
+    state.sel = 2;
+    state.filter = '';
+    state.assertOnly = false;
+    state.hooksCollapsed = true;
+    state.assertOpen = null;
+    state.reqHeadersOpen = false;
+    state.resHeadersOpen = false;
+    state.pane = 'response';
+    state.mode5 = 'test';
+    const cfg = currentCfg();
+    state.tab = cfg.defaultTab || 'response';
+    render();
+  }
+
+  bar.addEventListener('click', (event) => {
+    const sceneButton = event.target.closest('[data-scene]');
+    if (sceneButton) return setScene(sceneButton.dataset.scene);
+    const modeButton = event.target.closest('[data-mode5]');
+    if (modeButton) {
+      state.mode5 = modeButton.dataset.mode5;
+      state.tab = currentCfg().defaultTab;
+      return render();
+    }
+    if (event.target.closest('[data-theme-toggle]')) {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      return render();
+    }
+  });
+
+  win.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-tab]');
+    if (tab) { state.tab = tab.dataset.tab; return render(); }
+    const pane = event.target.closest('[data-pane]');
+    if (pane) { state.pane = pane.dataset.pane; return render(); }
+    const step = event.target.closest('[data-step]');
+    if (step && !event.target.closest('button')) { state.sel = Number(step.dataset.step); state.assertOpen = null; return render(); }
+    if (event.target.closest('[data-assert-toggle]')) { state.assertOpen = !(state.assertOpen === null ? true : state.assertOpen); return render(); }
+    if (event.target.closest('[data-hooks-toggle]')) { state.hooksCollapsed = !state.hooksCollapsed; return render(); }
+    if (event.target.closest('[data-req-headers]')) { state.reqHeadersOpen = !state.reqHeadersOpen; return render(); }
+    if (event.target.closest('[data-res-headers]')) { state.resHeadersOpen = !state.resHeadersOpen; return render(); }
+    if (event.target.closest('[data-assert-only]')) { state.assertOnly = !state.assertOnly; return render(); }
+    if (event.target.closest('[data-clear-filter]')) { state.filter = ''; state.assertOnly = false; return render(); }
+  });
+
+  win.addEventListener('input', (event) => {
+    if (event.target.matches('[data-filter-input]')) {
+      state.filter = event.target.value;
+      render(true);
+    }
+  });
+
+  setScene('current-fail');
+})();
+</script>
+</body>
+</html>

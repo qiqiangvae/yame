@@ -23,8 +23,10 @@ import type {
   HistoryEntry,
   HistorySnapshot,
   HttpResponse,
+  KnownIssue,
   RequestNode,
   SendRequestInput,
+  TestRunRecord,
   TreeNode,
   WorkspaceData,
   WorkspaceMeta,
@@ -34,6 +36,14 @@ type Fixture = Bootstrap;
 
 const store = structuredClone(fixtureJson) as unknown as Fixture;
 const mockSnapshots = new Map<string, HistorySnapshot>();
+/** Test-mode run records per workspace, keyed like Rust's `test-runs/<id>/`. */
+const mockTestRuns = new Map<string, TestRunRecord[]>();
+/** Same cap the Rust side prunes to. */
+const MOCK_TEST_RUN_LIMIT = 20;
+/** Known issues per workspace, the preview's stand-in for `known.json`. */
+const mockKnownIssues = new Map<string, KnownIssue[]>();
+const knownKey = (issue: Pick<KnownIssue, 'scopeId' | 'flowId' | 'caseId' | 'signature'>) =>
+  [issue.scopeId, issue.flowId, issue.caseId, issue.signature].join('\u0000');
 let mockBranch = 'main';
 let mockCliInstalled = false;
 let mockSkillInstalled = false;
@@ -955,6 +965,51 @@ async function invoke(command: string, args: any = {}): Promise<any> {
       activeData().history = [];
       mockSnapshots.clear();
       return null;
+    // Test-mode run records: the preview keeps them like Rust keeps the files,
+    // per workspace and pruned to the newest 20, so baseline behaviour can be
+    // exercised without the packaged app.
+    case 'save_test_run_cmd': {
+      const record = args.record as TestRunRecord;
+      const saved = [
+        record,
+        ...(mockTestRuns.get(args.workspaceId) ?? []).filter((entry) => entry.id !== record.id),
+      ]
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .slice(0, MOCK_TEST_RUN_LIMIT);
+      mockTestRuns.set(args.workspaceId, saved);
+      return clone(saved);
+    }
+    case 'list_test_runs_cmd':
+      return clone(mockTestRuns.get(args.workspaceId) ?? []);
+    case 'clear_test_runs_cmd':
+      mockTestRuns.delete(args.workspaceId);
+      return null;
+    // Known issues are not run history: clearing the runs keeps them, exactly
+    // like the Rust side.
+    case 'list_known_issues_cmd':
+      return clone(mockKnownIssues.get(args.workspaceId) ?? []);
+    case 'save_known_issue_cmd': {
+      const issue = args.issue as KnownIssue;
+      const issues = (mockKnownIssues.get(args.workspaceId) ?? []).filter(
+        (entry) => knownKey(entry) !== knownKey(issue),
+      );
+      issues.push(issue);
+      mockKnownIssues.set(args.workspaceId, issues);
+      return clone(issues);
+    }
+    case 'remove_known_issue_cmd': {
+      const key = knownKey({
+        scopeId: args.scopeId,
+        flowId: args.flowId,
+        caseId: args.caseId,
+        signature: args.signature,
+      });
+      const issues = (mockKnownIssues.get(args.workspaceId) ?? []).filter(
+        (entry) => knownKey(entry) !== key,
+      );
+      mockKnownIssues.set(args.workspaceId, issues);
+      return clone(issues);
+    }
     case 'send_request': {
       const response = await sendRequest(args);
       const input = args.input as SendRequestInput;

@@ -694,11 +694,16 @@
 
 /* ---------------- response assertions ---------------- */
 
+/* The scroll box around the shared list; the padding lives on the list itself
+   so the flow step's assertions tab lines up with this one. */
 .response-assertions-pane {
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+}
+
+.assertion-run-pane {
   padding: 10px 14px 12px;
 }
 
@@ -910,139 +915,85 @@
   background: rgba(20, 20, 50, 0.1);
 }
 
-/* ---------------- flow assertions ---------------- */
-
-.flow-assert-pane {
-  flex: none;
-  margin-top: 8px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 0 0 1px var(--line-faint);
-}
-
-[data-theme='light'] .flow-assert-pane {
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.flow-assert-head {
-  width: 100%;
+/* A row plus the expected / actual diff it opens. The group keeps the list's
+   gap between rows instead of between a row and its own diff. */
+.assertion-run-item {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assertion-diff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
-  min-height: 30px;
-  padding: 0 9px;
-  border-bottom: 1px solid var(--line-faint);
-  font-size: 10px;
-  font-weight: 600;
+  /* Indented past the row's state icon, so the diff reads as part of the row. */
+  padding: 0 10px 2px 39px;
+}
+
+.assertion-diff-cell {
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+}
+
+.assertion-diff-cell .lab {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-3);
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out);
 }
 
-.flow-assert-pane.collapsed .flow-assert-head {
-  border-bottom-color: transparent;
-}
-
-.flow-assert-head:hover {
+.assertion-diff-cell .val {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   color: var(--text-2);
 }
 
-.flow-assert-head > svg {
-  flex: none;
-  color: var(--text-4);
-}
-
-.flow-assert-pill {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: var(--radius-2xs);
-  font-size: 9.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.flow-assert-pill.ok {
-  color: var(--success);
+.assertion-diff-cell.exp {
   background: var(--success-bg);
+  box-shadow: inset 0 0 0 1px var(--success-line);
 }
 
-.flow-assert-pill.bad {
-  color: var(--danger);
+.assertion-diff-cell.exp .lab {
+  color: var(--success);
+}
+
+.assertion-diff-cell.act {
   background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
 }
 
-.assertion-compact-list {
-  padding: 5px 7px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.assertion-compact-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 27px;
-  padding: 3px 5px;
-  border-radius: var(--radius-xs);
-  font-size: 10px;
-  min-width: 0;
-}
-
-.assertion-compact-row.failed {
-  background: var(--danger-bg);
-}
-
-.assertion-compact-row.skipped {
-  opacity: 0.5;
-}
-
-.assertion-compact-row .assertion-state {
-  width: 15px;
-  height: 15px;
-}
-
-.assertion-compact-row .assertion-state svg {
-  width: 9px;
-  height: 9px;
-}
-
-.assertion-compact-name {
-  flex: none;
-  max-width: 120px;
-  font-weight: 550;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.assertion-compact-expr {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.assertion-compact-vals {
-  flex: none;
-  max-width: 260px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.assertion-compact-row.failed .assertion-compact-vals {
+.assertion-diff-cell.act .lab {
   color: var(--danger);
+}
+
+.assertion-diff .hl-e {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: rgba(80, 230, 150, 0.28);
+}
+
+.assertion-diff .hl-a {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: rgba(255, 105, 125, 0.32);
+}
+
+[data-theme='light'] .assertion-diff .hl-e {
+  background: rgba(12, 150, 90, 0.2);
+}
+
+[data-theme='light'] .assertion-diff .hl-a {
+  background: rgba(200, 40, 60, 0.2);
 }
 
 @media (max-width: 1180px) {

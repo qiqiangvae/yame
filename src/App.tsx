@@ -11,6 +11,7 @@ import { FlowPanel } from './components/flow/FlowPanel';
 import { BatchRunDock } from './components/flow/BatchRunDock';
 import { ResponsePanel } from './components/response/ResponsePanel';
 import { CommandPalette } from './components/palette/CommandPalette';
+import { TestRunView } from './components/testmode/TestRunView';
 import { SystemSettings } from './components/settings/SystemSettings';
 import { WorkspaceSettings } from './components/settings/WorkspaceSettings';
 import { VersionPanel } from './components/version/VersionPanel';
@@ -21,10 +22,13 @@ import { ConfirmDialog, Spinner, ToastStack } from './components/ui';
 import { useApp } from './store';
 import { api } from './api';
 import { applyTheme, watchSystemTheme } from './lib/theme';
+import { motionAllowed } from './lib/motion';
+import type { AppMode } from './lib/testMode';
 import { findFlow, walkRequests } from './lib/tree';
 import { responseViewModeOf } from './lib/responseViewMode';
 import { nextTabIndex } from './lib/tabNav';
 import { useT } from './i18n';
+import { CodeXml, SquareCheck } from 'lucide-react';
 
 /**
  * Split fraction below which releasing the splitter folds the response panel
@@ -36,6 +40,30 @@ const FOLD_THRESHOLD = 0.33;
 
 const hasIpc = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const inTauri = hasIpc && !(window as unknown as { __YAME_BROWSER_MOCK__?: boolean }).__YAME_BROWSER_MOCK__;
+
+/**
+ * Whole-window switch between debug and test. The veil fades in over the
+ * outgoing view, the mode flips at its peak, and the panels slide in from the
+ * side the user is heading to; reduced motion skips the whole sequence.
+ */
+const SWITCH_TOTAL_MS = 570;
+const SWITCH_SWAP_MS = 175;
+
+function ModeSwitchVeil({ mode }: { mode: AppMode }) {
+  const t = useT();
+  return (
+    <div className="mode-veil" aria-hidden="true">
+      <div className="mode-veil-mark">
+        <span className="mode-veil-glyph">
+          {mode === 'test' ? <SquareCheck size={25} /> : <CodeXml size={25} />}
+        </span>
+        <span className="mode-veil-label">
+          {t(mode === 'test' ? 'testMode.nameTest' : 'testMode.nameDebug')}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function PaneSplitter({
   disabled = false,
@@ -144,6 +172,29 @@ export default function App() {
     Boolean(state.activeTabId && state.responseGranted[state.activeTabId]),
   );
   const booted = useRef(false);
+
+  // The transition is driven by class names on the grid, not by per-frame
+  // React state: the veil runs its own 0.44s fade, the panels slide in when
+  // the mode actually flips, and the classes are cleared after both.
+  const storeMode = useApp((state) => state.mode);
+  const [switchPhase, setSwitchPhase] = useState<'veil' | 'enter' | null>(null);
+  const lastMode = useRef<AppMode>(storeMode);
+
+  useEffect(() => {
+    if (storeMode === lastMode.current) return;
+    lastMode.current = storeMode;
+    if (!motionAllowed()) {
+      setSwitchPhase(null);
+      return;
+    }
+    const timers: number[] = [];
+    setSwitchPhase('veil');
+    timers.push(
+      window.setTimeout(() => setSwitchPhase('enter'), SWITCH_SWAP_MS),
+      window.setTimeout(() => setSwitchPhase(null), SWITCH_TOTAL_MS),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [storeMode]);
 
   useEffect(() => {
     if (booted.current) return;
@@ -500,17 +551,24 @@ export default function App() {
         />
       )}
       <div
-        className={`app-grid ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+        className={`app-grid ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${
+          switchPhase === 'veil' ? 'is-swapping' : ''
+        } ${switchPhase === 'enter' ? (storeMode === 'test' ? 'enter-right' : 'enter-left') : ''}`}
+        data-mode={storeMode}
         style={gridStyle}
       >
         <WorkspaceRail />
         <Sidebar />
         <main className="workspace-main">
-          <TabBar />
-          {hasData ? (
-            activeFlow ? (
-              <FlowPanel flow={activeFlow} />
-            ) : (
+          {storeMode === 'test' && hasData ? (
+            <TestRunView />
+          ) : (
+            <>
+              <TabBar />
+              {hasData ? (
+                activeFlow ? (
+                  <FlowPanel flow={activeFlow} />
+                ) : (
               <div
                 className={`panes ${responseFolding ? 'is-response-folded' : ''}`}
                 data-response={responseStatus ?? 'idle'}
@@ -533,15 +591,18 @@ export default function App() {
                 </div>
               </div>
             )
-          ) : (
-            <div className="workspace-empty">
-              <h2>{t('app.noWorkspace')}</h2>
-              <p>{t('app.noWorkspaceHint')}</p>
-            </div>
+              ) : (
+                <div className="workspace-empty">
+                  <h2>{t('app.noWorkspace')}</h2>
+                  <p>{t('app.noWorkspaceHint')}</p>
+                </div>
+              )}
+            </>
           )}
           <StatusBar />
         </main>
       </div>
+      {switchPhase === 'veil' ? <ModeSwitchVeil mode={storeMode} /> : null}
       <CommandPalette />
       <SystemSettings />
       <WorkspaceSettings />

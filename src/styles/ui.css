@@ -1400,7 +1400,8 @@
   opacity: 0.4;
 }
 
-.tab-group-item.on [data-theme='light'] [data-theme='light'] .tab-group-item.on .tab-group-dot {
+/* The base geometry every dot shares; the tone classes below only repaint it. */
+.tab-group-dot {
   width: 4px;
   height: 4px;
   flex: none;
@@ -1414,6 +1415,25 @@
   box-shadow: none;
 }
 
+.tab-group-dot.is-danger {
+  background: var(--danger);
+  box-shadow: 0 0 6px rgba(255, 105, 125, 0.75);
+}
+
+[data-theme='light'] .tab-group-dot.is-danger {
+  box-shadow: none;
+}
+
+/* Right-aligned slot for TabGroup's `extra` (hints, per-tab actions). */
+.tab-group-extra {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 /* Sits inside the strip (0, not -1px) so a clipping ancestor can never eat it */
 .tab-group-underline {
   position: absolute;
@@ -1424,6 +1444,187 @@
   border-radius: 2px;
   background: var(--accent-1);
   pointer-events: none;
+}
+
+/* 变量表 — one rendering for every "name / value / masked / where it came from"
+   table: the flow run snapshot and the single-request temp variables. The data
+   sources differ, the rows do not. The grid itself is the request key/value
+   table's (.kv-table / .kv-head / .kv-row in src/styles/request.css); only the
+   column count and the cell styling are local. */
+
+.var-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.var-list-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.var-list-label {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.var-list-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+/* Pushed right so a per-list action (clear) sits at the strip's edge. */
+.var-list-actions {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.var-table {
+  margin-top: 6px;
+}
+
+/* Name / value, plus the actions column only when some row carries one. */
+.var-table .kv-head,
+.var-table .kv-row {
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+}
+
+.var-table.has-actions .kv-head,
+.var-table.has-actions .kv-row {
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr) auto;
+}
+
+.var-cell-actions-head {
+  text-align: right;
+}
+
+.var-cell {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.005em;
+}
+
+.var-cell-key {
+  color: var(--syn-key);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.var-cell-value {
+  color: var(--syn-str);
+}
+
+/* Long values truncate; a reveal button rendered next to the text stays put. */
+.var-cell-value .var-row-value,
+.var-cell-value .var-render {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.var-cell-value .secret-eye-btn {
+  flex: none;
+}
+
+.var-cell-value.is-masked {
+  color: var(--text-3);
+  letter-spacing: 0.06em;
+}
+
+.var-cell-value.is-empty {
+  color: var(--text-3);
+}
+
+/* The actions cell must not clip its own buttons. */
+.var-cell-actions {
+  overflow: visible;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* Low-frequency actions stay hidden until the row is hovered or focused. */
+.var-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.var-row:hover .var-row-actions,
+.var-row:focus-within .var-row-actions {
+  opacity: 1;
+}
+
+.var-row-actions .row-icon {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.var-row-actions .row-icon:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+[data-theme='light'] .var-row-actions .row-icon:hover {
+  background: rgba(20, 18, 40, 0.08);
+}
+
+.var-row-actions .row-icon.danger:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.var-row-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 10px;
+  color: var(--success);
+}
+
+.var-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-3);
 }
 
 .pill {

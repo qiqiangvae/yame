@@ -5,5 +5,6 @@ pub mod hooks;
 pub mod http;
 pub mod oauth;
 pub mod storage;
+pub mod test_runs;
 pub mod update;
 pub mod version;

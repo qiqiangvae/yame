@@ -39,6 +39,7 @@ export function StatusBar() {
   );
   const responses = useApp((state) => state.responses);
   const sending = useApp((state) => state.sending);
+  const testMode = useApp((state) => state.mode === 'test');
 
   const responseState = activeTabId ? responses[activeTabId] : undefined;
   const response = responseState?.response;
@@ -57,6 +58,36 @@ export function StatusBar() {
     undefined;
   const method = request.method ?? historyEntry?.method ?? null;
   const showStatusInfo = Boolean(request.method || request.url || historyEntry || cursor);
+
+  if (testMode) {
+    return (
+      <footer className="statusbar" aria-label={t('status.aria')}>
+        <div className="statusbar-left">
+          <span className="status-item" title={t('status.localTitle')}>
+            <span className="status-dot" aria-hidden="true" />
+            {t('status.local')}
+          </span>
+          <span className="status-item status-path" title={root || '~/.yame'}>
+            {compactRoot(root)}
+          </span>
+        </div>
+        <div className="statusbar-right">
+          <span className="status-item">{t('testMode.nameTest')}</span>
+          <span className="status-sep" aria-hidden="true" />
+          <span className="status-item">
+            <kbd className="kbd">⌘</kbd>
+            <kbd className="kbd">R</kbd>
+            <span>{t('testMode.run')}</span>
+          </span>
+          <span className="status-item">
+            <kbd className="kbd">⌘</kbd>
+            <kbd className="kbd">.</kbd>
+            <span>{t('testMode.stop')}</span>
+          </span>
+        </div>
+      </footer>
+    );
+  }
 
   return (
     <footer className="statusbar" aria-label={t('status.aria')}>
