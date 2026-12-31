@@ -70,7 +70,7 @@ pub struct WireBody {
   - `status`, `status_text`, `http_version`（`HTTP/1.1` / `HTTP/2`）。
   - headers 保留重复项，顺序稳定；Set-Cookie 单独提取为 `cookies: string[]`。
   - body：读取 bytes；`content-type` 的 charset 决定 `encoding_rs` 解码；默认 UTF-8，失败用 lossy。
-  - 文本型（text/*、json、xml、javascript、x-www-form-urlencoded、svg）→ `body_text`；其余 → `body_base64`。
+  - 文本型（text/*、json、xml、javascript、x-www-form-urlencoded、svg）→ `body_text`；没有 `Content-Type` 时，合法 UTF-8 且不含 NUL 字节的 body 也按文本进 `body_text`（部分网关的错误响应省略该头）；其余 → `body_base64`。
   - 上限 10 MiB：超出截断并 `truncated: true`；图片 / PDF 等二进制同样限制。
   - `size` 为实际接收字节数（reqwest 解压后）；`content_type` 原样。
   - `final_url` 取 `response.url()`。
