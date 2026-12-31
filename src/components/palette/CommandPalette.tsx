@@ -150,7 +150,7 @@ const ACTIONS: PaletteAction[] = [
     keywordsKey: 'palette.keywords.openSettings',
     icon: <Settings size={15} />,
     keys: ['⌘', ','],
-    run: () => useApp.getState().openSettings('appearance'),
+    run: () => useApp.getState().openSettings(),
   },
   {
     id: 'open-workspace-settings',

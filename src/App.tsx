@@ -326,7 +326,7 @@ export default function App() {
           const current = useApp.getState();
           if (flags.state === 'settings')
             current.openSettings(
-              (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'appearance',
+              (flags.settingsSection as typeof current.overlays.settingsSection) ?? 'general',
             );
           else if (flags.state === 'settings-git') current.openWorkspaceSettings('git');
           else if (flags.state === 'workspace-settings')

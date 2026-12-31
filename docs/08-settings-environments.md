@@ -16,6 +16,7 @@
 ## 2. 系统设置
 
 窗口 862×612（小屏可 90vw/90vh），左侧分类 224px，右侧内容滚动。
+每次打开都落在第一个分区 General（`openSettings` 无参默认 `'general'`）；只有深链显式传 `settingsSection` 才落在别的分区。
 所有配置修改立即写 store（乐观更新），`patch_config` 防抖 250ms；底部显示 “Changes saved automatically”。
 
 ### General
