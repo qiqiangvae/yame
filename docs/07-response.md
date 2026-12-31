@@ -28,7 +28,7 @@
 - 响应区有**两种高度**，由响应状态与该标签的折叠意图决定（详见 `design/request-response-empty-state.md`）：
   - **折叠条（41px）**：还没收到过任何响应时（首次进入）、以及用户手动折叠之后。细条只负责展开已有响应，**点它不会发送请求**（发送只走请求面板的发送按钮 / `⌘↵`）；未授予时它连按钮都不是。resizer 隐藏（`pointer-events: none`）——它此刻没有可描述的边界。
   - **展开**：loading / success / error / cancelled，以及「已授予 + 展开 + 无响应」的空态。高度仍是 `--split`。
-  - 高度只在 `idle → loading` 时变化**一次**（41px → `--split`，`--dur-slow`）；响应到达不再改高度，读正文时面板不会自己动。`prefers-reduced-motion` 与 `[data-motion='reduced']` 下这次变化为 0ms。
+  - 高度只在 `idle → loading` 时变化**一次**（41px → `--split`，`--dur-slow` + `--ease-layout`，单调收尾、冲不过目标）；响应到达不再改高度，读正文时面板不会自己动。`prefers-reduced-motion` 与 `[data-motion='reduced']` 下这次变化为 0ms。
   - 折叠意图按标签记忆，**仅存内存**，不写 `config.ui.split`、不落盘。
   - 拖拽到折叠阈值以下松手 = 折叠（`--split` 保留原值，不被污染）。
 - Header（49px）：

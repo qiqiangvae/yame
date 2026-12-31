@@ -179,7 +179,7 @@ code,
   flex: 0 0 calc((100% - var(--split-gap)) * var(--split));
   min-height: 230px;
   min-width: 0;
-  transition: flex-basis var(--dur-slow) var(--ease-emphasized);
+  transition: flex-basis var(--dur-slow) var(--ease-layout);
 }
 
 .pane-response {
@@ -197,7 +197,7 @@ code,
   min-height: 0;
   max-height: 100%;
   min-width: 0;
-  transition: flex-basis var(--dur-slow) var(--ease-emphasized);
+  transition: flex-basis var(--dur-slow) var(--ease-layout);
 }
 
 /* ---------------- folded response bar (38px) ----------------
