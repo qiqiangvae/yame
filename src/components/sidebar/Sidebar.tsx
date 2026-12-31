@@ -30,7 +30,7 @@ import {
 import { Tree } from './Tree';
 import { HistoryList } from './HistoryList';
 import { TempVariablesModal } from '../temp/TempVariables';
-import { workspaceColor } from './workspacePalette';
+import { workspaceColor, workspaceGradient } from './workspacePalette';
 import { WorkspaceMark } from './WorkspaceMark';
 import {
   ENV_GROUP_ALL,
@@ -121,7 +121,12 @@ function SidebarFooter() {
     label: environment.name,
     hint: t('common.vars', { count: environment.variables.length }),
     selected: environment.id === activeEnvironment?.id,
-    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    icon: (
+      <span
+        className="ws-dot"
+        style={{ background: workspaceGradient(workspaceColor(index)) }}
+      />
+    ),
     onSelect: () => void setActiveEnvironment(environment.id),
   });
 
@@ -387,7 +392,12 @@ export function Sidebar() {
     id: workspace.id,
     label: workspace.name,
     selected: workspace.id === activeId,
-    icon: <span className="ws-dot" data-color={workspaceColor(index)} />,
+    icon: (
+      <span
+        className="ws-dot"
+        style={{ background: workspaceGradient(workspaceColor(index)) }}
+      />
+    ),
     onSelect: () => {
       if (workspace.id !== activeId) void switchWorkspace(workspace.id);
     },

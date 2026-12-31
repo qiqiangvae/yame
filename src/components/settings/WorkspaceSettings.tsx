@@ -70,7 +70,7 @@ import { useT, type MessageKey } from '../../i18n';
 import { WorkspaceHooksSection } from '../hooks/WorkspaceHooksSection';
 import { WorkspaceColorField, WorkspaceMarkField } from './WorkspaceIdentityFields';
 import { WorkspaceMark, clampMark } from '../sidebar/WorkspaceMark';
-import { workspaceInitial } from '../sidebar/workspacePalette';
+import { workspaceGradient, workspaceInitial } from '../sidebar/workspacePalette';
 import { ImportSection } from './ImportSection';
 import { CookieJarSection } from './CookieJarSection';
 import { useExitPresence } from '../../hooks/useExitPresence';
@@ -270,7 +270,11 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
       <div className="project-field">
         <label htmlFor="workspace-name">{t('wsettings.general.name')}</label>
         <div className="ws-name-row">
-          <span className="ws-identity-tile" data-color={workspace.color} aria-hidden="true">
+          <span
+            className="ws-identity-tile"
+            style={{ background: workspaceGradient(workspace.color) }}
+            aria-hidden="true"
+          >
             <WorkspaceMark mark={workspace.mark} name={workspace.name} />
           </span>
           <input
@@ -301,6 +305,8 @@ function WorkspaceGeneralSection({ data }: { data: WorkspaceData }) {
           />
           <WorkspaceColorField
             value={workspace.color}
+            mark={mark}
+            name={workspace.name}
             onChange={(color) => void updateWorkspaceAppearance(workspace.id, { color })}
           />
         </div>

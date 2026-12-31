@@ -2,21 +2,6 @@
    Module 05 · workspace rail, request tree, history
    ========================================================================== */
 
-/* Workspace identity hues. These are fixed identity colours (not theme
-   colours) and intentionally read the same in dark and light mode. */
-:root {
-  --ws-violet-a: #a394ff;
-  --ws-violet-b: #6547dc;
-  --ws-mint-a: #6fe7bd;
-  --ws-mint-b: #149e8d;
-  --ws-amber-a: #ffcd7b;
-  --ws-amber-b: #cc7628;
-  --ws-ocean-a: #7cc4ff;
-  --ws-ocean-b: #2f6fd8;
-  --ws-rose-a: #ffa9c0;
-  --ws-rose-b: #d2558f;
-}
-
 /* --------------------------------------------------------------------------
    Workspace rail
    -------------------------------------------------------------------------- */
@@ -145,39 +130,12 @@
   transform: scale(var(--press-scale));
 }
 
-.rail-ws[data-color='violet'] {
-  background: linear-gradient(145deg, var(--ws-violet-a), var(--ws-violet-b));
+/* The gradient itself is inline (workspaceGradient in workspacePalette.ts), so
+   every hue the picker can produce looks the same here. Only the bevel is CSS. */
+.rail-ws:not(.rail-ws-add) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(110, 80, 255, 0.3);
-}
-
-.rail-ws[data-color='mint'] {
-  background: linear-gradient(145deg, var(--ws-mint-a), var(--ws-mint-b));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(20, 170, 150, 0.26);
-}
-
-.rail-ws[data-color='amber'] {
-  background: linear-gradient(145deg, var(--ws-amber-a), var(--ws-amber-b));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(210, 120, 50, 0.26);
-}
-
-.rail-ws[data-color='ocean'] {
-  background: linear-gradient(145deg, var(--ws-ocean-a), var(--ws-ocean-b));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(50, 110, 220, 0.28);
-}
-
-.rail-ws[data-color='rose'] {
-  background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 8px 20px rgba(210, 85, 145, 0.26);
+    0 8px 20px rgba(0, 0, 0, 0.22);
 }
 
 .rail-ws.active {
@@ -595,26 +553,6 @@
   border-radius: 50%;
   flex: none;
   background: var(--text-3);
-}
-
-.ws-dot[data-color='violet'] {
-  background: linear-gradient(145deg, var(--ws-violet-a), var(--ws-violet-b));
-}
-
-.ws-dot[data-color='mint'] {
-  background: linear-gradient(145deg, var(--ws-mint-a), var(--ws-mint-b));
-}
-
-.ws-dot[data-color='amber'] {
-  background: linear-gradient(145deg, var(--ws-amber-a), var(--ws-amber-b));
-}
-
-.ws-dot[data-color='ocean'] {
-  background: linear-gradient(145deg, var(--ws-ocean-a), var(--ws-ocean-b));
-}
-
-.ws-dot[data-color='rose'] {
-  background: linear-gradient(145deg, var(--ws-rose-a), var(--ws-rose-b));
 }
 
 /* --------------------------------------------------------------------------

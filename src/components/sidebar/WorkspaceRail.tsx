@@ -17,6 +17,7 @@ import type { UpdateStatus, WorkspaceMeta } from '../../types';
 import { IconButton, NameDialog } from '../ui';
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { WorkspaceMark } from './WorkspaceMark';
+import { workspaceGradient } from './workspacePalette';
 import { useT } from '../../i18n';
 
 /** Downloaded share for the rail label; 0 until the first progress event. */
@@ -248,6 +249,7 @@ export function WorkspaceRail() {
                 }`}
                 data-color={workspace.color}
                 data-ws-id={workspace.id}
+                style={{ background: workspaceGradient(workspace.color) }}
                 draggable
                 aria-current={active ? 'page' : undefined}
                 aria-label={t('rail.workspaceAria', { name: workspace.name })}
