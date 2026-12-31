@@ -21,6 +21,7 @@ yame-cli check
 - `--pick '<selector>'` prints only the chosen response fields; repeat it to read several fields from that one send — several selectors print `selector = value` per line, and any selector that matches nothing exits 4 (the other lines still print).
 - `history show last` prints the newest stored response; `history show --request <path>` takes that request's newest one, so there is no need to list history for an id first. Add `--pick` to print one field of the response.
 - `history diff <a> <b>` shows what changed between two stored responses (ids or `last`), with JSON compared by sorted keys so reindenting is not a change.
+- `history diff --request <path>` compares that request's last two stored responses in one command: `a` is the older, `b` the newer. It filters by request path only, so sends from different environments or variables are compared too.
 - `--json` gives structured output and works before or after the command.
 
 ## Hooks
