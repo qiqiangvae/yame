@@ -705,8 +705,49 @@ async function main() {
       [...workspace, 'req', 'update', 'Demo/Inner/Body', '--body', '@-'],
       { input: 'from stdin\n', expectCode: 4 },
     );
-    assert.match(atDash.stderr, /single - to read stdin/);
+    assert.match(atDash.stderr, /single - for stdin/);
     assert.deepEqual(await json([...workspace, 'show', 'Demo/Inner/Body']), typeSwitched);
+
+    // `@@text` is the literal text after the two `@`, so a body that is
+    // exactly `-` or starts with `@` can still be written.
+    const literalDash = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@-',
+    ]);
+    assert.equal(literalDash.body.raw, '-');
+    const literalAt = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@@handle',
+    ]);
+    assert.equal(literalAt.body.raw, '@handle');
+    const literalAtOnly = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      '@@@',
+    ]);
+    assert.equal(literalAtOnly.body.raw, '@');
+    // A literal that shares the `@file` shape through a real file is not
+    // confused with the escape: @@file is the text, @file is the file.
+    const bodyFromFileAgain = await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Inner/Body',
+      '--body',
+      `@${bodyFile}`,
+    ]);
+    assert.equal(bodyFromFileAgain.body.raw, bodyText);
 
     // --body is exclusive with --patch and --ops, like the other edit shapes.
     await run(

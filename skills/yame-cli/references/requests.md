@@ -30,12 +30,17 @@ survive a shell round-trip through JSON.
 $YAME req update "Orders/Create" --body @payload.json
 cat payload.json | $YAME req update "Orders/Create" --body -
 $YAME req update "Orders/Create" --body '{"a":1}' --body-type json
+$YAME req update "Orders/Create" --body '@@-'
 ```
 
 `--body` replaces `body.raw` with the bytes read from its value: a literal, an
 `@file`, or `-` for stdin. The bytes are stored verbatim — no JSON validation,
 no trimming, no line-ending conversion; a trailing newline in the file is
 kept. Every other field stays byte-for-byte as it was.
+
+Three edit shapes, by how much they replace: `--body` replaces the whole raw
+body, `--ops` changes one entry in headers/params/assertions, and `--patch`
+replaces any set of fields.
 
 - `--body-type` accepts exactly the types the app offers: `none`, `json`,
   `text`, `xml`, `x-www-form-urlencoded`, `form-data`, `binary`. Anything else
@@ -51,6 +56,10 @@ kept. Every other field stays byte-for-byte as it was.
 - Input that is not valid UTF-8 is exit 4 (`body.raw holds text only`); bytes
   are never lossily replaced.
 - `@-` reads a file literally named `-`, not stdin. Use a single `-` for stdin.
+- `@@text` writes the literal `text` after the two `@`, so a body that itself
+  starts with `@`, or is exactly `-`, still has a way in: `@@-` writes `-`,
+  `@@@x` writes `@x`, `@@` writes an empty body. Any literal can be written
+  this way by prefixing it with `@@`.
 - `--body` cannot be combined with `--patch` or `--ops` (exit 3). It can be
   combined with `--method`/`--url`, like `--patch`.
 - The write goes through the same lock, baseline check (`--force`) and

@@ -98,13 +98,15 @@ Tree:
                                   string in params)
   req update <path> --body <text|@file|-> [--body-type T] [--force]
                                   replaces body.raw with the text read verbatim (no
-                                  JSON validation, no trimming); T is one of none,
-                                  json, text, xml, x-www-form-urlencoded, form-data,
-                                  binary and defaults to the request's current type
-                                  (json when it has none). --body-type alone switches
-                                  the type and keeps raw. A form or binary request
-                                  refuses --body (exit 4); use --patch. Not UTF-8 is
-                                  exit 4: body.raw holds text only
+                                  JSON validation, no trimming); - reads stdin,
+                                  @file reads a file, @@text is the literal text
+                                  after the two @ (so @@- writes a literal -); T is one
+                                  of none, json, text, xml, x-www-form-urlencoded,
+                                  form-data, binary and defaults to the request's
+                                  current type (json when it has none). --body-type
+                                  alone switches the type and keeps raw. A form or
+                                  binary request refuses --body (exit 4); use
+                                  --patch. Not UTF-8 is exit 4: body.raw is text
   req update <path> --ops <json|@file|-> [--force]
                                   incremental: headers/params append|remove, assertions
                                   replace by predicate (a match must hit exactly one)
@@ -1806,8 +1808,12 @@ fn body_patch(
     };
     let body_type = match body_type {
         Some(body_type) => body_type.to_string(),
-        None if current_type.is_empty() || current_type == "none" => "json".into(),
-        None => current.body_type.clone(),
+        // A request with no body gets json; any type that cannot hold raw text
+        // was refused above, so the rest keep their own type.
+        None if matches!(current_type.as_str(), "json" | "text" | "xml") => {
+            current.body_type.clone()
+        }
+        None => "json".into(),
     };
     Ok(RequestBody {
         body_type,
@@ -1816,9 +1822,11 @@ fn body_patch(
     })
 }
 
-/// Reads `--body` content as text: literal, `@file`, or `-` for stdin. `@-`
-/// names a file called `-`, not stdin. Bytes are kept verbatim; input that is
-/// not UTF-8 is refused instead of replacing characters.
+/// Reads `--body` content as text: literal, `@file`, or `-` for stdin. `@@text`
+/// is the literal `text` after the two `@`, which is how a body that itself
+/// starts with `@` (or is exactly `-`) gets written: `@@-` is `-`, `@@@x` is
+/// `@x`, `@@` is empty. `@-` still names a file called `-`. Bytes are kept
+/// verbatim; input that is not UTF-8 is refused instead of replacing characters.
 fn read_body_text(source: &str) -> CliResult<String> {
     let bytes = if source == "-" {
         let mut bytes = Vec::new();
@@ -1826,11 +1834,13 @@ fn read_body_text(source: &str) -> CliResult<String> {
             .read_to_end(&mut bytes)
             .map_err(|e| CliError::data(format!("Could not read stdin: {e}")))?;
         bytes
+    } else if let Some(literal) = source.strip_prefix("@@") {
+        literal.as_bytes().to_vec()
     } else if let Some(file) = source.strip_prefix('@') {
         std::fs::read(file).map_err(|e| {
             if file == "-" {
                 CliError::data(format!(
-                    "Could not read @- as the file -: {e}; use a single - to read stdin"
+                    "Could not read @- as the file -: {e}; use a single - for stdin or @@- for the literal text"
                 ))
             } else {
                 CliError::data(format!("Could not read {file}: {e}"))
