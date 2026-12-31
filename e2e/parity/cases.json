@@ -1592,5 +1592,161 @@
       "input": "curl https://a.example https://b.example",
       "error": { "code": "multiple-urls", "arg": "https://b.example" }
     }
+  ],
+  "diff": [
+    {
+      "name": "identical bodies",
+      "left": "{\"ok\":true,\"data\":{\"id\":42}}",
+      "right": "{\"ok\":true,\"data\":{\"id\":42}}",
+      "canonical": true,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 6
+    },
+    {
+      "name": "reordered keys and reindented",
+      "left": "{\"b\":2,\"a\":[1,2],\"nested\":{\"z\":true,\"y\":null}}",
+      "right": "{\n  \"nested\": { \"y\": null, \"z\": true },\n  \"a\": [1, 2],\n  \"b\": 2\n}",
+      "canonical": true,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 11
+    },
+    {
+      "name": "one value changed",
+      "left": "{\"a\":1,\"b\":2}",
+      "right": "{\"a\":1,\"b\":3}",
+      "canonical": true,
+      "raw": false,
+      "same": false,
+      "added": 1,
+      "removed": 1,
+      "equal": 3
+    },
+    {
+      "name": "one key added",
+      "left": "{\"a\":1}",
+      "right": "{\"a\":1,\"b\":2}",
+      "canonical": true,
+      "raw": false,
+      "same": false,
+      "added": 2,
+      "removed": 1,
+      "equal": 2
+    },
+    {
+      "name": "integral floats",
+      "left": "{\"price\":1.0,\"rate\":1e2}",
+      "right": "{\"price\":1,\"rate\":100}",
+      "canonical": true,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 4
+    },
+    {
+      "name": "same decimal written differently",
+      "left": "{\"x\":0.10}",
+      "right": "{\"x\":0.1}",
+      "canonical": true,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 3
+    },
+    {
+      "name": "a fractional float changed",
+      "left": "{\"x\":1.5}",
+      "right": "{\"x\":1.25}",
+      "canonical": true,
+      "raw": false,
+      "same": false,
+      "added": 1,
+      "removed": 1,
+      "equal": 2
+    },
+    {
+      "name": "not JSON on either side",
+      "left": "hello\nworld",
+      "right": "hello\nthere",
+      "canonical": false,
+      "raw": false,
+      "same": false,
+      "added": 1,
+      "removed": 1,
+      "equal": 1
+    },
+    {
+      "name": "JSON on one side only",
+      "left": "{\"a\":1}",
+      "right": "{\"a\":1",
+      "canonical": false,
+      "raw": false,
+      "same": false,
+      "added": 1,
+      "removed": 1,
+      "equal": 0
+    },
+    {
+      "name": "two empty bodies",
+      "left": "",
+      "right": "",
+      "canonical": false,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 0
+    },
+    {
+      "name": "empty against JSON",
+      "left": "",
+      "right": "{\"a\":1}",
+      "canonical": false,
+      "raw": false,
+      "same": false,
+      "added": 1,
+      "removed": 0,
+      "equal": 0
+    },
+    {
+      "name": "repeated lines",
+      "left": "a\nb\na\nc",
+      "right": "a\nc",
+      "canonical": false,
+      "raw": false,
+      "same": false,
+      "added": 0,
+      "removed": 2,
+      "equal": 2
+    },
+    {
+      "name": "CRLF against LF",
+      "left": "a\r\nb",
+      "right": "a\nb",
+      "canonical": false,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 2
+    },
+    {
+      "name": "unicode values",
+      "left": "{\"名\":\"值\",\"items\":[1,2,3]}",
+      "right": "{\"items\":[1,2,3],\"名\":\"值\"}",
+      "canonical": true,
+      "raw": false,
+      "same": true,
+      "added": 0,
+      "removed": 0,
+      "equal": 8
+    }
   ]
 }

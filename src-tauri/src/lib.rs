@@ -20,6 +20,7 @@ mod script_hook;
 mod state;
 mod storage;
 mod suggestions;
+mod text_diff;
 mod update;
 mod version;
 mod watcher;

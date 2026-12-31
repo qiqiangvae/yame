@@ -224,11 +224,13 @@ function align(
     tail.push({ kind: 'equal', a: aTail, b: bTail });
   }
 
-  if (aStart >= aEnd || bStart >= bEnd) {
-    for (let i = aStart; i < aEnd; i += 1) out.push({ kind: 'del', a: i });
-    for (let j = bStart; j < bEnd; j += 1) out.push({ kind: 'add', b: j });
+  // Only the middle between the prefix and the suffix still needs aligning;
+  // aEnd/bEnd would re-diff the suffix and emit it twice.
+  if (aStart >= aTail || bStart >= bTail) {
+    for (let i = aStart; i < aTail; i += 1) out.push({ kind: 'del', a: i });
+    for (let j = bStart; j < bTail; j += 1) out.push({ kind: 'add', b: j });
   } else {
-    const anchors = findAnchors(aStart, aEnd, bStart, bEnd, keys, aLen);
+    const anchors = findAnchors(aStart, aTail, bStart, bTail, keys, aLen);
     if (anchors.length) {
       let ai = aStart;
       let bi = bStart;
@@ -238,13 +240,13 @@ function align(
         ai = anchorA + 1;
         bi = anchorB + 1;
       }
-      align(ai, aEnd, bi, bEnd, keys, aLen, out, state);
-    } else if ((aEnd - aStart) * (bEnd - bStart) <= MAX_LCS_CELLS) {
-      lcs(aStart, aEnd, bStart, bEnd, keys, aLen, out);
+      align(ai, aTail, bi, bTail, keys, aLen, out, state);
+    } else if ((aTail - aStart) * (bTail - bStart) <= MAX_LCS_CELLS) {
+      lcs(aStart, aTail, bStart, bTail, keys, aLen, out);
     } else {
       state.coarse = true;
-      for (let i = aStart; i < aEnd; i += 1) out.push({ kind: 'del', a: i });
-      for (let j = bStart; j < bEnd; j += 1) out.push({ kind: 'add', b: j });
+      for (let i = aStart; i < aTail; i += 1) out.push({ kind: 'del', a: i });
+      for (let j = bStart; j < bTail; j += 1) out.push({ kind: 'add', b: j });
     }
   }
 

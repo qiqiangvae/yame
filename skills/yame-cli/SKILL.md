@@ -69,9 +69,9 @@ argv. Everything else belongs to the command.
 
 **Exit codes** — branch on these, not on stderr text:
 
-| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error (including ambiguous name/path; `env create` duplicate name is also 3) | data error (bad patch/ops JSON, unknown field, bad assertion, `check` found a problem — nothing sent, sibling name already exists on create/rename/mv — nothing written) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) |
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| success | assertion failed | transport failed (DNS, connect, timeout, TLS) | usage error (including ambiguous name/path; `env create` duplicate name is also 3) | data error (bad patch/ops JSON, unknown field, bad assertion, `check` found a problem — nothing sent, sibling name already exists on create/rename/mv — nothing written) or `run --out` write failure / truncated body — do not retry | write conflict, nothing written | `--ops` assertion predicate hit zero or several assertions, nothing written | `--fail-on-http` rejected the status, and nothing else failed | a hook failed (`error`/`warn`, `continueOnError` false) | `history diff` found a difference — not an error (see Traps) |
 
 A transport failure exits **2**, not 0 and not 1 — a dead host is not a
 success. When a flow has both, 2 wins. Exit 7 exists only with
@@ -95,7 +95,7 @@ Read the reference before using a group you have not used in this session.
 | `hook ls`, `hook add`, `hook rm`, `hook toggle` (request and `--scope workspace`) | [references/hooks.md](references/hooks.md) |
 | `cookies ls`, `cookies rm`, `cookies clear` | [references/cookies.md](references/cookies.md) |
 | `auth status`, `auth token`, OAuth 2.0 config | [references/oauth.md](references/oauth.md) |
-| `import`, `history`, `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use/update/rename/rm/mv` (incl. `--mark` / `--color`) | [references/io.md](references/io.md) |
+| `import`, `history` (list, `show`, `diff`, `resend`, `clear`), `git status`, `git commit`, `update check/download/install`, `ws list/current/create/use/update/rename/rm/mv` (incl. `--mark` / `--color`) | [references/io.md](references/io.md) |
 | `version changes`, `version snapshots`, `version show`, `version diff`, `version restore` (snapshots, `--force` on a blocked restore) | [references/version.md](references/version.md) |
 
 ## Traps
@@ -145,7 +145,14 @@ Read the reference before using a group you have not used in this session.
 8. **A hook path means request scope; the global hooks need `--scope
    workspace`.** `hook ls` with neither is exit 3, and `hook rm`/`toggle` take
    the selector **before** the path: `hook rm pre "Orders/Create"`.
-9. **`hook add` validates instead of normalising.** A wrong `type`, a `request`
+9. **`history diff` exits 9 when the two bodies differ.** 9 is the expected
+   answer to "did my change do anything", not a failure: stdout holds the
+   difference and stderr is empty. A `set -e` script stops on it, so wrap the
+   call (`if $YAME history diff "$a" last; then ...; fi` or `|| [ $? -eq 9 ]`)
+   instead of letting the new exit code end the run. Exit 0 means the bodies
+   are the same; exit 4 (named `a` or `b` on stderr) means that snapshot is
+   missing, unreadable or binary.
+10. **`hook add` validates instead of normalising.** A wrong `type`, a `request`
    hook without a real `requestId`, an `extract` hook without a `variable` or a
    `timing` the type cannot use is exit 4 — storage would have silently rewritten
    it into something that only fails later.

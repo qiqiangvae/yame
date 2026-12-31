@@ -9,6 +9,7 @@ import { queryJsonPath, stringifyJsonValue } from '../src/lib/jsonpath';
 import { evaluateAssertions, expectedFromActual } from '../src/lib/assertions';
 import { buildWireRequest } from '../src/lib/wire';
 import { parseCurl } from '../src/lib/curl';
+import { diffText } from '../src/lib/textDiff';
 import { runFlow } from '../src/lib/flow';
 import type {
   Assertion,
@@ -149,6 +150,20 @@ assert.deepEqual(
   'flow step statuses',
 );
 
+// The diff normalisation is duplicated in `src-tauri/src/text_diff.rs`, which
+// runs these same cases: the rule cannot be shared as code, so the verdicts
+// are held together by the corpus.
+for (const item of cases.diff) {
+  const result = diffText(item.left, item.right);
+  const label = `diff ${item.name}`;
+  assert.equal(result.canonical, item.canonical, `${label}: canonical`);
+  assert.equal(result.raw, item.raw, `${label}: raw`);
+  assert.equal(result.added, item.added, `${label}: added`);
+  assert.equal(result.removed, item.removed, `${label}: removed`);
+  assert.equal(result.equal, item.equal, `${label}: equal`);
+  assert.equal(result.added === 0 && result.removed === 0, item.same, `${label}: same`);
+}
+
 console.log(
-  `parity ok · ${cases.jsonpath.length} jsonpath, ${cases.assertions.cases.length} assertions, ${cases.wire.length} wire, ${cases.curl.length} curl, 1 flow`,
+  `parity ok · ${cases.jsonpath.length} jsonpath, ${cases.assertions.cases.length} assertions, ${cases.wire.length} wire, ${cases.curl.length} curl, ${cases.diff.length} diff, 1 flow`,
 );

@@ -285,4 +285,23 @@ mod tests {
             assert_eq!(actual, expected, "curl: {name}");
         }
     }
+
+    /// `src/lib/textDiff.ts` runs the same cases; the normalisation rule cannot
+    /// be shared as code, so the corpus is what keeps the two from drifting.
+    #[test]
+    fn text_diff_matches_shared_cases() {
+        let cases = cases();
+        for item in cases["diff"].as_array().expect("diff cases") {
+            let name = item["name"].as_str().unwrap_or_default();
+            let left = item["left"].as_str().unwrap_or_default();
+            let right = item["right"].as_str().unwrap_or_default();
+            let diff = crate::text_diff::diff_body(left, right);
+            assert_eq!(diff.canonical, item["canonical"].as_bool().unwrap_or_default(), "canonical: {name}");
+            assert_eq!(diff.raw, item["raw"].as_bool().unwrap_or_default(), "raw: {name}");
+            assert_eq!(diff.added, item["added"].as_u64().unwrap_or_default() as usize, "added: {name}");
+            assert_eq!(diff.removed, item["removed"].as_u64().unwrap_or_default() as usize, "removed: {name}");
+            assert_eq!(diff.equal, item["equal"].as_u64().unwrap_or_default() as usize, "equal: {name}");
+            assert_eq!(diff.same, item["same"].as_bool().unwrap_or_default(), "same: {name}");
+        }
+    }
 }

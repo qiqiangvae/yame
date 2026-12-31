@@ -62,7 +62,7 @@ yame（唯一可执行文件）
 | `flow create` / `flow update` / `flow duplicate` | 建流程（撞名退 4）、整份改写名称与步骤、连同步骤引用复制一份（默认名自动递增） | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
 | `flow run` | 顺序执行流程步骤，默认遇错即停 | `skills/yame-cli/references/flows.md` |
-| `history` / `history show <id\|last> [--pick]` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 按选择器取响应的一段，见 §5.1）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
+| `history` / `history show <id\|last> [--pick]` / `history diff <a> <b>` / `history resend <id>` / `history clear` | 最近的执行历史、读某条快照（`last` 取最新一条带快照的记录，`--pick` 按选择器取响应的一段，见 §5.1）、比较两条快照的响应正文（有差异退 9）、按快照原样重发、清空历史 | `skills/yame-cli/references/io.md` |
 | `env list` / `show` / `set` / `unset` / `create` / `rename` / `duplicate` / `import` / `rm` / `use` | 环境与变量（含 secret 标记与掩码、重命名、复制、.env 导入） | `skills/yame-cli/references/environments.md` |
 | `hook ls` / `add` / `rm` / `toggle` | 请求级与工作区级钩子，写入前校验类型与必填项 | `skills/yame-cli/references/hooks.md` |
 | `auth status` / `auth token` | OAuth 2.0 令牌缓存状态与取 token | `skills/yame-cli/references/oauth.md` |
@@ -131,6 +131,8 @@ yame（唯一可执行文件）
 OAuth 请求的预览只读地复用缓存 token：请求用 `oauth2` auth 或带启用的 `oauth` pre-hook 时，用与真实发送同一套缓存键读取 `.secrets.yaml` 里的 token，只要它未过期（与 `ensure_token` 共用一个过期判定），就按真实发送的注入位置放进预览——`oauth2` auth 注入 `Authorization: Bearer`，`oauth` pre-hook 把 token 写进它配置的变量，因此 header 里的 `{{hook变量}}` 也会解析。未命中 `--show-secrets` 时 token 一律走既有掩码分支显示为 `********`（文本与 `--json` 相同），`--show-secrets` 才给真值。命中时 stderr 为 `dry-run: using cached token, expires at <ISO>; a real send may refresh it or get a 401`，未命中（无缓存或已过期）为 `dry-run: no usable cached token; a real send would exchange/refresh one` 并保持无 Authorization。两态都不刷新、不换发、不发请求，所以预览不等于实际发送的剩余差距只有 Cookie jar（真实发送会附加 jar 里的 Cookie）与 hook 的后续副作用。
 
 `assert suggest --from <id|last>` 走快照而不是发送：定位方式与 `history show last` 同源（最新一条带快照的记录，含失败记录，只要它有 body），把快照的 `response.bodyText` 交给与现发完全相同的候选生成器，跳过 `http::execute` 与 oauth pre 钩子，不发请求、不写历史。这样给 POST 建单、退款这类接口加断言不必再打一次。代价是快照可能来自旧环境、也可能早于请求定义的最近改动：候选只对「那次响应」成立，不代表对当前请求定义仍成立，stderr 会打印快照时间与环境。`truncated` 的快照直接拒绝（退出码 4），不拿残缺 JSON 给候选；无文本响应体与非 JSON 体是两条不同的 4。`--env` / `--timeout` / `--var` 只塑造现发，与 `--from` 同用按 3 拒绝。命令形态与输出见 `skills/yame-cli/references/assertions.md`。
+
+`history diff <a> <b>` 取两条快照的 `response.bodyText` 逐行比较，「改一下重发」之后不用把两份 body 拉进上下文再自己比。`a` / `b` 都是历史 id 或 `last`、可混用，两侧属于哪条请求不限（比同一条请求的两个环境、或比两条不同请求都成立）。规范化口径与界面快照对比是同一套：单一事实来源在 `docs/07-response.md` §8（稳定键序 + 2 空格缩进 + 数字按 JSON 数值语义），实现是 `src-tauri/src/text_diff.rs`，与 `src/lib/textDiff.ts` 跑同一份语料 `e2e/parity/cases.json` 的 `diff` 段 —— 跨语言无法共享代码，口径由语料约束而不是靠注释对齐。文本输出是 `N added, M removed, K unchanged` 汇总行加变化块，块内每行形如 `- <左行号> | 原文` / `+ <右行号> | 原文`，块之间空一行，未变行不打印；零差异时只打印 `same`。`--json` 输出 `a`、`b`、`same`、三个计数、`canonical` / `raw` / `coarse` 与 `rows`（`kind` 为 `equal` / `add` / `del` / `change`，行号与文本在 `left` / `right` 里）；`--only-changed` 去掉 `equal` 行，文本模式下连汇总行一起省掉。**有差异时退出码 9**，无差异 0 —— `--json` 的 `same` 与退出码出自同一个结构体字段，不会互相矛盾；差异不是错误，所以 stderr 不打 `error:` 行。快照缺失、读取失败或任一侧是二进制（只有 `bodyBase64`、没有 `bodyText`）退 4 并在 stderr 点名是 `a` 还是 `b`；两个参数都是 `last` 时比较同一条快照、判零差异。超过 1 MB（1 048 576 个 UTF-16 码元，与 `DIFF_RAW_LIMIT` 同值）或任一侧不是 JSON 时按原文逐行比较，stderr 说明这次是原文比较，不做静默截断。正文打的是快照里解析后的真实值，敏感性口径见 §8.3。
 
 `history resend <id>` 不走上面对请求文件的解析链路：它把快照里当时实际发出的 wire 请求（变量已解析、认证头已注入）原样交给 `http::execute` 重放，**不重新解析变量、不跑钩子、不评断言**。输出与退出码对齐 `run`（`--json` 是完整 `HttpResponse` 加空的 `assertions` 数组；传输失败退出码 2，HTTP 4xx/5xx 仍为 0）。非 GET/HEAD 可能重复副作用，必须带 `--yes`，否则退出码 3、不发送、不写历史并提示补 `--yes`；带 `--yes` 时 stderr 先打印脱敏摘要（method、URL 与 body 字节数，不含请求头与 body 内容）。未知 id、`hasSnapshot=false`、快照字段不完整（严格反序列化失败，不降级成残缺重发）或快照引用的本地文件已不存在都按无法重发处理：退出码 3，不发送。发送成功后新增一条历史并继承原 entry 的 `requestId` / `requestName` / `environmentName`；发送成功但历史写入失败时退出非 0，stderr 说明请求已发送、历史写入失败，且不自动重试。命令形态与输出示例见 `skills/yame-cli/references/io.md`。
 
@@ -229,8 +231,9 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 | 6 | 谓词未唯一命中 | `req update --ops` 的断言 `match` 命中 0 条或多条；**什么都没写** |
 | 7 | HTTP 状态被 `--fail-on-http` 拒绝 | `run` / `run <flow>` / `flow run` 带该开关，且传输、断言与钩子都没有失败 |
 | 8 | 钩子失败 | `run` 的 pre/post 钩子返回 `error` 或 `warn` 且未设 `continueOnError`（多路径取第一条失败路径） |
+| 9 | 两份快照的响应正文有差异 | `history diff` 的两侧不同；**不是错误**，stdout 就是差异本身，用来在一个 `set -e` 脚本里判断「这次改动有没有效果」，见 `skills/yame-cli/references/io.md` |
 
-`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5/6/7/8；`run` 的优先级是传输（2）＞断言（1）＞钩子（8）＞ `--fail-on-http`（7），`flow run` 里传输失败优先于断言失败，7 只在开关开启、且没有其他失败可报时出现（并存时它们按原码报告，stderr 另起一行补状态码）。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」，6 是「断言谓词没唯一命中，先 show 再收窄」，7 是「接口通了、断言也过了，但状态码是你明确拒收的」，8 是「请求/响应本身没坏，但钩子失败了」（见 §5.1）。撞名拒绝归 4（要写的数据与现有节点冲突），寻址歧义归 3（用法问题）；`env create` 同名的既有拒绝仍保持退出码 3，不随此调整。storage 用 `OPS_INVALID` / `OPS_NO_MATCH` 两个错误前缀把后两类交给 CLI 分档，不靠匹配整句。
+`CliError` 带一个 `code`，未分类的字符串错误默认归 3，只有需要区分语义的路径才显式标注 1/2/4/5/6/7/8；9 不走 `CliError` —— 它不是失败，而是 `history diff` 的正常结论，命令打印完差异后直接以 9 结束，所以 stderr 没有 `error:` 行、`--json` 的 stdout 仍是完整文档。`run` 的优先级是传输（2）＞断言（1）＞钩子（8）＞ `--fail-on-http`（7），`flow run` 里传输失败优先于断言失败，7 只在开关开启、且没有其他失败可报时出现（并存时它们按原码报告，stderr 另起一行补状态码）。分档的意义是**脚本按码分支而不必解析 stderr**：1 是「接口行为变了」，2 是「网络/环境坏了」，3 是「命令写错了」，4 是「要写的数据不合法」，5 是「别人刚改过，你的副本过期了」，6 是「断言谓词没唯一命中，先 show 再收窄」，7 是「接口通了、断言也过了，但状态码是你明确拒收的」，8 是「请求/响应本身没坏，但钩子失败了」（见 §5.1）。撞名拒绝归 4（要写的数据与现有节点冲突），寻址歧义归 3（用法问题）；`env create` 同名的既有拒绝仍保持退出码 3，不随此调整。storage 用 `OPS_INVALID` / `OPS_NO_MATCH` 两个错误前缀把后两类交给 CLI 分档，不靠匹配整句。
 
 退出码 5 由 `storage::is_write_conflict` 统一识别，不靠匹配整句：storage 在写入口比对内容 hash，发现文件已不是本进程上次读到的样子就拒绝写入并返回 `write-conflict: <path> was changed by another process since it was read`；`CliError::conflict` 把它转成 5，`--json` 下 stderr 带 `{"error":"write-conflict","path":…,"hint":…}`。
 
@@ -238,7 +241,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 ### 8.3 敏感值与 Cookie
 
-- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`、`run --dry-run`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 是唯一例外**：它输出的就是「上次实际发出的请求」，`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`--var` 覆盖的 secret 键在快照中以掩码写入；`--header` 传入的值属于实际发出的请求，与请求文件里的头一样原样进快照，所以不要用它传长期 secret；`history` 列表与 `version diff` 仍然掩码。
+- secret 值除非显式 `--show-secrets`，不会出现在任何输出中（`env show`、`env list`、`cookies ls`、`run --dry-run`）；Cookie 的掩码阈值与 env 不同，见 `skills/yame-cli/references/cookies.md`。OAuth 的 client secret 与 refresh token 永远不打印，只有 access token 写 stdout。**`history show` 与 `history diff` 是例外**：`history show` 输出的就是「上次实际发出的请求」，`history diff` 打的是两侧解析后的真实响应正文；`{{变量}}` 已替换成真实值，Authorization 头里是解析后的 secret（diff 只比正文，不打印请求头，也不额外打印变量值）。这是快照的本义（排查"到底发出去的是什么"），但不要把输出贴进公开记录；`--var` 覆盖的 secret 键在快照中以掩码写入；`--header` 传入的值属于实际发出的请求，与请求文件里的头一样原样进快照，所以不要用它传长期 secret；`history` 列表与 `version diff` 仍然掩码。
 - Cookie 存在 `<workspace>/.cookies.yaml` 且不进 Git；`run`、`flow run` 与钩子的 `request` 子请求自动捕获 `Set-Cookie`（含重定向跳转）并在下一次请求时发送，`--no-cookie-jar` 让本次既不发送也不记录。
 
 ### 8.4 破坏性命令
@@ -247,7 +250,7 @@ app 启动后由 `watcher.rs` 递归监听数据根，外部写入触发前端�
 
 ## 9. 文件、测试与分发
 
-代码集中在 `src-tauri/src/cli.rs`（解析、寻址、输出）；`main.rs` 分发，`agent.rs` + `commands/agent.rs` 负责 app 内安装，`update.rs` / `wire.rs` / `watcher.rs` 与 app 共用。脚本侧 `scripts/install-cli.mjs`、`scripts/cli-e2e.mjs`、`scripts/cargo-target-dir.mjs`；agent 手册在 `skills/yame-cli/`。`lib.rs` 只把 `cli` 暴露为 `pub`。
+代码集中在 `src-tauri/src/cli.rs`（解析、寻址、输出），快照对比的逐行算法在 `src-tauri/src/text_diff.rs`（与界面 `src/lib/textDiff.ts` 成对）；`main.rs` 分发，`agent.rs` + `commands/agent.rs` 负责 app 内安装，`update.rs` / `wire.rs` / `watcher.rs` 与 app 共用。脚本侧 `scripts/install-cli.mjs`、`scripts/cli-e2e.mjs`、`scripts/cargo-target-dir.mjs`；agent 手册在 `skills/yame-cli/`。`lib.rs` 只把 `cli` 暴露为 `pub`。
 
 验证手段：`cargo test`（`src-tauri` 下）覆盖 storage、update、watcher、agent 安装与 CLI 参数解析；`npm run test:cli` 构建真实二进制并在临时 `YAME_HOME` + 本地 HTTP server 上跑通工作区、文件夹、请求创建/更新、secret 掩码、发送、历史、移动与删除；`npm run test:cli:api` 用 CLI `run` 执行 `e2e/cases.json` 的全部 24 个网络用例；`npm run test:e2e` 是共用 wire 构造的公开 API 回归；`npm run build` 覆盖前端监听器。
 

@@ -11,7 +11,8 @@ use crate::state::AppState;
 use crate::suggestions::{self, SuggestionSet, WalkLimit};
 use crate::wire::{self, WireOverrides};
 use crate::{
-    assertions, cookies, curl, flow, git, http, importer, jsonpath, oauth, storage, update, version,
+    assertions, cookies, curl, flow, git, http, importer, jsonpath, oauth, storage, text_diff,
+    update, version,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -195,6 +196,11 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param 
                                   --pick reads the snapshot's response with the same selector
                                   rules as run --pick, one JSON literal per line (text output
                                   only); exit 4 when nothing matches
+  history diff <a> <b> [--only-changed]
+                                  what changed between two response bodies; a and b are
+                                  ids or `last`; JSON bodies are compared after sorted-key
+                                  normalisation; exit 9 when they differ (0 when they are
+                                  the same), 4 when a snapshot is missing or binary
   history resend <id> [--yes]     re-send the snapshot's wire request as-is; non-GET/HEAD
                                   requires --yes, which prints a redacted summary to stderr
   history clear --yes             drop every history entry and response snapshot
@@ -4581,7 +4587,7 @@ fn shell_quote(value: &str) -> String {
 
 async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     // `history [--limit N]` keeps the list shape it has always had; `show`,
-    // `resend` and `clear` are peers of the list, not flags on it.
+    // `resend`, `diff` and `clear` are peers of the list, not flags on it.
     if let Some(action) = args.first().filter(|arg| !arg.starts_with('-')).cloned() {
         match action.as_str() {
             "show" => {
@@ -4591,6 +4597,10 @@ async fn history(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
             "resend" => {
                 args.remove(0);
                 return history_resend(globals, args).await;
+            }
+            "diff" => {
+                args.remove(0);
+                return history_diff(globals, args);
             }
             "clear" => {
                 args.remove(0);
@@ -4782,6 +4792,136 @@ fn resolve_history_show_id<'a>(history: &'a [HistoryEntry], id: &'a str) -> CliR
                 "No history entry with a snapshot; run a request first (`yame-cli run <path>`)",
             )
         })
+}
+
+/// `history diff <a> <b>` prints what changed between two response bodies.
+/// Both arguments take an id or `last`, mixable; only `response.bodyText` is
+/// compared, so the ids may belong to different requests.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryDiffOutput {
+    a: String,
+    b: String,
+    #[serde(flatten)]
+    diff: text_diff::Diff,
+}
+
+fn history_diff(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
+    let only_changed = take_switch(args, "--only-changed");
+    let rest = positionals(std::mem::take(args))?;
+    let [a, b] = rest.as_slice() else {
+        return Err("Usage: yame-cli history diff <a> <b> [--only-changed]".into());
+    };
+    let (state, boot) = open(globals)?;
+    let data = workspace(globals, &state, &boot)?;
+    let a = resolve_history_show_id(&data.history, a)?.to_string();
+    let b = resolve_history_show_id(&data.history, b)?.to_string();
+    let left = history_diff_body(&state, &data.workspace.id, &a, "a")?;
+    let right = history_diff_body(&state, &data.workspace.id, &b, "b")?;
+    let mut output = HistoryDiffOutput {
+        a,
+        b,
+        diff: text_diff::diff_body(&left, &right),
+    };
+    // Say so instead of letting a byte comparison pass for a JSON one.
+    if !output.diff.canonical {
+        if output.diff.raw {
+            eprintln!(
+                "raw line diff: a body is over {} characters, JSON is not normalised",
+                text_diff::RAW_LIMIT
+            );
+        } else {
+            eprintln!("raw line diff: a body is not JSON, comparing raw lines");
+        }
+    }
+    if globals.json {
+        if only_changed {
+            output.diff.rows.retain(|row| row.kind != "equal");
+        }
+        print_json(&output)?;
+    } else {
+        print_history_diff(&output, only_changed);
+        let _ = std::io::stdout().flush();
+    }
+    if !output.diff.same {
+        // Exit 9 answers "did anything change" without parsing the output. The
+        // difference is not an error, so no `error:` line is printed for it.
+        std::process::exit(9);
+    }
+    Ok(())
+}
+
+/// The comparison reads `response.bodyText`; every failure names which side it
+/// came from, because one bad id otherwise hides whether a or b is wrong.
+fn history_diff_body(
+    state: &AppState,
+    workspace_id: &str,
+    id: &str,
+    side: &str,
+) -> CliResult<String> {
+    let snapshot = storage::read_history_snapshot(state, workspace_id, id)
+        .map_err(|error| CliError::data(format!("{side}: {id}: {error}")))?
+        .ok_or_else(|| {
+            CliError::data(format!(
+                "{side}: no history snapshot for {id}; `yame-cli --json history` lists ids and hasSnapshot"
+            ))
+        })?;
+    match (snapshot.response.body_text, snapshot.response.body_base64) {
+        (Some(text), _) => Ok(text),
+        (None, Some(_)) => Err(CliError::data(format!(
+            "{side}: {id} has a binary response body, there is no text to diff"
+        ))),
+        (None, None) => Err(CliError::data(format!("{side}: {id} has no response body"))),
+    }
+}
+
+fn print_history_diff(output: &HistoryDiffOutput, only_changed: bool) {
+    let diff = &output.diff;
+    if diff.same {
+        if !only_changed {
+            println!("same");
+        }
+        return;
+    }
+    if !only_changed {
+        println!(
+            "{} added, {} removed, {} unchanged",
+            diff.added, diff.removed, diff.equal
+        );
+    }
+    print!("{}", render_diff_rows(&diff.rows));
+}
+
+/// One line per row — a change row shows its removed and added line — with a
+/// blank line between blocks, so unchanged runs stay invisible.
+fn render_diff_rows(rows: &[text_diff::DiffRow]) -> String {
+    let mut out = String::new();
+    let mut after_equal = false;
+    for row in rows {
+        if row.kind == "equal" {
+            after_equal = true;
+            continue;
+        }
+        if after_equal && !out.is_empty() {
+            out.push('\n');
+        }
+        after_equal = false;
+        match row.kind {
+            "change" => {
+                push_diff_line(&mut out, '-', row.left.as_ref());
+                push_diff_line(&mut out, '+', row.right.as_ref());
+            }
+            "del" => push_diff_line(&mut out, '-', row.left.as_ref()),
+            _ => push_diff_line(&mut out, '+', row.right.as_ref()),
+        }
+    }
+    out
+}
+
+fn push_diff_line(out: &mut String, sign: char, line: Option<&text_diff::DiffLine>) {
+    if let Some(line) = line {
+        out.push_str(&format!("{sign} {} | {}\n", line.no, line.text));
+    }
 }
 
 /// Replays the stored wire request exactly as it was sent then: no variable
