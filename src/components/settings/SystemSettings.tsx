@@ -1488,6 +1488,7 @@ function AboutSection() {
   const patchConfig = useApp((state) => state.patchConfig);
   const downloadUpdate = useApp((state) => state.downloadUpdate);
   const updatePhase = useApp((state) => state.update.phase);
+  const openHelp = useApp((state) => state.openHelp);
   const platformLabel = platform ? (platform.toLowerCase() === 'macos' ? 'macOS' : platform) : 'macOS';
 
   return (
@@ -1554,6 +1555,22 @@ function AboutSection() {
               <b>{t('settings.about.platform')}</b>
             </div>
             <code className="settings-mono">{platformLabel}</code>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t('settings.help.heading')}</h2>
+        <div className="settings-rows">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <b>{t('help.title')}</b>
+            </div>
+            <div className="settings-row-control">
+              <button type="button" className="btn btn-ghost" onClick={() => openHelp()}>
+                {t('help.open')}
+              </button>
+            </div>
           </div>
         </div>
       </section>

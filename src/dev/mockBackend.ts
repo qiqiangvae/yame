@@ -649,6 +649,7 @@ async function invoke(command: string, args: any = {}): Promise<any> {
         sidebar: params.get('sidebar'),
         settingsSection: params.get('settingsSection'),
         workspaceSection: params.get('workspaceSection'),
+        helpSection: params.get('helpSection'),
       };
     }
     case 'bootstrap': {

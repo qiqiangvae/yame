@@ -16,6 +16,7 @@ import './styles/flow.css';
 import './styles/overlays.css';
 import './styles/version.css';
 import './styles/compare.css';
+import './styles/help.css';
 
 function showFatal(title: string, detail: string) {
   const root = document.getElementById('root');

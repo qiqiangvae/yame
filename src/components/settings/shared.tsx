@@ -26,14 +26,16 @@ export function useOverlayFocus(open: boolean, onClose: () => void) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (document.querySelector('.modal-backdrop')) return;
+        if (document.querySelector('.help-overlay')) return;
         event.preventDefault();
         event.stopPropagation();
         closeRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
-      // The confirm dialog owns focus while it is open.
+      // A confirm dialog or the help sheet owns focus while it is open.
       if (document.querySelector('.modal-backdrop')) return;
+      if (document.querySelector('.help-overlay')) return;
       const panel = panelRef.current;
       if (!panel) return;
       const nodes = [

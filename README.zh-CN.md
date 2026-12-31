@@ -28,6 +28,7 @@
 - **环境** — 按工作区管理变量，机密值在界面中遮蔽，并保存在 Git 忽略的文件中；环境按名字里第一个 `-` 之前的前缀分组，设置面板和侧边栏选择器都能搜索环境名与变量名；可以把一段 `.env` 文本粘贴进来批量导入变量（同名只覆盖值，保留原来的 Secret / 启用开关）；也能把一个或全部变量同步到同组环境、所有环境或指定的几个环境（同名原地覆盖，目标独有的变量不动）。取不到的值可以用内置生成器：`{{$uuid}}`、`{{$timestamp}}` / `{{$timestampMs}}` / `{{$isoTimestamp}}`、`{{$randomInt:1:100}}`、`{{$randomString:12}}`、`{{$pick:A|B}}`，在 URL、参数、请求头、正文、认证、钩子与断言里都能用，每次出现都重新生成（app、`run`、`flow run` 同一套；要复用就先 `set` 成变量）。
 - **Git** — 每个工作区是独立的 Git 仓库，支持手动快照、字段级差异、恢复预览、回滚、分支切换与按工作区备份；流程图与请求一样出现在变更列表里，也能单独查看某个流程的历史。
 - **自动更新** — 每 6 小时检查一次，可后台下载，完成后在侧边栏提示；也可在设置 → 关于中手动检查。下载有进度条、取消后可以续传，装好后一键重启，重启完直接弹出本次更新内容；Yame 菜单里也有检查更新入口。下载与检查走 macOS 系统代理（带例外列表，内网地址直连），更新那一行还有 GitHub 发布页的链接可以手动下载。
+- **内置帮助** — 随应用打包的使用文档（离线可读、和手上版本一致）：快速上手、变量与生成器、钩子脚本（完整 `ym` 接口）、断言、流程、命令行与快捷键。入口在 Yame 菜单 → 使用文档、命令面板输入关键词后的「帮助」分类、设置 → 关于页，以及脚本字段底部的「查看可用接口」和断言编辑器底部的「查看可用表达式」。
 - **命令面板** — `⌘K` 搜索请求、流程、工作区、环境和操作，结果按分类标签展示。
 - **语言** — 简体中文和 English，默认跟随 macOS，可在设置 → 通用 → 语言中切换（`config.yaml` 中的 `language`）。
 
@@ -84,7 +85,7 @@ npm run dev
 open "http://localhost:1420/?mock=1"
 ```
 
-常用 URL 参数：`autosend=1&request=Create%20customer`、`state=settings`、`state=palette`、`state=workspace-settings`、`theme=light`、`sidebar=history`。截图可通过 Chrome DevTools Protocol 捕获：`node scripts/capture-preview.mjs <out.png> "<query>"`（需要 9222 端口上的无头 Chrome 和 1420 端口上的 Vite）。
+常用 URL 参数：`autosend=1&request=Create%20customer`、`state=settings`、`state=palette`、`state=workspace-settings`、`state=help`、`theme=light`、`sidebar=history`。截图可通过 Chrome DevTools Protocol 捕获：`node scripts/capture-preview.mjs <out.png> "<query>"`（需要 9222 端口上的无头 Chrome 和 1420 端口上的 Vite）。
 
 ## 构建
 
@@ -167,6 +168,7 @@ macOS 应用包输出到 `~/.cache/cargo-target/release/bundle/macos/Yame.app`�
 - [历史迁移与兼容逻辑](docs/19-migrations.md)
 - [分支与合并](docs/20-branching.md)
 - [设计文档巡检](docs/21-doc-audit.md)
+- [内置使用文档](docs/22-help.md)
 
 ## 本地 QA API
 

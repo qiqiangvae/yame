@@ -53,7 +53,7 @@ disabledGlobalHookIds:
 - 超时 5 秒（对应 app 的 `SCRIPT_TIMEOUT_MS`），由 QuickJS interrupt handler 强制中断，报 `Script timed out after 5s`；
 - 堆内存上限 64 MiB，分配失控时以 `out of memory` 失败；
 - 没有定时器（`setTimeout` / `setInterval` 不存在）；
-- 没有文件系统、DOM 或网络 —— QuickJS 本身不提供这些入口，`typeof fetch` / `WebSocket` / `XMLHttpRequest` / `importScripts` 都是 `undefined`。
+- 没有文件系统、DOM、网络或加密 API —— QuickJS 本身不提供这些入口，`typeof fetch` / `WebSocket` / `XMLHttpRequest` / `importScripts` 都是 `undefined`，`crypto` 也不存在（要 UUID 用纯 JS 生成，或在头的值里写 `{{$uuid}}`）。
 
 脚本通过一个受限的 `ym` 对象读写环境变量与请求：读 `ym.env.get`、写 `ym.env.set` / `ym.env.unset`，读写 `ym.request.method` / `url` / `body` / `headers`，响应后读 `ym.response.status` / `headers` / `bodyText` / `json()` / `timeMs`，用 `ym.console.*` 写执行日志。完整接口见 `skills/yame-cli/references/hooks.md`。
 
@@ -166,7 +166,7 @@ hooks:
 
 ## 8. UI
 
-- 请求面板 → `Hooks`：配置请求级钩子，查看继承的全局钩子并逐条启用/禁用；
+- 请求面板 → `Hooks`：配置请求级钩子，查看继承的全局钩子并逐条启用/禁用；脚本字段底部有「查看可用接口」，打开内置帮助的钩子脚本一节（[docs/22-help.md](22-help.md)）；
 - 项目设置 → `Hooks`：配置全局钩子；
 - 响应面板 → `Hooks`：执行时间线、每条钩子的耗时/起始时间、写入的变量、脚本 console 和源码；
 - 响应状态栏的时间包含钩子耗时，并标注 `+N ms hooks`。
