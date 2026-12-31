@@ -4258,13 +4258,31 @@ async function main() {
     assert.equal(styled.mark, 'AP');
     assert.equal(styled.color, 'mint');
 
-    // No flag at all is a usage error; an unknown colour names the palette.
+    // Hex is accepted alongside the five names and normalised on the way in:
+    // lowercase six digits, #rgb expanded.
+    const hexed = await json(['ws', 'update', 'Sandbox', '--color', '#3AA0FF']);
+    assert.equal(hexed.color, '#3aa0ff');
+    const listedHex = (await json(['ws', 'list'])).find((item) => item.name === 'Sandbox');
+    assert.equal(listedHex.color, '#3aa0ff');
+    assert.match(fs.readFileSync(sandboxYaml, 'utf8'), /color: ['"]?#3aa0ff/);
+    assert.equal((await json(['ws', 'update', 'Sandbox', '--color', '#abc'])).color, '#aabbcc');
+
+    // No flag at all is a usage error; an unknown colour states both accepted
+    // forms (a name, or #rrggbb) on stderr.
     await run(['ws', 'update', 'Sandbox'], { expectCode: 3, json: false });
     const badColor = await run(['ws', 'update', 'Sandbox', '--color', 'purple'], {
       expectCode: 3,
       json: false,
     });
     assert.match(badColor.stderr, /purple/);
+    assert.match(badColor.stderr, /violet/);
+    assert.match(badColor.stderr, /#rrggbb/);
+    const shortHex = await run(['ws', 'update', 'Sandbox', '--color', '#12'], {
+      expectCode: 3,
+      json: false,
+    });
+    assert.match(shortHex.stderr, /#12/);
+    assert.match(shortHex.stderr, /#rrggbb/);
 
     await json(['ws', 'create', 'EmptyHistory']);
     const emptyLast = await run(

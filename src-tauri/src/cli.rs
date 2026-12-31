@@ -54,8 +54,9 @@ Workspaces:
   ws current
   ws create <name> [--mark <char>] [--color <hue>]
                                   --mark is 1-2 characters (emoji clusters count as
-                                  one); --color is violet, mint, amber, ocean or rose;
-                                  an unknown colour exits 3
+                                  one); --color is violet, mint, amber, ocean or rose,
+                                  or a hex colour #rrggbb (#rgb is expanded); hex is
+                                  stored lowercase, and anything else exits 3
   ws use <name|id>
   ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]
                                   no flags is a usage error (exit 3); --mark with
@@ -804,7 +805,7 @@ fn ws_create(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [name] = rest.as_slice() else {
         return Err(CliError::usage(
-            "Usage: yame-cli ws create <name> [--mark <char>] [--color <hue>]",
+            "Usage: yame-cli ws create <name> [--mark <char>] [--color <hue|#rrggbb>]",
         ));
     };
     let state = open_state(globals);
@@ -833,12 +834,12 @@ fn ws_update(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
     let rest = positionals(std::mem::take(args))?;
     let [selector] = rest.as_slice() else {
         return Err(CliError::usage(
-            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]",
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue|#rrggbb>]",
         ));
     };
     if new_name.is_none() && mark.is_none() && color.is_none() {
         return Err(CliError::usage(
-            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue>]\n\
+            "Usage: yame-cli ws update <name|slug|id> [--name <new>] [--mark <char>] [--color <hue|#rrggbb>]\n\
              Nothing to change: pass at least one of --name, --mark, --color",
         ));
     }
