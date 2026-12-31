@@ -100,11 +100,28 @@ export function mountOverlayScrollbars(): () => void {
 
   function trackOf(el: HTMLElement) {
     const rect = el.getBoundingClientRect();
+    const pad = insetPadding(el);
     return {
-      x: rect.left + el.clientLeft,
-      y: rect.top + el.clientTop,
-      w: el.clientWidth,
-      h: el.clientHeight,
+      x: rect.left + el.clientLeft + pad.left,
+      y: rect.top + el.clientTop + pad.top,
+      w: el.clientWidth - pad.left - pad.right,
+      h: el.clientHeight - pad.top - pad.bottom,
+    };
+  }
+
+  /**
+   * `data-overlay-scroll="inset"` keeps the thumb inside the content box. The
+   * sidebar lists pad themselves clear of the floating search + tabs, so a
+   * full-height track would draw the thumb up behind that chrome.
+   */
+  function insetPadding(el: HTMLElement) {
+    if (el.dataset.overlayScroll !== 'inset') return { top: 0, right: 0, bottom: 0, left: 0 };
+    const style = getComputedStyle(el);
+    return {
+      top: parseFloat(style.paddingTop) || 0,
+      right: parseFloat(style.paddingRight) || 0,
+      bottom: parseFloat(style.paddingBottom) || 0,
+      left: parseFloat(style.paddingLeft) || 0,
     };
   }
 
@@ -121,9 +138,11 @@ export function mountOverlayScrollbars(): () => void {
       return;
     }
     const track = trackOf(el);
+    // An inset track is shorter than the scrollport, so `total - view` has to
+    // keep equalling the real max scroll or the thumb stops short at the end.
     const metrics = {
-      y: barMetrics(track.h, el.scrollHeight, el.scrollTop),
-      x: barMetrics(track.w, el.scrollWidth, el.scrollLeft),
+      y: barMetrics(track.h, el.scrollHeight - el.clientHeight + track.h, el.scrollTop),
+      x: barMetrics(track.w, el.scrollWidth - el.clientWidth + track.w, el.scrollLeft),
     };
 
     for (const bar of bars) {

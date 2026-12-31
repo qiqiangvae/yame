@@ -1692,6 +1692,7 @@ export function Tree({ active = true }: { active?: boolean }) {
     <>
       <div
         className="tree-scroll"
+        data-overlay-scroll="inset"
         ref={scrollRef}
         onDragOver={() => clearDrop()}
         onDragLeave={(event) => {
