@@ -140,7 +140,7 @@ Checks:
 Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
              [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
-             [--dry-run] [--show-secrets] [--pick <selector>] [--fail-on-http[=CODES]]
+             [--dry-run] [--show-secrets] [--pick <selector>]... [--fail-on-http[=CODES]]
              [--out <file>] [--no-hooks] [--continue-on-error]
                                   runs this request's pre/post hooks like `flow run`:
                                   oauth, extract, set and delay (global + request, respecting
@@ -175,7 +175,10 @@ run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param 
                                   stderr (text output only); selector is `$...` JSONPath over
                                   the body or an assertion left side such as status, duration,
                                   size, contentType, text, header(\"Name\"), json(\"$.path\")
-                                  or length(...); exit 4 when nothing matches
+                                  or length(...); it can be repeated to read several fields
+                                  from that one send, printed in argument order and prefixed
+                                  `selector = ` when there is more than one; exit 4 when any
+                                  selector matches nothing (the other lines are still printed)
                                   --fail-on-http makes a rejected status fail the run: bare
                                   means >=500, or give codes such as --fail-on-http=4xx,5xx
                                   (or 404). Exit 7 when only the status failed; transport (2)
@@ -2584,14 +2587,16 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             "--show-secrets is only valid with --dry-run",
         ));
     }
-    let pick = take_value(args, "--pick")?;
-    if pick.is_some() && globals.json {
+    let picks: Vec<Pick> = take_values(args, "--pick")?
+        .into_iter()
+        .map(|raw| parse_pick_selector(&raw).map(|selector| Pick { raw, selector }))
+        .collect::<CliResult<_>>()?;
+    if !picks.is_empty() && globals.json {
         return Err(CliError::usage(
             "--pick only applies to text output; drop --json",
         ));
     }
-    let pick = pick.as_deref().map(parse_pick_selector).transpose()?;
-    if dry_run && pick.is_some() {
+    if dry_run && !picks.is_empty() {
         return Err(CliError::usage(
             "--pick prints a sent response; drop --dry-run",
         ));
@@ -2633,7 +2638,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
                 "--out writes one response body, not a folder: {resolved}"
             )));
         }
-        if pick.is_some() {
+        if !picks.is_empty() {
             return Err(CliError::usage(format!(
                 "--pick reads one response, not a folder: {resolved}"
             )));
@@ -2658,7 +2663,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
             dry_run,
             no_hooks,
             show_secrets,
-            pick.as_ref(),
+            &picks,
             out.as_deref(),
             fail_on_http.as_ref(),
         )
@@ -2692,7 +2697,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         dry_run,
         no_hooks,
         show_secrets,
-        pick.as_ref(),
+        &picks,
         fail_on_http.as_ref(),
         continue_on_error,
         (!expanded_from.is_empty()).then_some(expanded_from.as_slice()),
@@ -2726,7 +2731,7 @@ async fn run_one(
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&PickSelector>,
+    picks: &[Pick],
     out: Option<&str>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
 ) -> CliResult<()> {
@@ -2746,7 +2751,7 @@ async fn run_one(
                 "--no-hooks only applies to a request, not a flow",
             ));
         }
-        if pick.is_some() {
+        if !picks.is_empty() {
             return Err(CliError::usage(
                 "--pick only applies to a single request, not a flow",
             ));
@@ -2777,13 +2782,13 @@ async fn run_one(
         preflight_out(target)?;
     }
     let run = send_and_record(state, data, request, options, no_hooks).await?;
-    let picked = pick.map(|selector| pick_values(&run.response, selector));
+    let picked = (!picks.is_empty()).then(|| Picked::read(&run.response, picks));
     print_request_run(
         globals,
         &run.response,
         &run.assertion_runs,
         &run.hooks,
-        picked.as_deref(),
+        picked.as_ref(),
         out.is_none(),
     )?;
     if let Some(target) = out {
@@ -2807,7 +2812,7 @@ async fn run_one(
     }
     let http = http_failure(path, fail_on_http, &run.response);
     let truncated = out.is_some() && run.response.truncated;
-    match (request_run_error(&run, picked.as_deref(), pick), http) {
+    match (request_run_error(&run, picked.as_ref()), http) {
         // A transport or assertion failure keeps its own code; the HTTP note
         // goes on its own stderr line so no existing failure is swallowed.
         (Some(mut error), Some(note)) => {
@@ -3014,7 +3019,7 @@ enum BatchResult {
     Preview(SendRequestInput),
     Sent {
         run: SentRun,
-        picked: Option<Vec<String>>,
+        picked: Option<Picked>,
     },
     Flow {
         result: FlowRunResult,
@@ -3037,7 +3042,7 @@ async fn run_batch(
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
-    pick: Option<&PickSelector>,
+    picks: &[Pick],
     fail_on_http: Option<&flow::HttpFailPolicy>,
     continue_on_error: bool,
     expanded_from: Option<&[String]>,
@@ -3099,14 +3104,14 @@ async fn run_batch(
                 } else {
                     match send_and_record(state, data, request, options.clone(), no_hooks).await {
                         Ok(run) => {
-                            let picked = pick.map(|selector| pick_values(&run.response, selector));
+                            let picked = (!picks.is_empty()).then(|| Picked::read(&run.response, picks));
                             if !globals.json {
                                 print_request_run(
                                     globals,
                                     &run.response,
                                     &run.assertion_runs,
                                     &run.hooks,
-                                    picked.as_deref(),
+                                    picked.as_ref(),
                                     true,
                                 )?;
                             }
@@ -3120,7 +3125,7 @@ async fn run_batch(
                 return Err(CliError::usage(format!("{path} is not a request or flow")))
             }
         };
-        let (error, _) = batch_entry_failure(&result, pick);
+        let (error, _) = batch_entry_failure(&result);
         let failed = error.is_some() || batch_http_status(&result, fail_on_http).is_some();
         results.push((path.as_str(), result));
         if failed && !continue_on_error {
@@ -3135,7 +3140,7 @@ async fn run_batch(
     let mut pick_misses = 0;
     let mut first_code = None;
     for (path, result) in &results {
-        let (error, miss) = batch_entry_failure(result, pick);
+        let (error, miss) = batch_entry_failure(result);
         pick_misses += usize::from(miss);
         let http = batch_http_status(result, fail_on_http);
         let failed = error.is_some() || http.is_some();
@@ -3306,16 +3311,14 @@ impl<'a> BatchRunItem<'a> {
 /// A batch entry's failure and whether an empty pick is its only reason. The
 /// precedence is a single run's: transport, assertion, then pick. A failed
 /// assertion therefore makes the entry a failure without counting as a miss.
-fn batch_entry_failure(
-    result: &BatchResult,
-    pick: Option<&PickSelector>,
-) -> (Option<CliError>, bool) {
+fn batch_entry_failure(result: &BatchResult) -> (Option<CliError>, bool) {
     match result {
         BatchResult::Preview(_) => (None, false),
         BatchResult::Sent { run, picked } => {
             let failure = run.failure();
-            let miss = failure.is_none() && picked.as_deref().is_some_and(<[String]>::is_empty);
-            (request_run_error(run, picked.as_deref(), pick), miss)
+            let error = request_run_error(run, picked.as_ref());
+            let miss = failure.is_none() && error.is_some();
+            (error, miss)
         }
         BatchResult::Flow { error, .. } => (
             error.as_ref().map(|error| CliError {
@@ -3410,25 +3413,59 @@ fn pick_values(response: &HttpResponse, selector: &PickSelector) -> Vec<String> 
 
 const PICK_EMPTY: &str = "路径合法但没有命中：键不存在或数组为空";
 
+/// One `--pick` as typed, kept next to its selector so output and a miss can
+/// name it.
+struct Pick {
+    raw: String,
+    selector: PickSelector,
+}
+
+/// Every `--pick` of one run applied to its one response, in argument order.
+struct Picked {
+    /// `(selector as typed, values)`; no values means that selector missed.
+    entries: Vec<(String, Vec<String>)>,
+    /// The sentence the run fails with when a selector matched nothing.
+    miss: Option<String>,
+}
+
+impl Picked {
+    fn read(response: &HttpResponse, picks: &[Pick]) -> Self {
+        let entries: Vec<(String, Vec<String>)> = picks
+            .iter()
+            .map(|pick| (pick.raw.clone(), pick_values(response, &pick.selector)))
+            .collect();
+        let missed: Vec<&Pick> = picks
+            .iter()
+            .zip(&entries)
+            .filter(|(_, (_, values))| values.is_empty())
+            .map(|(pick, _)| pick)
+            .collect();
+        let body = response.body_text.as_deref();
+        let miss = match missed.as_slice() {
+            [] => None,
+            // One selector has nothing to tell apart, so it keeps the old
+            // single sentence.
+            [only] if picks.len() == 1 => {
+                Some(run_pick_empty_reason(body, &only.selector).to_string())
+            }
+            missed => Some(
+                missed
+                    .iter()
+                    .map(|pick| format!("--pick {} 没有命中", pick.raw))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        };
+        Self { entries, miss }
+    }
+}
+
 /// The failure a single-request run ends with, in order: transport, assertion,
 /// then an empty pick. Assertion before pick because an agent that reads only
 /// the picked value must not mistake a failed assertion for a success.
-fn request_run_error(
-    run: &SentRun,
-    picked: Option<&[String]>,
-    pick: Option<&PickSelector>,
-) -> Option<CliError> {
-    run.failure().or_else(|| {
-        picked.is_some_and(<[String]>::is_empty).then(|| {
-            let message = match pick {
-                Some(selector) => {
-                    run_pick_empty_reason(run.response.body_text.as_deref(), selector)
-                }
-                None => PICK_EMPTY,
-            };
-            CliError::data(message)
-        })
-    })
+fn request_run_error(run: &SentRun, picked: Option<&Picked>) -> Option<CliError> {
+    run.failure()
+        .or_else(|| picked.and_then(|picked| picked.miss.clone()).map(CliError::data))
 }
 
 fn print_request_run(
@@ -3436,7 +3473,7 @@ fn print_request_run(
     response: &HttpResponse,
     assertion_runs: &[AssertionRun],
     hooks: &[FlowHookRun],
-    picked: Option<&[String]>,
+    picked: Option<&Picked>,
     include_body: bool,
 ) -> CliResult<()> {
     if globals.json {
@@ -3446,12 +3483,21 @@ fn print_request_run(
             hooks,
         });
     }
-    if let Some(values) = picked {
+    if let Some(picked) = picked {
         // stdout carries only the picked values, so the status line and the
         // verdict go to stderr: a 500 must not look like a 200.
         eprintln!("{}", status_line(response));
-        for value in values {
-            println!("{value}");
+        // Two selectors can hit the same literal, so several selectors name
+        // themselves on every line; one keeps the bare value it always printed.
+        let labelled = picked.entries.len() > 1;
+        for (raw, values) in &picked.entries {
+            for value in values {
+                if labelled {
+                    println!("{raw} = {value}");
+                } else {
+                    println!("{value}");
+                }
+            }
         }
         if !assertion_runs.is_empty() {
             eprintln!("{}", assertion_summary(assertion_runs));
@@ -7795,7 +7841,7 @@ hook_selector_and_path, http_failure, normalize_method, parse, parse_patch,
         select_assertion,
         select_hook, sensitive_block_message, shell_quote, split_globals, split_parent, step_index,
 take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, BatchResult,
-        CliError, Globals, HookScope, Parsed, PickSelector, SentRun, PICK_EMPTY,
+        CliError, Globals, HookScope, Parsed, Pick, PickSelector, Picked, SentRun, PICK_EMPTY,
     };
     use crate::models::{
         Assertion, AssertionRun, AuthConfig, ChangeEntity, DiffRow, Environment,
@@ -9175,6 +9221,11 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         let error = history_show(&text, &mut args).unwrap_err();
         assert_eq!(error.code, 3);
         assert!(error.message.starts_with("Invalid --pick selector"), "{}", error.message);
+        // `run --pick` repeats; a snapshot read stays one selector.
+        let mut args = vec!["last".into(), "--pick".into(), "$.a".into(), "--pick".into(), "$.b".into()];
+        let error = history_show(&text, &mut args).unwrap_err();
+        assert_eq!(error.code, 3);
+        assert!(error.message.contains("--pick"), "{}", error.message);
     }
 
     #[test]
@@ -9303,6 +9354,16 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     fn picked(body: Option<&str>, raw: &str) -> Vec<String> {
         pick_values(&body_response(body), &selector(raw))
+    }
+
+    fn picks(raws: &[&str]) -> Vec<Pick> {
+        raws.iter()
+            .map(|raw| Pick { raw: (*raw).into(), selector: selector(raw) })
+            .collect()
+    }
+
+    fn picked_for(body: Option<&str>, raws: &[&str]) -> Picked {
+        Picked::read(&body_response(body), &picks(raws))
     }
 
     #[test]
@@ -9455,32 +9516,27 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     #[test]
     fn a_failed_assertion_outranks_an_empty_pick() {
-        let empty: Vec<String> = Vec::new();
         let run = |status: &str| SentRun {
             response: pick_response(None),
             assertion_runs: vec![assertion_run(status)],
             hook_failure: None,
             hooks: Vec::new(),
         };
-        assert_eq!(
-            request_run_error(&run("failed"), Some(&empty), None).unwrap().code,
-            1
-        );
-        let none = request_run_error(&run("ok"), Some(&empty), None).unwrap();
+        let miss = picked_for(Some(r#"{"ok":true}"#), &["$.nope"]);
+        assert_eq!(request_run_error(&run("failed"), Some(&miss)).unwrap().code, 1);
+        let none = request_run_error(&run("ok"), Some(&miss)).unwrap();
         assert_eq!(none.code, 4);
-        assert!(none.message.contains("没有命中"), "{}", none.message);
+        assert_eq!(none.message, PICK_EMPTY);
         let transport = SentRun {
             response: pick_response(Some("refused")),
             assertion_runs: Vec::new(),
             hook_failure: None,
             hooks: Vec::new(),
         };
-        assert_eq!(
-            request_run_error(&transport, Some(&empty), None).unwrap().code,
-            2
-        );
-        assert!(request_run_error(&run("ok"), Some(&["42".into()]), None).is_none());
-        assert!(request_run_error(&run("ok"), None, None).is_none());
+        assert_eq!(request_run_error(&transport, Some(&miss)).unwrap().code, 2);
+        let hit = picked_for(Some(r#"{"data":{"id":42}}"#), &["$.data.id"]);
+        assert!(request_run_error(&run("ok"), Some(&hit)).is_none());
+        assert!(request_run_error(&run("ok"), None).is_none());
         // A json() leaf names a non-JSON body; a legacy path keeps its message.
         let text = SentRun {
             response: body_response(Some("not json")),
@@ -9490,17 +9546,45 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
         };
         let error = request_run_error(
             &text,
-            Some(&empty),
-            Some(&selector(r#"json("$.a")"#)),
+            Some(&picked_for(Some("not json"), &[r#"json("$.a")"#])),
         )
         .unwrap();
         assert_eq!(error.code, 4);
         assert!(error.message.contains("不是 JSON"), "{}", error.message);
-        let error = request_run_error(&text, Some(&empty), Some(&selector("$.a"))).unwrap();
+        let error = request_run_error(&text, Some(&picked_for(Some("not json"), &["$.a"])))
+            .unwrap();
         assert_eq!(error.message, PICK_EMPTY);
     }
 
-    fn batch_sent(picked: Option<Vec<String>>) -> BatchResult {
+    #[test]
+    fn several_picks_keep_argument_order_and_name_every_selector_that_missed() {
+        let body = Some(r#"{"data":{"id":42},"items":[]}"#);
+        let hit = picked_for(body, &["$.data.id", "$.items", "$"]);
+        assert_eq!(
+            hit.entries,
+            [
+                ("$.data.id".to_string(), vec!["42".to_string()]),
+                ("$.items".to_string(), vec!["[]".to_string()]),
+                ("$".to_string(), vec![r#"{"data":{"id":42},"items":[]}"#.to_string()]),
+            ]
+        );
+        assert!(hit.miss.is_none());
+        // One miss names itself; a hit prints nothing about it here.
+        let one_miss = picked_for(body, &["$.data.id", "$.nope"]);
+        assert_eq!(one_miss.miss.as_deref(), Some("--pick $.nope 没有命中"));
+        let two_misses = picked_for(body, &["$.nope", "$.items[*]", "$.data.id"]);
+        assert_eq!(
+            two_misses.miss.as_deref(),
+            Some("--pick $.nope 没有命中\n--pick $.items[*] 没有命中")
+        );
+        // A single --pick keeps the sentence it always printed.
+        assert_eq!(
+            picked_for(body, &["$.nope"]).miss.as_deref(),
+            Some(PICK_EMPTY)
+        );
+    }
+
+    fn batch_sent(picked: Option<Picked>) -> BatchResult {
         BatchResult::Sent {
             run: SentRun {
                 response: pick_response(None),
@@ -9515,24 +9599,25 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
     #[test]
     fn a_batch_pick_hit_passes_and_a_miss_fails_with_code_4() {
         let body = Some(r#"{"data":{"id":42},"items":[]}"#);
-        let id = selector("$.data.id");
-        let (error, miss) = batch_entry_failure(&batch_sent(Some(picked(body, "$.data.id"))), Some(&id));
+        let (error, miss) =
+            batch_entry_failure(&batch_sent(Some(picked_for(body, &["$.data.id"]))));
         assert!(error.is_none() && !miss);
         assert_eq!(picked(body, "$.data.id"), ["42"]);
 
         // An empty wildcard and a missing key are both "path does not exist".
         for path in ["$.items[*]", "$.nope"] {
-            let path_selector = selector(path);
-            let (error, miss) = batch_entry_failure(
-                &batch_sent(Some(picked(body, path))),
-                Some(&path_selector),
-            );
+            let (error, miss) = batch_entry_failure(&batch_sent(Some(picked_for(body, &[path]))));
             assert_eq!(error.as_ref().map(|error| error.code), Some(4), "{path}");
             assert!(miss, "{path}");
         }
+        // Several selectors miss as a whole once any of them does.
+        let (error, miss) =
+            batch_entry_failure(&batch_sent(Some(picked_for(body, &["$.data.id", "$.nope"]))));
+        assert_eq!(error.map(|error| error.code), Some(4));
+        assert!(miss);
 
         // No --pick at all keeps the old semantics.
-        let (error, miss) = batch_entry_failure(&batch_sent(None), None);
+        let (error, miss) = batch_entry_failure(&batch_sent(None));
         assert!(error.is_none() && !miss);
     }
 
@@ -9562,9 +9647,9 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 hook_failure: None,
             hooks: Vec::new(),
             },
-            picked: Some(Vec::new()),
+            picked: Some(picked_for(Some(r#"{"ok":true}"#), &["$.nope"])),
         };
-        let (error, miss) = batch_entry_failure(&result, None);
+        let (error, miss) = batch_entry_failure(&result);
         assert_eq!(error.unwrap().code, 1);
         assert!(!miss);
     }

@@ -185,7 +185,9 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 Every path runs in order and each one behaves like a single `run`: its own
 history entry and snapshot, its own pre/post hooks, its own `--var` /
 `--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` /
-`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path.
+`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path
+(repeat it to read several fields from the same send, prefixing
+`selector = value`; see `skills/yame-cli/references/io.md`).
 
 **The batch stops at the first failure by default.** Add
 `--continue-on-error` to run the rest anyway; the command still exits

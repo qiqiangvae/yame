@@ -180,7 +180,17 @@ $YAME run "Orders/Create" --pick '$.data.id'              # 42
 $YAME run "Orders/Create" --pick '$.items[*].name'        # one name per line
 $YAME run "Orders/Create" --pick 'header("Location")'     # "/session"
 $YAME run "Orders/Create" --pick 'status'                 # 201
+$YAME run "Orders/Create" --pick '$.data.id' --pick '$.total'
+# $.data.id = 42
+# $.total = 3
 ```
+
+`--pick` can be repeated, and every selector reads that one response: asking
+for three fields still sends once and writes one history entry. Hits print in
+`--pick` argument order, every hit of one selector grouped under it. With more
+than one selector every line is prefixed `<selector> = ` (as typed), because a
+value alone cannot say which selector produced it; one `--pick` keeps printing
+the bare value it always printed.
 
 `--pick <selector>` prints only the selected values on stdout. Before them, on
 stderr, comes the same status line the run prints without `--pick` — status
@@ -216,17 +226,20 @@ There are two selector families; the prefix decides which one evaluates:
   prints one JSON literal; several values with the same name print one JSON
   array on one line (`["a","b"]`). This shape is a fixed convention — it does
   not switch between scalar and array depending on the response.
-- In a multi-path `run`, the same `--pick` applies to every path and each
-  entry prints only its own hits. A zero-hit entry fails with code 4 and the
-  summary line adds ` · pick 未命中 N 条`; see
+- In a multi-path `run`, every `--pick` applies to every path and each entry
+  prints only its own hits. An entry where any of them matches nothing fails
+  with code 4 and the summary line adds ` · pick 未命中 N 条`; see
   `skills/yame-cli/references/requests.md`.
 - A selector that does not parse (including `$..a` and combined expressions)
   exits 3 before anything is sent and says it is a syntax problem.
 - Zero hits — a missing header, a missing key, a wildcard over an empty array,
   a missing text body, or `json(...)` on a body that is not JSON — exits 4.
   Legacy JSONPath on a non-JSON body prints `路径合法但没有命中：键不存在或数组为空`;
-  `json(...)` names the non-JSON body on stderr. The request was still sent and
-  its history entry written.
+  `json(...)` names the non-JSON body on stderr. With several `--pick`, any one
+  selector matching nothing exits 4 as a whole: the lines that did hit are
+  still printed, and stderr names each missing selector as
+  `--pick <selector> 没有命中`. The request was still sent and its history
+  entry written.
 - Assertions still run and history still records the full response. When the
   request has assertions, stderr always carries one
   `Assertions: <passed>/<enabled> passed` line (without the per-assertion
@@ -235,8 +248,9 @@ There are two selector families; the prefix decides which one evaluates:
   exits 2.
 - `history show <id|last> --pick <selector>` uses the same selectors and rules
   against the snapshot's full `response`, without sending anything or writing
-  history. There, zero hits also exit 4, and `json(...)` on a non-JSON body is
-  named on stderr separately from a miss; `--json` still exits 3.
+  history; it takes one selector (repeating it exits 3). There, zero hits also
+  exit 4, and `json(...)` on a non-JSON body is named on stderr separately from
+  a miss; `--json` still exits 3.
 - `--pick` combines with `--out <file>`: stdout stays byte-for-byte the same
   as without `--out`, while the file always receives the full response body
   (see `skills/yame-cli/references/requests.md` §Saving the response body).
