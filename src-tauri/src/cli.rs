@@ -140,17 +140,25 @@ Requests:
 run <path>... [--env NAME] [--var KEY=VALUE]... [--header \"K: V\"]... [--param KEY=VALUE]...
              [--timeout MS] [--no-follow-redirects] [--no-cookie-jar]
              [--dry-run] [--show-secrets] [--pick <selector>] [--fail-on-http[=CODES]]
-             [--out <file>] [--no-hooks]
+             [--out <file>] [--no-hooks] [--continue-on-error]
                                   runs this request's pre/post hooks like `flow run`:
                                   oauth, extract, set and delay (global + request, respecting
                                   disabledGlobalHookIds); enabled script/request hooks are
                                   skipped and named on one stderr line
                                   --no-hooks runs no hooks and no oauth token exchange
-                                  every path runs in order even when one fails; each writes its
-                                  own history entry, then a `passed N/M` line lists the failing
-                                  paths. Exit code is the first failure's. Several paths must be
-                                  requests: a flow in the list is exit 3 (run one at a time with
-                                  `flow run`). Earlier versions silently ignored extra paths.
+                                  a folder path expands to every request and flow under it:
+                                  sibling requests and flows in tree order (order then name),
+                                  subfolders recursed after them. The expansion is named on
+                                  stderr and in --json (expandedFrom) before anything is sent.
+                                  `run <folder> --dry-run|--pick|--out` is exit 3.
+                                  each path writes its own history entry, then a `passed N/M`
+                                  line lists the failing paths. By default the batch stops at
+                                  the first failure; --continue-on-error runs the rest and still
+                                  exits non-zero. Exit code is the first failure's. A flow in an
+                                  explicit multi-path list is exit 3 (run one at a time with
+                                  `flow run`); flows inside an expanded folder run in place,
+                                  with --continue-on-error also passed to their steps. Earlier
+                                  versions silently ignored extra paths.
                                   --var overrides a variable for this send only (no env file
                                   changed); the key must exist in the selected environment or be
                                   written by an enabled hook
@@ -2571,6 +2579,7 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     let dry_run = take_switch(args, "--dry-run");
     let no_hooks = take_switch(args, "--no-hooks");
     let show_secrets = take_switch(args, "--show-secrets");
+    let continue_on_error = take_switch(args, "--continue-on-error");
     if show_secrets && !dry_run {
         return Err(CliError::usage(
             "--show-secrets is only valid with --dry-run",
@@ -2607,13 +2616,44 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
     }
     let (state, boot) = open(globals)?;
     let data = workspace(globals, &state, &boot)?;
-    if rest.len() == 1 {
-        let (_, node) = resolve(&data, &rest[0])?;
+    let mut entries: Vec<(String, &TreeNode)> = Vec::new();
+    let mut expanded_from: Vec<String> = Vec::new();
+    for path in &rest {
+        let (resolved, node) = resolve(&data, path)?;
+        let TreeNode::Folder(folder) = node else {
+            if rest.len() > 1 && matches!(node, TreeNode::Flow(_)) {
+                return Err(CliError::usage(format!(
+                    "{resolved} is a flow: run one flow at a time with `flow run`"
+                )));
+            }
+            entries.push((resolved, node));
+            continue;
+        };
+        if out.is_some() {
+            return Err(CliError::usage(format!(
+                "--out writes one response body, not a folder: {resolved}"
+            )));
+        }
+        if pick.is_some() {
+            return Err(CliError::usage(format!(
+                "--pick reads one response, not a folder: {resolved}"
+            )));
+        }
+        if dry_run {
+            return Err(CliError::usage(format!(
+                "--dry-run previews one request, not a folder: {resolved}"
+            )));
+        }
+        expand_folder(folder, &resolved, &mut entries);
+        expanded_from.push(resolved);
+    }
+    if rest.len() == 1 && expanded_from.is_empty() {
+        let (path, node) = entries.into_iter().next().expect("one path resolves to one node");
         return run_one(
             globals,
             &state,
             &data,
-            &rest[0],
+            &path,
             node,
             options,
             dry_run,
@@ -2625,19 +2665,55 @@ async fn run_request(globals: &Globals, args: &mut Vec<String>) -> CliResult<()>
         )
         .await;
     }
+    if entries.is_empty() {
+        if globals.json {
+            return print_json(&BatchRunOutput {
+                passed: 0,
+                total: 0,
+                runs: Vec::new(),
+                expanded_from: Some(&expanded_from),
+            });
+        }
+        println!("nothing to run");
+        return Ok(());
+    }
+    if !expanded_from.is_empty() {
+        eprintln!(
+            "running {} entries from {}",
+            entries.len(),
+            expanded_from.join(", ")
+        );
+    }
     run_batch(
         globals,
         &state,
         &data,
-        &rest,
+        &entries,
         options,
         dry_run,
         no_hooks,
         show_secrets,
         pick.as_ref(),
         fail_on_http.as_ref(),
+        continue_on_error,
+        (!expanded_from.is_empty()).then_some(expanded_from.as_slice()),
     )
     .await
+}
+
+/// Folder leaves first in tree order (storage sorts siblings by order then
+/// name), every subfolder recursed after them.
+fn expand_folder<'a>(folder: &'a FolderNode, prefix: &str, out: &mut Vec<(String, &'a TreeNode)>) {
+    for node in &folder.children {
+        if !matches!(node, TreeNode::Folder(_)) {
+            out.push((format!("{prefix}/{}", node_name(node)), node));
+        }
+    }
+    for node in &folder.children {
+        if let TreeNode::Folder(child) = node {
+            expand_folder(child, &format!("{prefix}/{}", child.name), out);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2936,99 +3012,147 @@ enum BatchResult {
         run: SentRun,
         picked: Option<Vec<String>>,
     },
+    Flow {
+        result: FlowRunResult,
+        error: Option<CliError>,
+    },
     Failed(CliError),
 }
 
-/// Runs every path, then reports one summary line. Each path gets the same
-/// treatment as a single `run` (its own history entry, its own output).
+/// Runs every entry, then reports one summary line. A request gets the same
+/// treatment as a single `run` (its own history entry, its own output); a flow
+/// runs through the flow engine. Stops at the first failure unless
+/// `--continue-on-error`.
 #[allow(clippy::too_many_arguments)]
 async fn run_batch(
     globals: &Globals,
     state: &AppState,
     data: &WorkspaceData,
-    paths: &[String],
+    entries: &[(String, &TreeNode)],
     options: SendOptions,
     dry_run: bool,
     no_hooks: bool,
     show_secrets: bool,
     pick: Option<&PickSelector>,
     fail_on_http: Option<&flow::HttpFailPolicy>,
+    continue_on_error: bool,
+    expanded_from: Option<&[String]>,
 ) -> CliResult<()> {
-    // Resolve every path before sending anything, so a flow or a typo cannot
-    // leave half the batch already executed.
-    let mut requests = Vec::with_capacity(paths.len());
-    for path in paths {
-        let (resolved, node) = resolve(data, path)?;
-        match node {
-            TreeNode::Request(request) => requests.push((path.as_str(), request)),
-            TreeNode::Flow(_) => {
-                return Err(CliError::usage(format!(
-                    "{resolved} is a flow: run one flow at a time with `flow run`"
-                )))
-            }
-            _ => return Err(CliError::usage(format!("{path} is not a request or flow"))),
-        }
-    }
-    let total = requests.len();
+    let total = entries.len();
     let mut results: Vec<(&str, BatchResult)> = Vec::with_capacity(total);
-    for (path, request) in &requests {
+    for (path, node) in entries {
         if !globals.json {
             println!("== {path}");
         }
-        let result = if dry_run {
-            preview_send_input(state, data, request, options.clone(), show_secrets).map(|input| {
-                if !globals.json {
-                    print_dry_run(&input);
-                }
-                BatchResult::Preview(input)
-            })
-        } else {
-            match send_and_record(state, data, request, options.clone(), no_hooks).await {
-                Ok(run) => {
-                    let picked = pick
-                        .map(|selector| pick_values(&run.response, selector));
-                    if !globals.json {
-                        print_request_run(
-                            globals,
-                            &run.response,
-                            &run.assertion_runs,
-                            picked.as_deref(),
-                            true,
-                        )?;
+        let result = match node {
+            TreeNode::Flow(flow) => {
+                let mode = if continue_on_error {
+                    FlowRunMode::Continue
+                } else {
+                    FlowRunMode::Stop
+                };
+                match flow::run_flow(
+                    state,
+                    data,
+                    flow,
+                    options.env_name.as_deref(),
+                    &options.vars,
+                    options.overrides.clone(),
+                    mode,
+                    0,
+                    None,
+                    fail_on_http,
+                )
+                .await
+                {
+                    Ok(result) => {
+                        if !globals.json {
+                            print_flow_text(&result, data, options.env_name.as_deref(), false);
+                        }
+                        let error = flow_run_error(&result, fail_on_http);
+                        BatchResult::Flow { result, error }
                     }
-                    Ok(BatchResult::Sent { run, picked })
+                    Err(message) => BatchResult::Failed(CliError::from(message)),
                 }
-                Err(error) => Err(error),
+            }
+            TreeNode::Request(request) => {
+                if dry_run {
+                    match preview_send_input(
+                        state,
+                        data,
+                        request,
+                        options.clone(),
+                        show_secrets,
+                    ) {
+                        Ok(input) => {
+                            if !globals.json {
+                                print_dry_run(&input);
+                            }
+                            BatchResult::Preview(input)
+                        }
+                        Err(error) => BatchResult::Failed(error),
+                    }
+                } else {
+                    match send_and_record(state, data, request, options.clone(), no_hooks).await {
+                        Ok(run) => {
+                            let picked = pick.map(|selector| pick_values(&run.response, selector));
+                            if !globals.json {
+                                print_request_run(
+                                    globals,
+                                    &run.response,
+                                    &run.assertion_runs,
+                                    picked.as_deref(),
+                                    true,
+                                )?;
+                            }
+                            BatchResult::Sent { run, picked }
+                        }
+                        Err(error) => BatchResult::Failed(error),
+                    }
+                }
+            }
+            TreeNode::Folder(_) => {
+                return Err(CliError::usage(format!("{path} is not a request or flow")))
             }
         };
-        results.push((
-            path,
-            match result {
-                Ok(result) => result,
-                Err(error) => BatchResult::Failed(error),
-            },
-        ));
+        let (error, _) = batch_entry_failure(&result, pick);
+        let failed = error.is_some() || batch_http_status(&result, fail_on_http).is_some();
+        results.push((path.as_str(), result));
+        if failed && !continue_on_error {
+            break;
+        }
     }
 
-    let mut failures: Vec<(&str, CliError)> = Vec::new();
+    let mut request_failures: Vec<(&str, CliError)> = Vec::new();
+    let mut flow_failures: Vec<(&str, CliError)> = Vec::new();
     let mut http_failures: Vec<(&str, u16)> = Vec::new();
     let mut failed_entries = 0;
     let mut pick_misses = 0;
+    let mut first_code = None;
     for (path, result) in &results {
         let (error, miss) = batch_entry_failure(result, pick);
         pick_misses += usize::from(miss);
         let http = batch_http_status(result, fail_on_http);
-        if error.is_some() || http.is_some() {
+        let failed = error.is_some() || http.is_some();
+        if failed {
             failed_entries += 1;
         }
+        if first_code.is_none() && failed {
+            first_code = Some(error.as_ref().map_or(7, |error| error.code));
+        }
         if let Some(error) = error {
-            failures.push((path, error));
+            if matches!(result, BatchResult::Flow { .. }) {
+                flow_failures.push((path, error));
+            } else {
+                request_failures.push((path, error));
+            }
         }
         if let Some(status) = http {
             http_failures.push((path, status));
         }
     }
-    let passed = total - failed_entries;
+    let attempted = results.len();
+    let passed = attempted - failed_entries;
     let http_summary = http_failures
         .first()
         .map(|(path, status)| format!("HTTP {status}: {path} (--fail-on-http)"));
@@ -3040,34 +3164,41 @@ async fn run_batch(
                 .iter()
                 .map(|(path, result)| BatchRunItem::new(path, result))
                 .collect(),
+            expanded_from,
         })?;
     } else {
         println!(
             "{}",
-            batch_summary(passed, total, pick_misses, http_failures.len(), dry_run)
+            batch_summary(
+                passed,
+                total,
+                attempted,
+                pick_misses,
+                http_failures.len(),
+                dry_run
+            )
         );
-        for (path, error) in &failures {
+        for (path, error) in &request_failures {
             println!("  {path}: {}", error.message);
+        }
+        for (path, error) in &flow_failures {
+            println!("  flow {path}: {}", error.message);
         }
         for (path, status) in &http_failures {
             println!("  {path}: HTTP {status} (--fail-on-http)");
         }
     }
-    match failures.first() {
+    match first_code {
         // A batch that already failed keeps its existing exit code; the HTTP
         // line is added beside it rather than replacing it.
-        Some((_, error)) => Err(CliError {
+        Some(code) => Err(CliError {
             message: match http_summary {
                 Some(note) => format!("{passed}/{total} passed\n{note}"),
                 None => format!("{passed}/{total} passed"),
             },
-            code: error.code,
+            code,
             json: None,
         }),
-        None if !http_failures.is_empty() => Err(CliError::http(format!(
-            "{passed}/{total} passed\n{}",
-            http_summary.unwrap_or_default()
-        ))),
         None => Ok(()),
     }
 }
@@ -3092,6 +3223,9 @@ struct BatchRunOutput<'a> {
     passed: usize,
     total: usize,
     runs: Vec<BatchRunItem<'a>>,
+    /// Folder paths the batch was expanded from; absent for an explicit list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expanded_from: Option<&'a [String]>,
 }
 
 #[derive(Serialize)]
@@ -3104,6 +3238,8 @@ struct BatchRunItem<'a> {
     response: Option<&'a HttpResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assertions: Option<&'a [AssertionRun]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow: Option<&'a FlowRunResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3118,6 +3254,7 @@ impl<'a> BatchRunItem<'a> {
                 request: Some(input),
                 response: None,
                 assertions: None,
+                flow: None,
                 error: None,
                 code: None,
             },
@@ -3128,15 +3265,26 @@ impl<'a> BatchRunItem<'a> {
                     request: None,
                     response: Some(&run.response),
                     assertions: Some(&run.assertion_runs),
+                    flow: None,
                     code: failure.as_ref().map(|error| error.code),
                     error: failure.map(|error| error.message),
                 }
             }
+            BatchResult::Flow { result, error } => Self {
+                path,
+                request: None,
+                response: None,
+                assertions: None,
+                flow: Some(result),
+                code: error.as_ref().map(|error| error.code),
+                error: error.as_ref().map(|error| error.message.clone()),
+            },
             BatchResult::Failed(error) => Self {
                 path,
                 request: None,
                 response: None,
                 assertions: None,
+                flow: None,
                 error: Some(error.message.clone()),
                 code: Some(error.code),
             },
@@ -3158,6 +3306,14 @@ fn batch_entry_failure(
             let miss = failure.is_none() && picked.as_deref().is_some_and(<[String]>::is_empty);
             (request_run_error(run, picked.as_deref(), pick), miss)
         }
+        BatchResult::Flow { error, .. } => (
+            error.as_ref().map(|error| CliError {
+                message: error.message.clone(),
+                code: error.code,
+                json: error.json.clone(),
+            }),
+            false,
+        ),
         BatchResult::Failed(error) => (
             Some(CliError {
                 message: error.message.clone(),
@@ -3170,16 +3326,22 @@ fn batch_entry_failure(
 }
 
 /// The batch summary line. A pick miss or an HTTP failure is already one of the
-/// failures counted in `passed`, so each is only broken out beside it.
+/// failures counted in `passed`, so each is only broken out beside it. A batch
+/// stopped by `run`'s default fail-fast names how many of the planned entries
+/// actually ran.
 fn batch_summary(
     passed: usize,
     total: usize,
+    attempted: usize,
     pick_misses: usize,
     http_failures: usize,
     dry_run: bool,
 ) -> String {
     let verb = if dry_run { "previewed" } else { "passed" };
     let mut line = format!("{verb} {passed}/{total}");
+    if attempted < total {
+        line.push_str(&format!(" · 中途停止，已跑 {attempted}/{total}"));
+    }
     if pick_misses > 0 {
         line.push_str(&format!(" · pick 未命中 {pick_misses} 条"));
     }
@@ -3674,84 +3836,101 @@ async fn print_flow_run(
     if globals.json {
         print_json(&result)?;
     } else {
-        // A flow with no steps used to print nothing at all, which is
-        // indistinguishable from a command that never ran.
-        if result.steps.is_empty() {
-            println!("Flow {} has 0 steps", result.flow_name);
-        }
-        for step in &result.steps {
-            let status = match step.status.as_str() {
-                "ok" => "ok    ",
-                "failed" => "failed",
-                _ => "skip  ",
-            };
-            let code = step
+        print_flow_text(&result, data, env_name, show_response);
+    }
+    flow_run_error(&result, fail_on_http).map_or(Ok(()), Err)
+}
+
+fn print_flow_text(
+    result: &FlowRunResult,
+    data: &WorkspaceData,
+    env_name: Option<&str>,
+    show_response: bool,
+) {
+    // A flow with no steps used to print nothing at all, which is
+    // indistinguishable from a command that never ran.
+    if result.steps.is_empty() {
+        println!("Flow {} has 0 steps", result.flow_name);
+    }
+    for step in &result.steps {
+        let status = match step.status.as_str() {
+            "ok" => "ok    ",
+            "failed" => "failed",
+            _ => "skip  ",
+        };
+        let code = step
+            .response
+            .as_ref()
+            .map(|response| response.status.to_string())
+            .unwrap_or_else(|| "-".into());
+        println!(
+            "{status} {} {:<6} {:>5}ms  {}",
+            code, step.request_name, step.duration_ms, step.request_id
+        );
+        let failed = step.status == "failed";
+        if failed {
+            if let Some(url) = step
                 .response
                 .as_ref()
-                .map(|response| response.status.to_string())
-                .unwrap_or_else(|| "-".into());
+                .map(|response| response.final_url.as_str())
+                .filter(|url| !url.is_empty())
+            {
+                println!("         final URL: {url}");
+            }
+        }
+        for hook in &step.hooks {
+            let detail = hook
+                .error
+                .clone()
+                .or_else(|| hook.message.clone())
+                .unwrap_or_default();
             println!(
-                "{status} {} {:<6} {:>5}ms  {}",
-                code, step.request_name, step.duration_ms, step.request_id
+                "         {} [{}] {}ms  {}",
+                hook.name, hook.status, hook.duration_ms, detail
             );
-            let failed = step.status == "failed";
-            if failed {
-                if let Some(url) = step
-                    .response
-                    .as_ref()
-                    .map(|response| response.final_url.as_str())
-                    .filter(|url| !url.is_empty())
-                {
-                    println!("         final URL: {url}");
-                }
-            }
-            for hook in &step.hooks {
-                let detail = hook
-                    .error
-                    .clone()
-                    .or_else(|| hook.message.clone())
-                    .unwrap_or_default();
-                println!(
-                    "         {} [{}] {}ms  {}",
-                    hook.name, hook.status, hook.duration_ms, detail
-                );
-            }
-            for assertion in &step.assertions {
-                let detail = assertion
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| assertion.expression.clone());
-                println!(
-                    "         assert {} [{}] {}",
-                    assertion.name, assertion.status, detail
-                );
-            }
-            if let Some(error) = &step.error {
-                println!("         {error}");
-            }
-            if failed && show_response {
-                if let Some(response) = &step.response {
-                    print_flow_response(step, response, data, env_name);
-                }
+        }
+        for assertion in &step.assertions {
+            let detail = assertion
+                .message
+                .clone()
+                .unwrap_or_else(|| assertion.expression.clone());
+            println!(
+                "         assert {} [{}] {}",
+                assertion.name, assertion.status, detail
+            );
+        }
+        if let Some(error) = &step.error {
+            println!("         {error}");
+        }
+        if failed && show_response {
+            if let Some(response) = &step.response {
+                print_flow_response(step, response, data, env_name);
             }
         }
     }
-    if result.status != "ok" {
-        // The run result already went to stdout; stderr stays the one sentence
-        // callers have always matched on.
-        let mut error = CliError::data(flow_failure_summary(&result));
-        error.code = flow_failure_code(&result, fail_on_http);
-        if error.code != 7 {
-            if let Some((step, status)) = flow_http_hit(&result, fail_on_http) {
-                error.message = format!(
-                    "{}\nHTTP {status}: {} (--fail-on-http)",
-                    error.message, step.request_name
-                );
-            }
-        }
-        return Err(error);
+}
+
+/// The failure a flow run ends with, shared by `flow run` and a flow inside a
+/// folder batch. The run result is printed before this is returned.
+fn flow_run_error(
+    result: &FlowRunResult,
+    fail_on_http: Option<&flow::HttpFailPolicy>,
+) -> Option<CliError> {
+    if result.status == "ok" {
+        return None;
     }
-    Ok(())
+    // stderr stays the one sentence callers have always matched on.
+    let mut error = CliError::data(flow_failure_summary(result));
+    error.code = flow_failure_code(result, fail_on_http);
+    if error.code != 7 {
+        if let Some((step, status)) = flow_http_hit(result, fail_on_http) {
+            error.message = format!(
+                "{}\nHTTP {status}: {} (--fail-on-http)",
+                error.message, step.request_name
+            );
+        }
+    }
+    Some(error)
 }
 
 /// How much of a `--show-response` body the text output carries. The cut is
@@ -9238,18 +9417,22 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
 
     #[test]
     fn the_batch_summary_breaks_out_pick_misses_beside_passed() {
-        assert_eq!(batch_summary(2, 2, 0, 0, false), "passed 2/2");
+        assert_eq!(batch_summary(2, 2, 2, 0, 0, false), "passed 2/2");
         assert_eq!(
-            batch_summary(1, 2, 1, 0, false),
+            batch_summary(1, 2, 2, 1, 0, false),
             "passed 1/2 · pick 未命中 1 条"
         );
         assert_eq!(
-            batch_summary(1, 2, 0, 1, false),
+            batch_summary(1, 2, 2, 0, 1, false),
             "passed 1/2 · http 失败 1 条"
         );
         assert_eq!(
-            batch_summary(1, 2, 1, 1, true),
+            batch_summary(1, 2, 2, 1, 1, true),
             "previewed 1/2 · pick 未命中 1 条 · http 失败 1 条"
+        );
+        assert_eq!(
+            batch_summary(1, 3, 2, 0, 0, false),
+            "passed 1/3 · 中途停止，已跑 2/3"
         );
     }
 }

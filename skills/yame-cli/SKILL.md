@@ -86,7 +86,7 @@ Read the reference before using a group you have not used in this session.
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--body` (whole raw body) / `--ops` (incremental headers, params, assertions) / `--method`, `--url` (just the verb or address) | [references/requests.md](references/requests.md) |
-| `run <path>...` (send one or several requests; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
+| `run <path>...` (send one or several requests; a folder path expands to its requests and flows and stops at the first failure unless `--continue-on-error`; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
 | `check [path] [--env NAME]` (read-only static check for undefined variables, dangling flow steps and hooks, missing local body files, broken assertions; sends nothing) | [references/check.md](references/check.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | built-in generators `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt:1:100}}`, `{{$pick:A\|B}}` in any request field | [references/generators.md](references/generators.md) |

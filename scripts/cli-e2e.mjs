@@ -1480,7 +1480,14 @@ async function main() {
 
     // Batch: the summary names the http failures; all-2xx batches are unchanged.
     const batchHttp = await run(
-      [...workspace, 'run', 'Demo/Boom', 'Demo/Pick', '--fail-on-http'],
+      [
+        ...workspace,
+        'run',
+        'Demo/Boom',
+        'Demo/Pick',
+        '--fail-on-http',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 7 },
     );
     assert.match(
@@ -1505,7 +1512,14 @@ async function main() {
       'http://127.0.0.1:1/unreachable',
     ]);
     const mixedFailures = await run(
-      [...workspace, 'run', 'Demo/Dead', 'Demo/Boom', '--fail-on-http'],
+      [
+        ...workspace,
+        'run',
+        'Demo/Dead',
+        'Demo/Boom',
+        '--fail-on-http',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 2 },
     );
     assert.match(mixedFailures.stderr, /HTTP 500: Demo\/Boom \(--fail-on-http\)/);
@@ -3645,9 +3659,10 @@ async function main() {
       await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }
 
-    // run with several paths: every path runs (no short-circuit), each writes
-    // its own history entry, a `passed N/M` line ends the text output and the
-    // exit code is the first failing request's.
+    // run with several paths: the default stops at the first failure and
+    // --continue-on-error runs the rest; each path writes its own history
+    // entry, a `passed N/M` line ends the text output and the exit code is the
+    // first failing request's.
     for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar']) {
       await json([
         ...workspace,
@@ -3682,14 +3697,28 @@ async function main() {
       [...workspace, 'run', 'Demo/Batch1', 'Demo/BatchFail', 'Demo/Batch2'],
       { json: false, expectCode: 1 },
     );
-    assert.equal(requestCount, countBeforeBatch + 3, 'a failure did not short-circuit the batch');
-    assert.match(batchText.stdout, /^passed 2\/3$/m);
+    assert.equal(requestCount, countBeforeBatch + 2, 'the batch did not stop at the failure');
+    assert.match(batchText.stdout, /^passed 1\/3 · 中途停止，已跑 2\/3$/m);
     assert.match(batchText.stdout, /Demo\/BatchFail: Assertion "always fails" failed/);
+    assert.ok(!batchText.stdout.includes('== Demo/Batch2'), 'a later path still ran');
     assert.equal(
       (await json([...workspace, 'history', '--limit', '1000'])).length,
-      historyBeforeBatch + 3,
-      'each batch path writes its own history entry',
+      historyBeforeBatch + 2,
+      'each attempted path writes its own history entry',
     );
+    const batchContinue = await run(
+      [
+        ...workspace,
+        'run',
+        'Demo/Batch1',
+        'Demo/BatchFail',
+        'Demo/Batch2',
+        '--continue-on-error',
+      ],
+      { json: false, expectCode: 1 },
+    );
+    assert.equal(requestCount, countBeforeBatch + 5, '--continue-on-error stopped early');
+    assert.match(batchContinue.stdout, /^passed 2\/3$/m);
 
     // --pick applies to every path: an entry prints only its hit values, a miss
     // fails that entry with code 4 and is broken out in the summary, and a
@@ -3721,7 +3750,15 @@ async function main() {
       '== Demo/BatchPick\n"b"\n== Demo/BatchPick2\n"b"\npassed 2/2\n',
     );
     const batchPickMiss = await run(
-      [...workspace, 'run', 'Demo/BatchPick', 'Demo/Batch1', '--pick', '$.data.id'],
+      [
+        ...workspace,
+        'run',
+        'Demo/BatchPick',
+        'Demo/Batch1',
+        '--pick',
+        '$.data.id',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 4 },
     );
     assert.match(batchPickMiss.stdout, /^passed 1\/2 · pick 未命中 1 条$/m);
@@ -3730,7 +3767,15 @@ async function main() {
     // A missing key and an empty wildcard are both misses, and both fail.
     for (const path of ['$.nope', '$.empty[*]']) {
       const miss = await run(
-        [...workspace, 'run', 'Demo/BatchPick', 'Demo/BatchPick2', '--pick', path],
+        [
+          ...workspace,
+          'run',
+          'Demo/BatchPick',
+          'Demo/BatchPick2',
+          '--pick',
+          path,
+          '--continue-on-error',
+        ],
         { json: false, expectCode: 4 },
       );
       assert.match(miss.stdout, /^passed 0\/2 · pick 未命中 2 条$/m);
@@ -3738,7 +3783,15 @@ async function main() {
 
     // The assertion failure sets the exit code and is not also a pick miss.
     const batchPickAssertion = await run(
-      [...workspace, 'run', 'Demo/BatchFail', 'Demo/BatchPick', '--pick', '$.nope'],
+      [
+        ...workspace,
+        'run',
+        'Demo/BatchFail',
+        'Demo/BatchPick',
+        '--pick',
+        '$.nope',
+        '--continue-on-error',
+      ],
       { json: false, expectCode: 1 },
     );
     assert.match(batchPickAssertion.stdout, /^passed 0\/2 · pick 未命中 1 条$/m);
@@ -3776,7 +3829,9 @@ async function main() {
       { expectCode: 1 },
     );
     const failedBatch = JSON.parse(failedBatchRun.stdout);
-    assert.equal(failedBatch.passed, 1);
+    assert.equal(failedBatch.passed, 0);
+    assert.equal(failedBatch.total, 2);
+    assert.equal(failedBatch.runs.length, 1, 'stop mode must only report what ran');
     assert.equal(failedBatch.runs[0].code, 1);
     assert.match(failedBatch.runs[0].error, /always fails/);
 
@@ -3848,6 +3903,148 @@ async function main() {
     assert.equal(requestCount, countBeforeFlowList, 'a rejected batch still sent an earlier path');
 
     await run([...workspace, 'rm', 'Demo/BatchFlow'], { json: false });
+
+    // A folder path expands to every request and flow below it: sibling
+    // requests/flows first in tree order (order then name), subfolders after.
+    // Level2 exists before its sibling requests, so tree order alone would put
+    // it first; this pins the leaves-first rule.
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep']);
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Level2']);
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Level2/Level3']);
+    const sweepRequest = async (name, fail) => {
+      await json([
+        ...workspace,
+        'req',
+        'create',
+        `Demo/Sweep/${name}`,
+        '--method',
+        'GET',
+        '--url',
+        `http://127.0.0.1:${port}/hello`,
+      ]);
+      if (fail) {
+        await json([
+          ...workspace,
+          'req',
+          'update',
+          `Demo/Sweep/${name}`,
+          '--patch',
+          JSON.stringify({
+            assertions: [
+              {
+                id: 'ast_sweep',
+                name: 'always fails',
+                enabled: true,
+                expression: 'json("$.ok")',
+                operator: 'equals',
+                expected: 'false',
+              },
+            ],
+          }),
+        ]);
+      }
+    };
+    await sweepRequest('A', false);
+    await sweepRequest('B', true);
+    await sweepRequest('Level2/C', false);
+    await json([
+      ...workspace,
+      'flow',
+      'create',
+      'Demo/Sweep/Level2/Flow',
+      '--steps',
+      'Demo/Sweep/B',
+    ]);
+    await sweepRequest('Level2/Level3/D', false);
+    const sweepOrder = [
+      'Demo/Sweep/A',
+      'Demo/Sweep/B',
+      'Demo/Sweep/Level2/C',
+      'Demo/Sweep/Level2/Flow',
+      'Demo/Sweep/Level2/Level3/D',
+    ];
+
+    // Default fail-fast: the failure at B stops the batch before C/Flow/D.
+    const countBeforeSweepStop = requestCount;
+    const sweepStop = await run([...workspace, 'run', 'Demo/Sweep'], {
+      json: false,
+      expectCode: 1,
+    });
+    assert.match(sweepStop.stderr, /^running 5 entries from Demo\/Sweep$/m);
+    assert.equal(requestCount, countBeforeSweepStop + 2, 'fail-fast ran past the failure');
+    assert.match(sweepStop.stdout, /^passed 1\/5 · 中途停止，已跑 2\/5$/m);
+    assert.deepEqual(
+      [...sweepStop.stdout.matchAll(/^== (\S+)$/gm)].map((match) => match[1]),
+      ['Demo/Sweep/A', 'Demo/Sweep/B'],
+    );
+
+    // --continue-on-error runs the whole tree once and still exits non-zero.
+    // The summary keeps the two attribution kinds apart: a request entry that
+    // failed, and a flow whose own run failed.
+    const sweepContinue = await run(
+      [...workspace, 'run', 'Demo/Sweep', '--continue-on-error'],
+      { json: false, expectCode: 1 },
+    );
+    assert.deepEqual(
+      [...sweepContinue.stdout.matchAll(/^== (\S+)$/gm)].map((match) => match[1]),
+      sweepOrder,
+    );
+    assert.match(sweepContinue.stdout, /^passed 3\/5$/m);
+    assert.match(
+      sweepContinue.stdout,
+      /^  Demo\/Sweep\/B: Assertion "always fails" failed/m,
+    );
+    assert.match(
+      sweepContinue.stdout,
+      /^  flow Demo\/Sweep\/Level2\/Flow: Flow failed: Flow · step 1 "B" · Assertion "always fails" failed/m,
+    );
+
+    const sweepJsonRun = await run(
+      [...workspace, 'run', 'Demo/Sweep', '--continue-on-error'],
+      { expectCode: 1 },
+    );
+    const sweepJson = JSON.parse(sweepJsonRun.stdout);
+    assert.equal(sweepJson.passed, 3);
+    assert.equal(sweepJson.total, 5);
+    assert.deepEqual(sweepJson.expandedFrom, ['Demo/Sweep']);
+    assert.deepEqual(
+      sweepJson.runs.map((entry) => entry.path),
+      sweepOrder,
+    );
+    const flowEntry = sweepJson.runs[3];
+    assert.equal(flowEntry.flow.status, 'failed');
+    assert.equal(flowEntry.flow.mode, 'continue');
+    assert.equal(flowEntry.code, 1);
+    assert.match(flowEntry.error, /Flow failed: Flow · step 1 "B"/);
+    assert.equal(sweepJson.runs[1].code, 1);
+
+    // An empty folder is not a failure and sends nothing.
+    await json([...workspace, 'folder', 'create', 'Demo/Sweep/Empty']);
+    const sweepEmpty = await run([...workspace, 'run', 'Demo/Sweep/Empty'], { json: false });
+    assert.equal(sweepEmpty.stdout, 'nothing to run\n');
+    assert.equal(sweepEmpty.stderr, '');
+    const sweepEmptyJson = await json([...workspace, 'run', 'Demo/Sweep/Empty']);
+    assert.deepEqual(sweepEmptyJson, {
+      passed: 0,
+      total: 0,
+      runs: [],
+      expandedFrom: ['Demo/Sweep/Empty'],
+    });
+
+    // Flags that only make sense for one response are exit 3, naming the flag.
+    for (const [flags, pattern] of [
+      [['--dry-run'], /--dry-run previews one request, not a folder/],
+      [['--pick', '$.ok'], /--pick reads one response, not a folder/],
+      [['--out', path.join(tmp, 'sweep-out.txt')], /--out writes one response body, not a folder/],
+    ]) {
+      const rejected = await run([...workspace, 'run', 'Demo/Sweep', ...flags], {
+        json: false,
+        expectCode: 3,
+      });
+      assert.match(rejected.stderr, pattern);
+    }
+    await run([...workspace, 'rm', 'Demo/Sweep'], { json: false });
+
     for (const name of ['Batch1', 'Batch2', 'BatchFail', 'BatchVar', 'BatchPick', 'BatchPick2']) {
       await run([...workspace, 'rm', `Demo/${name}`], { json: false });
     }

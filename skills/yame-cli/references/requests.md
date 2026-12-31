@@ -185,55 +185,94 @@ $YAME run "Auth/Login" "Orders/Create" --dry-run
 Every path runs in order and each one behaves like a single `run`: its own
 history entry and snapshot, its own pre/post hooks, its own `--var` /
 `--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` /
-`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path. A failure does **not** stop the batch
-(there is no `--fail-fast`); fix the failing request and run the whole list
-again.
+`--no-cookie-jar` / `--dry-run` / `--no-hooks`; `--pick` applies to each path.
 
-Text output prints `== <path>` before each request's normal output, then ends
-with one summary line and one line per failure:
+**The batch stops at the first failure by default.** Add
+`--continue-on-error` to run the rest anyway; the command still exits
+non-zero if any entry failed.
+
+## Running a whole folder
+
+```bash
+$YAME run "Smoke"
+$YAME --json run "Smoke" --continue-on-error
+```
+
+A folder path expands to every request and flow below it, and the whole
+expansion runs in one process. The order is fixed:
+
+1. the folder's own requests and flows, in tree order (`order`, then name,
+   case-insensitively);
+2. then each subfolder recursively, in that same order, applying the same
+   rule inside it.
+
+A subfolder therefore always comes after its sibling requests and flows, even
+when its `order` is lower. Requests and flows are interleaved in expansion
+order; a flow runs through the `flow run` engine and prints its normal step
+output.
+
+The expansion is never silent. Before sending, stderr gets one line:
 
 ```
-== Auth/Login
+running 4 entries from Smoke
+```
+
+An empty folder sends nothing and exits 0, printing `nothing to run`.
+`--out`, `--pick` and `--dry-run` describe one response, so combining any of
+them with a folder is exit 3 and names the flag.
+
+Text output prints `== <path>` before each entry, then ends with one summary
+line and one line per failure. The summary labels the two failure kinds:
+a request entry is `<path>: <reason>`; a flow whose own run failed is
+`flow <path>: Flow failed: ...`.
+
+```
+== Smoke/Login
 200 OK  ...
-== Orders/Create
-500 Internal Server Error  ...
-passed 1/2
-  Orders/Create: Assertion "status is 201" failed: ...
+== Smoke/Create
+200 OK  ...
+== Smoke/Pay
+failed 200 Refund  120ms  req_...
+         assert amount [failed] expected 100
+== Smoke/Level2/Cleanup
+200 OK  ...
+passed 2/4
+  Smoke/Create: Assertion "status is 201" failed: ...
+  flow Smoke/Pay: Flow failed: Pay · step 2 "Refund" · Assertion "amount" failed: ...
 ```
 
-- `--pick` applies to every path: each `== <path>` block carries only that
-  response's hits on stdout (`run A B --pick '$.data.id'`), after that entry's
-  status line on stderr; when the request has assertions the `Assertions:`
-  line follows the hits. The order is `== <path>` → status line → hits →
-  assertion summary. The status line makes an HTTP 4xx/5xx visible but does
-  not fail the entry by itself — the exit code still comes from assertions,
-  transport and pick misses, unless `--fail-on-http` matches the status (see
-  below). A zero-hit entry is a
-  failure with code 4. If the same request also fails an assertion, the
-  assertion sets that entry's code (1) and the entry is **not** counted again
-  as a pick miss. When there are misses the summary line grows a
-  ` · pick 未命中 N 条` suffix; they are already part of the not-passed count,
-  so `N` is a breakdown, not an extra failure. Bad pick syntax exits 3 before
-  anything is sent, and `--pick` still cannot be combined with `--json` or
-  `--dry-run`.
-- Exit code is the **first** failing request's code (1 assertion, 2
-  transport, 3 usage, 4 data, 5 conflict, 7 only the HTTP status under
-  `--fail-on-http`, 8 hook failure), or 0 when every path passed.
+- The default fail-fast also applies to an explicit multi-path list. When it
+  stops early, the summary adds ` · 中途停止，已跑 X/N`, where `N` is the
+  planned entry count and `X` what actually ran. `--continue-on-error` removes
+  that suffix and passes the continue mode to flows in the batch (a flow keeps
+  going after a failed assertion or `--fail-on-http` status, but still
+  stops on transport, hook and missing-request failures).
+- Exit code is the **first** failing entry's code (1 assertion, 2 transport,
+  3 usage, 4 data, 5 conflict, 7 only the HTTP status under `--fail-on-http`,
+  8 hook failure; a flow uses the `flow run` verdict), or 0 when every entry
+  passed.
 - `--json` prints one document for the whole batch:
 
   ```json
-  {"passed": 1, "total": 2, "runs": [
-    {"path": "Auth/Login", "response": {...}, "assertions": [...]},
-    {"path": "Orders/Create", "response": {...}, "assertions": [...], "code": 1, "error": "..."}
+  {"passed": 1, "total": 2, "expandedFrom": ["Smoke"], "runs": [
+    {"path": "Smoke/Login", "response": {...}, "assertions": [...]},
+    {"path": "Smoke/Create", "response": {...}, "assertions": [...], "code": 1, "error": "..."}
   ]}
   ```
 
-  A dry-run entry carries `request` (the `SendRequestInput` preview) instead
-  of `response`/`assertions`.
-- Zero paths is exit 3. Every path must be a request: a flow in a multi-path
-  list is exit 3 (`run one flow at a time with \`flow run\``) and nothing in
+  `total` is the planned entry count; `runs` only contains entries that
+  actually ran, so under fail-fast it can be shorter than `total`. A dry-run
+  entry carries `request` (the `SendRequestInput` preview) instead of
+  `response`/`assertions`. A flow entry carries the full `flow run --json`
+  result under `flow`, plus `code`/`error` like a request entry.
+  `expandedFrom` (the folders the batch was expanded from) and the `flow`
+  field are **new fields**; every existing field keeps its meaning.
+  `expandedFrom` is absent for an explicit multi-path list.
+- Zero paths is exit 3. An explicit multi-path list may not contain a flow:
+  that is exit 3 (`run one flow at a time with \`flow run\``) and nothing in
   the batch is sent, because all paths are resolved before the first send.
-  Running one flow path alone keeps working as before.
+  Running one flow path alone keeps working as before; flows are allowed only
+  when a folder expansion finds them.
 - **Compatibility note:** older versions silently ignored every path after the
   first. `run A B` used to send only `A` and exit 0; it now sends both, and
   may exit non-zero. This is a fix, not a behavior option.

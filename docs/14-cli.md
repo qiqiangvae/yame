@@ -57,7 +57,7 @@ yame（唯一可执行文件）
 | `folder create` / `req create` / `rename` / `mv` / `rm` / `req duplicate` | 建文件夹/请求、改名、移动、删除、复制请求；create/rename/mv 撞同父同名兄弟退 4 | `skills/yame-cli/references/addressing.md` |
 | `req update --patch` / `--ops` / `--body` / `--method` / `--url` | 按 `RequestPatch` 更新字段，或用增量 ops 增删 headers/params、按谓词替换断言，整份换掉 body，或只改方法与 URL | `skills/yame-cli/references/requests.md` |
 | `assert list` / `add` / `rm` / `toggle` / `suggest` | 按条增删改查断言，写入前校验表达式与操作符；`suggest` 现发一次或按 `--from` 读历史快照给候选 | `skills/yame-cli/references/assertions.md` |
-| `run <path>...` | 解析并发送一条或多条请求（单条可为流程），逐条写历史并汇总 | `skills/yame-cli/references/requests.md` |
+| `run <path>...` | 解析并发送一条或多条请求；路径可为文件夹，按树顺序展开请求与流程，默认遇错即停，`--continue-on-error` 跑完汇总 | `skills/yame-cli/references/requests.md` |
 | `check [path]` | 只读静态检查整棵子树（默认全工作区）：未定义变量、悬空流程步骤、坏钩子引用、本机缺失的 body 文件、断言表达式 | `skills/yame-cli/references/check.md` |
 | `flow create` / `flow update` / `flow duplicate` | 建流程（撞名退 4）、整份改写名称与步骤、连同步骤引用复制一份（默认名自动递增） | `skills/yame-cli/references/flows.md` |
 | `flow step add` / `rm` / `mv` | 单步插入、删除、移动（1-based） | `skills/yame-cli/references/flows.md` |
@@ -103,13 +103,30 @@ yame（唯一可执行文件）
 
 **行为变更（相对 0.8.17）**：早期单请求 `run` 只执行 `oauth` pre 钩子；现在与 `flow run` 共用同一执行器、同一顺序（pre 全局→请求、post 请求→全局，尊重 `disabledGlobalHookIds`），执行 `oauth` / `extract` / `set` / `delay` 的 pre/post 钩子，**工作区全局钩子也会对单条 `run` 生效**；启用的 `script` / `request` 钩子跳过并在 stderr 一行列出（``skipped hooks: <names> (use `flow run` or the app)``），退出码不变。要回退到 0.8.17 的行为用 `--no-hooks`：不跑任何钩子（含 `oauth` pre 与 token 交换），也不睡 `delay`；不带钩子的请求与仅 `oauth` 钩子的请求保持原有输出、退出码、历史与快照。`--dry-run` 同样不执行钩子、不交换 token、不睡 `delay`。`assert suggest` 的行为不变（现发仍只跑 `oauth` pre）。
 
-`run` 接受多个路径：所有路径**先全部解析**（出现流程即退出码 3 并提示一次只能跑一个流程，此前一条都不会发送），随后按顺序各按单条语义执行 —— 每条各发一次、各跑自己的 pre/post 钩子、各写一条历史与快照、各套一次 `--var` / `--env` / `--timeout` 等选项。中途失败不短路，后面的路径照跑；文本输出在每条前打印 `== <path>`，末尾一行 `passed N/M` 后再逐条列出失败路径与原因，`--json` 输出单个 `{passed, total, runs}` 文档（每条带 `path`，dry-run 时该条带 `request`）。**退出码取第一条失败请求的既有错误码**（1 断言 / 2 传输 / 3 用法 / 4 数据 / 5 冲突 / 7 HTTP 状态 / 8 钩子），全过为 0。零路径是用法错误（退出码 3）。单条路径的输出、退出码与历史写入保持不变。历史上多给的路径被静默丢弃（只跑第一条且退出 0），这是修复；命令形态与输出示例见 `skills/yame-cli/references/requests.md`。
+`run` 接受多个路径，且任何一个位置参数可以是**文件夹**。所有路径先全部解析并完成文件夹展开，任何解析或用法错误都在发送之前退 3，一条都不发。显式多路径里的流程仍是用法错误（退 3，提示一次只跑一个流程用 `flow run`）；文件夹展开出的流程则与请求按同一顺序逐条执行，走 `flow run` 的同一执行器与输出。
+
+**展开顺序是契约**：先列文件夹的直接子节点中的请求与流程，按 storage 的树顺序（`order` 后名字，大小写不敏感，同名再按原串），再按同一顺序递归每个子文件夹；子文件夹内部仍是「先本层请求与流程，再更深一层」。文件夹节点的位置不影响其子节点的插入点 —— 同级文件夹永远排在同级请求与流程之后。隐藏文件与 `.flow.yaml` / `.req.yaml` 以外的文件不参与展开。
+
+每条请求各发一次、各跑自己的 pre/post 钩子、各写一条历史与快照、各套一次 `--var` / `--env` / `--timeout` 等选项；流程步骤不写历史（同 `flow run`）。**默认第一条失败即停**，后面的条目不再执行；`--continue-on-error` 跑完整个展开列表再汇总，流程内部也改用 `continue` 模式（断言 / HTTP 状态失败后继续步骤，传输、钩子、请求缺失仍停）。两种模式下只要有失败，退出码仍非零。`--no-hooks` 只作用于请求条目；流程按其自身的钩子语义运行。
+
+文本输出在每条前打印 `== <path>`，末尾一行 `passed N/M` 后再逐条列出失败项；`N` 是展开出的计划总数，早停时汇总行追加 ` · 中途停止，已跑 X/N`。失败项按归属分两类，便于区分是文件夹里某条请求挂了，还是某条流程自己跑挂了：
+
+- 请求条目：`  <path>: <reason>`，退出码取该条请求的既有错误码（1 断言 / 2 传输 / 4 数据 / 8 钩子）。
+- 流程条目：`  flow <path>: Flow failed: <流程名> · step N "<步骤名>" · <原因>`，退出码取 `flow run` 的同一判定（1 / 2 / 7）。
+
+**退出码取展开顺序中的第一条失败**；全部通过为 0。零路径是用法错误（退出码 3）。空文件夹（展开后没有任何请求或流程）退 0：文本模式在 stdout 打印 `nothing to run`，不发送任何请求。
+
+文件夹是隐式展开，所以必须可见：展开非空时，发送前在 stderr 打印一行 `running N entries from <folder>[, <folder>...]`。
+
+`--json` 仍是单个 batch 文档，`total` 是计划总数，`runs` 只包含实际执行过的条目（早停时少于 `total`），每条带 `path`；dry-run 条目带 `request`。文件夹运行时文档新增 `expandedFrom` 字段（来源文件夹路径数组），每条流程条目的 `flow` 字段就是 `flow run --json` 的完整结果。流程条目同时带 `code` / `error`，与请求条目同形。`expandedFrom` 与流程条目的 `flow` 都是新增字段，不改变既有字段含义；显式多路径、单条路径的 `--json` 不出现 `expandedFrom`。
+
+`--out`、`--pick`、`--dry-run` 都只服务一条响应，与文件夹路径连用一律退 3，并在 stderr 点名是哪个 flag 与哪个文件夹。单条请求路径的输出、退出码与历史写入保持不变。历史上多给的路径被静默丢弃（只跑第一条且退出 0），这是修复；命令形态与输出示例见 `skills/yame-cli/references/requests.md`。
 
 `run <单个请求> --out <file>` 把这次响应的**完整响应体字节**写到 `<file>`，口径与界面响应面板的 Save 一致：有 `bodyText` 按 UTF-8 写入，否则解码 `bodyBase64`；它是响应体字节，不是线上压缩/传输字节。落盘走同目录定长临时文件 `.yame-out-<pid>-<rand>.tmp`（不拼目标全名，避免 `NAME_MAX`）再 `rename` 覆盖目标：同一本地文件系统上 rename 原子可见，**不承诺 fsync / 掉电持久性**；进程被信号杀死可能残留 `.tmp`，成功、写盘失败与传输失败这些可捕获路径都会清理 `.tmp`。只支持 macOS / POSIX。不查目标是否存在、直接覆盖；目标是 symlink 时替换 symlink 本身而不是跟随；新文件按 umask 新建，不保留旧文件权限与属主。发送前做 preflight：`--out` 是目录、父目录不存在或不可写时**退出码 3**，不发请求、不建文件（目录不可写但目标文件可写时 `--out` 退 3，是相对 shell `>` 的有意差异）。收到响应后写盘失败（EACCES / ENOSPC / rename 失败）**退出码 4**，旧文件不变、无 `.tmp`，stderr 给出路径与原因；`truncated` 响应照写截断后的 body 并在 stderr 明示，同样以**退出码 4**结束，不提供 `--allow-truncated`——两者都意味着「请求已经发出、但产物不可信」，**不要盲目重试**（重试会再发一次带副作用的请求）。它只作用于单个请求：与 `--dry-run`、流程路径或多条路径同用都在发送前退出码 3；不带 `--out` 的命令输出逐字节不变。输出约定：文本模式下 stdout 只打状态行与断言行、不回显 body，stderr 一行 `saved N bytes to <path>`；`--json` / `--pick` 的 stdout 与不带 `--out` 时逐字节一致，文件始终是完整 body。与 `>` 重定向的分工：`>` 在发送前就截断目标文件，传输失败会留下空/半截文件，而 `--out` 传输失败时保持旧文件原样、目标不存在就不新建；`>` 跟随 symlink 且沿用旧文件权限，`--out` 都不保留；`--out` 拿走 body 不污染 stdout，脚本按退出码 3 / 4 分支即可。命令形态与示例见 `skills/yame-cli/references/requests.md`。
 
 `--fail-on-http[=CODES]` 让状态码本身参与成败判定，给 CI 与 agent 一个不用读文本的答案：裸开关把 `>=500` 视为失败，显式码表（逗号分隔的 `4xx` / `5xx` 类别或 `404` 这样的具体码）整体替换默认值，所以 `--fail-on-http=4xx,5xx` 才把 4xx 一起算进去。4xx 不默认算失败：401 / 404 / 429 常是断言对象或探测结果。开关关闭时输出、退出码与历史写入逐字节不变。判定的先后是传输（2）→ 断言（1）→ 钩子（8）→ 状态码（7）；只有「其他都没错、仅状态码被拒」才用**新增退出码 7**，同时有传输、断言或钩子失败时照旧报 2 / 1 / 8，并在 stderr 另起一行写明哪个请求返回了什么状态，不吞掉原有失败信息。多路径下 HTTP 失败计入 `passed`，汇总行追加 ` · http 失败 N 条` 并逐条列出命中的路径与状态码；逐条 stdout 正文、`--pick` 输出与 `--json` 文档结构都不变（状态码本来就在 `response` 里）。`run <flow>` 与 `flow run` 用同一套开关，判定接在失败步骤上（见 §5.2）。
 
-`run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行任何钩子（包括 oauth pre-hook）、不换发 token、也不睡 delay，不向 token 端点发任何请求、不改动 token 缓存文件。未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`（多路径时是包含每条 `request` 的批次文档），受同一掩码规则；`--dry-run` 只预览请求，流程路径（包括多路径列表中的流程）与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效，因此预览与真实发送的 wire 一致。参数与示例见 `skills/yame-cli/references/requests.md`。
+`run --dry-run` 在步骤 2 的变量解析与静态 auth 注入之后、任何副作用之前返回：打印 method / URL / headers / body（退出码 0），不调用 `http::execute`、不写历史与快照、不读写 Cookie jar、不执行任何钩子（包括 oauth pre-hook）、不换发 token、也不睡 delay，不向 token 端点发任何请求、不改动 token 缓存文件。未定义变量原样保留为 `{{name}}` 并在 stderr 列出。secret 变量按 `{{name}}` 引用位置掩码（解析时替换成 `********`），不做按值全局替换；Basic 等 base64 派生 header 不在掩码覆盖内，stderr 会说明，`--show-secrets` 才展开真实值并在 stderr 提示。`--json` 输出与历史快照同形状的 `SendRequestInput`（多路径时是包含每条 `request` 的批次文档），受同一掩码规则；`--dry-run` 只预览请求，流程路径（包括多路径列表中的流程）、文件夹路径与不带 `--dry-run` 的 `--show-secrets` 都是用法错误（退出码 3）。`--env` / `--header` / `--param` / `--timeout` / `--no-follow-redirects` / `--no-cookie-jar` 照常生效，因此预览与真实发送的 wire 一致。参数与示例见 `skills/yame-cli/references/requests.md`。
 
 OAuth 请求的预览只读地复用缓存 token：请求用 `oauth2` auth 或带启用的 `oauth` pre-hook 时，用与真实发送同一套缓存键读取 `.secrets.yaml` 里的 token，只要它未过期（与 `ensure_token` 共用一个过期判定），就按真实发送的注入位置放进预览——`oauth2` auth 注入 `Authorization: Bearer`，`oauth` pre-hook 把 token 写进它配置的变量，因此 header 里的 `{{hook变量}}` 也会解析。未命中 `--show-secrets` 时 token 一律走既有掩码分支显示为 `********`（文本与 `--json` 相同），`--show-secrets` 才给真值。命中时 stderr 为 `dry-run: using cached token, expires at <ISO>; a real send may refresh it or get a 401`，未命中（无缓存或已过期）为 `dry-run: no usable cached token; a real send would exchange/refresh one` 并保持无 Authorization。两态都不刷新、不换发、不发请求，所以预览不等于实际发送的剩余差距只有 Cookie jar（真实发送会附加 jar 里的 Cookie）与 hook 的后续副作用。
 
@@ -254,7 +271,7 @@ CLI 覆盖的是「能用参数完整描述、且不需要人盯着看」的那�
 | 发送与响应 | `run`；`run <单请求> --out <file>` 原子落盘响应体字节（口径同界面 Save：`bodyText` UTF-8 或 `bodyBase64` 解码）；响应体、Headers、Cookies、Timing 都在 `--json` 里 | 完整；`--out` 仅单请求（多路径 / 流程 / `--dry-run` 退 3），仅 macOS/POSIX，同一本地文件系统 rename 原子可见（不保证掉电持久性），替换 symlink 本身、不保留旧文件权限；与 shell `>` 的分工见 §5.1 |
 | 流程 | `flow *`、`flow step *` | 完整，含 `flow duplicate`；「停止」与运行中的变量快照只存在于界面 |
 | 静态检查 | `check [path]` | 五类静态引用与表达式；不判断运行时条件、脚本写入的变量、远端文件是否存在与网络可达性。退出 0 只说明这五类没命中 |
-| 文件夹批量运行 | 无单条命令 | `ls -r` 加循环 `flow run`；「不中断」用 `--continue-on-error` |
+| 文件夹批量运行 | `run <folder>` | 完整：按树顺序展开请求与流程，默认遇错即停，`--continue-on-error` 跑完再汇总；`--out` / `--pick` / `--dry-run` 不适用 |
 | 历史 | `history`、`history show`、`history resend`、`history clear` | 完整；`history resend` 按快照原样重放当时解析后的 wire 请求（不重新解析变量、不跑钩子、不评断言） |
 | 环境与变量 | `env *` | 完整，含 secret 与活动环境 |
 | 钩子 | `hook *` | 完整，含请求级与工作区级 |
