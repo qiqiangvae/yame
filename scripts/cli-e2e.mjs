@@ -3079,8 +3079,8 @@ async function main() {
     const extractRun = await json([...workspace, 'run', 'Demo/HookExtract']);
     assert.equal(extractRun.assertions[0].status, 'ok');
 
-    // Enabled script/request hooks are skipped with one exact stderr line
-    // while the other hook types still run.
+    // Script and request hooks run for a single request too, in the flow
+    // order and variable set, and --json reports them in the flow shape.
     await json([
       ...workspace,
       'req',
@@ -3089,14 +3089,22 @@ async function main() {
       '--method',
       'GET',
       '--url',
-      `http://127.0.0.1:${port}/echo-request`,
+      `http://127.0.0.1:${port}/echo-auth`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookTarget',
+      '--patch',
+      JSON.stringify({ auth: { type: 'bearer', token: 'target-token' } }),
     ]);
     const hookTargetId = (await json([...workspace, 'show', 'Demo/HookTarget'])).id;
     await json([
       ...workspace,
       'req',
       'create',
-      'Demo/HookSkip',
+      'Demo/HookAll',
       '--method',
       'GET',
       '--url',
@@ -3106,60 +3114,90 @@ async function main() {
       ...workspace,
       'req',
       'update',
-      'Demo/HookSkip',
+      'Demo/HookAll',
       '--patch',
       JSON.stringify({
         headers: [{ key: 'X-Resend', value: '{{debug}}', enabled: true }],
         hooks: [
           {
-            id: 'hook_script_skip',
+            id: 'hook_script_all',
             name: 'Add trace',
             enabled: true,
             timing: 'pre',
             type: 'script',
-            script: "throw new Error('must not run');",
+            script:
+              "ym.env.set('debug', 'traced'); ym.request.headers.set('X-Resend', ym.env.get('debug')); ym.console.log('prepared');",
           },
           {
-            id: 'hook_request_skip',
+            id: 'hook_request_all',
             name: 'Fetch extra',
             enabled: true,
             timing: 'pre',
             type: 'request',
             requestId: hookTargetId,
-            extractions: [],
+            extractions: [{ jsonPath: '$.authorization', variable: 'hookAuth' }],
           },
           {
-            id: 'hook_set_skip',
-            name: 'Set debug',
+            id: 'hook_set_all',
+            name: 'Set marker',
             enabled: true,
             timing: 'pre',
             type: 'set',
-            variables: [{ key: 'debug', value: 'true' }],
+            variables: [{ key: 'fromSet', value: 'yes' }],
           },
         ],
       }),
     ]);
-    const echoesBeforeSkip = echoRequests;
-    const skipRun = await run([...workspace, 'run', 'Demo/HookSkip']);
-    assert.equal(JSON.parse(JSON.parse(skipRun.stdout).bodyText).header, 'true');
+    const requestsBeforeHooks = requestCount;
+    const allHooks = await json([...workspace, 'run', 'Demo/HookAll']);
+    // The script rewrote the header on the request that was actually sent.
+    assert.equal(JSON.parse(allHooks.bodyText).header, 'traced');
     assert.equal(
-      echoRequests,
-      echoesBeforeSkip + 1,
-      'a skipped request hook still sent alongside the main request',
+      requestCount,
+      requestsBeforeHooks + 2,
+      'the request hook did not send its own request',
     );
+    assert.deepEqual(
+      allHooks.hooks.map((hookRun) => hookRun.type),
+      ['script', 'request', 'set'],
+    );
+    assert.equal(allHooks.hooks[0].status, 'ok');
+    assert.deepEqual(allHooks.hooks[0].logs, ['prepared']);
+    assert.equal(allHooks.hooks[1].writes[0].key, 'hookAuth');
     assert.equal(
-      skipRun.stderr.trim(),
-      'skipped hooks: Add trace, Fetch extra (use `flow run` or the app)',
+      allHooks.hooks[1].writes[0].value,
+      'Bearer target-token',
+      'the request hook did not carry the target request auth',
+    );
+    assert.equal(allHooks.hooks[2].writes[0].key, 'fromSet');
+    // History keeps the request as the hooks left it.
+    const hookSnapshot = await json([...workspace, 'history', 'show', 'last']);
+    assert.equal(
+      hookSnapshot.request.headers.find((header) => header.key === 'X-Resend').value,
+      'traced',
     );
 
-    // --no-hooks skips every hook and oauth token exchange.
+    // --no-hooks skips every hook: no script, no request hook, no variable.
+    const noHooksAll = await run([...workspace, 'run', 'Demo/HookAll', '--no-hooks']);
+    const noHooksAllJson = JSON.parse(noHooksAll.stdout);
+    assert.deepEqual(noHooksAllJson.hooks, []);
+    assert.equal(JSON.parse(noHooksAllJson.bodyText).header, '{{debug}}');
+    assert.equal(requestCount, requestsBeforeHooks + 3, '--no-hooks ran a request hook');
+    assert.equal(noHooksAll.stderr.trim(), 'unresolved variables: debug');
+
+    // --dry-run previews without running any hook or sending the hook request.
+    const dryAll = await run([...workspace, 'run', 'Demo/HookAll', '--dry-run'], {
+      json: false,
+    });
+    assert.match(dryAll.stdout, /^X-Resend: \{\{debug\}\}$/m);
+    assert.equal(requestCount, requestsBeforeHooks + 3, '--dry-run ran a request hook');
+
+    // --no-hooks still skips every hook and oauth token exchange.
     const noHooksSet = await run([...workspace, 'run', 'Demo/HookSet', '--no-hooks'], {
       json: false,
     });
     assert.match(noHooksSet.stdout, /"header":"\{\{debug\}\}"/);
     assert.equal(noHooksSet.stderr.trim(), 'unresolved variables: debug');
-    const noHooksSkip = await run([...workspace, 'run', 'Demo/HookSkip', '--no-hooks']);
-    assert.doesNotMatch(noHooksSkip.stderr, /skipped hooks:/);
     await json([
       ...workspace,
       'req',
@@ -3248,6 +3286,52 @@ async function main() {
       (await json([...workspace, 'history', '--limit', '1000'])).length,
       historyBeforePreFail,
       'a failed pre hook wrote history',
+    );
+
+    // A script that reads a variable no earlier hook wrote fails exit 8 before
+    // sending, and the message names the missing variable, not just the
+    // signature it produced.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/HookFailScript',
+      '--method',
+      'GET',
+      '--url',
+      `http://127.0.0.1:${port}/hello`,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/HookFailScript',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_fail_script',
+            name: 'Sign',
+            enabled: true,
+            timing: 'pre',
+            type: 'script',
+            script: "if (!ym.env.get('signature')) throw new Error('sign is wrong');",
+          },
+        ],
+      }),
+    ]);
+    const requestsBeforeScriptFail = requestCount;
+    const failScript = await run([...workspace, 'run', 'Demo/HookFailScript'], {
+      json: false,
+      expectCode: 8,
+    });
+    assert.equal(failScript.stdout, '');
+    assert.match(failScript.stderr, /hook "Sign" failed: .*sign is wrong/);
+    assert.match(failScript.stderr, /Missing variables: signature/);
+    assert.equal(
+      requestCount,
+      requestsBeforeScriptFail,
+      'a failed script hook still sent its request',
     );
 
     // A post hook failure keeps the response and history; assertions still run.
@@ -3488,14 +3572,26 @@ async function main() {
         JSON.stringify({
           headers: [{ key: 'X-Resend', value: '{{multi}}', enabled: true }],
           hooks: [
-            {
-              id: `hook_${name}`,
-              name: `Set ${name}`,
-              enabled: true,
-              timing: 'pre',
-              type: 'set',
-              variables: [{ key: 'multi', value }],
-            },
+            // A script hook on one path and a set hook on the other proves
+            // every path runs its own full hook set.
+            name === 'MultiA'
+              ? {
+                  id: `hook_${name}`,
+                  name: `Set ${name}`,
+                  enabled: true,
+                  timing: 'pre',
+                  type: 'script',
+                  script:
+                    "ym.env.set('multi', 'one'); ym.request.headers.set('X-Resend', 'one');",
+                }
+              : {
+                  id: `hook_${name}`,
+                  name: `Set ${name}`,
+                  enabled: true,
+                  timing: 'pre',
+                  type: 'set',
+                  variables: [{ key: 'multi', value }],
+                },
           ],
         }),
       ]);
@@ -3503,6 +3599,8 @@ async function main() {
     const multiHooks = await json([...workspace, 'run', 'Demo/MultiA', 'Demo/MultiB']);
     assert.equal(JSON.parse(multiHooks.runs[0].response.bodyText).header, 'one');
     assert.equal(JSON.parse(multiHooks.runs[1].response.bodyText).header, 'two');
+    assert.deepEqual(multiHooks.runs[0].hooks.map((hookRun) => hookRun.type), ['script']);
+    assert.deepEqual(multiHooks.runs[1].hooks.map((hookRun) => hookRun.type), ['set']);
 
     await json([
       ...workspace,
@@ -3641,9 +3739,10 @@ async function main() {
       'HookDelay',
       'HookExtract',
       'HookTarget',
-      'HookSkip',
+      'HookAll',
       'HookNoOAuth',
       'HookFailPre',
+      'HookFailScript',
       'HookFailPost',
       'HookFailBoth',
       'HookContinue',
@@ -3945,6 +4044,26 @@ async function main() {
       }
     };
     await sweepRequest('A', false);
+    // A folder run executes each request's own script hooks.
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/Sweep/A',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_sweep',
+            name: 'Sweep trace',
+            enabled: true,
+            timing: 'pre',
+            type: 'script',
+            script: "ym.env.set('swept', 'yes');",
+          },
+        ],
+      }),
+    ]);
     await sweepRequest('B', true);
     await sweepRequest('Level2/C', false);
     await json([
@@ -4010,6 +4129,10 @@ async function main() {
     assert.deepEqual(
       sweepJson.runs.map((entry) => entry.path),
       sweepOrder,
+    );
+    assert.deepEqual(
+      sweepJson.runs[0].hooks.map((hookRun) => hookRun.type),
+      ['script'],
     );
     const flowEntry = sweepJson.runs[3];
     assert.equal(flowEntry.flow.status, 'failed');
@@ -4485,6 +4608,49 @@ async function main() {
         { expectCode: 3 },
       );
     }
+    // assert suggest keeps its historical oauth-pre-only scope: a failing set
+    // and a throwing script pre-hook must not run on the live send.
+    await json([
+      ...workspace,
+      'req',
+      'create',
+      'Demo/SuggestHooks',
+      '--method',
+      'GET',
+      '--url',
+      suggestUrl,
+    ]);
+    await json([
+      ...workspace,
+      'req',
+      'update',
+      'Demo/SuggestHooks',
+      '--patch',
+      JSON.stringify({
+        hooks: [
+          {
+            id: 'hook_suggest_set',
+            name: 'Break set',
+            enabled: true,
+            timing: 'pre',
+            type: 'set',
+            variables: [{ key: 'x', value: '{{missingVar}}' }],
+          },
+          {
+            id: 'hook_suggest_script',
+            name: 'Break script',
+            enabled: true,
+            timing: 'pre',
+            type: 'script',
+            script: "throw new Error('suggest ran a script');",
+          },
+        ],
+      }),
+    ]);
+    const suggestHooksRun = await json([...workspace, 'assert', 'suggest', 'Demo/SuggestHooks']);
+    assert.ok(Array.isArray(suggestHooksRun.candidates));
+    await run([...workspace, 'rm', 'Demo/SuggestHooks'], { json: false });
+
     // No text body and a non-JSON body are two different exit-4 errors.
     await json([
       ...workspace,

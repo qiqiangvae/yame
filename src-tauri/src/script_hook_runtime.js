@@ -123,6 +123,9 @@ async function yameRun(input) {
   const envUnsets = new Set();
   const variables = { ...input.variables };
   const secretKeys = new Set(input.secretKeys || []);
+  // Variables read while unset; a failure message names them so a missing
+  // pre-hook write is not mistaken for a bad signature.
+  const missingReads = new Set();
 
   const headers = new HeaderBag(input.request ? input.request.headers : []);
   const request = input.request
@@ -142,7 +145,9 @@ async function yameRun(input) {
   const ym = {
     env: {
       get(name) {
-        return variables[String(name)];
+        const key = String(name);
+        if (!(key in variables)) missingReads.add(key);
+        return variables[key];
       },
       set(name, value, options) {
         const key = String(name).trim();
@@ -234,9 +239,12 @@ async function yameRun(input) {
         : undefined,
     };
   } catch (error) {
+    const hint = missingReads.size
+      ? `\nMissing variables: ${[...missingReads].join(', ')}`
+      : '';
     return {
       ok: false,
-      error: errorText(error),
+      error: errorText(error) + hint,
       logs,
       envSets: [],
       envUnsets: [],

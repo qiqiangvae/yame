@@ -22,7 +22,7 @@ yame-cli check
 
 ## 钩子
 
-单条 `run` 执行 `oauth`、`extract`、`set`、`delay`；`script` 和 `request` 会被跳过并在 stderr 点名，要用它们就跑 `flow run`。`--no-hooks` 关掉全部钩子。
+单条 `run` 与 `flow run` 执行同一套钩子，包括 `script`（可以改写真正发出的请求）和 `request`。`--no-hooks` 关掉全部钩子。
 
 ## 退出码
 

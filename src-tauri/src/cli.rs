@@ -2147,30 +2147,22 @@ fn mask_secret_values(input: &mut SendRequestInput, values: &[String]) {
 enum SendHooks {
     /// `assert suggest` keeps its historical oauth-pre-only behavior.
     Suggest,
-    /// `run`: pre/post extract/oauth/set/delay; `--no-hooks` skips all hooks
-    /// and oauth token exchange.
+    /// `run`: every pre/post hook, exactly as a flow step runs them;
+    /// `--no-hooks` skips all hooks and oauth token exchange.
     Run { no_hooks: bool },
 }
 
 /// What a single send produced. `snapshot` is the request as it actually went
-/// out (variables resolved, oauth token applied) and is only kept for history.
-/// `variables` is the final in-memory set (hook writes and `--var` overrides)
-/// that assertions read after post hooks.
+/// out (hooks applied, variables resolved, oauth token applied) and is only
+/// kept for history. `variables` is the final in-memory set (hook writes and
+/// `--var` overrides) that assertions read after post hooks. `hooks` is the
+/// `flow run` hook shape, in execution order.
 struct SentResponse {
     response: HttpResponse,
     snapshot: SendRequestInput,
     variables: HashMap<String, String>,
     hook_failure: Option<flow::HookFailure>,
-}
-
-fn report_skipped_run_hooks(data: &WorkspaceData, request: &RequestNode) {
-    let skipped = flow::skipped_hook_names(data, request, flow::RUN_HOOK_TYPES);
-    if !skipped.is_empty() {
-        eprintln!(
-            "skipped hooks: {} (use `flow run` or the app)",
-            skipped.join(", ")
-        );
-    }
+    hooks: Vec<FlowHookRun>,
 }
 
 /// Interpolates `{{variables}}`, merges params and injects static auth
@@ -2217,6 +2209,10 @@ async fn send_request(
     let scope = crate::cookies::CookieScope::Workspace(data.workspace.id.clone());
     let mut draft = request.clone();
     let mut hook_failure = None;
+    let mut hook_runs = Vec::new();
+    // Seeded like a flow step, so a script re-setting an environment secret
+    // keeps it secret.
+    let mut secret_keys = flow::secret_variable_keys(env);
 
     match hooks {
         SendHooks::Suggest => {
@@ -2244,16 +2240,10 @@ async fn send_request(
             }
         }
         SendHooks::Run { no_hooks } => {
-            if no_hooks {
-                for (key, value) in &vars {
-                    variables.insert(key.clone(), value.clone());
-                }
-            } else {
-                report_skipped_run_hooks(data, request);
-                for (key, value) in &vars {
-                    variables.insert(key.clone(), value.clone());
-                }
-                let mut secret_keys = HashSet::new();
+            for (key, value) in &vars {
+                variables.insert(key.clone(), value.clone());
+            }
+            if !no_hooks {
                 let phase = flow::run_hook_phase(
                     state,
                     &scope,
@@ -2266,9 +2256,10 @@ async fn send_request(
                     None,
                     overrides.clone(),
                     &vars,
-                    Some(flow::RUN_HOOK_TYPES),
+                    None,
                 )
                 .await;
+                hook_runs.extend(phase.runs);
                 if let Some(failure) = phase.failure {
                     return Err(CliError::hook(failure.run_message()));
                 }
@@ -2277,25 +2268,26 @@ async fn send_request(
     }
 
     if !matches!(hooks, SendHooks::Run { no_hooks: true })
-        && request.auth.auth_type == "oauth2"
+        && draft.auth.auth_type == "oauth2"
     {
         overrides.oauth_token = crate::oauth::ensure_token_for_auth(
             state,
             &data.workspace.id,
-            &request.auth,
+            &draft.auth,
             &variables,
         )
         .await?;
     }
-    let input = resolve_send_input(state, request, &variables, overrides.clone())?;
-    let secret_keys = if vars.is_empty() {
+    // Hooks may have rewritten method, URL, headers or body: send the draft.
+    let input = resolve_send_input(state, &draft, &variables, overrides.clone())?;
+    let mask_keys = if vars.is_empty() {
         HashSet::new()
     } else {
         secret_var_keys(env, data, request)
     };
     let secret_overrides: Vec<String> = vars
         .iter()
-        .filter(|(key, _)| secret_keys.contains(*key))
+        .filter(|(key, _)| mask_keys.contains(*key))
         .map(|(_, value)| value.clone())
         .filter(|value| !value.is_empty())
         .collect();
@@ -2305,7 +2297,7 @@ async fn send_request(
         let masked_variables: HashMap<String, String> = variables
             .iter()
             .map(|(key, value)| {
-                if secret_keys.contains(key) && vars.contains_key(key) {
+                if mask_keys.contains(key) && vars.contains_key(key) {
                     (key.clone(), MASKED_SECRET.to_string())
                 } else {
                     (key.clone(), value.clone())
@@ -2313,7 +2305,7 @@ async fn send_request(
             })
             .collect();
         match wire::build_send_input_with_variables(
-            request,
+            &draft,
             &masked_variables,
             &state.config(),
             &request.id,
@@ -2329,7 +2321,6 @@ async fn send_request(
     };
     let response = http::execute(state, scope.clone(), input).await;
     if matches!(hooks, SendHooks::Run { no_hooks: false }) && response.error.is_none() {
-        let mut secret_keys = HashSet::new();
         let phase = flow::run_hook_phase(
             state,
             &scope,
@@ -2342,9 +2333,10 @@ async fn send_request(
             Some(&response),
             overrides,
             &vars,
-            Some(flow::RUN_HOOK_TYPES),
+            None,
         )
         .await;
+        hook_runs.extend(phase.runs);
         hook_failure = phase.failure;
     }
     Ok(SentResponse {
@@ -2352,6 +2344,7 @@ async fn send_request(
         snapshot,
         variables,
         hook_failure,
+        hooks: hook_runs,
     })
 }
 
@@ -2783,6 +2776,7 @@ async fn run_one(
         globals,
         &run.response,
         &run.assertion_runs,
+        &run.hooks,
         picked.as_deref(),
         out.is_none(),
     )?;
@@ -2949,6 +2943,7 @@ async fn send_and_record(
         snapshot,
         variables,
         hook_failure,
+        hooks,
     } = send_request(state, data, request, options, SendHooks::Run { no_hooks }).await?;
     let assertion_runs = if response.error.is_none() {
         assertions::evaluate_all(&request.assertions, &response, &variables)
@@ -2967,6 +2962,7 @@ async fn send_and_record(
         response,
         assertion_runs,
         hook_failure,
+        hooks,
     })
 }
 
@@ -2974,6 +2970,8 @@ struct SentRun {
     response: HttpResponse,
     assertion_runs: Vec<AssertionRun>,
     hook_failure: Option<flow::HookFailure>,
+    /// Hook runs in execution order, the shape `flow run` steps report.
+    hooks: Vec<FlowHookRun>,
 }
 
 impl SentRun {
@@ -3101,6 +3099,7 @@ async fn run_batch(
                                     globals,
                                     &run.response,
                                     &run.assertion_runs,
+                                    &run.hooks,
                                     picked.as_deref(),
                                     true,
                                 )?;
@@ -3239,6 +3238,8 @@ struct BatchRunItem<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     assertions: Option<&'a [AssertionRun]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    hooks: Option<&'a [FlowHookRun]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     flow: Option<&'a FlowRunResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
@@ -3254,6 +3255,7 @@ impl<'a> BatchRunItem<'a> {
                 request: Some(input),
                 response: None,
                 assertions: None,
+                hooks: None,
                 flow: None,
                 error: None,
                 code: None,
@@ -3265,6 +3267,7 @@ impl<'a> BatchRunItem<'a> {
                     request: None,
                     response: Some(&run.response),
                     assertions: Some(&run.assertion_runs),
+                    hooks: Some(&run.hooks),
                     flow: None,
                     code: failure.as_ref().map(|error| error.code),
                     error: failure.map(|error| error.message),
@@ -3275,6 +3278,7 @@ impl<'a> BatchRunItem<'a> {
                 request: None,
                 response: None,
                 assertions: None,
+                hooks: None,
                 flow: Some(result),
                 code: error.as_ref().map(|error| error.code),
                 error: error.as_ref().map(|error| error.message.clone()),
@@ -3284,6 +3288,7 @@ impl<'a> BatchRunItem<'a> {
                 request: None,
                 response: None,
                 assertions: None,
+                hooks: None,
                 flow: None,
                 error: Some(error.message.clone()),
                 code: Some(error.code),
@@ -3424,6 +3429,7 @@ fn print_request_run(
     globals: &Globals,
     response: &HttpResponse,
     assertion_runs: &[AssertionRun],
+    hooks: &[FlowHookRun],
     picked: Option<&[String]>,
     include_body: bool,
 ) -> CliResult<()> {
@@ -3431,6 +3437,7 @@ fn print_request_run(
         return print_json(&RequestRunOutput {
             response,
             assertions: assertion_runs,
+            hooks,
         });
     }
     if let Some(values) = picked {
@@ -3500,6 +3507,8 @@ struct RequestRunOutput<'a> {
     #[serde(flatten)]
     response: &'a HttpResponse,
     assertions: &'a [AssertionRun],
+    /// Same shape `flow run` reports per step.
+    hooks: &'a [FlowHookRun],
 }
 
 async fn flow_command(globals: &Globals, args: &mut Vec<String>) -> CliResult<()> {
@@ -4856,7 +4865,7 @@ async fn history_resend(globals: &Globals, args: &mut Vec<String>) -> CliResult<
             "The request was sent, but writing it to history failed: {error}"
         )));
     }
-    print_request_run(globals, &response, &[], None, true)?;
+    print_request_run(globals, &response, &[], &[], None, true)?;
     if let Some(error) = &response.error {
         return Err(CliError::transport(format!(
             "{} {}: {}",
@@ -9311,6 +9320,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             response: pick_response(None),
             assertion_runs: vec![assertion_run(status)],
             hook_failure: None,
+            hooks: Vec::new(),
         };
         assert_eq!(
             request_run_error(&run("failed"), Some(&empty), None).unwrap().code,
@@ -9323,6 +9333,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             response: pick_response(Some("refused")),
             assertion_runs: Vec::new(),
             hook_failure: None,
+            hooks: Vec::new(),
         };
         assert_eq!(
             request_run_error(&transport, Some(&empty), None).unwrap().code,
@@ -9335,6 +9346,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
             response: body_response(Some("not json")),
             assertion_runs: Vec::new(),
             hook_failure: None,
+            hooks: Vec::new(),
         };
         let error = request_run_error(
             &text,
@@ -9354,6 +9366,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 response: pick_response(None),
                 assertion_runs: Vec::new(),
                 hook_failure: None,
+            hooks: Vec::new(),
             },
             picked,
         }
@@ -9407,6 +9420,7 @@ take_switch, take_toggle, take_value, take_values, ws_index, ws_rm_refusal, Batc
                 response: pick_response(None),
                 assertion_runs: vec![assertion_run("failed")],
                 hook_failure: None,
+            hooks: Vec::new(),
             },
             picked: Some(Vec::new()),
         };
