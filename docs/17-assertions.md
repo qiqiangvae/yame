@@ -66,7 +66,7 @@ assertions:
 | `yame-cli flow run` | `src-tauri/src/assertions.rs` + `flow.rs` | 步骤结果包含 `assertions`，失败停止流程 |
 | `yame-cli run <request>...` | `src-tauri/src/assertions.rs` + `cli.rs` | 每条响应无传输错误时评估，有失败断言退出码为 1（多路径取第一条失败）；单条 `--json` 在 `HttpResponse` 顶层字段外增加 `assertions` 数组，多路径则放在 `runs[].assertions` |
 
-TS 与 Rust 保持镜像语义（与 `jsonpath` 相同）；`matches` 的 Rust `regex` 语法与 JS 正则有少量差异（不支持环视、反向引用）。单请求 `yame-cli run` 与 `flow run` 共用同一钩子执行器与顺序（pre 全局→请求、post 请求→全局，尊重 `disabledGlobalHookIds`），执行 `oauth` / `extract` / `set` / `delay` 的 pre/post 钩子；启用的 `script` / `request` 钩子被跳过，并在 stderr 一行 ``skipped hooks: <names> (use `flow run` or the app)`` 列出（退出码不变）。因此断言可用环境变量、本次运行 pre/post 钩子写入的变量以及优先级最高的 `--var` 插值（依赖 post extract 变量的断言直接可用）；`--no-hooks` 关闭全部钩子（含 oauth pre 与 token 交换），`--dry-run` 也不执行钩子。详细信息见 `docs/14-cli.md` §5.1 与 `skills/yame-cli/references/requests.md`。
+TS 与 Rust 保持镜像语义（与 `jsonpath` 相同）；`matches` 的 Rust `regex` 语法与 JS 正则有少量差异（不支持环视、反向引用）。单请求 `yame-cli run` 与 `flow run` 共用同一钩子执行器、顺序（pre 全局→请求、post 请求→全局，尊重 `disabledGlobalHookIds`）与全部钩子类型（`oauth` / `extract` / `set` / `delay` / `script` / `request`）。因此断言可用环境变量、本次运行 pre/post 钩子写入的变量以及优先级最高的 `--var` 插值（依赖 post extract 变量的断言直接可用）；`--no-hooks` 关闭全部钩子（含 oauth pre 与 token 交换），`--dry-run` 也不执行钩子。详细信息见 `docs/14-cli.md` §5.1 与 `skills/yame-cli/references/requests.md`。
 
 ## 6. UI
 

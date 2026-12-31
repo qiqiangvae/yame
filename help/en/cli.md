@@ -23,7 +23,7 @@ yame-cli check
 
 ## Hooks
 
-A single `run` executes `oauth`, `extract`, `set` and `delay`; `script` and `request` hooks are skipped and named on stderr — use `flow run` for those. `--no-hooks` turns every hook off.
+A single `run` executes every hook type exactly as `flow run` does, including `script` (it can rewrite the request that goes out) and `request`. `--no-hooks` turns every hook off.
 
 ## Exit codes
 

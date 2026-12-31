@@ -126,8 +126,7 @@ Only `name` and `type` are required. Everything else falls back:
 than rejecting them: an unknown `type` becomes `script`, a non-`post` timing
 becomes `pre`, `extract` is forced to `post`, `oauth` to `pre`, `delayMs` is
 clamped to 0–600000, and `set` rows with a blank `key` are dropped. A typo
-would therefore only surface much later, at `run` / `flow run` time (single
-`run` skips `script` and `request`).
+would therefore only surface much later, at `run` / `flow run` time.
 
 **`hook add` refuses instead, with exit 4:**
 
@@ -149,8 +148,8 @@ writes, so `show --json` after a write is how you see what was actually stored.
 | --- | --- | --- | --- |
 | `oauth` (`pre`) | yes | yes | yes |
 | `extract` | yes | yes | yes |
-| `request` | skipped | yes | yes |
-| `script` | skipped | yes | yes |
+| `request` | yes | yes | yes |
+| `script` | yes | yes | yes |
 | `delay` | yes | yes | yes |
 | `set` | yes | yes | yes |
 
@@ -160,13 +159,13 @@ run-scoped in the CLI (never persisted to the environment or `.secrets.yaml`):
 environment baseline → hook writes → `--var` highest (re-applied after every
 hook). Post hooks run before assertions, so assertions read post extracts.
 
-Single `run` and `flow run` share the same executor (`src-tauri/src/flow.rs`).
-Enabled `script` and `request` hooks are skipped by single `run` and named on
-one stderr line, exit code unchanged:
-``skipped hooks: <name>[, <name>...] (use `flow run` or the app)``. Global hooks
-apply to single `run` unless disabled. `--no-hooks` runs no hooks at all,
-including `oauth` pre and oauth token exchange; `--dry-run` runs no hooks and
-sleeps no `delay`.
+Single `run` and `flow run` share the same executor and every hook type
+(`src-tauri/src/flow.rs`): a `script` pre-hook rewrites the request that is
+sent (history keeps the rewritten wire), a `request` hook sends its own target
+request with that request's auth, and post-hooks read the response. Global
+hooks apply to single `run` unless disabled. `--no-hooks` runs no hooks at
+all, including `oauth` pre and oauth token exchange; `--dry-run` runs no hooks
+and sleeps no `delay`.
 
 A failing hook (`error`/`warn` without `continueOnError`) in single `run` exits
 **8** with stderr `hook "<name>" failed: <error>`. A pre-hook failure sends

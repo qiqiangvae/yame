@@ -315,19 +315,22 @@ silently masked by an injected one.
 
 ## Hooks and `--no-hooks`
 
-Single `run` runs pre/post hooks like `flow run`: `oauth`, `extract`, `set` and
-`delay`, in order pre globals→request and post request→globals, respecting
-`disabledGlobalHookIds`. **Global hooks apply to single `run` too** (this is a
+Single `run` runs pre/post hooks exactly like `flow run`: every hook type
+(`oauth`, `extract`, `set`, `delay`, `script`, `request`), in order pre
+globals→request and post request→globals, respecting `disabledGlobalHookIds`. **Global hooks apply to single `run` too** (this is a
 behavior change from 0.8.17, where only `oauth` pre-hooks ran). Variables stay
 in this run's memory set: environment baseline → hook writes → `--var` highest
 (re-applied after every hook), never written back to the environment or
 `.secrets.yaml`. Post hooks run before assertions, so an assertion can read a
 variable an `extract` wrote.
 
-- Enabled `script` and `request` hooks are **skipped**; the other hook types
-  still run. stderr gets exactly one line naming them:
-  ``skipped hooks: <name>[, <name>...] (use `flow run` or the app)``.
-  Exit code is unchanged. Use `flow run` or the app for `script` / `request`.
+- A `script` hook can rewrite the request that goes out (method, URL, headers,
+  body); the rewritten request is what history keeps. A `request` hook sends
+  its own target request with that request's auth and extracts variables into
+  the same run. Both are reported in `--json` under `hooks`, in the shape
+  `flow run` uses per step. Do not build a one-off flow to run them.
+- A script that reads a variable nothing wrote fails with the script error plus
+  `Missing variables: <key>`, naming the keys it read while unset.
 - `--no-hooks` runs no hooks at all, including `oauth` pre and oauth token
   exchange (the 0.8.17 fallback). `--dry-run` also runs no hooks and sleeps no
   `delay`.

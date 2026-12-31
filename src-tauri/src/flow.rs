@@ -433,10 +433,6 @@ fn fails_step(run: &FlowHookRun, hook: &Hook) -> bool {
     matches!(run.status.as_str(), "error" | "warn") && !hook.continue_on_error
 }
 
-/// Hook types single-request `run` runs. `script` and `request` need the flow
-/// runtime and are reported as skipped instead.
-pub(crate) const RUN_HOOK_TYPES: &[&str] = &["oauth", "extract", "set", "delay"];
-
 /// `assert suggest` keeps its historical pre-request oauth-only behavior.
 pub(crate) const SUGGEST_HOOK_TYPES: &[&str] = &["oauth"];
 
@@ -540,20 +536,6 @@ pub(crate) async fn run_hook_phase(
         }
     }
     phase
-}
-
-/// Enabled hooks neither `run` nor its caller executes, in hook order.
-pub(crate) fn skipped_hook_names(
-    data: &WorkspaceData,
-    request: &RequestNode,
-    allowed: &[&str],
-) -> Vec<String> {
-    ["pre", "post"]
-        .into_iter()
-        .flat_map(|timing| ordered_hooks(data, request, timing))
-        .filter(|(hook, _)| hook.enabled && !allowed.contains(&hook.hook_type.as_str()))
-        .map(|(hook, _)| hook.name.clone())
-        .collect()
 }
 
 fn find_request<'a>(tree: &'a [TreeNode], id: &str) -> Option<&'a RequestNode> {
@@ -955,7 +937,7 @@ fn extract(
 }
 
 /// Enabled variables that live in `.secrets.yaml`.
-fn secret_variable_keys(env: Option<&Environment>) -> HashSet<String> {
+pub(crate) fn secret_variable_keys(env: Option<&Environment>) -> HashSet<String> {
     let mut keys = HashSet::new();
     if let Some(environment) = env {
         for variable in &environment.variables {

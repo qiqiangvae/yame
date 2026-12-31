@@ -387,6 +387,22 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_names_the_variables_the_script_read_while_unset() {
+        let output = run(
+            r#"
+            ym.env.set('present', '1');
+            ym.env.get('present');
+            ym.env.get('signature');
+            throw new Error('sign is wrong');
+            "#,
+        );
+        let error = output.error.expect("error text");
+        assert!(error.contains("sign is wrong"), "{error}");
+        assert!(error.contains("Missing variables: signature"), "{error}");
+        assert!(!error.contains("present"), "{error}");
+    }
+
+    #[test]
     fn a_syntax_error_fails_the_script() {
         let output = run("this is not javascript(((");
         assert!(!output.ok);

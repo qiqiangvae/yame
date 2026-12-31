@@ -86,7 +86,7 @@ Read the reference before using a group you have not used in this session.
 | --- | --- |
 | `ls`, `show`, `col`, `folder`, `req create`, `mv`, `rm`, `rename`, `req duplicate`, `flow duplicate` | [references/addressing.md](references/addressing.md) |
 | `req update --patch` (fields) / `--body` (whole raw body) / `--ops` (incremental headers, params, assertions) / `--method`, `--url` (just the verb or address) | [references/requests.md](references/requests.md) |
-| `run <path>...` (send one or several requests; a folder path expands to its requests and flows and stops at the first failure unless `--continue-on-error`; runs oauth/extract/set/delay hooks; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
+| `run <path>...` (send one or several requests; a folder path expands to its requests and flows and stops at the first failure unless `--continue-on-error`; runs every hook type exactly as `flow run` does; `--dry-run` previews with no side effects, `--no-hooks` skips all hooks) | [references/requests.md](references/requests.md) |
 | `check [path] [--env NAME]` (read-only static check for undefined variables, dangling flow steps and hooks, missing local body files, broken assertions; sends nothing) | [references/check.md](references/check.md) |
 | `assertions` (expression syntax, operators, validation) | [references/assertions.md](references/assertions.md) |
 | built-in generators `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt:1:100}}`, `{{$pick:A\|B}}` in any request field | [references/generators.md](references/generators.md) |
@@ -113,12 +113,14 @@ Read the reference before using a group you have not used in this session.
 2. **`env set` flags only touch the keys in that call.** A plain rewrite keeps
    an existing variable's secret and enabled state; `--no-secret` / `--enabled`
    are how you clear them, and `--secret` / `--disabled` set them.
-3. **Single `run` executes oauth/extract/set/delay hooks pre and post, with the
-   same order and variable set as `flow run`** (pre globals→request, post
+3. **Single `run` executes every hook type pre and post, with the same order
+   and variable set as `flow run`** (pre globals→request, post
    request→globals, respecting `disabledGlobalHookIds`). Global hooks apply to
-   single `run` too. Enabled `script` and `request` hooks are skipped and named
-   on one stderr line: ``skipped hooks: <names> (use `flow run` or the app)``;
-   exit code is unchanged. Hook failure (error/warn, `continueOnError` false)
+   single `run` too. A `script` hook can rewrite the request that is sent (and
+   that rewritten request is what history keeps); a `request` hook sends its
+   own target request with that request's auth. Never build a one-off flow just
+   to run a `script`/`request` hook. If a script reads a variable nothing wrote,
+   its error ends with `Missing variables: <key>`. Hook failure (error/warn, `continueOnError` false)
    exits **8**: a pre-hook failure sends nothing, writes no history and leaves
    stdout empty; a post-hook failure still prints the response and writes
    history, and assertions still run. `--var` outranks hook writes. `--no-hooks`
