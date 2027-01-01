@@ -95,13 +95,15 @@ z-index 分层：设置/项目设置 250、命令面板 290、模态 300、菜�
 |---|---|
 | 悬停、聚焦、颜色、背景、边框、阴影、透明度 | `var(--dur-fast)` = 0.16s ease |
 | 浮层入场 | 0.22–0.32s + `cubic-bezier(0.2, 0.9, 0.25~0.28, 1.1~1.15)`；大面板（设置）0.32s，模态 0.24s，命令面板弹出 0.3s |
-| 布局展开/收起 | 0.32s `cubic-bezier(0.22, 0.8, 0.24, 1)` |
-| 开关滑块、工作区芯片等弹性位移 | 0.2–0.22s `cubic-bezier(0.2, 0.9, 0.25, 1.2)` |
+| 布局展开/收起 | `--dur-slow` + `--ease-layout` = `cubic-bezier(0.32, 0.72, 0, 1)`（承自 iOS sheet 曲线，收尾单调、不越界） |
+| 开关滑块、状态点落定等弹性位移 | `--ease-emphasized` = `cubic-bezier(0.2, 0.9, 0.28, 1.08)`，最大越界 1.7% |
 | 下划线滑动 | Motion spring，`stiffness 520`、`damping 38` |
 | Toast | Motion，`0.18s`、`ease [0.2, 0.9, 0.25, 1]`，配合 `layout` |
 | 氛围光、呼吸点 | 0.7s 以上，仅装饰 |
 
 微交互时长只允许 `var(--dur-fast)`；上表中的入场、布局、弹性档位按场景选用，不再新增 0.14 / 0.15 / 0.18 一类的相近值。
+
+**越界只许用在合成属性上**：`--ease-emphasized` 会冲过目标 1.7%，因此只能配 `transform` / `opacity` / `scale`（开关滑块、状态点落定）。任何布局属性（`flex-basis`、`height`、`width`、`grid-template-rows`）一律用 `--ease-layout` 或 `--ease-out`——布局属性越界意味着分界线先越过目标再退回，其内部文字跟着重排，观感是抖动而不是回弹。
 
 ### 3.2 当前项（Tab / 下划线）
 
@@ -110,17 +112,35 @@ z-index 分层：设置/项目设置 250、命令面板 290、模态 300、菜�
 - 下划线是独立元素，随选中项移动，使用 Motion 共享 `layoutId`，位移取 220ms + `--ease-out`；减少动效时直接落到新位置，不播过渡。
 - 现有实例：请求区 `request-subtab-underline`（左右内缩 9px）、侧边栏 `sidebar-tab-underline`（左右内缩 12px，两项均分整行）。
 - 新增同级视图切换必须复用该模式，不另造选中态；表单内的少量互斥选项（Body 类型、Auth 类型）继续使用胶囊 `Segmented`。
+- 胶囊的选中块（`.segmented-ind`）也是独立元素，`Segmented` 里用同一个共享 `layoutId` 在选项之间滑动（220ms + `--ease-out`），减少动效时直接落在新选项上；块本身 `z-index: -1`，按钮 `isolation: isolate`，保证文字画在块上面。
 
-### 3.3 交互反馈
+### 3.3 状态推进
 
-- 悬停：只改背景与文字色，不位移、不缩放。
+批量运行（`.batch-dock`）用动效表达「还在跑」与「这一条刚落地」，不做装饰：
+
+- 运行中的状态点 4.4s 呼吸（`--dur-breath`）；进度条已填充部分每 1.4s 扫过一段高光（`--dur-shimmer`）。
+- 某一条从 pending/running 变成 ok 或 failed 时，行与状态点各播一次落下动画（`--dur-slow` / `--dur-fast`，绿的落在成功、红的落在失败）。实现方式是行 `key` 含状态，状态一变就重新挂载，CSS 动画才会重播一次；否则 React 复用节点、动画不会重启。
+- 流程步骤条（`.flow-rail-seg`）的状态填充同样是渐变，因此画在 `::after` 覆盖层上只做透明度淡入：一条流程往前推时是一段灯亮起来，不是整条 rail 一起换色。
+- 减少动效下这些动画由全局规则压到 0.01ms，不另写分支。
+
+### 3.4 浮层进退场
+
+浮层分两种做法，按「用户会不会在动画中途改主意」来选：
+
+- **面板形状的四个surface**：命令面板、系统设置、项目设置、批量运行 dock —— 用 `motion/react` 的**弹簧**（`panelTransition()`：`stiffness 460` / `damping 42` / `mass 0.9`），遮罩配 `scrimTransition()` 的 220ms 透明度。弹簧能被中途改目标，所以关掉又立刻打开是**从当前位置掉头**，而不是先播完退场再播入场（`AnimatePresence` 负责留住退场中的元素）。dock 用 `useExitPresence(open, 300)` 保持挂载（数据被清空时靠 ref 留住上一次 run），动画目标由状态驱动，同样可掉头。
+- **其余浮层**（模态、菜单、下拉、Toast、帮助、版本、比对、颜色面板）：CSS keyframes + `useExitPresence`，退场是「播完再卸载」，不做中途反向——它们要么短暂到没有反向的机会，要么内部有焦点与滚动状态，反向收益不抵复杂度。
+- 减少动效：`panelTransition()` 直接返回 `duration: 0`；keyframes 侧由全局规则压到 0.01ms，元素在 `open` 变 false 的同一次提交里卸载。
+
+### 3.5 交互反馈
+
+- 悬停：只改背景与文字色，不位移、不缩放。行式列表（树行、流程步骤行）的悬停 / 选中 / 失败底色一律走 `--dur-fast` 过渡，不硬切。
 - 按压：图标按钮 `scale(0.94)`，文字按钮 `scale(0.98)`。
 - 禁用：`opacity 0.4–0.45` + `pointer-events: none`，不换一套颜色。
 - 焦点：`:focus-visible` 用 2px `--accent-2`、外间距 2px；圆角控件内部用 -2px 避免溢出。
 - 输入聚焦：边框 `--accent-1` + 3px `--accent-faint` 光环。
 - 拖动：分隔条悬停出现紫青渐变线；标签拖动 0.45 透明 + 插入指示。
 
-### 3.4 系统偏好
+### 3.6 系统偏好
 
 - `prefers-reduced-motion` 与设置项 `data-motion='reduced'`：所有过渡/动画压到 0.01ms，氛围与呼吸动画直接关闭。
 - `prefers-reduced-transparency`：模糊归零，玻璃底色改为不透明。

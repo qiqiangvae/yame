@@ -73,7 +73,8 @@ import { WorkspaceMark, clampMark } from '../sidebar/WorkspaceMark';
 import { workspaceGradient, workspaceInitial } from '../sidebar/workspacePalette';
 import { ImportSection } from './ImportSection';
 import { CookieJarSection } from './CookieJarSection';
-import { useExitPresence } from '../../hooks/useExitPresence';
+import { AnimatePresence, motion } from 'motion/react';
+import { panelTransition, scrimTransition } from '../../lib/motion';
 
 const NAV_ITEMS: {
   id: WorkspaceSettingsSection;
@@ -98,11 +99,10 @@ export function WorkspaceSettings() {
   const data = useApp((state) => state.data);
   const workspaces = useApp((state) => state.workspaces);
   const root = useApp((state) => state.root);
-  const { mounted, closing } = useExitPresence(open);
 
   const panelRef = useOverlayFocus(open, closeWorkspaceSettings);
 
-  if (!mounted || !data) return null;
+  if (!data) return null;
 
   const workspace = data.workspace;
   const workspacePath = data.dataDir || (root ? `${root}/workspaces/${workspace.slug}` : '~/.yame');
@@ -111,19 +111,32 @@ export function WorkspaceSettings() {
   const environmentCount = data.environments.length;
 
   return createPortal(
-    <div
-      className={`project-overlay ${closing ? 'is-closing' : ''}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) closeWorkspaceSettings();
-      }}
-    >
-      <div
+    // Same spring as the system settings window.
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="project-overlay"
+          className="project-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={scrimTransition()}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeWorkspaceSettings();
+          }}
+        >
+      <motion.div
         ref={panelRef}
-        className={`project-sheet ${closing ? 'is-closing' : ''}`}
+        key="project-sheet"
+        className="project-sheet"
         role="dialog"
         aria-modal="true"
         aria-label={t('wsettings.aria', { name: workspace.name })}
         tabIndex={-1}
+        initial={{ opacity: 0, scale: 0.985, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.985, y: 8 }}
+        transition={panelTransition()}
       >
         <WindowBar
           title={t('wsettings.subtitle')}
@@ -213,8 +226,10 @@ export function WorkspaceSettings() {
             {t('wsettings.done')}
           </button>
         </footer>
-      </div>
-    </div>,
+        </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

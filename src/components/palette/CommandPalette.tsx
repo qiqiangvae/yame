@@ -30,7 +30,8 @@ import { fuzzyFilter } from '../../lib/fuzzy';
 import { walkFlows, walkRequests } from '../../lib/tree';
 import { Kbd } from '../ui/Kbd';
 import { MethodBadge } from '../ui/MethodBadge';
-import { useExitPresence } from '../../hooks/useExitPresence';
+import { AnimatePresence, motion } from 'motion/react';
+import { panelTransition, scrimTransition } from '../../lib/motion';
 import { t, useLocale, useT, type MessageKey } from '../../i18n';
 import { helpDocsFor } from '../../lib/helpContent';
 import { searchHelp } from '../../lib/helpDocs';
@@ -231,12 +232,11 @@ export function CommandPalette() {
   const locale = useLocale();
   const open = useApp((state) => state.overlays.palette);
   const liveData = useApp((state) => (state.overlays.palette ? state.data : null));
-  // The palette stays mounted for the exit animation, so it keeps showing the
-  // rows it had when it was closed instead of flashing empty.
-  const presence = useExitPresence(open);
+  // The exiting panel keeps its rows instead of flashing empty: hold the last
+  // data the palette actually opened with.
   const lastData = useRef(liveData);
   if (liveData) lastData.current = liveData;
-  const data = liveData ?? (presence.mounted ? lastData.current : null);
+  const data = liveData ?? lastData.current;
 
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<PaletteCategoryId>('requests');
@@ -385,8 +385,6 @@ export function CommandPalette() {
     node?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, open, query, rows.length]);
 
-  if (!presence.mounted) return null;
-
   const close = () => useApp.getState().closePalette();
 
   const execute = (row: PaletteRow) => {
@@ -445,17 +443,31 @@ export function CommandPalette() {
   const activeRow = activeIndex >= 0 ? rows[activeIndex] : undefined;
 
   return createPortal(
-    <div
-      className={`palette-layer ${presence.closing ? 'is-closing' : ''}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <div
-        className={`palette-panel ${presence.closing ? 'is-closing' : ''}`}
+    // The palette is a spring, not a keyframe: closing and hitting ⌘K again
+    // reverses it from wherever it is instead of finishing the exit first.
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="palette-layer"
+          className="palette-layer"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={scrimTransition()}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
+        >
+      <motion.div
+        key="palette-panel"
+        className="palette-panel"
         role="dialog"
         aria-modal="true"
         aria-label={t('palette.aria')}
+        initial={{ opacity: 0, y: -6, scale: 0.995 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -6, scale: 0.995 }}
+        transition={panelTransition()}
         onKeyDown={onKeyDown}
       >
         <div className="palette-search">
@@ -605,8 +617,10 @@ export function CommandPalette() {
             YAME
           </span>
         </footer>
-      </div>
-    </div>,
+        </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

@@ -44,7 +44,8 @@ import { Kbd, SearchField, Switch, WindowBar } from '../ui';
 import { LANGUAGES, resolveLocale, useT, type MessageKey } from '../../i18n';
 import type { LanguagePreference } from '../../types';
 import { formatDate, revealPath, shortHash, useOverlayFocus } from './shared';
-import { useExitPresence } from '../../hooks/useExitPresence';
+import { AnimatePresence, motion } from 'motion/react';
+import { panelTransition, scrimTransition } from '../../lib/motion';
 
 const NAV_ITEMS: {
   id: SettingsSection;
@@ -118,7 +119,6 @@ export function SystemSettings() {
   const closeSettings = useApp((state) => state.closeSettings);
   const themeMode = useApp((state) => state.config.theme.mode);
   const [query, setQuery] = useState('');
-  const { mounted, closing } = useExitPresence(open);
 
   const panelRef = useOverlayFocus(open, closeSettings);
 
@@ -126,8 +126,6 @@ export function SystemSettings() {
     const q = query.trim().toLowerCase();
     return q ? NAV_ITEMS.filter((item) => sectionMatches(item, q, t)) : NAV_ITEMS;
   }, [query, t]);
-
-  if (!mounted) return null;
 
   const onSearch = (value: string) => {
     setQuery(value);
@@ -147,19 +145,32 @@ export function SystemSettings() {
         : t('settings.footerLight');
 
   return createPortal(
-    <div
-      className={`settings-overlay ${closing ? 'is-closing' : ''}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) closeSettings();
-      }}
-    >
-      <div
+    // Spring, not a keyframe: closing and reopening turns around mid-flight.
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="settings-overlay"
+          className="settings-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={scrimTransition()}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeSettings();
+          }}
+        >
+      <motion.div
         ref={panelRef}
-        className={`settings-window ${closing ? 'is-closing' : ''}`}
+        key="settings-window"
+        className="settings-window"
         role="dialog"
         aria-modal="true"
         aria-label={t('settings.title')}
         tabIndex={-1}
+        initial={{ opacity: 0, scale: 0.985, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.985, y: 8 }}
+        transition={panelTransition()}
       >
         <WindowBar
           title={t('settings.title')}
@@ -226,8 +237,10 @@ export function SystemSettings() {
             <span className="settings-footer-tail">{footerLabel}</span>
           </footer>
         </section>
-      </div>
-    </div>,
+        </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

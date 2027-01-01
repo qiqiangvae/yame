@@ -11,6 +11,9 @@ import { useApp } from '../../store';
 import { IconButton, Spinner } from '../ui';
 import { useT } from '../../i18n';
 import type { BatchRunItem, BatchRunStatus } from '../../types';
+import { motion } from 'motion/react';
+import { useExitPresence } from '../../hooks/useExitPresence';
+import { panelTransition } from '../../lib/motion';
 
 function formatDuration(value: number): string {
   const ms = Math.max(0, Math.round(value));
@@ -40,7 +43,14 @@ export function BatchRunDock() {
   const [now, setNow] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
 
-  const running = run?.status === 'running';
+  // Dismissing clears `batchRun`; the last run and the dock are kept around for
+  // the length of the exit animation, like every other overlay.
+  const presence = useExitPresence(run !== null, 300);
+  const shownRun = useRef(run);
+  if (run) shownRun.current = run;
+  const dock = run ?? shownRun.current;
+
+  const running = dock?.status === 'running';
 
   useEffect(() => {
     if (!running) return;
@@ -70,23 +80,23 @@ export function BatchRunDock() {
     return () => window.cancelAnimationFrame(frame);
   }, [collapsed, runningIndex]);
 
-  if (!run) return null;
+  if (!presence.mounted || !dock) return null;
 
   const counts = { pending: 0, running: 0, ok: 0, failed: 0, skipped: 0 };
-  for (const item of run.items) counts[item.status] += 1;
-  const total = run.items.length;
+  for (const item of dock.items) counts[item.status] += 1;
+  const total = dock.items.length;
   const settled = total - counts.pending - counts.running;
   const progress = total ? Math.round((settled / total) * 100) : 0;
   const done = settled;
-  const endAt = run.finishedAt ?? now;
-  const elapsed = formatDuration(Math.max(0, endAt - run.startedAt));
+  const endAt = dock.finishedAt ?? now;
+  const elapsed = formatDuration(Math.max(0, endAt - dock.startedAt));
   const progressText = t('batch.progress', { done, total });
   const statusLabel = running
     ? t('batch.running')
-    : run.status === 'stopped'
+    : dock.status === 'stopped'
       ? t('batch.stopped')
       : t('batch.done');
-  const modeLabel = run.mode === 'continue' ? t('batch.modeContinue') : t('batch.modeStop');
+  const modeLabel = dock.mode === 'continue' ? t('batch.modeContinue') : t('batch.modeStop');
 
   const statusLabelFor = (status: BatchRunStatus) => {
     if (status === 'ok') return t('batch.statusOk');
@@ -106,7 +116,10 @@ export function BatchRunDock() {
 
   const row = (item: BatchRunItem, index: number) => (
     <button
-      key={`${item.flowId}-${index}`}
+      // The status is part of the key so a row that just finished remounts and
+      // replays its settle animation; React would otherwise reuse the node and
+      // the CSS animation would never restart.
+      key={`${item.flowId}-${index}-${item.status}`}
       type="button"
       className={`batch-row ${item.status}`}
       data-batch-index={index}
@@ -138,17 +151,22 @@ export function BatchRunDock() {
   );
 
   return (
-    <aside
+    <motion.aside
       className={`batch-dock ${collapsed ? 'is-collapsed' : ''}`}
-      aria-label={`${t('batch.title')} · ${run.containerName}`}
+      aria-label={`${t('batch.title')} · ${dock.containerName}`}
+      // Driving the spring from state (rather than a keyframe) means dismissing
+      // and starting a new run turns the dock around from where it is.
+      initial={{ opacity: 0, y: 24 }}
+      animate={presence.closing ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
+      transition={panelTransition()}
     >
       <header className="batch-head">
-        <span className={`batch-head-icon ${run.mode}`} aria-hidden="true">
+        <span className={`batch-head-icon ${dock.mode}`} aria-hidden="true">
           {running ? (
             <Spinner size={13} />
           ) : counts.failed ? (
             <XCircle size={14} />
-          ) : run.status === 'stopped' ? (
+          ) : dock.status === 'stopped' ? (
             <MinusCircle size={14} />
           ) : (
             <CheckCircle2 size={14} />
@@ -157,13 +175,13 @@ export function BatchRunDock() {
         <span className="batch-head-main">
           <span className="batch-head-title">
             <b>{t('batch.title')}</b>
-            <span className="batch-head-name" title={run.containerName}>
-              {run.containerName}
+            <span className="batch-head-name" title={dock.containerName}>
+              {dock.containerName}
             </span>
           </span>
           {collapsed ? null : (
             <span className="batch-head-sub">
-              <span className={`batch-mode ${run.mode}`}>{modeLabel}</span>
+              <span className={`batch-mode ${dock.mode}`}>{modeLabel}</span>
               <span className="batch-progress-text" aria-live="polite">
                 {progressText}
               </span>
@@ -188,7 +206,7 @@ export function BatchRunDock() {
       {collapsed ? null : (
         <>
           <div
-            className={`batch-bar ${run.status}`}
+            className={`batch-bar ${dock.status}`}
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={total}
@@ -198,7 +216,7 @@ export function BatchRunDock() {
             <span className="batch-bar-fill" style={{ width: `${progress}%` }} />
           </div>
           <div className="batch-list" ref={listRef}>
-            {run.items.map(row)}
+            {dock.items.map(row)}
           </div>
         </>
       )}
@@ -232,6 +250,6 @@ export function BatchRunDock() {
           </>
         )}
       </footer>
-    </aside>
+    </motion.aside>
   );
 }

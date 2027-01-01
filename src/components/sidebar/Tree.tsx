@@ -13,7 +13,6 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  ChevronDown,
   ChevronRight,
   ClipboardPaste,
   Copy,
@@ -514,7 +513,8 @@ const ContainerRow = memo(function ContainerRow({
         onDrop={testMode ? undefined : ctx.callbacks.drop}
       >
         <span className="tree-chevron" aria-hidden="true">
-          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {/* One icon rotating into place: it also turns *while* the children slide. */}
+          <ChevronRight size={12} />
         </span>
         <Folder size={14} className="tree-node-icon tree-folder-icon" aria-hidden="true" />
         {isEditing ? (
@@ -786,7 +786,7 @@ function PinnedBlock({
         onClick={onToggleCollapsed}
       >
         <span className="pinned-chev" aria-hidden="true">
-          {collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+          <ChevronRight size={11} />
         </span>
         <span>{t('tree.pinned')}</span>
         <span className="tree-count count-quiet">{hits.length}</span>
@@ -954,6 +954,15 @@ export function Tree({ active = true }: { active?: boolean }) {
   const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
   // Roving tabindex: Tab enters the tree once, arrows move between rows.
   const [rovingId, setRovingId] = useState<string | null>(null);
+  // Rows that mount after the tree's first paint fade in (see `.tree.is-live`
+  // in sidebar.css). The flag is set a frame late so an initial render — a
+  // workspace switch, a reload — does not fade the whole tree.
+  const [liveRows, setLiveRows] = useState(false);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setLiveRows(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   // Clearing `movingNode` closes the dialog; the last node (and the mount
   // itself) is kept around for the length of Modal's exit animation.
   const movePresence = useExitPresence(movingNode !== null);
@@ -1878,7 +1887,7 @@ export function Tree({ active = true }: { active?: boolean }) {
           </div>
         ) : (
           <div
-            className={`tree ${testMode ? 'is-test' : ''}`}
+            className={`tree ${testMode ? 'is-test' : ''} ${liveRows ? 'is-live' : ''}`}
             role="tree"
             aria-label={t(testMode ? 'testMode.treeAria' : 'tree.folders')}
           >

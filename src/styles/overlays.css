@@ -14,7 +14,6 @@
     rgba(5, 5, 11, 0.3);
   -webkit-backdrop-filter: blur(10px) saturate(0.92) brightness(0.84);
   backdrop-filter: blur(10px) saturate(0.92) brightness(0.84);
-  animation: palette-fade-in var(--dur-slow) var(--ease-out);
 }
 
 .palette-panel {
@@ -30,18 +29,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
   -webkit-backdrop-filter: blur(50px) saturate(1.6);
   backdrop-filter: blur(50px) saturate(1.6);
-  animation: palette-pop var(--dur-slow) var(--ease-out);
   outline: none;
-}
-
-/* Exit hooks for whoever wires useExitPresence into the palette. */
-.palette-layer.is-closing {
-  animation: palette-fade-out var(--dur-exit) var(--ease-in) forwards;
-  pointer-events: none;
-}
-
-.palette-panel.is-closing {
-  animation: palette-pop-out var(--dur-exit) var(--ease-in) forwards;
 }
 
 /* search */
@@ -488,46 +476,6 @@
 }
 
 /* motion */
-
-@keyframes palette-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes palette-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes palette-pop {
-  from {
-    opacity: 0;
-    transform: translateY(calc(var(--move-sm) * -1)) scale(var(--enter-scale));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes palette-pop-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(calc(var(--move-sm) * -1)) scale(var(--enter-scale));
-  }
-}
 
 [data-motion='reduced'] .palette-layer,
 [data-motion='reduced'] .palette-panel {
