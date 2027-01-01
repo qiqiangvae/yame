@@ -89,6 +89,36 @@ export function orderedHooks(
   return timing === 'pre' ? [...globals, ...locals] : [...locals, ...globals];
 }
 
+/**
+ * Moves one hook inside its own timing group. `slot` is an insertion index in
+ * the pre-drag order of the hooks sharing that timing; hooks of the other
+ * timing keep their array positions, so only one phase's declaration order
+ * changes. Returns null when the hook stays where it is.
+ */
+export function reorderTimingHooks(
+  hooks: Hook[],
+  timing: HookTiming,
+  fromId: string,
+  slot: number,
+): Hook[] | null {
+  const positions: number[] = [];
+  hooks.forEach((hook, index) => {
+    if (hook.timing === timing) positions.push(index);
+  });
+  const from = positions.findIndex((index) => hooks[index].id === fromId);
+  if (from === -1) return null;
+  const target = from < slot ? slot - 1 : slot;
+  if (target === from || target < 0 || target >= positions.length) return null;
+  const ordered = positions.map((index) => hooks[index]);
+  const [moved] = ordered.splice(from, 1);
+  ordered.splice(target, 0, moved);
+  const next = [...hooks];
+  positions.forEach((index, order) => {
+    next[index] = ordered[order];
+  });
+  return next;
+}
+
 /** Field-level comparison; stringify would copy the whole body twice. */
 function sameRequest(a: ScriptRequest, b: ScriptRequest): boolean {
   if (a.method !== b.method || a.url !== b.url || a.body !== b.body) return false;

@@ -15,6 +15,7 @@ import {
   environmentVariables,
   executeHook,
   orderedHooks,
+  reorderTimingHooks,
   secretVariableKeys,
   type HookRuntime,
   type OrderedHook,
@@ -234,6 +235,35 @@ async function main(): Promise<void> {
       'r:r_post',
       'g:g_post',
     ]);
+  });
+
+  await scenario('reorder · only the moved timing changes, positions keep their slots', async () => {
+    const hooks = [
+      makeHook({ id: 'pre_a', name: 'Pre A' }),
+      makeHook({ id: 'post_a', name: 'Post A', timing: 'post' }),
+      makeHook({ id: 'pre_b', name: 'Pre B' }),
+      makeHook({ id: 'pre_c', name: 'Pre C' }),
+      makeHook({ id: 'post_b', name: 'Post B', timing: 'post' }),
+    ];
+    const allIds = (list: Hook[]) => list.map((hook) => hook.id);
+
+    // Move pre_a below pre_c: `slot` is the insertion index among pre hooks.
+    const down = reorderTimingHooks(hooks, 'pre', 'pre_a', 3);
+    assert.deepEqual(allIds(down ?? []), ['pre_b', 'post_a', 'pre_c', 'pre_a', 'post_b']);
+    // Moving a post hook leaves every pre slot untouched.
+    const post = reorderTimingHooks(hooks, 'post', 'post_a', 2);
+    assert.deepEqual(allIds(post ?? []), ['pre_a', 'post_b', 'pre_b', 'pre_c', 'post_a']);
+    // Move back to the top.
+    const up = reorderTimingHooks(hooks, 'pre', 'pre_c', 0);
+    assert.deepEqual(allIds(up ?? []), ['pre_c', 'post_a', 'pre_a', 'pre_b', 'post_b']);
+
+    // No-op slots and unknown hooks leave the list alone.
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'pre_a', 0), null);
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'pre_a', 1), null);
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'pre_c', 3), null);
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'pre_a', 9), null);
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'missing', 2), null);
+    assert.equal(reorderTimingHooks(hooks, 'pre', 'post_a', 1), null);
   });
 
   await scenario('script pre · output mutates the draft and writes env', async () => {

@@ -95,6 +95,7 @@
 }
 
 .hook-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -104,6 +105,34 @@
   box-shadow: inset 0 0 0 1px var(--line-faint);
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+/* Reordering is a drag, the same language as flow steps and the sidebar tree:
+   the carried row fades, the drop line sits on the edge nearest the pointer,
+   and inherited workspace hooks never carry a drop target of their own. */
+.hook-row.is-dragging {
+  opacity: 0.4;
+}
+
+.hook-row.is-drop-before::after,
+.hook-row.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-1);
+  box-shadow: 0 0 8px var(--accent-glow);
+  pointer-events: none;
+}
+
+.hook-row.is-drop-before::after {
+  top: 0;
+}
+
+.hook-row.is-drop-after::after {
+  bottom: 0;
 }
 
 [data-theme='light'] .hook-row {
