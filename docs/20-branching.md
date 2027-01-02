@@ -20,7 +20,7 @@
 | 文档 | `docs/<slug>` | 仅文档 |
 | 测试 | `test/<slug>` | 仅测试与验证脚本 |
 | 发布 | `release/next` | 常驻的下一次发布分支，汇集已验收改动 |
-| 发布 | `release/vX.Y.Z` | 发版与内测包，从 `release/next` 开，发布后删除，见 18 |
+| 发布 | `release/vX.Y.Z` | 发版与内测包，从 `main` 开，发布后删除，见 18 |
 | 验收 | `accept/<date>` | 多条待验收的一次性汇总分支，验完即删，见第 6 节 |
 | 实验 | `design/<slug>` | 原型、方案探索，允许只停留在文档 |
 
@@ -151,5 +151,5 @@ git worktree list
 
 ## 9. 内测包与预发布
 
-- 内测包同样走从 `release/next` 开的 `release/vX.Y.Z[-tag]` 分支，产品代码与正式版共用一条主线；内测包的分支可以只打 DMG 不推 tag，产物放 `dist-beta/`（已 gitignore）。
+- 内测包同样走从 `main` 开的 `release/vX.Y.Z[-tag]` 分支，产品代码与正式版共用一条主线；内测包的分支可以只打 DMG 不推 tag，产物放 `dist-beta/`（已 gitignore）。
 - 预发布版本号用 SemVer 预发布段（如 `0.9.0-beta.1`），打在「即将发布的那个版本」上；版本分级的定义见 [docs/18-release.md](docs/18-release.md) 第 1 节。
