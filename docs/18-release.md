@@ -4,7 +4,7 @@
 
 ## 1. 发布规则
 
-- 对比**上一个正式 tag** 与当前 `release/next` 的全部差异；中间多次提交的修复合并为一条记录，不逐条罗列。
+- 对比**上一个正式 tag** 与当前 `main` 的全部差异；中间多次提交的修复合并为一条记录，不逐条罗列。
 - release log 固定分为**新功能**、**优化**、**修复**三部分。
 - 版本号按「用户要不要动手」分级，不按内容多少分级：
 
@@ -22,12 +22,15 @@
 
 ## 2. 工作区准备
 
-分支命名、合并方式与清理规则见 [docs/20-branching.md](docs/20-branching.md)；发布分支固定为从 `release/next` 开的 `release/vX.Y.Z`（预发布同样命名，如 `release/v0.8.0-beta.1`），也可以不开发布分支，直接在 `release/next` 上提交版本号与文档改动并打 tag。
+分支命名、合并方式与清理规则见 [docs/20-branching.md](docs/20-branching.md)；发布分支固定为从 `main` 开的 `release/vX.Y.Z`（预发布同样命名，如 `release/v0.8.0-beta.1`），也可以不开发布分支，直接在 `main` 上提交版本号与文档改动并打 tag。
 
-`release/next` 是常驻的下一次发布分支，汇集已验收改动；`main` 只代表已发布的正式版本，只在发版时由 `release/next` 推进。所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
+`main` 是已发布的正式版本；`release/next` 只是下一次**可能**发布的内容，不等于这次一定发，所以发布分支的基点只能是 `main`。发版的第一步是把这次要发的 `release/next` 快进合进 `main`（它不会落后于 `main`，`--ff-only` 必然成功），再从 `main` 开发版分支。所有发布改动都在临时 worktree 的发布分支上完成，不直接改 `main`：
 
 ```bash
-git worktree add ../yame-release-vX.Y.Z -b release/vX.Y.Z release/next
+cd ../yame
+git switch main
+git merge --ff-only release/next
+git worktree add ../yame-release-vX.Y.Z -b release/vX.Y.Z main
 cd ../yame-release-vX.Y.Z
 ```
 
@@ -42,9 +45,9 @@ ln -sfn ../yame/node_modules node_modules
 ## 3. 盘点差异与确定版本
 
 ```bash
-git log --oneline vPREV..release/next
-git diff --stat vPREV..release/next
-git diff vPREV..release/next -- website/index.html README.md README.zh-CN.md docs
+git log --oneline vPREV..main
+git diff --stat vPREV..main
+git diff vPREV..main -- website/index.html README.md README.zh-CN.md docs
 ```
 
 根据差异判断版本级别，并整理 release log。示例：
@@ -132,21 +135,21 @@ git add <改动文件>
 git commit -m "chore: release vX.Y.Z" -m "<release log：新功能 / 优化 / 修复>"
 ```
 
-打附注 tag、把 `release/next` 合回 `main` 并推送：
+打附注 tag、把发布分支合回 `main` 并推送，最后让 `release/next` 快进跟上 `main`：
 
 ```bash
 cd ../yame-release-vX.Y.Z
 git tag -a vX.Y.Z -m "vX.Y.Z: <一句话概述>"
 git push origin vX.Y.Z
 cd ../yame
-git switch release/next
-git merge --ff-only release/vX.Y.Z
 git switch main
-git merge --ff-only release/next
-git push -u origin main
+git merge --ff-only release/vX.Y.Z
+git switch release/next
+git merge --ff-only main
+git push origin main release/next
 ```
 
-直接开发布分支时，版本号提交在 `release/next` 上并打 tag，然后从 `main` 执行 `git merge --ff-only release/next` 并推送。
+不开发布分支时，版本号提交直接落在 `main` 上并打 tag，同样让 `release/next` 快进跟上 `main` 再推送。
 
 推送后核验远程引用，确认 `vX.Y.Z^{}` 与 `main` 指向同一提交：
 
